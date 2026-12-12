@@ -24,10 +24,22 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
   const picker = page.locator('.session-picker'), search = page.getByLabel('搜索会话');
   await expect(picker.locator('.session-picker-head')).not.toContainText('复制');
   await search.fill('copy main');
+  await page.mouse.move(0, 0);
+  await expect(copy(page, main.id)).toHaveCSS('opacity', '0');
+  await expect(copy(page, other.id)).toHaveCSS('opacity', '0');
+  await row(page, other.id).hover();
+  await expect(copy(page, other.id)).toHaveCSS('opacity', '1');
+  await expect(copy(page, main.id)).toHaveCSS('opacity', '0');
+  await expect(copy(page, other.id)).toHaveText('');
+  await page.mouse.move(0, 0);
+  await expect(copy(page, other.id)).toHaveCSS('opacity', '0');
   for (const id of [main.id, other.id]) {
+    await row(page, id).hover();
     await copy(page, id).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
     await expect(copy(page, id)).toHaveClass(/copied/);
+    await page.mouse.move(0, 0);
+    await expect(copy(page, id)).toHaveCSS('opacity', '1');
     await expect(picker.locator('[role=status]')).toHaveText('会话 ID 已复制');
     await expect(picker).toBeVisible();
     await expect(search).toHaveValue('copy main');
@@ -35,20 +47,33 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
   }
   await expect(copy(page, main.id)).not.toHaveClass(/copied/);
   await expect(copy(page, other.id)).not.toHaveClass(/copied/, { timeout: 5000 });
+  await expect(copy(page, main.id)).toHaveCSS('opacity', '0');
+  await expect(copy(page, other.id)).toHaveCSS('opacity', '0');
   await search.fill('');
   await page.getByRole('tab', { name: 'Task 会话' }).click();
+  await page.mouse.move(0, 0);
+  await expect(copy(page, task.id)).toHaveCSS('opacity', '0');
+  await expect(copy(page, taskOther.id)).toHaveCSS('opacity', '0');
+  await row(page, task.id).hover();
+  await expect(copy(page, task.id)).toHaveCSS('opacity', '1');
+  await expect(copy(page, taskOther.id)).toHaveCSS('opacity', '0');
   await copy(page, task.id).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(task.id);
   await row(page, task.id).locator('.session-row-open').click();
   await expect(input).toHaveText('');
   await input.fill('task draft');
   await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await page.mouse.move(0, 0);
   await row(page, task.id).locator('.session-row-open').focus();
   await page.keyboard.press('Tab');
   await expect(copy(page, task.id)).toBeFocused();
+  await expect(copy(page, task.id)).toHaveCSS('opacity', '1');
+  await expect(copy(page, task.id)).toHaveText('');
+  await expect(copy(page, taskOther.id)).toHaveCSS('opacity', '0');
   expect(await copy(page, task.id).evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(task.id);
+  await row(page, taskOther.id).hover();
   await copy(page, taskOther.id).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(taskOther.id);
   await expect(row(page, task.id).locator('.session-row-open')).toHaveAttribute('aria-current', 'true');
@@ -66,14 +91,17 @@ test('unavailable, rejected and pending clipboard writes report correctly and re
   await open(page, session.id);
   await page.getByRole('button', { name: '会话列表', exact: true }).click();
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+  await row(page, session.id).hover();
   await copy(page, session.id).click();
   const picker = page.locator('.session-picker');
   await expect(picker.getByRole('alert')).toContainText('复制会话 ID 失败');
   expect(await picker.getByRole('alert').evaluate(el => !!el.previousElementSibling?.matches('[role=status]'))).toBe(true);
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } }));
+  await row(page, session.id).hover();
   await copy(page, session.id).click();
   await expect(picker.getByRole('alert')).toContainText('复制会话 ID 失败');
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => new Promise<void>(resolve => { (window as any).finishCopy = () => { (window as any).written = text; resolve(); }; }) } }));
+  await row(page, session.id).hover();
   await copy(page, session.id).click();
   await expect(picker.getByRole('alert')).toHaveCount(0);
   await expect(copy(page, session.id)).not.toHaveClass(/copied/);
@@ -101,6 +129,7 @@ test('filtered scrolling stays fixed after copying a visible non-first row', asy
   const id = await target.locator('.session-row-open').getAttribute('data-session-id');
   const before = await list.evaluate(el => el.scrollTop);
   expect(before).toBeGreaterThan(0);
+  await target.hover();
   await target.locator('.session-row-copy').click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
   expect(await list.evaluate(el => el.scrollTop)).toBe(before);
@@ -121,6 +150,16 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
     await expect(view.locator('.command-deck')).toBeVisible();
     const r = row(view, session.id), n = r.locator('.session-row-name'), dot = r.locator('.thinking-dot'), time = r.locator('time'), current = r.locator('.session-current'), button = copy(view, session.id);
     await expect(r).toBeVisible();
+    await view.mouse.move(0, 0);
+    const before = await Promise.all([n, dot, time, current, button].map(el => el.boundingBox()));
+    if (mode !== 'mobile') {
+      await expect(button).toHaveCSS('opacity', '0');
+      await r.hover();
+      await expect(button).toHaveCSS('opacity', '1');
+      expect(await Promise.all([n, dot, time, current, button].map(el => el.boundingBox()))).toEqual(before);
+    } else {
+      await expect(button).toHaveCSS('opacity', '1');
+    }
     await view.screenshot({ path: info.outputPath(`${mode}.png`) });
     await expect(dot).toBeVisible();
     const boxes = await Promise.all([n, dot, time, current, button].map(el => el.boundingBox()));
@@ -170,6 +209,7 @@ test('English accessible name and announcement', async ({ page, request, context
   await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('button', { name: 'Chat' }).click();
   await page.getByRole('button', { name: 'Session list', exact: true }).click();
   await expect(copy(page, session.id)).toHaveAccessibleName('Copy session ID for English copy');
+  await row(page, session.id).hover();
   await copy(page, session.id).click();
   await expect(page.locator('.session-picker [role=status]')).toContainText('Session ID copied');
 });
