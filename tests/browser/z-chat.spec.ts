@@ -1723,7 +1723,7 @@ test("session picker starts in the current category, searches and sorts real ses
     "aria-selected",
     "false",
   );
-  await expect(page.locator('.session-row[aria-current="true"]')).toHaveAttribute(
+  await expect(page.locator('.session-row-open[aria-current="true"]')).toHaveAttribute(
     "data-session-id",
     alpha.id,
   );
@@ -1917,7 +1917,7 @@ test("session picker scrolls independently and keeps long names usable at 360px"
   ).toBeLessThanOrEqual(360);
   await page.getByLabel("搜索会话").fill(`${tag} 11`);
   const row = page.locator(".session-picker-list .session-row").first();
-  await expect(row).toHaveAttribute("title", `${tag} 11 ${long}`);
+  await expect(row.locator('.session-row-open')).toHaveAttribute("title", `${tag} 11 ${long}`);
   const name = row.locator('.session-row-name'), time = row.locator('time');
   const metrics = await name.evaluate(el => ({ overflow: el.scrollWidth > el.clientWidth, whiteSpace: getComputedStyle(el).whiteSpace, ellipsis: getComputedStyle(el).textOverflow }));
   expect(metrics).toEqual({ overflow: true, whiteSpace: 'nowrap', ellipsis: 'ellipsis' });
@@ -1925,7 +1925,7 @@ test("session picker scrolls independently and keeps long names usable at 360px"
   expect(Math.abs(nameBox.y + nameBox.height / 2 - timeBox.y - timeBox.height / 2)).toBeLessThan(3);
   expect(nameBox.x + nameBox.width).toBeLessThanOrEqual(timeBox.x);
   await page.screenshot({ path: info.outputPath('session-picker-360.png') });
-  await row.focus();
+  await row.locator('.session-row-open').focus();
   await page.keyboard.press("Enter");
   await expect(page.locator(".session-picker")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "输入消息" })).toBeFocused();
