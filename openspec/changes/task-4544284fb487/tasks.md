@@ -8,4 +8,4 @@
 
 ## 2. 集成验证
 
-- [ ] 2.1 执行 `pnpm typecheck`、`pnpm build`，构建后用 `pnpm test:e2e` 隔离运行 `tests/browser/z-chat.spec.ts` 的相关提案用例及 `tests/browser/prototype-reader-layout.spec.ts`。保留实装桌面并排及 360px 截图或布局测量，报告实际执行命令和结果；用 `openspec validate task-4544284fb487 --type change --strict --no-interactive` 校验变更。
+- [x] 2.1 执行 `pnpm typecheck`、`pnpm build`，构建后用 `pnpm test:e2e` 隔离运行 `tests/browser/z-chat.spec.ts` 的相关提案用例及 `tests/browser/prototype-reader-layout.spec.ts`。保留实装桌面并排及 360px 截图或布局测量，报告实际执行命令和结果；用 `openspec validate task-4544284fb487 --type change --strict --no-interactive` 校验变更。
