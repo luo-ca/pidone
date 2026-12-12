@@ -118,8 +118,14 @@ export const useMainSettings = (enabled: boolean) =>
     refetchOnWindowFocus: true,
   });
 export const useModelSettings = () => useQuery({
-  queryKey: ["model-settings"], queryFn: () => api<ModelSettings>("/api/model-settings"),
+  queryKey: ["model-settings"], queryFn: ({ signal }) => api<ModelSettings>("/api/model-settings", undefined, { signal }),
   staleTime: 1000, refetchOnWindowFocus: true,
+});
+export const globalModelSettingsKey = ["global-model-settings"] as const;
+export const useGlobalModelSettings = () => useQuery({
+  queryKey: globalModelSettingsKey,
+  queryFn: ({ signal }) => serviceApi<ModelSettings>("/api/model-settings", undefined, { signal }),
+  retry: false,
 });
 export const useAgentResources = (enabled = true) => useQuery({
   queryKey: ["agent-resources"],

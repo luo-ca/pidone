@@ -13,6 +13,7 @@ import type { ProjectAccess } from "./project-runtime.js";
 import { listProjectDirectories } from "./project-directories.js";
 import { projectAddSchema, projectDirectorySchema, projectIdSchema, projectStopSchema } from "../shared/projects.js";
 import { diagnosticAttachment } from "./diagnostic-download.js";
+import { registerServiceModelRoutes } from "./service-models.js";
 
 export async function buildServer(
   config: ServiceConfig,
@@ -116,6 +117,7 @@ export async function buildServer(
     },
   });
   app.get("/api/health", async () => ({ ok: true }));
+  registerServiceModelRoutes(app, config, projects);
   const id = (request: { params: unknown }) => projectIdSchema.parse((request.params as { projectId?: string }).projectId);
   app.get("/api/projects", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");

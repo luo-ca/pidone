@@ -11,7 +11,7 @@ import { useI18n } from "../i18n";
 import { workspaceMessages as m } from "../i18n/workspace.messages";
 import logo from "../assets/pidone-logo.png?no-inline";
 
-export function WorkspaceHeader({ project, path, settings = true, pendingIds = [] }: { project: string | null; path?: string; settings?: boolean; pendingIds?: string[] }) {
+export function WorkspaceHeader({ project, path, settings = true, pendingIds = [], homeSettings }: { project: string | null; path?: string; settings?: boolean; pendingIds?: string[]; homeSettings?: React.ReactNode }) {
   const { t } = useI18n();
   return (
     <header className="project-header">
@@ -22,7 +22,8 @@ export function WorkspaceHeader({ project, path, settings = true, pendingIds = [
           {project ? <ProjectSwitcher name={project} path={path} /> : <span className="current-project"><Folder size={13} aria-hidden="true"/><span>{t(projectMessages,"title")}</span></span>}
           <span className="local-status" title={t(m, "localWorkbench")}><i /><span>{t(m, "local")}</span></span>
         </div>
-        {settings && <div className="project-header-actions"><MessageCenter pendingIds={pendingIds} /><ModelSettingsButton /></div>}
+        {homeSettings ? <div className="project-header-actions">{homeSettings}</div>
+          : settings && <div className="project-header-actions"><MessageCenter pendingIds={pendingIds} /><ModelSettingsButton /></div>}
       </div>
     </header>
   );

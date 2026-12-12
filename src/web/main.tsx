@@ -35,7 +35,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Avatar, Button, Sheet, cn } from "./components/ui";
+import { Avatar, Button, Sheet, cn, useNativeSelectEscape } from "./components/ui";
 import { api, serviceApi, cacheSession, useEvents, useSnapshot, useTask } from "./api";
 import { currentProjectId, isProjectPreview, isProjectHome, projectPage, projectStatusKey, projectsKey, serviceClient } from "./project-context";
 import type { ProjectSummary } from "../shared/projects";
@@ -68,6 +68,7 @@ import { tagIdentity } from "../shared/tags";
 import { Evolution } from "./components/evolution";
 import { TaskElapsed } from "./components/task-elapsed";
 import { ModelSettingsProvider, ModelSetupNotice } from "./components/model-settings";
+import { GlobalSettings } from "./components/global-settings";
 import { TaskMonitor } from "./components/task-monitor";
 import { LogIdentityAvatar } from "./components/task-log";
 import { TaskTeam } from "./components/task-team";
@@ -209,21 +210,7 @@ function App({ project }: { project: ProjectSummary }) {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  useEffect(() => {
-    if (!CSS.supports("appearance: base-select") || !CSS.supports("selector(select:open)")) return;
-    const preserveSelectEscape = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        event.target instanceof Element &&
-        event.target.closest(".select-control:open")
-      ) {
-        // Let the browser close its picker before Radix handles dialog dismissal.
-        event.stopPropagation();
-      }
-    };
-    window.addEventListener("keydown", preserveSelectEscape, true);
-    return () => window.removeEventListener("keydown", preserveSelectEscape, true);
-  }, []);
+  useNativeSelectEscape();
   const wide = viewportWidth >= 970 && viewportHeight >= 360;
   const view = ui.view;
   const split = ui.split && wide && view !== "chat";
@@ -902,7 +889,12 @@ function ProjectDocument() {
   return <ProjectStatusPage project={status.data} loading={status.isPending || opening} error={error ?? status.error} onStart={status.data && !status.isError ? ()=>void start() : undefined}/>;
 }
 function Home() {
-  return <div className="project-home"><WorkspaceHeader project={null} settings={false}/><ProjectManagerContent/></div>;
+  return <GlobalSettings>{({ gear, notice, keepProjectFocus }) => <div className="project-home">
+    <WorkspaceHeader project={null} settings={false} homeSettings={gear} />
+    <main onFocusCapture={keepProjectFocus} onPointerDownCapture={keepProjectFocus}>
+      <ProjectManagerContent notice={notice} />
+    </main>
+  </div>}</GlobalSettings>;
 }
 
 createRoot(document.getElementById("root")!).render(

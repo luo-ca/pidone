@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ModelSettings } from "../../src/shared/model-settings";
 
 test.use({ locale: "en-US" });
 
@@ -31,14 +32,32 @@ test("detects preferences, persists overrides and preserves a draft", async ({ p
 });
 
 test("keeps the draft while switching and supports narrow keyboard navigation", async ({ page }) => {
+  const unconfigured = { configured: false, model: null, reason: null };
+  const settings: ModelSettings = {
+    revision: 0, source: "unconfigured", models: [], defaultModelId: null,
+    roles: { main: null, taskLead: null, worker: null },
+    effective: { main: unconfigured, taskLead: unconfigured, worker: unconfigured },
+  };
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/projects/P-000000000001/model-settings", async (route) => {
+    await gate;
+    await route.fulfill({ json: settings });
+  });
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto("/projects/P-000000000001");
-  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
-  const draft = page.getByRole("textbox", { name: "Enter message" });
-  await draft.fill("unsent draft");
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
   const tab = page.getByRole("tab", { name: "Models", exact: true });
-  await tab.focus();
+  try {
+    await page.goto("/projects/P-000000000001");
+    await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
+    await page.getByRole("textbox", { name: "Enter message" }).fill("unsent draft");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await tab.focus();
+  } finally {
+    release();
+  }
+  // The first-model form arrives after keyboard focus has moved to the category tabs.
+  await expect(page.getByRole("combobox", { name: "API type" })).toBeVisible();
+  await expect(tab).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByRole("tab", { name: "Language" })).toBeFocused();
@@ -48,6 +67,7 @@ test("keeps the draft while switching and supports narrow keyboard navigation", 
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("combobox", { name: "语言", exact: true })).toHaveValue("zh-CN");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "设置", exact: true })).toBeFocused();
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent", "unsent draft");
 });
 
