@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import type { ModelUsageRow, ModelUsageTotals, ProjectModelUsage } from "../../shared/model-usage";
 import { api } from "../api";
 import { getLocale, useI18n } from "../i18n";
@@ -15,7 +15,7 @@ const rate = (value: number | null) => formatRate(value, getLocale(), "—");
 function Detail({ model }: { model: ModelUsageRow }) {
   const { t } = useI18n();
   const row = (name: string, usage: ModelUsageTotals, key: string) => <tr key={key}>
-    <th scope="row">{name}</th><td><Token value={usage.total} /></td>
+    <th scope="row">{name}</th><td><span className="usage-detail-label">{t(m, "totalTokens")}: </span><Token value={usage.total} /></td>
     <td><span className="usage-detail-label">{t(m, "cacheRead")}: </span><Token value={usage.cacheRead} /></td>
     <td><span className="usage-detail-label">{t(m, "cacheWrite")}: </span><Token value={usage.cacheWrite} /></td>
     <td><span className="usage-detail-label">{t(m, "hitRate")}: </span>{rate(usage.hitRate)}</td>
@@ -39,18 +39,21 @@ export function ModelUsage({ enabled, hidden }: { enabled: boolean; hidden: bool
   };
   useEffect(() => { if (enabled && state === "idle") void load(); }, [enabled, state]);
   return <div className="model-view-scroll model-usage" role="tabpanel" id="model-panel-usage" aria-labelledby="model-tab-usage" hidden={hidden}>
-    <div className="usage-context"><span>{t(m, "currentProject")}</span>{state === "ready" && data?.total != null && <span>{t(m, "total")}: <strong><Token value={data.total} /></strong> Token</span>}
-      {state === "ready" && <button type="button" onClick={() => void load()}>{t(m, "retry")}</button>}</div>
+    <div className="usage-context"><div><span>{t(m, "currentProject")}</span>{state === "ready" && data?.total != null && <div className="usage-project-total"><strong><Token value={data.total} /></strong> {t(m, "recordedTokens")}</div>}</div>
+      {state === "ready" && <button type="button" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" />{t(m, "refresh")}</button>}</div>
     {state === "loading" && <p className="usage-message" role="status">{t(m, "usageLoading")}</p>}
-    {state === "error" && <p className="usage-message" role="alert">{t(m, "usageError")} <button type="button" onClick={() => void load()}>{t(m, "retry")}</button></p>}
+    {state === "error" && <p className="usage-message" role="alert">{t(m, "usageError")} <button type="button" onClick={() => void load()}>{t(m, "usageRetry")}</button></p>}
     {state === "ready" && data && (data.models.length === 0 ? <p className="usage-message" role="status">{t(m, "usageEmpty")}</p> : <>
-      <div className="usage-columns" aria-hidden="true"><span>{t(m, "model")}</span><span>{t(m, "totalTokens")}</span><span>{t(m, "hitRate")}</span></div>
-      <ul className="usage-list" aria-label={t(m, "modelsUsage")}>{[...data.models].sort((a, b) => b.usage.total - a.usage.total).map((model, index) => <li key={model.id}>
+      <div className="usage-columns" aria-hidden="true"><span>{t(m, "model")}</span><span>{t(m, "projectShare")}</span><span>{t(m, "totalTokens")}</span><span>{t(m, "hitRate")}</span></div>
+      <ul className="usage-list" aria-label={t(m, "modelsUsage")}>{[...data.models].sort((a, b) => b.usage.total - a.usage.total).map((model, index) => {
+        const share = data.total != null && data.total > 0 ? model.usage.total / data.total : null;
+        return <li key={model.id}>
         <button type="button" className="usage-row" aria-expanded={expanded === model.id} aria-controls={`usage-detail-${index}`} onClick={() => setExpanded(expanded === model.id ? null : model.id)}>
           <span className="usage-name"><ChevronRight size={14} /><span><strong>{model.modelId}</strong><small>{model.connection}{model.historical && ` · ${t(m, "historical")}`}</small></span></span>
-          <span><span className="sr-only">{t(m, "totalTokens")}: </span><Token value={model.usage.total} /></span><span><span className="sr-only">{t(m, "hitRate")}: </span>{rate(model.usage.hitRate)}</span>
+          <span className="usage-share">{share != null && <><span className="usage-share-label">{t(m, "projectShare")}: </span><span className="usage-share-track" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></span><span>{(share * 100).toLocaleString(getLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</span></>}</span>
+          <span className="usage-value"><span className="usage-mobile-label">{t(m, "totalTokens")}: </span><Token value={model.usage.total} /></span><span className="usage-rate"><span className="usage-mobile-label">{t(m, "hitRate")}: </span>{rate(model.usage.hitRate)}</span>
         </button><div id={`usage-detail-${index}`} hidden={expanded !== model.id}><Detail model={model} /></div>
-      </li>)}</ul>
+      </li>; })}</ul>
     </>)}
     <details className="usage-method"><summary>{t(m, "method")}</summary><p>{t(m, "methodDetail")}</p></details>
   </div>;
