@@ -1,6 +1,6 @@
 # 验证指南
 
-[返回 README](../README.md) · [使用指南](usage.md) · [Harness 维护指南](harness.md)
+[返回 README](../README.zh-CN.md) · [使用指南](usage.md) · [Harness 维护指南](harness.md)
 
 按改动选择已有检查。以下命令是运行方法，文末的历史结果仅适用于原记录对应版本；新的检查以本次实际输出为准。
 

@@ -1,6 +1,6 @@
 # 使用指南
 
-[返回 README](../README.md) · [Harness 维护指南](harness.md) · [验证指南](validation.md)
+[返回 README](../README.zh-CN.md) · [Harness 维护指南](harness.md) · [验证指南](validation.md)
 
 本指南说明当前工作台的操作与保存边界。产品内的 Main 处理需求、运行操作与任务协调，TaskLead 和 Workers 完成已确认的项目变更；角色方法与资源加载细节见 Harness 维护指南。
 

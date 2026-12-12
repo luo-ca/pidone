@@ -1,6 +1,6 @@
 # Harness packages
 
-[返回 README](../README.md) · [使用指南](usage.md) · [验证指南](validation.md)
+[返回 README](../README.zh-CN.md) · [使用指南](usage.md) · [验证指南](validation.md)
 
 Agent 的默认工作方法在 Pi package 内维护。Main 直接完成明确要求的项目运行操作，对新实施需求先探索范围，再编写供用户评审的 OpenSpec 工件。TaskLead 核对 Main 交接的计划，组织 AgentTeam 并复核成果；Workers 按计划实现、测试和修复。各角色使用同一 Pi SDK 底座，均具备文件读取、编辑、创建和命令执行能力，Task 协作工具在此基础上追加。SDK 基础提示、Pi 用户配置、项目通用指令、extensions 和提示模板继续保留。
 
