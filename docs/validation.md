@@ -47,7 +47,7 @@ node scripts/verify-package.mjs "<解压目录>/pidone"
 在 Node.js 24 和 Git 2.43.0 以上的 Linux x64、Windows x64 环境验收同一份 tarball。
 
 ```sh
-node scripts/verify-package.mjs "release/pphboy-pidone-0.1.0.tgz" --npm
+node scripts/verify-package.mjs "release/pphboy-pidone-0.2.0.tgz" --npm
 ```
 
 验收使用空 npm 缓存、临时用户数据目录和独立 Git 项目。记录包摘要、安装后的依赖版本、CLI 与页面、项目登记及受控 SDK 的宿主 Git 和 OpenSpec 结果。[应用打包工作流](../.github/workflows/native-package.yml) 将单次构建的 `pidone-npm` Artifact 分别交给 Linux 和 Windows 验收。公开发布使用通过双平台验收的同一份归档。
