@@ -10,6 +10,7 @@ import {
   Check,
   CheckCheck,
   ChevronDown,
+  Copy,
   ChartNoAxesColumnIncreasing,
   FileText,
   PanelLeftOpen,
@@ -346,6 +347,29 @@ function SessionPicker({
       session.target,
     ),
     [search, setSearch] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState(false);
+  const copySequence = useRef(0);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => {
+    copySequence.current++;
+    clearTimeout(copyTimer.current);
+  }, []);
+  async function copySessionId(id: string) {
+    const sequence = ++copySequence.current;
+    clearTimeout(copyTimer.current);
+    setCopiedId(null);
+    setCopyError(false);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(id);
+      if (sequence !== copySequence.current) return;
+      setCopiedId(id);
+      copyTimer.current = setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      if (sequence === copySequence.current) setCopyError(true);
+    }
+  }
   const query = search.trim().toLowerCase(),
     matches = (row: ChatSession) =>
       !query ||
@@ -447,41 +471,51 @@ function SessionPicker({
         tabIndex={0}
       >
         {rows.map((row) => (
-          <button
-            className={cn(
-              "session-row",
-              row.id === session.id && "selected",
-            )}
+          <div
+            className={cn("session-row", row.id === session.id && "selected")}
             key={row.id}
-            data-session-id={row.id}
-            aria-current={row.id === session.id ? "true" : undefined}
-            title={row.name}
-            onClick={() => onSelect(row.id)}
           >
-            <SessionAvatar session={row} />
-            <span className="session-row-name">{row.name}</span>
-            <span className="session-row-meta">
-              {busySessionIds.includes(row.id) && (
-                <i
-                  className="thinking-dot"
-                  role="img"
-                  aria-label={t(uiMessages, "uiResponding")}
-                />
-              )}
-              <time
-                dateTime={row.updatedAt}
-                title={new Date(row.updatedAt).toLocaleString(locale)}
-              >
-                {sessionTime(row.updatedAt, locale)}
-              </time>
-              {row.id === session.id && (
-                <span className="session-current">
-                  <Check size={14} aria-hidden="true" />
-                  <span className="sr-only">{t(uiMessages, "uiCurrentSession")}</span>
-                </span>
-              )}
-            </span>
-          </button>
+            <button
+              type="button"
+              className="session-row-open"
+              data-session-id={row.id}
+              aria-current={row.id === session.id ? "true" : undefined}
+              title={row.name}
+              onClick={() => onSelect(row.id)}
+            >
+              <SessionAvatar session={row} />
+              <span className="session-row-name">{row.name}</span>
+              <span className="session-row-meta">
+                {busySessionIds.includes(row.id) && (
+                  <i
+                    className="thinking-dot"
+                    role="img"
+                    aria-label={t(uiMessages, "uiResponding")}
+                  />
+                )}
+                <time
+                  dateTime={row.updatedAt}
+                  title={new Date(row.updatedAt).toLocaleString(locale)}
+                >
+                  {sessionTime(row.updatedAt, locale)}
+                </time>
+                {row.id === session.id && (
+                  <span className="session-current">
+                    <Check size={14} aria-hidden="true" />
+                    <span className="sr-only">{t(uiMessages, "uiCurrentSession")}</span>
+                  </span>
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={cn("session-row-copy", copiedId === row.id && "copied")}
+              aria-label={t(uiMessages, "uiCopySessionId", { name: row.name })}
+              onClick={() => void copySessionId(row.id)}
+            >
+              {copiedId === row.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            </button>
+          </div>
         ))}
         {!rows.length && (
           <p className="session-empty" role="status">
@@ -496,6 +530,10 @@ function SessionPicker({
           </p>
         )}
       </div>
+      <div className="sr-only" role="status" aria-live="polite">
+        {copiedId ? t(uiMessages, "uiSessionIdCopied") : ""}
+      </div>
+      {copyError && <p className="session-copy-error" role="alert">{t(uiMessages, "uiSessionIdCopyFailed")}</p>}
     </aside>
   );
 }

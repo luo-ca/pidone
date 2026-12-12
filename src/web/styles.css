@@ -1277,14 +1277,48 @@ svg.lucide {
 .session-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
-  text-align: left;
   border-radius: 6px;
-  padding: 7px 6px;
+  padding-right: 3px;
   font-size: 12px;
   color: #657080;
+}
+.session-row-open {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 39px;
+  gap: 7px;
+  padding: 7px 0 7px 6px;
+  text-align: left;
+  border-radius: 6px;
+}
+.session-row-copy {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  color: var(--aw-muted);
+}
+.session-row-copy:hover { color: var(--aw-accent); }
+.session-row-copy.copied { color: var(--aw-success); }
+.session-row-open:focus-visible, .session-row-copy:focus-visible {
+  outline: 2px solid var(--aw-focus);
+  outline-offset: -2px;
+}
+@media (any-pointer: coarse) {
+  .session-row-copy { width: 36px; height: 36px; }
+}
+.session-copy-error {
+  flex: none;
+  padding: 4px 6px;
+  color: var(--aw-danger);
+  font-size: 12px;
 }
 .session-row:hover,
 .session-row.selected {
