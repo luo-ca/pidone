@@ -1307,6 +1307,12 @@ svg.lucide {
 }
 .session-row-copy:hover { color: var(--aw-accent); }
 .session-row-copy.copied { color: var(--aw-success); }
+@media (hover: hover) and (pointer: fine) {
+  .session-row:not(:hover) .session-row-copy:not(:focus-visible):not(.copied) {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
 .session-row-open:focus-visible, .session-row-copy:focus-visible {
   outline: 2px solid var(--aw-focus);
   outline-offset: -2px;
