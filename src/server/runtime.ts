@@ -30,7 +30,7 @@ import {
 } from "./engineering.js";
 import { Previews } from "./preview.js";
 import { buildMonitorView, deliveryEvidence } from "./monitor.js";
-import { AppError, errorText, hasRegisteredSecret, newId, now, redactText, Store } from "./store.js";
+import { AppError, errorText, newId, now, Store } from "./store.js";
 import { changeFileDigest, changePathSegments, listTaskChangeDirectory, readChangeEntry, readTaskChangeFile } from "./change-reader.js";
 import type { ChangeDirectory, ChangeFile } from "../shared/change-reader.js";
 import { projectProtectedPaths } from "./project-files.js";
@@ -467,7 +467,7 @@ export class Runtime {
   reviewTaskScope(sessionId: string, scope: string) {
     if (this.store.session(sessionId).target !== "main")
       throw new AppError(403, "MAIN_REQUIRED", "范围评审仅在 Main 会话中发起");
-    const message = this.store.askQuestion(sessionId, redactText(scope), {
+    const message = this.store.askQuestion(sessionId, scope, {
       kind: "action",
       purpose: "task-scope",
       options: [{ id: "propose", label: "按此范围拟提案" }],
@@ -520,7 +520,6 @@ export class Runtime {
       throw new AppError(404, "PROPOSAL_NOT_FOUND", "找不到这份提案");
     const { review } = proposal;
     const safePath = (value: string) => {
-      if (hasRegisteredSecret(value)) return null;
       try { return changePathSegments(value).join("/"); } catch { return null; }
     };
     const files = new Map<string, { path: string }>();
@@ -566,7 +565,7 @@ export class Runtime {
     let normalized: string;
     try { normalized = changePathSegments(path).join("/"); }
     catch { throw notFound(); }
-    if (normalized !== path || hasRegisteredSecret(path)) throw notFound();
+    if (normalized !== path) throw notFound();
     const preview = review.preview;
     const file = preview
       ? preview.files.find(entry => entry.path === path)
@@ -618,8 +617,6 @@ export class Runtime {
     return Array.from(unique.values(), ref => {
       // The named directory under this Main session is the attachment.
       // Its presence on a particular revision of a chat preview is irrelevant.
-      if (hasRegisteredSecret(ref.title) || hasRegisteredSecret(ref.path))
-        throw new AppError(400, "INVALID_MATERIAL", "附件引用含受保护的数据");
       if (ref.path.startsWith(`sessions/${sessionId}/attachments/`))
         return ref;
       if (ref.path.startsWith("tasks/")) {
@@ -897,7 +894,7 @@ export class Runtime {
           const message = this.store.message(
             sessionId,
             "assistant",
-            redactText(args.content),
+            args.content,
             { type: args.type },
             { role: "main" },
           );
@@ -1961,7 +1958,7 @@ export class Runtime {
         (args) => {
           const scope = this.scope(taskId);
           if (!control && args.waitForDecision !== false && this.isScheduledLead(taskId, sessionId)) {
-            const request = redactText(args.message);
+            const request = args.message;
             const wait = scope.mainWait;
             if (!wait || (wait.notified && !wait.requests.has(request))) {
               scope.mainWait = { requests: new Set([request]), notified: false, goalRevision: this.store.task(taskId).goalRevision };
@@ -2565,7 +2562,7 @@ export class Runtime {
           await this.engineering.refresh(taskId, signal);
         ensureCurrent();
         if (submission) return { workerId: actor.record.id, result, report: submission.result() };
-        const sharedResult = redactText(result).slice(0, 16_000);
+        const sharedResult = result.slice(0, 16_000);
         this.store.event({
           taskId,
           actorId: actor.record.id,
@@ -3044,7 +3041,7 @@ export class Runtime {
     const requests = wait?.requests ?? (wasWaiting && task.pauseReason ? new Set([task.pauseReason]) : undefined);
     if (decision && !requests)
       throw new AppError(409, "NO_MAIN_REQUEST", "此 Task 当前没有等待交回的 Main 决定");
-    const pendingDecision = decision ? redactText(decision) : wait?.decision;
+    const pendingDecision = decision || wait?.decision;
     scope.mainWait = requests ? {
       requests, decision: pendingDecision, goalRevision: task.goalRevision, notified: wait?.notified ?? true,
       rechecking: pendingDecision || wait?.rechecking === "answered" || task.phase === mainDecisionReceivedPhase ? "answered" : "continued",

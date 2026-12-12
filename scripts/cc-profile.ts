@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { registerSecret } from "../src/server/store.js";
 
 // Reads literal assignments only. The shell function is never sourced/executed,
 // and its credentials are passed only to the in-memory SDK provider.
@@ -28,7 +27,6 @@ export async function ccProfile(path = join(homedir(), ".bashrc")) {
   };
   const baseUrl = get("ANTHROPIC_BASE_URL"),
     key = get("ANTHROPIC_AUTH_TOKEN");
-  registerSecret(key);
   const configuredModel = get("ANTHROPIC_MODEL");
   const model = configuredModel.replace(/\[1m\]$/i, "");
   const models = await ModelRuntime.create({ refreshOnCreate: false });

@@ -10,7 +10,7 @@ import { createAgentSession } from "@earendil-works/pi-coding-agent";
 import Database from "better-sqlite3";
 import { createManagedModelRuntime, managedProviderId } from "../src/server/model-runtime.js";
 import type { StoredModel } from "../src/server/model-settings.js";
-import { redactText } from "../src/server/store.js";
+import { credentialFilter } from "../src/server/model-credentials.js";
 import { ccProfile } from "./cc-profile.js";
 import { prepareDemo } from "./prepare-demo.js";
 import { serverConfig, loadSettings } from "../src/server/config.js";
@@ -52,7 +52,7 @@ async function savedProfile(id: string) {
     connection = JSON.parse(row.record) as StoredModel;
   } finally { library.close(); }
   return { models: await createManagedModelRuntime([connection]), provider: managedProviderId(connection),
-    model: connection.modelId, redact: redactText };
+    model: connection.modelId, redact: credentialFilter([connection.apiKey]).redact };
 }
 const profile = process.env.PIDONE_TEST_MODEL_ID ? await savedProfile(process.env.PIDONE_TEST_MODEL_ID) : await ccProfile();
 const store = new Store(join(config.dataDir, "pidone.sqlite"));
@@ -111,7 +111,7 @@ store.onEvent(event => {
   if (event.kind === "tool" && event.data.phase === "start")
     actions.push({ actorId: event.actorId, role: event.role, toolName: event.data.toolName, summary: event.summary });
 });
-const save = () => writeFile(join(folder, "evidence.json"), profile.redact(JSON.stringify(evidence, null, 2)) + "\n");
+const save = () => writeFile(join(folder, "evidence.json"), JSON.stringify(evidence, (_, value) => typeof value === "string" ? profile.redact(value) : value, 2) + "\n");
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function wait(check: () => boolean, description: string, milliseconds = 180_000) {
   const start = Date.now();
@@ -248,7 +248,7 @@ try {
   while (Date.now() - started < 25 * 60_000) {
     const task = store.task(taskId);
     const phase = `${task.status}: ${task.phase}`;
-    if (phase !== last) { console.log(phase); last = phase; await save(); }
+    if (phase !== last) { console.log(profile.redact(phase)); last = phase; await save(); }
     if (["failed", "paused"].includes(task.status)) throw new Error(task.pauseReason ?? phase);
     if (!updateRequested && task.status === "running" && store.executions(taskId).some(e => e.role === "worker" && e.status === "completed")) {
       updateRequested = true;

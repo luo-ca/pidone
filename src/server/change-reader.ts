@@ -10,7 +10,7 @@ import {
   type ChangeReadLimits,
 } from "../shared/change-reader.js";
 import { projectPathSegments } from "./project-files.js";
-import { AppError, hasRegisteredSecret } from "./store.js";
+import { AppError } from "./store.js";
 
 const sourceUnavailable = () =>
   new AppError(409, "CHANGE_SOURCE_UNAVAILABLE", "任务 Change 来源不可用");
@@ -160,7 +160,7 @@ function recordedTrackedPaths(task: TaskChangeRecord, root: string, worktree: st
         ? resolve(worktree, value)
         : resolve(root, value);
     const rel = relativeTrackingPath(candidate, root, worktree, task.changeName);
-    if (!rel || !safeRelative(rel) || hasRegisteredSecret(rel)) continue;
+    if (!rel || !safeRelative(rel)) continue;
     result.push(rel);
   }
   return [...new Set(result)];
@@ -287,7 +287,6 @@ async function scanDirectory(state: ScanState, directory: string, rel: string, d
         state.limited = true;
         continue;
       }
-      if (hasRegisteredSecret(childRel)) continue;
       const child = join(directory, name);
       let info;
       try { info = await lstat(child); }
@@ -337,7 +336,7 @@ export async function listChangeDirectory(
   const listed = new Set(files.map(file => file.path));
   const protectedPaths = options.protectedPaths ?? [];
   const tracked = (source.trackedPaths ?? []).filter(path =>
-    safeRelative(path) && !hasRegisteredSecret(path) &&
+    safeRelative(path) &&
     !isProtected(join(root, path), root, protectedPaths));
   const trackedPath = tracked.find(path => listed.has(path)) ?? tracked[0] ?? null;
   return {
@@ -390,10 +389,6 @@ export async function readChangeEntry(
   const limits = limitsFor(options);
   const protectedPaths = options.protectedPaths ?? [];
 
-  // A registered secret may be part of the path itself. Reject without echoing
-  // the relative path or body in the response.
-  if (hasRegisteredSecret(rel))
-    throw new AppError(404, "CHANGE_FILE_NOT_FOUND", "Change 文件不可用");
   let target = root;
   for (let index = 0; index < segments.length; index++) {
     target = join(target, segments[index]!);
@@ -437,7 +432,6 @@ export async function readChangeEntry(
     }
     if (size > maxBytes) return { file: unavailable(rel, "too-large") };
     const bytes = buffer.subarray(0, size);
-    if (hasRegisteredSecret(bytes)) return { file: unavailable(rel, "unreadable") };
 
     if (mimeType) {
       if (!isImage(mimeType, bytes)) return { file: unavailable(rel, "unsupported") };

@@ -23,7 +23,8 @@ import { join, resolve, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { roleConfig, loadSettings, type ServerConfig, type RoleConfig } from "./config.js";
-import { AppError, newId, now, redactText, errorText, Store } from "./store.js";
+import { AppError, newId, now, errorText, Store } from "./store.js";
+import { modelDiagnostic } from "./model-credentials.js";
 import { ModelSettingsStore, type ModelConfiguration, type StoredModel } from "./model-settings.js";
 import { createManagedModelRuntime, mainManagedModel, managedProviderId, modelConnectionKey, supportedModelApis } from "./model-runtime.js";
 import { createModelTransport, type ModelTransport } from "./model-transport.js";
@@ -178,7 +179,13 @@ export class AgentFactory {
   }
   private managedModels(config: ModelConfiguration) {
     if (this.managedRuntime?.revision !== config.revision)
-      this.managedRuntime = { revision: config.revision, value: createManagedModelRuntime(config.models) };
+      this.managedRuntime = {
+        revision: config.revision,
+        value: createManagedModelRuntime(config.models).catch(() => {
+          // Provider setup can fail on any record in this configuration.
+          throw new AppError(503, "MODEL_SETTINGS_UNAVAILABLE", "无法初始化模型连接，请检查模型配置");
+        }),
+      };
     return this.managedRuntime.value;
   }
   async resolveModel(profileName: string, role?: Role, configuration?: ModelConfiguration): Promise<ModelResolution> {
@@ -392,6 +399,37 @@ export class AgentFactory {
           .join("\n")),
       );
     const { modelRuntime, model } = prepared;
+    // A queued prompt can overlap the current turn. Keep its diagnostics separate.
+    type CallDiagnostics = { key?: string; started: boolean };
+    const diagnostics = new AsyncLocalStorage<CallDiagnostics>();
+    const withModelErrors = async <T>(action: () => Promise<T>): Promise<T> => {
+      const context: CallDiagnostics = { key: prepared.connection?.apiKey, started: false };
+      try {
+        return await diagnostics.run(context, action);
+      } catch (error) {
+        // Only setup and preflight failures have no request yet. Never refresh
+        // OAuth or re-read a rotated key to format a completed request's error.
+        let key = context.key;
+        if (!context.started && !key && !modelRuntime.isUsingOAuth(model.provider)) {
+          const legacy = await modelRuntime.getAuth(model).catch(() => undefined);
+          key = legacy?.auth.apiKey;
+        }
+        const detail = key ? modelDiagnostic(errorText(error), key) : "模型调用失败，请检查模型连接";
+        // SDK errors may also carry request headers in a nested cause.
+        if (error instanceof AppError) throw new AppError(error.status, error.code, detail);
+        if (error instanceof Error && error.name === "AbortError") throw new DOMException(detail, "AbortError");
+        throw new AppError(502, "MODEL_FAILED", detail);
+      } finally {
+        context.started = false;
+        context.key = undefined;
+      }
+    };
+    const protectLegacyRequest = (headers: Headers) => {
+      // The SDK may keep fetch callbacks for cache warming after the call ends.
+      const context = diagnostics.getStore();
+      if (!context?.started) return;
+      context.key = headers.get("x-api-key") ?? headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    };
     const modelFetch = prepared.connection
       ? this.modelTransport.fetchFor(prepared.connection)
       : undefined;
@@ -411,7 +449,7 @@ export class AgentFactory {
     const sessionManager = saved
       ? SessionManager.open(uiSession.sdkSessionFile!, sessionDir, input.cwd)
       : SessionManager.create(input.cwd, sessionDir);
-    const { session } = await this.create({
+    const { session } = await withModelErrors(async () => this.create({
       cwd: input.cwd,
       agentDir: this.config.piDir,
       modelRuntime,
@@ -424,8 +462,8 @@ export class AgentFactory {
       settingsManager,
       resourceLoader: loader,
       customTools: input.tools,
-    });
-    await session.bindExtensions({});
+    }));
+    await withModelErrors(() => session.bindExtensions({}));
     if (input.endWorkerWaitTurn || input.submission) {
       const finishTurn = session.agent.finishTurn;
       session.agent.finishTurn = async (turn, signal) => {
@@ -468,6 +506,18 @@ export class AgentFactory {
       input.submission?.checkGeneration();
       const controller = transportAbort;
       const signal = options?.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
+      const turn = !!options?.signal && options.signal === session.agent.signal;
+      if (modelActivity && failedStream && (turn ? !modelActivity.willRetryTurn : transportActive)) {
+        return blockedModelStream(model, failedStream, signal.aborted);
+      }
+      // A tool continuation or SDK retry can use a new key in the same run.
+      // Use the SDK's prepared request without a second credential resolution.
+      const diagnostic = prepared.connection ? undefined : diagnostics.getStore();
+      if (diagnostic) {
+        diagnostic.started = true;
+        diagnostic.key = options?.apiKey;
+      }
+      const protectRequest = diagnostic && !modelRuntime.isUsingOAuth(model.provider) ? protectLegacyRequest : undefined;
       const run = (requestSignal: AbortSignal, progress?: (state: ModelTransportProgress) => void,
         providerEvent?: (data: unknown) => void) => streamFunction(model, context, {
         ...options,
@@ -482,13 +532,9 @@ export class AgentFactory {
         timeoutMs: 2_147_483_647,
         fetch: modelRetryFetch((state) => {
           if (transportActive && !signal.aborted) input.onModelAvailability?.(state);
-        }, modelFetch ?? options?.fetch, options?.timeoutMs, progress),
+        }, modelFetch ?? options?.fetch, options?.timeoutMs, progress, protectRequest),
       });
       if (!modelActivity) return run(signal);
-      const turn = !!options?.signal && options.signal === session.agent.signal;
-      if (failedStream && (turn ? !modelActivity.willRetryTurn : transportActive)) {
-        return blockedModelStream(model, failedStream, signal.aborted);
-      }
       const purpose = turn ? callPurpose : session.isCompacting ? "compaction" : "summary";
       const intervene = this.streamIntervention && turn && (purpose === "background" || purpose === "delegation");
       return observeModelStream({
@@ -637,9 +683,9 @@ export class AgentFactory {
     let anchorUserMessageId: string | undefined;
     let segment: ReplySegment | undefined;
     let textStarted = false;
-    const chatDelta = (text: string, final = false) => {
+    const chatDelta = (text: string) => {
       if (input.role !== "worker")
-        this.store.delta({ sessionId: input.sessionId, actorId: record.id, segment, text }, final);
+        this.store.delta({ sessionId: input.sessionId, actorId: record.id, segment, text });
     };
     const beginReply = () => {
       replyMessageId = undefined;
@@ -649,7 +695,6 @@ export class AgentFactory {
     };
     const finishReply = (status: "completed" | "failed" | "paused") => {
       if (!reply) return;
-      chatDelta("", true);
       // A stopped stream may have produced public text before message_end.
       const live = segment && this.store.currentChatText(input.sessionId);
       const unfinished = live && live.segment?.id === segment?.id ? live.text : "";
@@ -839,7 +884,7 @@ export class AgentFactory {
         }
         addReplyEvent("tool_start", toolCategory(event.toolName));
         messageOutput?.flush();
-        const action = redactText(toolAction(event.toolName, event.args));
+        const action = toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
         if (!prototypeRead && !hiddenTools.has(event.toolName))
@@ -884,18 +929,16 @@ export class AgentFactory {
             phase: "end",
             streamed: output?.emitted,
             ...(output
-              ? { output: redactText(toolText(event.result)).slice(-16_000) }
+              ? { output: toolText(event.result).slice(-16_000) }
               : {}),
           },
         });
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
-        const text = redactText(
-          event.message.content
-            .filter((part) => part.type === "text")
-            .map((part) => part.text)
-            .join("\n"),
-        );
+        const text = event.message.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text)
+          .join("\n");
         // Ignore a repeated end callback for the same body (same text, no
         // message_start in between) so it cannot create a new activityId.
         if (
@@ -906,7 +949,6 @@ export class AgentFactory {
           settledActivityIds.has(settledBody.activityId)
         )
           return;
-        chatDelta("", true);
         if (input.taskId && text && !messageOutput?.received) {
           if (!messageOutput) startMessage();
           messageOutput?.append(text);
@@ -1116,7 +1158,7 @@ export class AgentFactory {
         if (skills.length) skillPrompts.set(text, { skills, source });
         else skillPrompts.delete(text);
       },
-      run: async (text, behavior = "followUp", images, handoff) => {
+      run: (text, behavior = "followUp", images, handoff) => withModelErrors(async () => {
         if (input.role === "taskLead") return runLead(text, behavior, images, handoff?.started, handoff?.background);
         const revision = abortRevision;
         const checkAbort = () => {
@@ -1181,8 +1223,8 @@ export class AgentFactory {
             }
           }
         }
-      },
-      resumeQueuedInput: () => runLead(undefined),
+      }),
+      resumeQueuedInput: () => withModelErrors(() => runLead(undefined)),
       abort: async () => {
         if (disposed) return;
         skillPrompts.clear();
@@ -1209,7 +1251,6 @@ export class AgentFactory {
         transportActive = false;
         transportAbort.abort();
         abortRevision++;
-        chatDelta("", true);
         skillPrompts.clear();
         skillReadCalls.clear();
         flushOutputs();

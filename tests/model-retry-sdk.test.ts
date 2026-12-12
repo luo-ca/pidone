@@ -181,6 +181,37 @@ async function eventually(predicate: () => boolean) {
   expect(predicate()).toBe(true);
 }
 
+it("protects the original connection on a stream failure after a key change", async () => {
+  const root = await tempDir(), config = testConfig(root, root, 4310), store = new Store(":memory:");
+  const runtime = new Runtime(config, store);
+  const original = "managed-stream-fixture";
+  const replacement = "replacement-stream-fixture";
+  const server = createServer(request => request.resume());
+  const received = once(server, "request");
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("No address");
+  const settings = runtime.factory.modelSettingsStore;
+  const input = { protocol: "anthropic" as const, baseUrl: `http://127.0.0.1:${address.port}`, modelId: "test" };
+  try {
+    const saved = settings.save({ ...input, apiKey: original, expectedRevision: 0 });
+    const id = store.sessions()[0]!.id;
+    await runtime.send(id, "hello");
+    const [, response] = await received;
+    settings.save({ ...input, id: saved.defaultModelId!, apiKey: replacement, expectedRevision: saved.revision });
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(event("error", { type: "error", error: { type: "invalid_request_error", message: "rejected " + original } }));
+    await expect.poll(() => store.messages(id).find(message => message.role === "system")?.content).toContain("rejected [REDACTED]");
+    expect(JSON.stringify([store.messages(id), store.eventList()])).not.toContain(original);
+  } finally {
+    await runtime.close();
+    store.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" = "anthropic-messages") {
   const requests: { body: { messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
   const server = createServer(async (req, res) => {

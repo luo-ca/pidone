@@ -108,6 +108,9 @@ async function fixture(behavior: Behavior = async () => "") {
 it("publishes atomic edits, freezes reviewed versions and only exports authorized files", async () => {
   const f = await fixture();
   try {
+    f.runtime.factory.modelSettingsStore.save({
+      protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: "a", expectedRevision: 0,
+    });
     const a = await f.draft("avatar"),
       b = await f.draft("log");
     const card = await f.publish([a, b]);

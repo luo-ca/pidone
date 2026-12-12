@@ -5,11 +5,12 @@ export type ModelTransportProgress = "request" | "response_headers" | "wait_503"
 
 /** Retry only confirmed HTTP 503 responses, before handing a response to the SDK. */
 export function modelRetryFetch(onAvailability?: (state: ModelAvailability) => void, fetcher: typeof fetch = fetch, timeoutMs = 600_000,
-  onProgress?: (state: ModelTransportProgress) => void): typeof fetch {
+  onProgress?: (state: ModelTransportProgress) => void, onRequest?: (headers: Headers) => void): typeof fetch {
   return async (input, init) => {
     // Buffer the SDK's JSON payload once. Repeated Request.clone() tees a stream;
     // early server responses can cancel that stream and make later clones unusable.
     const request = new Request(input, init);
+    onRequest?.(request.headers);
     const signal = request.signal;
     const body = request.body ? await request.arrayBuffer() : undefined;
     let attempt = 0;

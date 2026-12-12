@@ -6,7 +6,8 @@ import type { Check, Message, Task, Todo } from "../shared/contracts.js";
 import { attachmentPath } from "./attachments.js";
 import { existingWithin, within } from "./engineering.js";
 import type { Runtime } from "./runtime.js";
-import { AppError, hasRegisteredSecret, redactText, type Store } from "./store.js";
+import { AppError, type Store } from "./store.js";
+import { credentialFilter } from "./model-credentials.js";
 
 // A shared Main conversation may launch many tasks in the same download.
 function mainMessagesByTask(store: Store, tasks: Task[]) {
@@ -43,35 +44,23 @@ function mainMessagesByTask(store: Store, tasks: Task[]) {
   return result;
 }
 
-type Entry = readonly [string, Uint8Array];
+type Entry = readonly [string, Buffer];
 
-function redactExportValue(key: string, value: unknown) {
+function publicExportValue(key: string, value: unknown) {
   if (key === "apiKey" || key === "sdkSessionFile") return undefined;
   if (key === "attachments" && Array.isArray(value)) {
     return value.map(file => typeof file?.name === "string"
       ? { ...file, name: attachmentExportName(file.name) }
       : file);
   }
-  return typeof value === "string" ? redactText(value) : value;
-}
-
-function json(value: unknown) {
-  return Buffer.from(JSON.stringify(value, redactExportValue, 2));
-}
-
-async function readMaterial(path: string) {
-  const bytes = await readFile(path);
-  if (hasRegisteredSecret(bytes))
-    throw new AppError(403, "PROTECTED_MATERIAL", "材料包含已登记的凭据");
-  return bytes;
+  return value;
 }
 
 function safePart(part: string) {
   return !!part && part !== "." && part !== ".." && !/[\\/:\x00-\x1f]/.test(part);
 }
 
-function attachmentExportName(original: string) {
-  const name = redactText(original);
+function attachmentExportName(name: string) {
   return safePart(name) ? name : "attachment";
 }
 
@@ -86,14 +75,30 @@ function checkForExport(check: Check): Check {
   try {
     const result = JSON.parse(check.output);
     if (typeof result?.screenshot === "string")
-      return { ...check, output: JSON.stringify({ ...result, screenshot }, redactExportValue) };
+      return { ...check, output: JSON.stringify({ ...result, screenshot }, publicExportValue) };
   } catch {
     // Older records can have plain-text output.
   }
   return check;
 }
 
-async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[]): AsyncGenerator<Entry> {
+async function* taskEntries(
+  runtime: Runtime, task: Task, mainMessages: Message[], filter: ReturnType<typeof credentialFilter>,
+): AsyncGenerator<Entry> {
+  function json(value: unknown) {
+    return Buffer.from(JSON.stringify(value, (key, item) => {
+      const field = publicExportValue(key, item);
+      return typeof field === "string" ? filter.redact(field) : field;
+    }, 2));
+  }
+  // Validate before yielding so optional materials can report their own failure.
+  function entry(path: string, bytes: Buffer): Entry {
+    const name = task.id + "/" + path;
+    if (filter.contains(name) || filter.contains(bytes))
+      throw new AppError(403, "PROTECTED_MATERIAL", "无法安全导出包含模型凭据的条目");
+    return [name, bytes];
+  }
+
   const { store, config } = runtime;
   const missing: string[] = [];
   const taskMessages = store.sessions().filter(s => s.taskId === task.id).flatMap(s => store.messages(s.id));
@@ -123,7 +128,7 @@ async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[
   const filesWritten = new Set<string>();
   const recordMissing = (ref: string, error: unknown) => {
     const code = error instanceof AppError ? error.code : (error as NodeJS.ErrnoException)?.code;
-    missing.push(redactText(ref.replace(/[\r\n]/g, " ") + ": " + (code ?? "unavailable")));
+    missing.push(ref.replace(/[\r\n]/g, " ") + ": " + (code ?? "unavailable"));
   };
 
   for (const [kind, paths] of Object.entries(checklist.artifacts)) {
@@ -134,14 +139,14 @@ async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[
         const parts = relative(root, within(root, path)).split(sep);
         if (!parts.every(safePart)) throw new Error("invalid filename");
         const name = "artifacts/" + parts.join("/");
-        if (hasRegisteredSecret(name))
-          throw new AppError(403, "PROTECTED_MATERIAL", "材料路径包含已登记的凭据");
+        if (filter.contains(name))
+          throw new AppError(403, "PROTECTED_MATERIAL", "材料路径包含模型凭据");
         artifactPaths[kind]!.push(name);
         if (filesWritten.has(name)) continue;
         const file = await existingWithin(root, path);
-        const bytes = await readMaterial(file);
+        const material = entry(name, await readFile(file));
         filesWritten.add(name);
-        yield [name, bytes];
+        yield material;
       } catch (error) { recordMissing("artifact/" + basename(path), error); }
     }
   }
@@ -154,7 +159,7 @@ async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[
     for (const file of m.attachments) attachmentIds.add(file.id);
     for (const id of m.proposal?.attachmentIds ?? []) attachmentIds.add(id);
     if (m.preview) {
-      try { yield ["previews/" + m.id + ".json", json(store.visualPreview(m.sessionId, m.id))]; }
+      try { yield entry("previews/" + m.id + ".json", json(store.visualPreview(m.sessionId, m.id))); }
       catch (error) { recordMissing(m.id, error); }
     }
   }
@@ -165,22 +170,21 @@ async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[
     const realRoot = await realpath(config.dataDir);
     if (await realpath(path) !== join(realRoot, relative(config.dataDir, path)))
       throw new AppError(400, "PATH_OUTSIDE_SCOPE", "材料路径已重定向");
-    return readMaterial(path);
+    return readFile(path);
   }
   for (const id of attachmentIds) {
     try {
       const file = store.attachment(id);
-      const name = attachmentExportName(file.name);
-      yield ["attachments/" + id + "/" + name, await dataFile(attachmentPath(config.dataDir, id))];
+      const name = filter.redact(attachmentExportName(file.name));
+      yield entry("attachments/" + id + "/" + name, await dataFile(attachmentPath(config.dataDir, id)));
     } catch (error) { recordMissing(id, error); }
   }
 
   for (const ref of task.prototypes ?? []) {
     try {
       const files = runtime.prototypeFiles.read(ref);
-      if (files.some(file => hasRegisteredSecret(task.id + "/" + ref.path + file.name) || hasRegisteredSecret(file.bytes)))
-        throw new AppError(403, "PROTECTED_MATERIAL", "原型材料包含已登记的凭据");
-      for (const file of files) yield [ref.path + file.name, file.bytes];
+      // Check the whole directory before publishing any of its files.
+      yield* files.map(file => entry(ref.path + file.name, file.bytes));
     } catch (error) { recordMissing(ref.path, error); }
   }
 
@@ -189,15 +193,15 @@ async function* taskEntries(runtime: Runtime, task: Task, mainMessages: Message[
     try {
       const path = reportPath(check);
       if (!path) throw new Error("invalid report ID");
-      yield [path, await dataFile(join(config.dataDir, "reports", task.id, basename(path)))];
+      yield entry(path, await dataFile(join(config.dataDir, "reports", task.id, basename(path))));
     } catch (error) { recordMissing(check.id, error); }
   }
-  yield ["task.json", json({ ...task, artifacts: artifactPaths, todos: checklist.todos,
-    executions, events, checks })];
-  yield ["messages.json", json(messages)];
+  yield entry("task.json", json({ ...task, artifacts: artifactPaths, todos: checklist.todos,
+    executions, events, checks }));
+  yield entry("messages.json", json(messages));
   const monitor = await runtime.monitor(task.id);
-  yield ["monitor.json", json({ ...monitor, delivery: { ...monitor.delivery, checks } })];
-  if (missing.length) yield ["missing-files.txt", Buffer.from(missing.join("\n") + "\n")];
+  yield entry("monitor.json", json({ ...monitor, delivery: { ...monitor.delivery, checks } }));
+  if (missing.length) yield entry("missing-files.txt", Buffer.from(filter.redact(missing.join("\n") + "\n")));
 }
 
 export function exportTasks(runtime: Runtime, taskIds: string[]) {
@@ -206,17 +210,15 @@ export function exportTasks(runtime: Runtime, taskIds: string[]) {
     if (task.deletedAt) throw new AppError(409, "TASK_DELETED", "Task 已移入回收站");
     return task;
   });
-  runtime.factory.modelSettingsStore.registerSavedSecrets();
+  // Capture the committed keys before streaming. Each download owns its snapshot.
+  const filter = credentialFilter(runtime.factory.modelSettingsStore.savedKeysForExport());
   async function* archive() {
     const chunks: Uint8Array[] = [];
     const zip = new Zip((err, data) => { if (err) throw err; chunks.push(data); });
     try {
       const mainMessages = mainMessagesByTask(runtime.store, tasks);
       for (const task of tasks) {
-        for await (const [path, bytes] of taskEntries(runtime, task, mainMessages.get(task.id) ?? [])) {
-          const name = task.id + "/" + path;
-          if (hasRegisteredSecret(name))
-            throw new AppError(403, "PROTECTED_MATERIAL", "导出路径包含已登记的凭据");
+        for await (const [name, bytes] of taskEntries(runtime, task, mainMessages.get(task.id) ?? [], filter)) {
           const entry = new ZipPassThrough(name);
           zip.add(entry);
           entry.push(bytes, true);

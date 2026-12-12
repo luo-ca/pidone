@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { prepareAttachments, saveAttachmentFiles } from "../src/server/attachments.js";
 import { Runtime } from "../src/server/runtime.js";
-import { registerSecret, Store } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
 import { controlledFactory, invoke, submitReport, waitFor, type Behavior } from "./fakes.js";
 import { taskFixture, tempDir, testConfig } from "./helpers.js";
 import rejectedReports from "./fixtures/worker-result-replay.json";
@@ -535,13 +535,13 @@ it("binds the result tool to a single active structured Worker and rejects selec
   await expect(invoke(worker, name, valid)).rejects.toThrow("失效");
 });
 
-it("settles a report and its redacted public projections in one transaction after cleanup", async () => {
-  const secret = "WORKER_TEST_SECRET_1982";
-  registerSecret(secret);
+it("settles a report and its public projections in one transaction after cleanup", async () => {
+  const summary = "Main / Task / Chat " + "x".repeat(18_000);
   const f = await fixture(async input => {
-    await submitReport(input, { status: "completed", summary: secret + " " + "x".repeat(18_000) });
+    await submitReport(input, { status: "completed", summary });
     return "unrelated narration";
   });
+  f.runtime.factory.modelSettingsStore.save({ protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: "a", expectedRevision: 0 });
   const receipt = await f.group([item("first"), item("next", ["first"])]);
   await f.running("first");
   const worker = [...f.runtime.scope(f.task.id).workers.values()][0]!;
@@ -554,7 +554,7 @@ it("settles a report and its redacted public projections in one transaction afte
   expect(dispose).toHaveBeenCalledTimes(1);
   const execution = f.store.executions(f.task.id).find(e => e.id === worker.record.id)!;
   expect(execution.result).toHaveLength(16_000);
-  expect(execution.result).toMatch(/^\[REDACTED\]/);
+  expect(execution.result).toBe(summary.slice(0, 16_000));
   expect(f.runtime.readScope(f.task.id).results[0]?.result).toEqual(execution.result!.slice(0, 10_000));
   const events = f.store.eventList(f.task.id);
   expect(events.filter(e => e.actorId === execution.id && e.kind === "agent" && e.data.result))

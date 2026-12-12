@@ -572,7 +572,7 @@ it.each(["adaptive", "budget"] as const)("TaskLead sends managed Anthropic %s an
       expect(requests[0]!.body.thinking).toMatchObject({ type: "enabled", budget_tokens: 18976 });
     }
     reject = true;
-    await expect(actor.run("Rejected request")).rejects.toThrow("unsupported effort fixture");
+    await expect(actor.run("Rejected request")).rejects.toThrow("unsupported effort [REDACTED]");
     expect(requests).toHaveLength(2);
     expect(requests[1]!.path).toBe(requests[0]!.path);
     expect(requests[1]!.body.model).toBe("lead-fixture");

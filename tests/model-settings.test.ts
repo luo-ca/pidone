@@ -50,7 +50,11 @@ it("never returns keys, preserves a key when editing, and does not save test dra
   const next = store.save({ id, expectedRevision: 1, protocol: "openai", baseUrl: "https://new.example.test/v1", modelId: "updated" });
   expect(store.read().models[0]!.apiKey).toBe(connection.apiKey);
   const draft = store.draft({ id, protocol: "anthropic", baseUrl: connection.baseUrl, modelId: "not-saved" });
-  expect(draft.apiKey).toBe(connection.apiKey);
+  expect(draft.connection.apiKey).toBe(connection.apiKey);
+  const replacement = store.draft({ ...connection, id, apiKey: "x" });
+  expect(replacement.connection.apiKey).toBe("x");
+  expect(() => store.save({ ...connection, id, apiKey: "x", expectedRevision: 1 })).toThrow("其他项目已更新");
+  expect(store.read().models[0]!.apiKey).toBe(connection.apiKey);
   expect(store.public()).toEqual(next);
   expect(() => store.save({ ...connection, apiKey: undefined, expectedRevision: 2 })).toThrow("请填写 API Key");
   expect(store.public()).toEqual(next);

@@ -4,7 +4,6 @@ import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { StoredModel } from "./model-settings.js";
-import { registerSecret } from "./store.js";
 
 // This marker lives on role-specific model copies, never on the shared registry model.
 const mainManaged = Symbol("mainManaged");
@@ -50,7 +49,6 @@ export async function createManagedModelRuntime(records: StoredModel[]) {
     refreshOnCreate: false, allowModelNetwork: false,
   });
   for (const record of records) {
-    registerSecret(record.apiKey);
     const id = managedProviderId(record);
     const api = record.protocol === "anthropic" ? "anthropic-messages" : "openai-completions";
     const nativeId = managedNativeProviderId(record);

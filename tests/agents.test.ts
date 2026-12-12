@@ -19,7 +19,7 @@ import {
   saveMainThinkingLevel,
   saveTaskLeadThinkingLevel,
 } from "../src/server/config.js";
-import { Store, registerSecret } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
 import { OVERSIZED_TEXT_LENGTH } from "../src/shared/contracts.js";
 import { waitFor } from "./fakes.js";
 import { tempDir, taskFixture, testConfig as serverConfig } from "./helpers.js";
@@ -922,8 +922,8 @@ it("publishes live Worker text and tool output with identity, without leaking th
     role: "assistant",
     content: [{ type: "text", text: "Reading the app." }],
   };
-  const key = "pidone-stream-secret-abcdefghijkl";
-  registerSecret(key);
+  const key = "pidone-stream-example";
+  factory.modelSettingsStore.save({ protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: key, expectedRevision: 0 });
   try {
     emit({ type: "message_start", message });
     emit({
@@ -977,7 +977,7 @@ it("publishes live Worker text and tool output with identity, without leaking th
       partialResult: result("step one\n" + key.slice(0, 16)),
     });
     await waitFor(() =>
-      store.eventList(task.id).some((e) => e.data.output === "step one\n"),
+      store.eventList(task.id).some((e) => e.data.output === "step one\n" + key.slice(0, 16)),
     );
     emit({
       type: "tool_execution_update",
@@ -1013,10 +1013,10 @@ it("publishes live Worker text and tool output with identity, without leaking th
     const events = store.eventList(task.id),
       serialized = JSON.stringify(events);
     expect(serialized).not.toContain("PRIVATE_SCRATCHPAD");
-    expect(serialized).not.toContain(key);
+    expect(serialized).toContain(key);
     const live = events.filter((e) => e.data.phase === "update" && e.data.activityId !== "project-read");
     expect(live.map((e) => e.data.output).join("")).toBe(
-      "Reading the app.step one\n[REDACTED]\nstep two\nfinal-tail\ntail before release",
+      `Reading the app.step one\n${key}\nstep two\nfinal-tail\ntail before release`,
     );
     expect(
       live.every(
@@ -1034,6 +1034,7 @@ it("publishes live Worker text and tool output with identity, without leaking th
     release();
     await running;
     actor.dispose();
+    factory.modelSettingsStore.close();
     off();
     store.close();
   }

@@ -4,7 +4,7 @@ import { mkdir, writeFile, rm, rename } from "node:fs/promises";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory } from "../src/server/agents.js";
 import { controlledFactory, invoke } from "./fakes.js";
-import { Store, now, registerSecret } from "../src/server/store.js";
+import { Store, now } from "../src/server/store.js";
 import { loadSettings, serviceConfig } from "../src/server/config.js";
 import { prepareServiceRoot, ProjectRegistry } from "../src/server/project-registry.js";
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
@@ -449,9 +449,7 @@ const monitorProvider = createServer(async (request, reply) => {
   if (orderSession && orderSessions.has(orderSession)) {
     const text = JSON.stringify(messages.at(-1)?.content);
     const answer = text.includes("change-C") ? "answer through C" : text.includes("change-B") ? "answer through B" : "answer A";
-    const redact = text.includes("redaction-case");
-    if (redact) registerSecret("fixture-only-chat-marker");
-    const stream = anthropicTextResponse(redact ? ["before fixture-only-", "chat-marker after"] : answer);
+    const stream = anthropicTextResponse(text.includes("split-case") ? ["Main / Ta", "sk / Chat"] : answer);
     const stop = stream.indexOf("event: content_block_stop");
     reply.writeHead(200, { "Content-Type": "text/event-stream" });
     reply.write(stream.slice(0, stop));

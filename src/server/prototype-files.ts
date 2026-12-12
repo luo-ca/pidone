@@ -25,7 +25,7 @@ import {
   prototypeSlug,
   type PrototypeReference,
 } from "../shared/prototype.js";
-import { AppError, hasRegisteredSecret } from "./store.js";
+import { AppError } from "./store.js";
 
 export const prototypeTypes: Record<string, string> = {
   ".html": "text/html",
@@ -201,12 +201,7 @@ export class PrototypeFiles {
           )
             throw invalid("原型文件或总大小无效");
           const bytes = readFileSync(fd);
-          if (
-            bytes.length !== st.size ||
-            hasRegisteredSecret(bytes.toString("latin1")) ||
-            hasRegisteredSecret(name)
-          )
-            throw invalid("原型文件已变更或包含受保护的数据");
+          if (bytes.length !== st.size) throw invalid("原型文件已变更");
           if (isText) {
             let text: string;
             try {
@@ -214,7 +209,7 @@ export class PrototypeFiles {
             } catch {
               throw invalid("原型文本需要 UTF-8 编码");
             }
-            if (text.includes("\0") || hasRegisteredSecret(text))
+            if (text.includes("\0"))
               throw invalid("原型文本无效");
           }
           files.push({ name, bytes, mtime: st.mtimeMs });
@@ -237,8 +232,6 @@ export class PrototypeFiles {
     legacyHtml?: string,
   ) {
     prototypeSlug.parse(slug);
-    if (hasRegisteredSecret(slug) || hasRegisteredSecret(title))
-      throw invalid("原型名称含受保护的数据");
     const versions = refs
       .filter((ref) => basename(ref.path).replace(/-v\d+$/, "") === slug)
       .sort(
@@ -268,7 +261,7 @@ export class PrototypeFiles {
     )
       throw prototypeConflict();
     const work = this.directory(ref, true);
-    if (legacyHtml && (hasRegisteredSecret(legacyHtml) || existsSync(work)))
+    if (legacyHtml && existsSync(work))
       throw invalid("请使用新的草稿目录并核对旧原型内容");
     if (!existsSync(work)) {
       if (previous) {

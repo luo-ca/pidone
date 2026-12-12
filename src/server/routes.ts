@@ -101,16 +101,16 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   });
   app.post("/models/test", async (request, reply) => {
     const runtime = projectRuntime(request);
-    const draft = runtime.factory.modelSettingsStore.draft(modelTestSchema.parse(request.body));
+    const { connection, previousKey } = runtime.factory.modelSettingsStore.draft(modelTestSchema.parse(request.body));
     const controller = new AbortController();
     const abort = () => controller.abort();
     const close = () => { if (!reply.raw.writableFinished) abort(); };
     projectLease(request).onStop(abort);
     request.raw.once("aborted", abort); reply.raw.once("close", close);
     try {
-      return await testModelConnection(draft, {
-        signal: controller.signal,
-        fetch: runtime.factory.modelTransport.fetchFor(draft),
+      return await testModelConnection(connection, {
+        signal: controller.signal, previousKey,
+        fetch: runtime.factory.modelTransport.fetchFor(connection),
       });
     }
     finally { request.raw.off("aborted", abort); reply.raw.off("close", close); }

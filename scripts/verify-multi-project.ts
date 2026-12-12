@@ -10,7 +10,8 @@ import { ProjectRegistry, prepareServiceRoot, acquireServiceOwnership } from "..
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
 import { ModelSettingsStore, type ModelConfiguration } from "../src/server/model-settings.js";
 import { buildServer } from "../src/server/app.js";
-import { errorText, redactText } from "../src/server/store.js";
+import { errorText } from "../src/server/store.js";
+import { credentialFilter } from "../src/server/model-credentials.js";
 import { initializeAgentProcessEnvironment } from "../src/server/agent-environment.js";
 import { gitProject } from "../tests/helpers.js";
 
@@ -25,6 +26,7 @@ const registry=new ProjectRegistry(config);
 const projects=new ProjectRuntimeManager(config,registry);
 const modelFile=join(config.root,"model-settings.sqlite");
 let app:Awaited<ReturnType<typeof buildServer>>|undefined;
+let redact = credentialFilter([]).redact;
 try{
   const library=new Database(join(homedir(),".pidone","model-settings.sqlite"),{readonly:true,fileMustExist:true});
   let selected:ModelConfiguration["models"][number];
@@ -36,6 +38,7 @@ try{
     const found=value.models.find(model=>model.id===id);
     if(!found)throw new Error("No saved Main/default connection");
     selected=found;
+    redact = credentialFilter([selected.apiKey]).redact;
   }finally{library.close()}
   const models=new ModelSettingsStore(modelFile);
   try{models.save({expectedRevision:0,protocol:selected.protocol,baseUrl:selected.baseUrl,modelId:selected.modelId,apiKey:selected.apiKey});}
@@ -85,7 +88,8 @@ finally{
     registry.close();release();
     // Never retain a copied authentication key in the evidence directory.
     for(const path of [modelFile,modelFile+"-wal",modelFile+"-shm",modelFile+"-journal"])await unlink(path).catch(()=>{});
-    await writeFile(join(output,"real-sdk.json"),redactText(JSON.stringify(evidence,null,2))+"\n",{mode:0o600});
-    console.log(redactText(JSON.stringify(evidence,null,2)));
+    const report = JSON.stringify(evidence, (_, value) => typeof value === "string" ? redact(value) : value, 2);
+    await writeFile(join(output,"real-sdk.json"),report+"\n",{mode:0o600});
+    console.log(report);
   }
 }

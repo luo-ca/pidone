@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory } from "../src/server/agents.js";
-import { serverConfig, loadSettings } from "../src/server/config.js";
-import { Store, registerSecret } from "../src/server/store.js";
-import { tempDir, taskFixture } from "./helpers.js";
+import { loadSettings } from "../src/server/config.js";
+import { Store } from "../src/server/store.js";
+import { tempDir, taskFixture, testConfig as serverConfig } from "./helpers.js";
 import type { ReplyActivity } from "../src/shared/contracts.js";
 
 describe("public reply activity", () => {
@@ -35,25 +35,24 @@ describe("public reply activity", () => {
     const running = actor.run("hello");
     await vi.waitFor(() => expect(snapshots).toHaveLength(1));
     const emit = (event: unknown) => listener(event as AgentSessionEvent);
-    const secret = "unit-only-chat-credential";
-    registerSecret(secret);
-    const message = { role: "assistant", content: [{ type: "text", text: `visible ${secret} unit` }] };
+    factory.modelSettingsStore.save({ protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: "Task", expectedRevision: 0 });
+    const message = { role: "assistant", content: [{ type: "text", text: "Main / Task / Chat" }] };
     emit({ type: "message_update", message, assistantMessageEvent: { type: "thinking_delta", delta: "PRIVATE_THOUGHT" } });
     expect(snapshots).toHaveLength(1);
     emit({ type: "tool_execution_start", toolName: "bash", toolCallId: "call", args: { command: "SECRET_ARGUMENT" } });
     emit({ type: "tool_execution_end", toolName: "bash", toolCallId: "call", result: { content: [{ type: "text", text: "SECRET_OUTPUT" }] }, isError: false });
     const delta = (text: string) => emit({ type: "message_update", message, assistantMessageEvent: { type: "text_delta", delta: text } });
-    delta("visible unit-only-");
-    expect(deltas.join("")).toBe("visible ");
-    delta("chat-credential unit");
-    expect(deltas.join("")).toBe("visible [REDACTED] ");
+    delta("Main / Ta");
+    expect(deltas.join("")).toBe("Main / Ta");
+    delta("sk / Chat");
+    expect(deltas.join("")).toBe("Main / Task / Chat");
     emit({ type: "message_end", message });
-    expect(deltas.join("")).toBe("visible [REDACTED] unit");
-    expect(snapshots.at(-1)).toMatchObject({ status: "running", message: { role: "assistant", content: "visible [REDACTED] unit" } });
+    expect(deltas.join("")).toBe("Main / Task / Chat");
+    expect(snapshots.at(-1)).toMatchObject({ status: "running", message: { role: "assistant", content: "Main / Task / Chat" } });
     expect(snapshots.at(-1)?.id).toBe(snapshots[0]?.id);
     release(); await running;
     const last = snapshots.at(-1)!;
-    expect(last).toMatchObject({ sessionId: session.id, status: "completed", events: [{ kind: "started" }, { kind: "tool_start", tool: "command" }, { kind: "tool_end", tool: "command" }, { kind: "text" }, { kind: "completed" }], message: { content: "visible [REDACTED] unit" } });
+    expect(last).toMatchObject({ sessionId: session.id, status: "completed", events: [{ kind: "started" }, { kind: "tool_start", tool: "command" }, { kind: "tool_end", tool: "command" }, { kind: "text" }, { kind: "completed" }], message: { content: "Main / Task / Chat" } });
     expect(store.messages(session.id)[0]?.replyActivity).toEqual(expect.objectContaining({ id: last.id, status: "completed" }));
     expect(JSON.stringify(snapshots)).not.toMatch(/PRIVATE_THOUGHT|SECRET_ARGUMENT|SECRET_OUTPUT/);
     expect(store.currentReplyActivities()).toEqual([]);
@@ -99,17 +98,17 @@ describe("public reply activity", () => {
         expect(store.currentChatText(session.id)).toBeUndefined();
         ids.push(segment.id);
       }
-      delta("unfinished unit-only-");
-      expect(store.currentChatText(session.id)?.text).toBe("unfinished ");
-      delta("chat-credential unit");
-      expect(store.currentChatText(session.id)?.text).toBe("unfinished [REDACTED] ");
+      delta("unfinished Ta");
+      expect(store.currentChatText(session.id)?.text).toBe("unfinished Ta");
+      delta("sk / Chat");
+      expect(store.currentChatText(session.id)?.text).toBe("unfinished Task / Chat");
       const partialId = snapshots.at(-1)!.segment!.id;
       ids.push(partialId);
       stop(); await expect(turn).rejects.toThrow();
-      expect(snapshots.at(-1)).toMatchObject({ status: "paused", message: { id: partialId, content: "unfinished [REDACTED] unit", anchorUserMessageId: user.id } });
+      expect(snapshots.at(-1)).toMatchObject({ status: "paused", message: { id: partialId, content: "unfinished Task / Chat", anchorUserMessageId: user.id } });
       expect(new Set(ids).size).toBe(3);
       expect(store.messages(session.id).filter(row => row.anchorUserMessageId === user.id).map(row => row.id)).toEqual(ids);
     }
-    actor.dispose(); store.close();
+    actor.dispose(); factory.modelSettingsStore.close(); store.close();
   });
 });

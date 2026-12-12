@@ -58,7 +58,7 @@ it("tests a draft through real HTTP without changing settings or creating work, 
     for await (const _chunk of request) { /* consume request */ }
     count++; seenKeys.push(request.headers["x-api-key"] as string | undefined);
     if (mode === "success") { reply.writeHead(200, { "Content-Type": "text/event-stream" }); reply.end(success()); }
-    else { reply.writeHead(mode === "auth" ? 401 : 404, { "Content-Type": "application/json" }); reply.end(JSON.stringify({ error: { type: mode === "auth" ? "authentication_error" : "not_found_error", message: `denied ${input.apiKey}` } })); }
+    else { reply.writeHead(mode === "auth" ? 401 : 404, { "Content-Type": "application/json" }); reply.end(JSON.stringify({ error: { type: mode === "auth" ? "authentication_error" : "not_found_error", message: `denied ${input.apiKey} ${seenKeys.at(-1)}` } })); }
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); if (!address || typeof address === "string") throw Error("No server");
@@ -82,6 +82,12 @@ it("tests a draft through real HTTP without changing settings or creating work, 
       expect(result.body).not.toContain(input.apiKey); expect(count).toBe(calls + 1);
     }
     expect(projectModelUsage(store, null)).toEqual({ total: null, models: [] });
+    const replacement = "temporary-test-key";
+    const edited = await app.inject({ method: "POST", url: "/api/projects/P-000000000001/models/test", headers,
+      payload: { ...draft, id: saved.defaultModelId, apiKey: replacement } });
+    expect(edited.json().code).toBe("MODEL_TEST_MODEL");
+    expect(edited.body).not.toContain(replacement);
+    expect(edited.body).not.toContain(input.apiKey);
     expect(runtime.factory.modelSettingsStore.public()).toEqual(saved);
     expect(JSON.stringify(store.eventList())).not.toContain(input.apiKey);
     expect(errors).not.toHaveBeenCalled();
@@ -128,6 +134,13 @@ it("classifies only structured pre-response transport failures as connection fai
   expect(httpFailure.message).toContain("UND_ERR_CONNECT_TIMEOUT");
   expect(httpFailure.message).not.toContain(input.apiKey);
   expect(http).toHaveBeenCalledTimes(1);
+
+  const auth = await failureOf(testModelConnection({ ...connection, apiKey: "a" }, {
+    fetch: (async () => new Response(JSON.stringify({ error: { message: "authentication failed: a" } }),
+      { status: 400, headers: { "content-type": "application/json" } })) as typeof fetch,
+  }));
+  expect(auth.code).toBe("MODEL_TEST_AUTH");
+  expect(auth.message).toContain("[REDACTED]");
 
   // The same text arriving inside an accepted SSE stream stays a stream error.
   const sse = vi.fn(async () => new Response(

@@ -7,7 +7,7 @@ import {
   type ModelAssignments, type ModelSave, type ModelSettings, type ModelTest,
 } from "../shared/model-settings.js";
 import { roleSchema } from "../shared/contracts.js";
-import { AppError, newId, registerSecret } from "./store.js";
+import { AppError, newId } from "./store.js";
 
 const recordSchema = modelConnectionSchema.extend({ id: z.string().min(1), apiKey: z.string().min(1) });
 const configurationSchema = z.object({
@@ -54,17 +54,16 @@ export class ModelSettingsStore {
     const row = db.prepare("SELECT revision, value FROM settings WHERE id = 1").get() as { revision: number; value: string };
     const value = configurationSchema.parse(JSON.parse(row.value));
     this.references(value, 503);
-    for (const model of value.models) registerSecret(model.apiKey);
     return { ...value, revision: row.revision };
   }
   read(): ModelConfiguration {
     return this.guard(() => this.readConfiguration(this.database()));
   }
-  registerSavedSecrets(): void {
-    this.guard(() => {
-      if (!statSync(this.path, { throwIfNoEntry: false })) return;
+  savedKeysForExport(): string[] {
+    return this.guard(() => {
+      if (!statSync(this.path, { throwIfNoEntry: false })) return [];
       const db = new Database(this.path, { readonly: true, fileMustExist: true });
-      try { this.readConfiguration(db); }
+      try { return this.readConfiguration(db).models.map(model => model.apiKey); }
       finally { db.close(); }
     });
   }
@@ -95,7 +94,6 @@ export class ModelSettingsStore {
   }
   save(value: ModelSave): ModelSettings {
     const input = modelSaveSchema.parse(value);
-    if (input.apiKey) registerSecret(input.apiKey);
     return this.modify(input.expectedRevision, (config) => {
       const previous = input.id ? config.models.find((model) => model.id === input.id) : undefined;
       if (input.id && !previous) throw new AppError(404, "MODEL_NOT_FOUND", "找不到该模型连接");
@@ -116,14 +114,15 @@ export class ModelSettingsStore {
       config.roles = { ...config.roles, ...input.roles };
     });
   }
-  draft(value: ModelTest): StoredModel {
+  draft(value: ModelTest) {
     const input = modelTestSchema.parse(value);
     const previous = input.id ? this.read().models.find((model) => model.id === input.id) : undefined;
     if (input.id && !previous) throw new AppError(404, "MODEL_NOT_FOUND", "找不到该模型连接");
     const apiKey = input.apiKey ?? previous?.apiKey;
     if (!apiKey) throw new AppError(400, "API_KEY_REQUIRED", "请填写 API Key");
-    registerSecret(apiKey);
-    return { id: previous?.id ?? newId("MT"), protocol: input.protocol, baseUrl: input.baseUrl, modelId: input.modelId, apiKey };
+    const connection: StoredModel = { id: previous?.id ?? newId("MT"), protocol: input.protocol,
+      baseUrl: input.baseUrl, modelId: input.modelId, apiKey };
+    return { connection, previousKey: previous?.apiKey };
   }
   close() { this.db?.close(); this.db = undefined; }
 }

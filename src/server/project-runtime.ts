@@ -4,7 +4,6 @@ import { projectConfig, loadSettings, type ServerConfig, type ServiceConfig } fr
 import { ProjectRegistry, samePath, type ProjectRegistration } from "./project-registry.js";
 import { inspectProjectDirectory } from "./project-directories.js";
 import { Runtime } from "./runtime.js";
-import { ModelSettingsStore } from "./model-settings.js";
 import { AppError, Store, errorText, newId } from "./store.js";
 import type { ProjectPreparation, ProjectRuntimeStatus, ProjectSummary } from "../shared/projects.js";
 
@@ -193,9 +192,6 @@ export class ProjectRuntimeManager {
       await prepareData(config);
       await loadSettings(config);
       store = new Store(join(config.dataDir, "pidone.sqlite"));
-      // Replay and interruption recovery may read historical results before any model call.
-      const models = new ModelSettingsStore(config.globalModelSettingsFile);
-      store.useSavedExecutionSecrets(() => models.registerSavedSecrets());
       store.markInterrupted();
       const runtime = this.createRuntime(config, store);
       slot.runtime = runtime;

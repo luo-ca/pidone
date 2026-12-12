@@ -1,11 +1,12 @@
 import { expect, it, vi } from "vitest";
-import Database from "better-sqlite3";
+import { buffer } from "node:stream/consumers";
+import { exportTasks } from "../src/server/task-export.js";
 import { mkdir, readFile, stat, writeFile, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { Runtime } from "../src/server/runtime.js";
 import { ModelActivityCollector } from "../src/server/model-activity.js";
-import { Store, hasRegisteredSecret } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
 import { prepareAttachments, saveAttachmentFiles } from "../src/server/attachments.js";
 import { buildFixtureServer as buildServer } from "./project-server.js";
@@ -34,6 +35,7 @@ it("downloads independent task directories with attributed history and offline m
     const html = '<!doctype html><link rel="stylesheet" href="style.css"><img src="assets/check.svg" alt="Done">';
     const style = "img { width: 16px; }";
     const icon = '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0L1 1"/></svg>';
+    const protectedPrototype = { ...prototype, path: "tasks/T-ab12/attachments/private-v1/" };
     const prototypeDir = join(cfg.dataDir, prototype.path);
     await mkdir(join(prototypeDir, "assets"), { recursive: true });
     await writeFile(join(prototypeDir, "index.html"), html);
@@ -47,16 +49,16 @@ it("downloads independent task directories with attributed history and offline m
     await expect(stat(cfg.globalModelSettingsFile)).rejects.toMatchObject({ code: "ENOENT" });
 
     const settings = new ModelSettingsStore(cfg.globalModelSettingsFile);
-    settings.save({ protocol: "anthropic", baseUrl: "https://example.test", modelId: "fixture",
-      apiKey: "setup-key", expectedRevision: 0 });
-    settings.close();
-    // Write the saved key without populating this process's redaction registry.
     const secret = "fixture-model-export-key";
-    const modelDb = new Database(cfg.globalModelSettingsFile);
-    try {
-      modelDb.prepare("UPDATE settings SET value = json_set(value, '$.models[0].apiKey', ?)").run(secret);
-    } finally { modelDb.close(); }
-    expect(hasRegisteredSecret(secret)).toBe(false);
+    const privateDir = join(cfg.dataDir, protectedPrototype.path);
+    await mkdir(privateDir);
+    await writeFile(join(privateDir, "index.html"), "<p>Private</p>");
+    await writeFile(join(privateDir, "style.css"), `/* ${secret} */`);
+    store.patchTask(task.id, { prototypes: [prototype, missingPrototype, protectedPrototype] });
+    const model = { protocol: "anthropic" as const, baseUrl: "https://example.test", modelId: "fixture" };
+    settings.save({ ...model, apiKey: secret.slice(0, -4), expectedRevision: 0 });
+    settings.save({ ...model, apiKey: secret, expectedRevision: 1 });
+    settings.close();
 
     const main = store.session(task.originMainSessionId);
     const session = store.createSession("Task", task.id);
@@ -66,7 +68,7 @@ it("downloads independent task directories with attributed history and offline m
     store.message(main.id, "assistant", "other-secret", { taskId: other.id });
     store.message(main.id, "user", "unattributed-secret");
     store.patchSession(session.id, { sdkSessionFile: "private-session-file" });
-    const preview = await store.publishPreview(main.id, { title: "example", variants: [{ id: "a", label: "A", format: "html", content: "<h1>Prototype</h1>" }] });
+    const preview = await store.publishPreview(main.id, { title: "example " + secret, variants: [{ id: "a", label: "A", format: "html", content: "<h1>Prototype</h1>" }] });
     const question = store.message(main.id, "assistant", "clarify", { taskId: task.id, question: { kind: "text", previewMessageId: preview.messageId } });
     store.message(main.id, "user", "answer", { replyToQuestionId: question.id });
     const bytes = Buffer.from([1, 2, 255]);
@@ -87,6 +89,7 @@ it("downloads independent task directories with attributed history and offline m
     const proposalMessage = store.message(main.id, "assistant", "proposal with notes", {
       proposal: { ...proposal, attachmentIds: [attachmentId], attachments: [store.attachment(attachmentId)] },
     });
+    store.message(session.id, "assistant", "export check " + secret);
     store.message(main.id, "assistant", "delivery", { taskId: task.id, type: "completion" });
     for (const id of ["worker-a", "worker-b"]) {
       store.putExecution({ id, role: "worker", sessionId: session.id, taskId: task.id, model: "test",
@@ -124,8 +127,15 @@ it("downloads independent task directories with attributed history and offline m
     for (const content of Object.values(files)) {
       expect(Buffer.from(content).includes(secret)).toBe(false);
     }
+    expect(read("messages.json")).toContain("export check [REDACTED]");
+    expect(read("monitor.json")).toContain("[REDACTED]");
+    expect(read("task.json")).toContain("[REDACTED]");
+    expect(read("previews/" + preview.messageId + ".json")).toContain("example [REDACTED]");
+    expect(store.visualPreview(main.id, preview.messageId).title).toBe("example " + secret);
     const data: TaskView = JSON.parse(read("task.json"));
-    expect(data.prototypes).toEqual([prototype, missingPrototype]);
+    expect(data.prototypes).toEqual([prototype, missingPrototype, protectedPrototype]);
+    expect(read("missing-files.txt")).toContain(protectedPrototype.path + ": PROTECTED_MATERIAL");
+    expect(files[task.id + "/" + protectedPrototype.path + "index.html"]).toBeUndefined();
     const prototypePath = data.prototypes![0]!.path;
     expect(read(prototypePath + "index.html")).toBe(html);
     expect(read(prototypePath + "style.css")).toBe(style);
@@ -195,6 +205,73 @@ it("downloads independent task directories with attributed history and offline m
     await app.close();
     store.close();
   }
+});
+
+it("lists protected optional paths as missing without interrupting a multi-task ZIP", async () => {
+  const cfg = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const runtime = new Runtime(cfg, store);
+  try {
+    const task = store.insertTask(taskFixture(store));
+    const other = store.insertTask(taskFixture(store));
+    const marker = "88885555";
+    const attachmentId = `A-${marker}aaaa`;
+    const session = store.createSession("Task", task.id);
+    store.message(session.id, "user", "attachment", {
+      attachments: [{ id: attachmentId, name: "notes.txt", mimeType: "text/plain", size: 5 }],
+    });
+    await mkdir(join(cfg.dataDir, "attachments"), { recursive: true });
+    await writeFile(join(cfg.dataDir, "attachments", attachmentId), "notes");
+    const reports = join(cfg.dataDir, "reports", task.id);
+    await mkdir(reports, { recursive: true });
+    const protectedId = `browser-${marker}0000`;
+    for (const id of [protectedId, "browser-ready"]) {
+      store.check({ id, taskId: task.id, kind: "browser", name: id, command: "open", codeSha: "test",
+        exitCode: 0, goalRevision: 1, createdAt: task.createdAt, output: "passed" });
+      await writeFile(join(reports, id + ".png"), "image");
+    }
+    const settings = runtime.factory.modelSettingsStore;
+    const connection = { protocol: "anthropic" as const, baseUrl: "https://example.test", modelId: "fixture" };
+    const saved = settings.save({ ...connection, apiKey: marker, expectedRevision: 0 });
+    const files = unzipSync(await buffer(exportTasks(runtime, [task.id, other.id])));
+    expect(Object.keys(files).join("\n")).not.toContain(marker);
+    const missing = strFromU8(files[task.id + "/missing-files.txt"]!);
+    expect(missing).toContain("browser-[REDACTED]0000: PROTECTED_MATERIAL");
+    expect(missing).toContain("A-[REDACTED]aaaa: PROTECTED_MATERIAL");
+    expect(Object.values(files).every(bytes => !Buffer.from(bytes).includes(marker))).toBe(true);
+    expect(strFromU8(files[task.id + "/reports/browser-ready.png"]!)).toBe("image");
+    expect(files[other.id + "/task.json"]).toBeDefined();
+    expect(store.checks(task.id).map(check => check.id)).toContain(protectedId);
+
+    settings.save({ ...connection, id: saved.defaultModelId!, apiKey: "task.json", expectedRevision: saved.revision });
+    await expect(buffer(exportTasks(runtime, [other.id]))).rejects.toMatchObject({ code: "PROTECTED_MATERIAL" });
+  } finally { await runtime.close(); store.close(); }
+});
+
+it("snapshots saved keys per download without applying drafts or retired keys", async () => {
+  const cfg = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const runtime = new Runtime(cfg, store);
+  const settings = runtime.factory.modelSettingsStore;
+  const task = store.insertTask(taskFixture(store));
+  const session = store.createSession("Task", task.id);
+  const model = { protocol: "anthropic" as const, baseUrl: "https://example.test", modelId: "fixture" };
+  const original = "first-key second-key draft-key";
+  store.message(session.id, "user", original);
+  const read = async (stream: ReturnType<typeof exportTasks>) => {
+    const files = unzipSync(await buffer(stream));
+    return JSON.parse(strFromU8(files[task.id + "/messages.json"]!))[0].content;
+  };
+  try {
+    const first = settings.save({ ...model, apiKey: "first-key", expectedRevision: 0 });
+    const before = exportTasks(runtime, [task.id]);
+    settings.save({ ...model, id: first.defaultModelId!, apiKey: "second-key", expectedRevision: first.revision });
+    settings.draft({ ...model, apiKey: "draft-key" });
+    const after = exportTasks(runtime, [task.id]);
+    expect(await read(after)).toBe("first-key [REDACTED] draft-key");
+    expect(await read(before)).toBe("[REDACTED] second-key draft-key");
+    expect(store.messages(session.id)[0]?.content).toBe(original);
+  } finally { await runtime.close(); store.close(); }
 });
 
 it("names task exports with the request's UTC second", async () => {

@@ -2,7 +2,7 @@ import { it, expect, vi } from "vitest";
 import { mkdir, open, readdir, readFile, writeFile, rm, rename, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Runtime } from "../src/server/runtime.js";
-import { Store, registerSecret } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
 import { buildFixtureServer as buildServer } from "./project-server.js";
 import { attachFixtureRuntime as registerRuntimeRoutes } from "./project-server.js";
 import { loadSettings } from "../src/server/config.js";
@@ -80,28 +80,24 @@ it("fixes a proposal preview to its published bytes without widening install or 
     await writeFile(join(draft.writeDirectory, "assets/flow.png"), png);
     await writeFile(join(draft.writeDirectory, "binary.dat"), Buffer.from([0, 1, 2, 3]));
     await writeFile(join(draft.writeDirectory, "large.txt"), Buffer.alloc(changeReaderLimits.maxTextBytes + 1, 97));
-    const previewSecret = "preview-secret-2f5a8c";
-    registerSecret(previewSecret);
-    await writeFile(join(draft.writeDirectory, "notes/secret.txt"), `token=${previewSecret}\n`);
-    await writeFile(join(draft.writeDirectory, `${previewSecret}.md`), "# Hidden path\n");
+    runtime.factory.modelSettingsStore.save({
+      protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: "a", expectedRevision: 0,
+    });
+    await writeFile(join(draft.writeDirectory, "notes/usage.txt"), "Main / Task / Chat\n");
     const published = await runtime.publishTaskProposal(main.id, goal, questionId, draft.changeName);
     const review = store.reviewProposal(main.id, published.proposalId)!.review!;
     expect(review.files.map(file => file.path).sort()).toEqual([".openspec.yaml", "design.md", "proposal.md", "tasks.md"]);
     expect(review.preview).toMatchObject({ version: published.proposalId, trackedPath: "tasks.md" });
     expect(review.preview!.files.find(file => file.path === "binary.dat")).toMatchObject({ unavailable: "unsupported" });
     expect(review.preview!.files.find(file => file.path === "large.txt")).toMatchObject({ unavailable: "too-large" });
-    expect(review.preview!.files.find(file => file.path === "notes/secret.txt")).toMatchObject({ unavailable: "unreadable" });
-    expect(review.preview!.files.map(file => file.path)).not.toContain(`${previewSecret}.md`);
-    expect(await runtime.readProposalFile(main.id, published.proposalId, "notes/secret.txt"))
-      .toEqual({ path: "notes/secret.txt", kind: "unavailable", reason: "unreadable" });
-    await expect(runtime.readProposalFile(main.id, published.proposalId, `${previewSecret}.md`))
-      .rejects.toMatchObject({ code: "PROPOSAL_FILE_NOT_FOUND" });
+    expect(await runtime.readProposalFile(main.id, published.proposalId, "notes/usage.txt"))
+      .toEqual({ path: "notes/usage.txt", kind: "text", content: "Main / Task / Chat\n" });
 
     const directory = await runtime.readProposalChange(main.id, published.proposalId);
     expect(directory).toEqual({
       source: "proposal",
       version: published.proposalId,
-      files: ["assets/flow.png", ".openspec.yaml", "binary.dat", "design.md", "large.txt", "notes/evidence.txt", "notes/nested.md", "notes/secret.txt", "proposal.md", "tasks.md"]
+      files: ["assets/flow.png", ".openspec.yaml", "binary.dat", "design.md", "large.txt", "notes/evidence.txt", "notes/nested.md", "notes/usage.txt", "proposal.md", "tasks.md"]
         .sort().map(path => ({ path })),
       trackedPath: "tasks.md",
       limited: false,
@@ -122,8 +118,7 @@ it("fixes a proposal preview to its published bytes without widening install or 
     const snapshot = join(config.dataDir, "sessions", main.id, "proposal-reviews", published.proposalId);
     expect(await exists(join(snapshot, "binary.dat"))).toBe(false);
     expect(await exists(join(snapshot, "large.txt"))).toBe(false);
-    expect(await exists(join(snapshot, "notes/secret.txt"))).toBe(false);
-    expect(await exists(join(snapshot, `${previewSecret}.md`))).toBe(false);
+    expect(await exists(join(snapshot, "notes/usage.txt"))).toBe(true);
 
     const routeDirectory = await app.inject({
       url: `/api/projects/P-000000000001/sessions/${main.id}/proposals/${published.proposalId}/change`, headers,
@@ -179,7 +174,7 @@ it("fixes a proposal preview to its published bytes without widening install or 
       if (view.kind === "text" || view.kind === "markdown")
         expect(await readFile(join(task.changeRoot!, file.path), "utf8")).toBe(view.content);
     }
-    for (const extra of ["notes/evidence.txt", "notes/nested.md", "notes/secret.txt", "assets/flow.png", "binary.dat", "large.txt"])
+    for (const extra of ["notes/evidence.txt", "notes/nested.md", "notes/usage.txt", "assets/flow.png", "binary.dat", "large.txt"])
       expect(await exists(join(task.changeRoot!, extra))).toBe(false);
     expect((await runtime.view(task.id)).todos.map(todo => todo.text))
       .toEqual(["Hand off the reviewed item"]);

@@ -5,8 +5,11 @@ import { serviceConfig, projectConfig } from "../src/server/config.js";
 import { prepareServiceRoot, ProjectRegistry } from "../src/server/project-registry.js";
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
 import { Runtime } from "../src/server/runtime.js";
-import { controlledFactory, invoke, waitFor } from "./fakes.js";
-import { gitProject, tempDir, writeFixturePlan, reviewedProposalFixture } from "./helpers.js";
+import { strFromU8, unzipSync } from "fflate";
+import { buildServer } from "../src/server/app.js";
+import type { PrototypeReference } from "../src/shared/prototype.js";
+import { controlledFactory, invoke, toolData, waitFor } from "./fakes.js";
+import { gitProject, tempDir, writeFixturePlan, reviewedProposalFixture, taskFixture } from "./helpers.js";
 
 async function fixture() {
   const root = await tempDir();
@@ -87,6 +90,68 @@ it("runs separate real project worktrees and controlled teams concurrently; stop
     expect((await f.manager.start(a.id)).store.task(at.id).status).toBe("paused");
   } finally { await f.close(); }
 },60000);
+
+it("isolates a pending model test from another project's Main, previews and Eval downloads", async () => {
+  const f = await fixture();
+  const app = await buildServer(f.config, f.manager, { logger: false, onClose: async () => f.registry.close() });
+  const headers = { host: "127.0.0.1:4310" };
+  let rejectTest!: () => void;
+  const upstream = new Promise<Response>(resolve => {
+    rejectTest = () => resolve(new Response("unauthorized", { status: 401 }));
+  });
+  try {
+    const a = await f.manager.add(await gitProject()), b = await f.manager.add(await gitProject());
+    const [ar, br] = await Promise.all([f.manager.start(a.id), f.manager.start(b.id)]);
+    const transport = vi.fn(() => upstream);
+    vi.spyOn(ar.factory.modelTransport, "fetchFor").mockReturnValue(transport as unknown as typeof fetch);
+    const model = { protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "fixture" };
+    const pending = Promise.resolve(app.inject({
+      method: "POST", url: `/api/projects/${a.id}/models/test`, headers, payload: { ...model, apiKey: "a" },
+    }));
+    await waitFor(() => transport.mock.calls.length === 1);
+
+    const session = br.store.sessions()[0]!;
+    await br.send(session.id, "Show options");
+    const main = f.runs.get(b.id)!.inputs[0]!;
+    const title = "Main / Task / Chat";
+    await invoke(main, "send_message", { content: title });
+    expect(br.store.messages(session.id).some(message => message.content === title)).toBe(true);
+    const publish = async (slug: string) => {
+      const draft = toolData<{ prototype: PrototypeReference; writeDirectory: string }>(
+        await invoke(main, "prepare_prototype", { slug, title }));
+      await writeFile(join(draft.writeDirectory, "index.html"),
+        `<!-- Prototype: ${slug}\nTask: 待关联\nChanges: example\nScope: fixture\n-->\n` +
+        '<link rel="stylesheet" href="style.css"><details><summary>Chat</summary>Task</details>');
+      await writeFile(join(draft.writeDirectory, "style.css"), "summary { color: teal }");
+      const result = await invoke(main, "publish_preview", {
+        title, variants: [{ id: "a", label: "Task", format: "html", prototype: draft.prototype }],
+      });
+      const { messageId } = toolData<{ messageId: string }>(result);
+      expect(br.store.visualPreview(session.id, messageId).title).toBe(title);
+    };
+    await publish("usage");
+    rejectTest();
+    expect((await pending).statusCode).toBe(502);
+
+    const task = br.store.insertTask(taskFixture(br.store, { title }));
+    const downloadTitle = async () => {
+      const response = await app.inject({ method: "POST", url: `/api/projects/${b.id}/tasks/export`, headers,
+        payload: { taskIds: [task.id] } });
+      expect(response.statusCode).toBe(200);
+      return JSON.parse(strFromU8(unzipSync(response.rawPayload)[task.id + "/task.json"]!)).title;
+    };
+    expect(await downloadTitle()).toBe(title);
+    const saved = await app.inject({ method: "POST", url: `/api/projects/${a.id}/models`, headers,
+      payload: { ...model, apiKey: "Chat", expectedRevision: 0 } });
+    expect(saved.statusCode).toBe(200);
+    expect(await downloadTitle()).toBe("Main / Task / [REDACTED]");
+    expect(br.store.task(task.id).title).toBe(title);
+    await publish("chat");
+  } finally {
+    rejectTest();
+    await app.close();
+  }
+});
 
 it("contains initialization failure and gates in-flight writes and removal", async()=>{
   const f=await fixture();

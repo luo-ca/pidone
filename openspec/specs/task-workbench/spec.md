@@ -183,7 +183,7 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 ### Requirement: Local browser access protects server-owned execution
 
-模型凭据的持久化、模型请求和工具执行 MUST 留在本地 Server。模型配置表单 SHALL 仅在内存中临时承接用户主动输入的 Key 并提交给本地设置或测试接口；前端 MUST NOT 读取已保存 Key 明文、将 Key 写入浏览器持久存储、直接调用模型服务或执行工程命令。API SHALL 验证输入、登记的项目身份和项目内目标归属，仅允许配置的本地访问来源；用户级模型记录 SHALL 受同一 Host/Origin 限制，不通过项目目录或客户端文件路径选择其归属。连接失败或操作失败 SHALL 提供真实且脱敏的反馈，不伪造执行成功。
+模型凭据的持久化、模型请求和工具执行 MUST 留在本地 Server。模型配置表单 SHALL 仅在内存中临时承接用户主动输入的 Key 并提交给本地设置或测试接口；前端 MUST NOT 读取已保存 Key 明文、将 Key 写入浏览器持久存储、直接调用模型服务或执行工程命令。API SHALL 验证输入、登记的项目身份和项目内目标归属，仅允许配置的本地访问来源；用户级模型记录 SHALL 受同一 Host/Origin 限制，不通过项目目录或客户端文件路径选择其归属。操作失败 SHALL 如实反馈。配置、认证和请求诊断中的服务端凭据 MUST 在产生反馈时得到保护。除任务执行记录 ZIP 外，工作台 MUST NOT 将业务文字、文件名或文件内容与模型 Key 作全文匹配。
 
 #### Scenario: A request targets an invalid scope or origin
 - **WHEN** 项目级读取或写入请求缺少有效的项目身份、目标不属于指定项目，或来自不许可的浏览器来源
@@ -191,7 +191,7 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 #### Scenario: Submit a model key without exposing the saved credential
 - **WHEN** 用户在设置表单输入并保存 Key，随后重新打开该模型
-- **THEN** Key 仅通过本地接口提交，重新读取只返回已保存状态，浏览器持久存储、消息、事件和公共日志没有该 Key 明文
+- **THEN** Key 仅通过本地接口提交，重新读取只返回已保存状态，表单和请求中的 Key 不被复制到浏览器持久存储、消息、事件和公共日志
 
 ### Requirement: Execution log entries identify their actual agent
 
@@ -215,7 +215,7 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 #### Scenario: The user expands a log entry
 - **WHEN** 用户主动打开某条日志的执行详情
-- **THEN** 可读取该条可用的完整公开命令、输出、模型及执行 ID；更新其他日志不改变当前条目，私有推理和凭据仍不可见
+- **THEN** 可读取该条可用的完整公开命令、输出、模型及执行 ID；更新其他日志不改变当前条目，私有推理和服务端认证字段仍不可见
 
 #### Scenario: Hover or focus on an execution log row
 - **WHEN** 用户指针悬停在长或短日志行，或用键盘聚焦该行
@@ -321,7 +321,7 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 ### Requirement: Live execution logs preserve public content boundaries
 
-实时日志 MUST 使用所属 Task 中实际执行产生的公开内容，保留正确归属；MUST NOT 展示私有推理、原始私有会话历史或服务端凭据，也不把任务其他成员的私有上下文复制为日志。同一条正文的流式片段 SHALL 合并为一条记录，不再按片段逐行展示。正文 SHALL 按其在本轮的位置呈现：其后仍有工具调用的正文归为该工具步骤的「说明」，本轮收尾的正文为「公开消息」。单条异常长正文 SHALL 明确标记并默认折叠。历史记录 SHALL 继续可读，名称来源不足时 MUST 明确保留未知归属，不编造 Agent Name。
+实时日志 MUST 使用所属 Task 中实际执行产生的公开内容，保留正确归属；MUST NOT 展示私有推理、原始私有会话历史或来自模型配置和认证请求的凭据字段，也不把任务其他成员的私有上下文复制为日志。已获准展示的工具输出、工程命令及结果、Worker 共享结果和执行正文 MUST NOT 因包含与模型 Key 相同的文字而被遮盖或丢弃。同一条正文的流式片段 SHALL 合并为一条记录，不再按片段逐行展示。正文 SHALL 按其在本轮的位置呈现：其后仍有工具调用的正文归为该工具步骤的「说明」，本轮收尾的正文为「公开消息」。单条异常长正文 SHALL 明确标记并默认折叠。历史记录 SHALL 继续可读，名称来源不足时 MUST 明确保留未知归属，不编造 Agent Name。
 
 #### Scenario: An agent emits text and private reasoning
 - **WHEN** 同一执行过程同时包含公开文字和私有推理事件
@@ -351,6 +351,11 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 - **WHEN** 用户打开更新前已有的 Task 记录
 - **THEN** 原记录仍可展示，可从实际执行关联得到的名称正常显示；缺少依据的归属不被猜测为某个 Agent
 - **AND** 缺少分类事实的旧正文按现有方式显示，不推断成「说明」
+
+#### Scenario: Ordinary work results can contain the same text as a saved model key
+- **WHEN** 一个已保存模型使用短 Key，Worker 在摘要、修改路径和检查输出中使用了含有相同字符的普通单词
+- **THEN** 允许公开的结果在共享记录、团队日志、执行详情和事件重放中保留对应文字及执行身份
+- **AND** Git 诊断中的认证信息仍受保护，命令及输出继续遵守各自的可见范围和长度限制
 
 ### Requirement: Cached task details open promptly with large logs
 
@@ -555,7 +560,7 @@ Main SHALL 能通过结构化发送方式指定 `normal` 或 `attention` 类型�
 
 ### Requirement: Typed messages and notifications preserve conversation context
 
-聊天 SHALL 为 `completion` 和 `attention` 分别显示可读的“已完成”“需关注”标签，不仅以颜色区分。系统通知 SHALL 包含所属项目名称、Main 会话名称、消息类型和公开正文摘要。消息到达时 MUST 保留用户当前会话；用户点击通知时 SHALL 尝试使工作台回到前台，并在该消息所属项目的 Tab 按「Opening a message leads to its exact source in Main Chat」定位原消息，保留各会话未发送草稿。通知内容 MUST 使用该消息的公开内容边界，不含私有推理或服务端凭据。
+聊天 SHALL 为 `completion` 和 `attention` 分别显示可读的“已完成”“需关注”标签，不仅以颜色区分。系统通知 SHALL 包含所属项目名称、Main 会话名称、消息类型和公开正文摘要。消息到达时 MUST 保留用户当前会话；用户点击通知时 SHALL 尝试使工作台回到前台，并在该消息所属项目的 Tab 按「Opening a message leads to its exact source in Main Chat」定位原消息，保留各会话未发送草稿。通知内容 MUST 使用该消息的公开内容边界，不额外带入私有推理、模型配置或认证字段。
 
 #### Scenario: A message arrives in another Main conversation
 - **WHEN** 用户正在会话 B，发起任务的会话 A 收到 `completion` 消息
@@ -1641,7 +1646,7 @@ The workbench SHALL render product-owned copy and accessible names in the active
 
 ### Requirement: Chat displays actual per-reply execution activity
 
-Main 与 TaskLead Chat SHALL 在回复署名之后、正文之前用一行展示本轮已确认的实际 Thinking 档位及最新公开执行动态，不重复显示处理占位。动态 MUST 按会话和回复归属，由实际公开事件推进；没有事件 MUST NOT 轮播，未知档位或进度 MUST NOT 猜测。服务端 MUST NOT 向 Chat 发送私有推理、凭据或未经批准的原始参数和输出。
+Main 与 TaskLead Chat SHALL 在回复署名之后、正文之前用一行展示本轮已确认的实际 Thinking 档位及最新公开执行动态，不重复显示处理占位。动态 MUST 按会话和回复归属，由实际公开事件推进；没有事件 MUST NOT 轮播，未知档位或进度 MUST NOT 猜测。服务端 MUST NOT 向 Chat 发送私有推理、服务端认证字段或未经批准的原始参数和输出。
 
 #### Scenario: An event arrives during a reply
 - **WHEN** 当前回复收到新的公开执行动态
@@ -1988,7 +1993,7 @@ Skills 与 Agent 设置 SHALL 使用相同的页头排版，标题居左、数�
 - **AND** 若选择中有已移入回收站或无法在当前项目找到的 ID，系统明确反馈失败，避免静默少导
 
 ### Requirement: Export each task as a standalone public record
-每个目录 SHALL 包含 UTF-8 的 `task.json`（TaskView）、`messages.json`（Message 数组）及 `monitor.json`（TaskMonitorView）。任务详情 SHALL 按 seq 升序包含读取时已保存的全部公开事件，保留现有执行 ID、actorId、分工、结果、检查与历史空值。系统 SHALL 只读导出，沿用本地访问限制、任务归属及已有凭据保护。
+每个目录 SHALL 包含 UTF-8 的 `task.json`（TaskView）、`messages.json`（Message 数组）及 `monitor.json`（TaskMonitorView）。任务详情 SHALL 按 seq 升序包含读取时已保存的全部公开事件，保留现有执行 ID、actorId、分工、结果、检查与历史空值。系统 SHALL 按本地访问限制和任务归属只读导出。仅「设置 → 诊断 → 任务执行记录」ZIP（Eval 导出）SHALL 以导出开始时已保存的所有模型 Key 对副本做内容脱敏。系统 MUST 排除私有 SDK 会话与配置凭据字段，保护导出的记录、材料、条目名称和缺项说明。该操作 MUST NOT 改写原始记录或影响其他请求。
 
 #### Scenario: Inspect two workers in a long task
 - **WHEN** 导出拥有两名 Worker 和 800 条已保存公开事件的 Task
@@ -1998,12 +2003,26 @@ Skills 与 Agent 设置 SHALL 使用相同的页头排版，标题居左、数�
 #### Scenario: Separate tasks created in the same Main session
 - **WHEN** A 与 B 共用发起 Main 会话，用户只导出 A
 - **THEN** A 的消息数组收录 A 自己的会话、明确关联 A 的提案、确认和交付等消息，排除仅与 B 相关及无法判定归属的 Main 对话
-- **AND** 单独取出 A 目录即可读取 A 的证据，私有 SDK 会话与模型连接凭据不得进入导出
+- **AND** 单独取出 A 目录即可读取 A 的证据，私有 SDK 会话与本次受保护的模型凭据不得进入导出
 
 #### Scenario: Protect saved model credentials on the first export
 - **WHEN** 服务启动后首次导出，历史记录、材料正文或文件名含有当前已保存的模型 Key
 - **THEN** ZIP 中的 JSON、材料正文和条目名均不包含该 Key
 - **AND** 导出以只读方式获取已保存配置，配置无法读取时明确报告失败
+
+#### Scenario: Each export uses its own current configuration
+- **WHEN** 一次导出开始后有连接更换 Key，随后发起另一次导出
+- **THEN** 首次导出始终按开始时的已保存配置处理，下一次按新配置处理，测试草稿、保存失败值和已被全部连接替换的旧值不会额外参与下一次匹配
+- **AND** 本地 Chat、事件、文件和独立原型下载不受任一导出影响，服务日志下载沿用独立的诊断流程
+
+#### Scenario: Keep records and referenced materials usable
+- **WHEN** 任务的消息、检查、监视数据、预览、附件名或引用材料包含当前已保存的模型 Key
+- **THEN** 可替换的记录文字在 ZIP 中显示为 `[REDACTED]`，转换后的附件名称与其记录相符，受保护的原始材料不写入 ZIP
+- **AND** 无法安全提供的材料在 `missing-files.txt` 中留下经过保护的引用和原因，其他可用材料仍按归属导出。无法安全生成必要的 ZIP 条目时明确报告失败
+
+#### Scenario: Export before global model setup
+- **WHEN** 用户从未保存全局模型配置，直接导出已有的任务执行记录
+- **THEN** 允许导出公开记录，仍排除私有字段，导出不创建模型配置
 
 ### Requirement: Include available referenced task materials
 每个 Task SHALL 按其已有引用附带可取得的材料，使用目录内可定位的相对路径。附件使用 `attachments/<attachment-id>/<filename>`，规划工件使用 `artifacts/<relative-path>`，浏览器检查截图使用 `reports/<check-id>.png`，归属预览使用 `previews/<message-id>.json` 并保留现有 VisualPreview 内容。按需创建目录。已有引用的原件不可读取时 SHALL 在同目录 `missing-files.txt` 逐行注明引用与原因。
@@ -2239,7 +2258,7 @@ TaskLead 栏的「思考强度」SHALL 提供键盘可操作的选择控件，�
 
 ### Requirement: Main Chat presents replies at their actual input position
 
-Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条用户消息。每段公开助手文本 SHALL 位于其实际取入的最后一条用户消息之后、下一条普通用户消息之前。流式增量、完成事件和历史读取 SHALL 就地更新同一段回复；关联相同输入的多个文本段按生成顺序展示。刷新或切回时 SHALL 保留已保存消息的展示次序、真实时间、附件和归属。
+Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条用户消息。每段公开助手文本 SHALL 位于其实际取入的最后一条用户消息之后、下一条普通用户消息之前。流式增量、完成事件和历史读取 SHALL 就地更新同一段回复；关联相同输入的多个文本段按生成顺序展示。刷新或切回时 SHALL 保留已保存消息的展示次序、真实时间、附件和归属。公开正文 MUST NOT 因模型 Key 匹配而被修改，已持久化的历史内容按保存值读取。
 
 #### Scenario: Keep the preceding reply in place while additions arrive
 
@@ -2254,13 +2273,13 @@ Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条�
 
 #### Scenario: Reconnect while a reply contains a registered credential
 
-- **WHEN** 一个已登记的服务端凭据跨多个文本增量出现在回复中，用户在生成期间重新连接，随后查看已保存的回复
-- **THEN** 实时输出、重连快照与历史正文中的该值均显示为 `[REDACTED]`，其余正文保留在同一条回复中
+- **WHEN** 已保存模型的短 Key 恰好和 Main 普通回复中的一段文字相同，该段文字跨多个增量到达，用户在生成期间重新连接，随后查看已保存的回复
+- **THEN** 实时输出、重连快照与历史正文按实际生成进度保留原文，`Main`、`Task`、`Chat` 等文字完整可读，分片不会丢失或重复
 
 #### Scenario: Execution completion and replay use the public reply text
 
-- **WHEN** 助手回复包含已登记凭据，浏览器收到执行完成事件或重新连接后读取旧版执行事件
-- **THEN** 公开执行结果中的凭据也显示为 `[REDACTED]`，保留正常结果文本、执行身份和事件顺序
+- **WHEN** 浏览器收到执行完成事件或重新连接后读取旧版执行事件，原结果含有与当前 Key 相同的文字或已有的 `[REDACTED]` 标记
+- **THEN** 新执行结果与对应公开正文一致，历史记录保留已保存的文字和标记、执行身份与事件顺序，不猜测被遮盖的内容
 
 #### Scenario: A later correction arrives after generation started
 

@@ -221,28 +221,9 @@ const defaultTaskElapsedClock: TaskElapsedClock = {
 };
 export const newId = (prefix: string) =>
   `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-type ResultRedactor = (text: string) => string;
 
-function publicResult<T extends object>(row: T, redact: ResultRedactor): T {
-  if (!("result" in row) || typeof row.result !== "string" || !row.result) return row;
-  const result = redact(row.result);
-  return result === row.result ? row : { ...row, result };
-}
-
-function publicAgentData(data: TaskEvent["data"], redact: ResultRedactor): TaskEvent["data"] {
-  const shared = publicResult(data, redact); // Worker completion summaries use data.result.
-  const execution = data.execution;
-  if (!execution || typeof execution !== "object") return shared;
-  const safe = publicResult(execution, redact);
-  return safe === execution ? shared : { ...shared, execution: safe };
-}
-
-// Apply current publication rules to legacy event JSON without changing its cursor.
-function publicStoredEvent(event: TaskEvent, redact: ResultRedactor): TaskEvent {
-  if (event.kind === "agent") {
-    const data = publicAgentData(event.data, redact);
-    if (data !== event.data) event = { ...event, data };
-  }
+// Normalize older event JSON without changing its cursor or stored text.
+function publicStoredEvent(event: TaskEvent): TaskEvent {
   const message = event.data.message;
   if (!message || typeof message !== "object") return event;
   const type = (message as { type?: unknown }).type;
@@ -298,25 +279,6 @@ function monitorFacts(value: ExecutionMonitorSnapshot) {
 
 export class Store {
   readonly modelActivity: ModelActivityStore;
-  private registerExecutionSecrets?: () => void;
-
-  useSavedExecutionSecrets(register: () => void) {
-    this.registerExecutionSecrets = register;
-  }
-
-  private executionRedactor(): ResultRedactor {
-    if (this.registerExecutionSecrets) {
-      try {
-        this.registerExecutionSecrets();
-        this.registerExecutionSecrets = undefined;
-      } catch {
-        // History stays readable if the saved model library is unavailable.
-        // Withhold result text until its registered values can be checked.
-        return () => redactionMarker;
-      }
-    }
-    return redactPublishedText;
-  }
   readonly raw: Database.Database;
   readonly db: ReturnType<typeof drizzle>;
   private listeners = new Set<(event: TaskEvent) => void>();
@@ -324,8 +286,6 @@ export class Store {
   private replyActivityListeners = new Set<(event: ReplyActivity) => void>();
   private activeReplyActivities = new Map<string, ReplyActivity>();
   private activeChatText = new Map<string, TextDelta>();
-  // Only a possible credential prefix stays private between SDK text chunks.
-  private chatRedactionTails = new Map<string, string>();
   // Ephemeral execution identities, never restored from historical records.
   private activeWorkers = new Map<string, { id: string; name: string; taskId: string | null }>();
   // Only outputs verified while their Worker was live; never infer identity from old events.
@@ -435,7 +395,6 @@ export class Store {
   }
   close() {
     this.elapsedAnchors.clear();
-    this.chatRedactionTails.clear();
     this.raw.close();
   }
   onEvent(fn: (event: TaskEvent) => void) {
@@ -446,19 +405,15 @@ export class Store {
     this.deltaListeners.add(fn);
     return () => this.deltaListeners.delete(fn);
   }
-  delta(event: TextDelta, final = false) {
-    const key = JSON.stringify([event.sessionId, event.actorId, event.segment?.id]);
-    const { text, rest } = publicChunk((this.chatRedactionTails.get(key) ?? "") + event.text, final);
-    if (rest) this.chatRedactionTails.set(key, rest);
-    else this.chatRedactionTails.delete(key);
+  delta(event: TextDelta) {
+    const { text } = event;
     if (!text) return;
-    const delta = { ...event, text };
-    if (delta.segment) {
-      const previous = this.activeChatText.get(delta.sessionId);
-      const snapshot = previous?.segment?.id === delta.segment.id ? previous.text + text : text;
-      this.activeChatText.set(delta.sessionId, { ...delta, text: snapshot, snapshot: true });
+    if (event.segment) {
+      const previous = this.activeChatText.get(event.sessionId);
+      const snapshot = previous?.segment?.id === event.segment.id ? previous.text + text : text;
+      this.activeChatText.set(event.sessionId, { ...event, text: snapshot, snapshot: true });
     }
-    for (const fn of this.deltaListeners) fn(delta);
+    for (const fn of this.deltaListeners) fn(event);
   }
   currentChatText(sessionId: string) {
     return this.activeChatText.get(sessionId);
@@ -540,8 +495,6 @@ export class Store {
       .get();
   }
   event(input: NewEvent): TaskEvent {
-    if (input.kind === "agent" && input.data)
-      input = { ...input, data: publicAgentData(input.data, this.executionRedactor()) };
     return this.publish(this.insertEvent(input));
   }
   // Commit the public projection and the dependency decision together. No
@@ -559,7 +512,7 @@ export class Store {
       const terminal = this.insertEvent(event);
       const shared = this.insertEvent({
         taskId: task.id, actorId: worker.id, role: "worker", model: worker.model, kind: "agent",
-        summary: redactText(worker.name + " 已提交共享结果"),
+        summary: worker.name + " 已提交共享结果",
         data: { result: summary, workItemStatus: event.data.workItemStatus, goalRevision: task.goalRevision },
       });
       return [terminal, shared];
@@ -588,8 +541,7 @@ export class Store {
         .orderBy(asc(events.seq))
         .limit(1000)
         .all();
-    const redact = this.executionRedactor();
-    return rows.map(event => publicStoredEvent(event, redact));
+    return rows.map(publicStoredEvent);
   }
   latestWorkItemAdmission(taskId: string, goalRevision: number): number | null {
     const row = this.raw.prepare(`
@@ -646,9 +598,8 @@ export class Store {
     }[];
   }
   taskExportEvents(taskId: string): TaskEvent[] {
-    const redact = this.executionRedactor();
     return this.db.select().from(events).where(eq(events.taskId, taskId))
-      .orderBy(asc(events.seq)).all().map(event => publicStoredEvent(event, redact));
+      .orderBy(asc(events.seq)).all().map(publicStoredEvent);
   }
 
   get lastSeq() {
@@ -1475,24 +1426,6 @@ export class Store {
       defaultVariantId,
     } = await prepareVisualPreview(input);
     signal?.throwIfAborted();
-    if (
-      hasRegisteredSecret(title) ||
-      inputVariants.some(({ id, label, description, content, prototype }) =>
-        [
-          id,
-          label,
-          description ?? "",
-          content,
-          prototype?.title ?? "",
-          prototype?.path ?? "",
-        ].some(hasRegisteredSecret),
-      )
-    )
-      throw new AppError(
-        400,
-        "PREVIEW_CONTAINS_SECRET",
-        "预览包含已登记的凭据，请移除后重试",
-      );
     const id = messageId ?? newId("msg");
     const moves = new FileMoves();
     const publish = () =>
@@ -1739,7 +1672,7 @@ export class Store {
     return message;
   }
   executions(taskId?: string): Execution[] {
-    const rows = taskId
+    return taskId
       ? this.db
           .select()
           .from(executions)
@@ -1747,11 +1680,8 @@ export class Store {
           .orderBy(asc(executions.createdAt))
           .all()
       : this.db.select().from(executions).all();
-    const redact = this.executionRedactor();
-    return rows.map(row => publicResult(row, redact));
   }
-  putExecution(record: Execution, startsImplementation = false) {
-    const value = publicResult(record, this.executionRedactor());
+  putExecution(value: Execution, startsImplementation = false) {
     const pending: TaskEvent[] = [];
     this.db.transaction(() => {
       this.db.insert(executions).values(value)
@@ -1971,52 +1901,5 @@ export class AppError extends Error {
     super(message);
   }
 }
-const redactionMarker = "[REDACTED]";
-const secretsByFirstChar = new Map<string, string[]>();
-export function registerSecret(value: string) {
-  if (!value) return;
-  const first = value[0]!;
-  const candidates = secretsByFirstChar.get(first) ?? [];
-  if (candidates.includes(value)) return;
-  candidates.push(value);
-  candidates.sort((a, b) => b.length - a.length);
-  secretsByFirstChar.set(first, candidates);
-}
-export function hasRegisteredSecret(value: string | Buffer) {
-  for (const candidates of secretsByFirstChar.values())
-    if (candidates.some(secret => value.includes(secret))) return true;
-  return false;
-}
-export function redactText(value: string) {
-  return publicChunk(value, true).text;
-}
-
-// Old and new execution records share a read path. Preserve a mask already
-// written by the publisher, while still checking keys that cross its boundary.
-function redactPublishedText(value: string) {
-  return publicChunk(value, true, true).text;
-}
-// Match left-to-right, longest first. If a longer key could continue in the
-// next chunk, keep the raw suffix private until we know which key matched.
-export function publicChunk(value: string, final: boolean, preserveMasks = false) {
-  let text = "", start = 0, maskEnd = 0;
-  if (!secretsByFirstChar.size) return { text: value, rest: "" };
-  for (let offset = 0; offset < value.length; offset++) {
-    if (preserveMasks && value.startsWith(redactionMarker, offset)) maskEnd = offset + redactionMarker.length;
-    const candidates = secretsByFirstChar.get(value[offset]!);
-    if (!candidates) continue;
-    for (const secret of candidates) {
-      if (!final && offset + secret.length > value.length && secret.startsWith(value.slice(offset)))
-        return { text: text + value.slice(start, offset), rest: value.slice(offset) };
-      if (!value.startsWith(secret, offset)) continue;
-      if (offset + secret.length <= maskEnd) break;
-      text += value.slice(start, offset) + redactionMarker;
-      start = offset + secret.length;
-      offset = start - 1;
-      break;
-    }
-  }
-  return { text: text + value.slice(start), rest: "" };
-}
 export const errorText = (error: unknown) =>
-  redactText(error instanceof Error ? error.message : String(error));
+  error instanceof Error ? error.message : String(error);

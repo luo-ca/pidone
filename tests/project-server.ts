@@ -6,7 +6,6 @@ import type { Snapshot } from "../src/shared/contracts.js";
 import type { ProjectSummary } from "../src/shared/projects.js";
 import { buildServer } from "../src/server/app.js";
 import { Runtime } from "../src/server/runtime.js";
-import { ModelSettingsStore } from "../src/server/model-settings.js";
 import type { ProjectAccess, ProjectLease } from "../src/server/project-runtime.js";
 import { AppError, type Store } from "../src/server/store.js";
 
@@ -22,8 +21,6 @@ export async function buildFixtureServer(config: ServerConfig, store: Store, opt
   onClose?: () => Promise<void>;
   additionalProjects?: ProjectAccess;
 } = {}) {
-  const models = new ModelSettingsStore(config.globalModelSettingsFile);
-  store.useSavedExecutionSecrets(() => models.registerSavedSecrets());
   let active: Runtime | undefined, owned = false;
   const runtime = () => {
     if (!active) { active = new Runtime(config, store); owned = true; }

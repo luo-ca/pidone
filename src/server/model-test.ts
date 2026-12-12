@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createManagedModelRuntime, managedProviderId } from "./model-runtime.js";
 import type { StoredModel } from "./model-settings.js";
-import { AppError, errorText, registerSecret } from "./store.js";
+import { AppError, errorText } from "./store.js";
+import { modelDiagnostic } from "./model-credentials.js";
 
 /**
  * Only transport-level failures that prove the request never reached an HTTP
@@ -33,12 +34,12 @@ function isConnectError(error: unknown, depth = 0): boolean {
 export interface TestModelConnectionOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  previousKey?: string;
   /** Server-side transport chosen for this connection, if any. */
   fetch?: typeof fetch;
 }
 
 export async function testModelConnection(connection: StoredModel, options: TestModelConnectionOptions = {}) {
-  registerSecret(connection.apiKey);
   const timeoutMs = options.timeoutMs ?? 30_000;
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
@@ -78,10 +79,11 @@ export async function testModelConnection(connection: StoredModel, options: Test
     // A response was received: HTTP status and stream errors keep their
     // existing mapping even when their text mentions a connection timeout.
     if (connectFailure && !receivedResponse) throw new AppError(502, "MODEL_TEST_CONNECT", "");
-    const detail = errorText(error).slice(0, 500);
-    if (status === 401 || status === 403 || /\b(401|403)\b|unauthori[sz]ed|authentication/i.test(detail))
+    const message = errorText(error);
+    const detail = modelDiagnostic(message, connection.apiKey, options.previousKey).slice(0, 500);
+    if (status === 401 || status === 403 || /\b(401|403)\b|unauthori[sz]ed|authentication/i.test(message))
       throw new AppError(502, "MODEL_TEST_AUTH", `认证失败，请检查 API Key：${detail}`);
-    if (status === 404 || /\b404\b|model.*(not found|does not exist|unavailable)/i.test(detail))
+    if (status === 404 || /\b404\b|model.*(not found|does not exist|unavailable)/i.test(message))
       throw new AppError(502, "MODEL_TEST_MODEL", `模型或 API 地址不可用：${detail}`);
     throw new AppError(502, "MODEL_TEST_FAILED", `连接测试失败：${detail}`);
   }

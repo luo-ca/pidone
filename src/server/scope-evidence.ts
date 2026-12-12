@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Task } from "../shared/contracts.js";
-import { AppError, redactText, type Store } from "./store.js";
+import { AppError, type Store } from "./store.js";
 
 export const scopeSelector = z.strictObject({
   view: z.enum(["summary", "result", "check"]).optional(),
@@ -25,14 +25,14 @@ export function evidence(store: Store, task: Task) {
     const item = workItems.get(worker.id);
     const goalRevision = item?.goalRevision ?? null;
     return {
-      workerId: worker.id, name: redactText(worker.name), model: worker.model, executionStatus: worker.status,
+      workerId: worker.id, name: worker.name, model: worker.model, executionStatus: worker.status,
       workItemId: item?.id ?? null, workItemStatus: item?.status ?? null,
       createdAt: item?.createdAt ?? worker.updatedAt, goalRevision, goalState: goalState(task, goalRevision),
       codeSha: null, truncated: worker.result!.length > 10_000,
     };
   });
   const index = checks.map(({ id, name, kind, goalRevision, codeSha, exitCode, createdAt, output }) => ({
-    checkId: id, kind, name: redactText(name), goalRevision, goalState: goalState(task, goalRevision),
+    checkId: id, kind, name, goalRevision, goalState: goalState(task, goalRevision),
     codeSha, exitCode, createdAt, truncated: output.length > 5_000,
   }));
   return {
@@ -45,7 +45,7 @@ export function evidence(store: Store, task: Task) {
         const i = index.findIndex(row => row.checkId === selector.checkId);
         if (i >= 0) {
           const { command, output } = checks[i]!;
-          return { ...index[i], command: redactText(command), output: redactText(output).slice(-5_000) };
+          return { ...index[i], command, output: output.slice(-5_000) };
         }
       }
       throw new AppError(404, "EVIDENCE_UNAVAILABLE", "当前范围无法取得这条记录，请重新核对概览");

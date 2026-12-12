@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { access, appendFile, constants, copyFile, glob, link, lstat, mkdir, mkdtemp, open,
   readFile, readdir, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { resolve, relative, isAbsolute, join, dirname, basename, sep } from "node:path";
-import { AppError, errorText, hasRegisteredSecret, newId, redactText, Store } from "./store.js";
+import { AppError, errorText, newId, Store } from "./store.js";
 import type { IntegrationRecord } from "./store.js";
 import { applyToBranch, CheckoutChanged, CheckoutRetainedPaths, LocalWorkConflict } from "./git-fast-forward.js";
 import { ActivityOutput } from "./activity.js";
@@ -139,7 +139,7 @@ export class CommandRunner {
         // Success diagnostics (e.g. progress from hooks) are not protocol data.
         const stdout = result.stdout.toString().replace(/\r?\n$/, "");
         const output = result.exitCode
-          ? redactText(gitDiagnostic([stdout, result.stderr.toString().trimEnd()].filter(Boolean).join("\n")))
+          ? gitDiagnostic([stdout, result.stderr.toString().trimEnd()].filter(Boolean).join("\n"))
           : stdout;
         return { command: "git", exitCode: result.exitCode, output };
       });
@@ -188,7 +188,7 @@ export class CommandRunner {
       this.store.event({
         ...context,
         kind: "tool",
-        summary: redactText(`$ ${display}`),
+        summary: `$ ${display}`,
         data: { activityId, phase: "start" },
       });
     let output = "",
@@ -270,9 +270,9 @@ export class CommandRunner {
             activityId,
             phase: "end",
             streamed: live?.emitted,
-            command: redactText(display),
+            command: display,
             exitCode: result.exitCode,
-            output: redactText(result.output).slice(-16_000),
+            output: result.output.slice(-16_000),
           },
         });
       return result;
@@ -290,8 +290,8 @@ export class CommandRunner {
       AbortSignal.any([signal, stop.signal]), env).catch((error: unknown) => {
       if (error instanceof CheckoutRetainedPaths) {
         this.store.event({
-          taskId, kind: "system", summary: `检出回退后保留了 ${redactText(branch)} 分支工作区的文件`,
-          data: { output: redactText(error.paths.join("\n")) },
+          taskId, kind: "system", summary: `检出回退后保留了 ${branch} 分支工作区的文件`,
+          data: { output: error.paths.join("\n") },
         });
       }
       throw error;
@@ -429,7 +429,7 @@ export class Engineering {
     });
     if (result.exitCode) {
       if (result.exitCode === allowedExitCode) return "";
-      throw new AppError(409, "GIT_FAILED", redactText(result.output) || `Git 命令未成功（退出 ${result.exitCode}）`);
+      throw new AppError(409, "GIT_FAILED", result.output || `Git 命令未成功（退出 ${result.exitCode}）`);
     }
     return result.output;
   }
@@ -764,8 +764,7 @@ export class Engineering {
       if (!value) return [];
       const rel = relative(changeRoot, value);
       if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return [];
-      const path = rel.split(sep).join("/");
-      return hasRegisteredSecret(path) ? [] : [path];
+      return [rel.split(sep).join("/")];
     }))] : [];
     await mkdir(dirname(snapshot), { recursive: true });
     await existingWithin(this.config.dataDir, dirname(snapshot));
@@ -775,8 +774,6 @@ export class Engineering {
       for (const source of new Set([...paths, metadata])) {
         const bytes = await readFile(source, { signal });
         const path = relative(changeRoot, source);
-        if (hasRegisteredSecret(path) || hasRegisteredSecret(bytes))
-          throw new AppError(409, "INVALID_MATERIAL", "评审工件含受保护的数据");
         const file = within(snapshot, path);
         await mkdir(dirname(file), { recursive: true });
         await writeFile(file, bytes, { flag: "wx", signal });
@@ -1257,7 +1254,7 @@ export class Engineering {
           "INTEGRATION_CONFLICT",
           "本次成果与项目当前版本的改动需要协调，项目内容已保留",
           "在任务工作区整理兼容改法并复测；只有产品行为需要取舍时才提问",
-          redactText(preflight.output).slice(0, 3000),
+          preflight.output.slice(0, 3000),
         );
       if (preflight.exitCode)
         throw new AppError(409, "GIT_FAILED", preflight.output || "无法检查整合结果");

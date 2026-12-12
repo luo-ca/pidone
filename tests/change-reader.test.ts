@@ -6,7 +6,7 @@ import { Runtime } from "../src/server/runtime.js";
 import { buildFixtureServer as buildServer } from "./project-server.js";
 import { attachFixtureRuntime as registerRuntimeRoutes } from "./project-server.js";
 import { loadSettings } from "../src/server/config.js";
-import { Store, registerSecret } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
 import {
   changeFileDigest,
   listChangeDirectory,
@@ -82,10 +82,10 @@ it("lists and reads a real Task Change without Git or OpenSpec commands", async 
   const f = await setup();
   try {
     await seedChange(f.root);
-    const secret = "reader-secret-7d5a1d0c";
-    registerSecret(secret);
-    await writeFile(join(f.root, "secret-evidence.txt"), `token=${secret}\n`);
-    await writeFile(join(f.root, `${secret}.md`), "# secret path\n");
+    f.runtime.factory.modelSettingsStore.save({
+      protocol: "anthropic", baseUrl: "http://127.0.0.1:9", modelId: "test", apiKey: "a", expectedRevision: 0,
+    });
+    await writeFile(join(f.root, "usage.txt"), "Main / Task / Chat\n");
     const outside = await tempDir();
     await writeFile(join(outside, "outside.txt"), "outside content\n");
     await symlink(join(outside, "outside.txt"), join(f.root, "outside-link.txt"));
@@ -108,13 +108,12 @@ it("lists and reads a real Task Change without Git or OpenSpec commands", async 
     expect(paths).toEqual(expect.arrayContaining([
       ".hidden/meta.json", ".openspec.yaml", "assets/binary.bin", "assets/fake.png",
       "assets/image.png", "code.ts", "design.md", "icon.svg", "page.html", "proposal.md",
-      "secret-evidence.txt", "specs/task-runtime/spec.md", "tasks.md",
+      "usage.txt", "specs/task-runtime/spec.md", "tasks.md",
     ]));
     expect(paths).not.toContain(".git/config");
     expect(paths).not.toContain(".pidone/private.txt");
     expect(paths).not.toContain("outside-link.txt");
     expect(paths).not.toContain("outside-dir/outside.txt");
-    expect(paths).not.toContain(`${secret}.md`);
     if (process.platform !== "win32") expect(paths).not.toContain("pipe");
 
     const read = async (path: string, version = directory.version) => {
@@ -160,16 +159,9 @@ it("lists and reads a real Task Change without Git or OpenSpec commands", async 
     expect(await read("outside-link.txt")).toMatchObject({ kind: "unavailable", reason: "unsupported" });
     expect(await read("specs")).toMatchObject({ kind: "unavailable", reason: "unsupported" });
     expect(await read("missing.md")).toMatchObject({ kind: "unavailable", reason: "unreadable" });
-    const protectedFile = await f.file("secret-evidence.txt", directory.version);
-    expect(protectedFile.json()).toEqual({
-      path: "secret-evidence.txt", kind: "unavailable", reason: "unreadable",
+    expect(await read("usage.txt")).toEqual({
+      path: "usage.txt", kind: "text", content: "Main / Task / Chat\n",
     });
-    expect(protectedFile.body).not.toContain(secret);
-    // A registered secret in the path itself is rejected without echoing it.
-    const protectedPath = await f.file(`${secret}.md`, directory.version);
-    expect(protectedPath.statusCode).toBe(404);
-    expect(protectedPath.json().code).toBe("CHANGE_FILE_NOT_FOUND");
-    expect(protectedPath.body).not.toContain(secret);
 
     await writeFile(join(f.root, "large.md"), Buffer.alloc(changeReaderLimits.maxTextBytes + 1, 65));
     expect(await read("large.md")).toEqual({

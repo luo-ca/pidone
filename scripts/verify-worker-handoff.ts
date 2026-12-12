@@ -12,7 +12,8 @@ import { loadSettings, serverConfig } from "../src/server/config.js";
 import type { ModelConfiguration, StoredModel } from "../src/server/model-settings.js";
 import { freePort } from "../src/server/preview.js";
 import { Runtime } from "../src/server/runtime.js";
-import { redactText, Store } from "../src/server/store.js";
+import { Store } from "../src/server/store.js";
+import { credentialFilter } from "../src/server/model-credentials.js";
 import { exportTasks } from "../src/server/task-export.js";
 import type { Goal, Task, TaskStatus } from "../src/shared/contracts.js";
 import { prepareDemo } from "./prepare-demo.js";
@@ -169,7 +170,9 @@ const evidence = {
   harness: await Promise.all(["task-lead", "worker"].map(async role => [role, await digest(join(bundle, "harness", role, "instructions.md"))])),
   taskId: null as string | null, state: "preparing" as string, detail: "" as string,
 };
-const save = () => writeFile(join(output, "evidence.json"), redactText(JSON.stringify(evidence, null, 2)) + "\n");
+const { redact } = credentialFilter(models.models.map(model => model.apiKey));
+const save = () => writeFile(join(output, "evidence.json"),
+  JSON.stringify(evidence, (_, value) => typeof value === "string" ? redact(value) : value, 2) + "\n");
 await save();
 const store = new Store(join(config.dataDir, "pidone.sqlite"));
 const runtime = new Runtime(config, store);
@@ -245,7 +248,7 @@ try {
   await pipeline(exportTasks(runtime, [task.id]), createWriteStream(join(output, "task.zip"), { mode: 0o600, flags: "wx" }));
 } catch (error) {
   evidence.state = "error";
-  evidence.detail = redactText(error instanceof Error ? error.message : String(error));
+  evidence.detail = error instanceof Error ? error.message : String(error);
   process.exitCode = 1;
 } finally {
   await save();

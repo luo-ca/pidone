@@ -3,7 +3,6 @@ import { createServer, request, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
-import Database from "better-sqlite3";
 import { buildFixtureServer as buildServer } from "./project-server.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
 import { Store, now } from "../src/server/store.js";
@@ -11,7 +10,7 @@ import type { TaskEvent } from "../src/shared/contracts.js";
 import { tempDir, testConfig as serverConfig } from "./helpers.js";
 import { previewHttpsProxy } from "../scripts/https-preview-proxy.js";
 
-it("masks legacy and live execution results on the SSE wire before any model request", async () => {
+it("replays stored and live SSE results verbatim after a model configuration change", async () => {
   const root = await tempDir(), config = serverConfig(root, root, 4310), store = new Store(":memory:");
   const session = store.createSession("Replay fixture");
   const key = "offline-cold-replay-key";
@@ -20,15 +19,9 @@ it("masks legacy and live execution results on the SSE wire before any model req
     thinkingLevel: null, createdAt: now(), updatedAt: now() };
   store.putExecution(record);
   const oldSeq = store.lastSeq;
-  // Seed an existing settings file without registering its key in this process.
   const settings = new ModelSettingsStore(config.globalModelSettingsFile);
-  settings.read(); settings.close();
-  const saved = new Database(config.globalModelSettingsFile);
-  saved.prepare("UPDATE settings SET value=? WHERE id=1").run(JSON.stringify({
-    models: [{ id: "model", modelId: "test", protocol: "anthropic", baseUrl: "http://localhost", apiKey: key }],
-    defaultModelId: "model", roles: { main: null, taskLead: null, worker: null },
-  }));
-  saved.close();
+  settings.save({ protocol: "anthropic", baseUrl: "http://localhost", modelId: "test", apiKey: key, expectedRevision: 0 });
+  settings.close();
   const app = await buildServer(config, store, { logger: false });
   const address = await app.listen({ port: 0, host: "127.0.0.1" });
   const req = request(address + "/api/projects/P-000000000001/events?after=0", {
@@ -44,10 +37,9 @@ it("masks legacy and live execution results on the SSE wire before any model req
     const seqs: number[] = [];
     for await (const line of createInterface({ input: res })) {
       if (!line.startsWith("data: ")) continue;
-      expect(line).not.toContain(key);
       const event = JSON.parse(line.slice(6)) as TaskEvent;
       if (event.kind !== "agent") continue;
-      expect(event.data.execution).toEqual({ ...record, result: "before [REDACTED] after" });
+      expect(event.data.execution).toEqual(record);
       seqs.push(event.seq);
       if (seqs.length === 2) break;
       store.putExecution(record);

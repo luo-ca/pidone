@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prototypePath } from "../shared/prototype.js";
 import type { ActivityData, TaskEvent } from "../shared/contracts.js";
-import { publicChunk, Store } from "./store.js";
+import type { Store } from "./store.js";
 
 type Context = Pick<TaskEvent, "taskId"> &
   Partial<Pick<TaskEvent, "sessionId" | "actorId" | "role" | "model">>;
@@ -29,10 +29,10 @@ export class ActivityOutput {
     this.received = true;
     this.pending += text;
     if (this.pending.length >= 16_000) {
-      this.flush(false);
+      this.flush();
       return;
     }
-    if (!this.timer) this.timer = setTimeout(() => this.flush(false), 150);
+    if (!this.timer) this.timer = setTimeout(() => this.flush(), 150);
   }
   snapshot(text: string) {
     if (text === this.previous) return;
@@ -48,11 +48,11 @@ export class ActivityOutput {
       this.append(text.slice(this.previous.length));
     this.flush();
   }
-  flush(final = true) {
+  flush() {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const { text, rest } = publicChunk(this.pending, final);
-    this.pending = rest;
+    const text = this.pending;
+    this.pending = "";
     if (!text) return;
     this.emitted = true;
     this.store.event({

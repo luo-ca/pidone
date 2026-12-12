@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -12,7 +12,7 @@ import { exists } from "../src/server/engineering.js";
 import { Store } from "../src/server/store.js";
 import { tempDir, testConfig, taskFixture, gitProject, reviewedProposalFixture } from "./helpers.js";
 import { waitFor } from "./fakes.js";
-import { anthropicTextResponse } from "./model-http.js";
+import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
 async function provider(hold = false, holdSecond = false, responseText = "OK") {
   let release!: () => void;
@@ -43,7 +43,7 @@ async function workbench(globalFile?: string, project?: string) {
 const model = { protocol: "anthropic" as const, modelId: "fixture-a", apiKey: "runtime-original-test-key" };
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
-it("publishes and persists the same redacted Main completion as Chat history", async () => {
+it("preserves public Main text across Chat, completion events and stored results", async () => {
   const p = await provider(false, false, `before ${model.apiKey} after`), f = await workbench();
   try {
     f.runtime.factory.modelSettingsStore.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
@@ -54,14 +54,144 @@ it("publishes and persists the same redacted Main completion as Chat history", a
     });
     await f.runtime.send(id, "Check the public completion");
     await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
-    const expected = "before [REDACTED] after";
+    const expected = `before ${model.apiKey} after`;
     expect(f.store.messages(id).at(-1)?.content).toBe(expected);
     expect(live.at(-1)).toMatchObject({ sessionId: id, status: "completed", result: expected });
-    expect(JSON.stringify(live)).not.toContain(model.apiKey);
     expect(f.store.raw.prepare("SELECT result FROM executions WHERE sessionId=?").get(id)).toEqual({ result: expected });
     const event = f.store.raw.prepare("SELECT data FROM events WHERE sessionId=? AND kind='agent' ORDER BY seq DESC LIMIT 1").get(id) as { data: string };
     expect(JSON.parse(event.data).execution.result).toBe(expected);
   } finally { await f.close(); await p.close(); }
+});
+
+async function configureModel(f: Awaited<ReturnType<typeof workbench>>, source: string, baseUrl: string,
+  protocol: "anthropic" | "openai" = "anthropic") {
+  if (source === "global") {
+    f.runtime.factory.modelSettingsStore.save({ ...model, protocol, baseUrl, expectedRevision: 0 });
+    return;
+  }
+  const models = await createManagedModelRuntime([{ ...model, protocol, id: "legacy", baseUrl }]);
+  f.runtime.factory.models = async () => models;
+  await mkdir(f.config.piDir, { recursive: true });
+  await writeFile(join(f.config.piDir, "settings.json"),
+    JSON.stringify({ defaultProvider: "pidone-legacy", defaultModel: model.modelId }));
+}
+
+it.each(["global", "legacy"])("protects %s credentials when session setup or an SDK prompt throws", async source => {
+  const f = await workbench();
+  const factory = f.runtime.factory;
+  const input = { role: "main" as const, name: "Main", taskId: null, sessionId: f.store.sessions()[0]!.id, cwd: f.config.project, tools: [] };
+  try {
+    await configureModel(f, source, "http://127.0.0.1:9");
+    const failure = new Error("provider failed with " + model.apiKey);
+    const broken = new AgentFactory(f.config, f.store, async () => { throw failure; });
+    try {
+      const preparedModel = await factory.resolveModel("main");
+      await expect(broken.createActor({ ...input, preparedModel })).rejects.toMatchObject({ message: "provider failed with [REDACTED]" });
+    } finally { broken.modelSettingsStore.close(); }
+    const actor = await factory.createActor(input);
+    try {
+      const nested = new Error("upstream refused request", { cause: { headers: { authorization: model.apiKey } } });
+      const prompt = vi.spyOn(actor.sdk, "prompt");
+      prompt.mockRejectedValueOnce(failure).mockRejectedValueOnce(nested);
+      await expect(actor.run("hello")).rejects.toMatchObject({ message: "provider failed with [REDACTED]" });
+      const failed = actor.run("again");
+      await expect(failed).rejects.toMatchObject({ code: "MODEL_FAILED", message: nested.message });
+      await expect(failed).rejects.not.toHaveProperty("cause");
+      expect(JSON.stringify(f.store.eventList())).not.toContain(model.apiKey);
+    } finally { actor.dispose(); }
+  } finally { await f.close(); }
+});
+
+it.each([
+  ["global", "anthropic"],
+  ["legacy", "anthropic"],
+  ["legacy", "openai"],
+] as const)("protects %s %s HTTP 401 feedback in Chat and events", async (source, protocol) => {
+  const f = await workbench();
+  const server = createServer((request, reply) => {
+    request.resume();
+    reply.writeHead(401, { "content-type": "application/json" });
+    reply.end(JSON.stringify({ error: { type: "authentication_error", message: "denied " + model.apiKey } }));
+  });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("No HTTP provider");
+    await configureModel(f, source, `http://127.0.0.1:${address.port}`, protocol);
+    const id = f.store.sessions()[0]!.id;
+    await f.runtime.send(id, "hello");
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    const messages = f.store.messages(id);
+    expect(messages.find(m => m.role === "system")?.content).toContain("denied [REDACTED]");
+    expect(JSON.stringify([messages, f.store.eventList()])).not.toContain(model.apiKey);
+  } finally {
+    await f.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+it.each(["next prompt", "tool continuation"])("protects the actual legacy key on the %s even if it changes in flight", async mode => {
+  const f = await workbench();
+  const replacement = "runtime-replacement-test-key";
+  const server = createServer(request => request.resume());
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw Error("No HTTP provider");
+    await configureModel(f, "legacy", `http://127.0.0.1:${address.port}`);
+    const models = await f.runtime.factory.models();
+    const id = f.store.sessions()[0]!.id;
+    const received = once(server, "request");
+    await f.runtime.send(id, "first");
+    const [first, ok] = await received;
+    expect(first.headers["x-api-key"]).toBe(model.apiKey);
+    const actor = f.runtime.mainLayer.agents.get(id)?.actor;
+    expect(actor).toBeDefined();
+
+    const next = once(server, "request");
+    ok.writeHead(200, { "content-type": "text/event-stream" });
+    if (mode === "next prompt") {
+      ok.end(anthropicTextResponse("OK"));
+      await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+      await models.setRuntimeApiKey("pidone-legacy", replacement);
+      await f.runtime.send(id, "second");
+    } else {
+      await models.setRuntimeApiKey("pidone-legacy", replacement);
+      ok.end(anthropicToolResponse("list_tasks", {}));
+    }
+    const [second, denied] = await next;
+    expect(f.runtime.mainLayer.agents.get(id)?.actor).toBe(actor);
+    expect(second.headers["x-api-key"]).toBe(replacement);
+    await models.setRuntimeApiKey("pidone-legacy", "runtime-next-test-key");
+    denied.writeHead(401, { "content-type": "application/json" });
+    denied.end(JSON.stringify({ error: { type: "authentication_error", message: "denied " + replacement } }));
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    const messages = f.store.messages(id);
+    expect(messages.find(m => m.role === "system")?.content).toContain("denied [REDACTED]");
+    expect(JSON.stringify([messages, f.store.eventList()])).not.toContain(replacement);
+  } finally {
+    server.closeAllConnections();
+    await f.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+it("withholds SDK error details when the legacy credential is unavailable", async () => {
+  const f = await workbench();
+  try {
+    await configureModel(f, "legacy", "http://127.0.0.1:9");
+    const models = await f.runtime.factory.models();
+    vi.spyOn(models, "getAuth").mockRejectedValue(new Error("unavailable " + model.apiKey));
+    const id = f.store.sessions()[0]!.id;
+    await f.runtime.send(id, "hello");
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    const messages = f.store.messages(id);
+    expect(messages.find(m => m.role === "system")?.content).toContain("模型调用失败");
+    expect(JSON.stringify([messages, f.store.eventList()])).not.toContain(model.apiKey);
+  } finally { await f.close(); }
 });
 
 it("batches ready Main additions at SDK input boundaries", async () => {

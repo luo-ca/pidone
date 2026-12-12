@@ -6,7 +6,7 @@ import { join, relative, resolve, sep, win32 } from "node:path";
 import { z } from "zod";
 import { thinkingLevelSchema, type Task } from "../shared/contracts.js";
 import { within } from "./engineering.js";
-import { AppError, errorText, newId, redactText, type Store } from "./store.js";
+import { AppError, errorText, newId, type Store } from "./store.js";
 
 const MAX_WORKERS_PER_TASK = 3;
 const MAX_OWNED_DIRECTORY_ENTRIES = 1_000;
@@ -292,7 +292,7 @@ export class WorkerPool {
     } catch { return false; }
     const range = writeRange(root, footprint, local);
     if (!range || job.writes.has(range)) return false;
-    job.writes.set(range, redactText(local.split(sep).join("/")));
+    job.writes.set(range, local.split(sep).join("/"));
     return true;
   }
 
@@ -435,9 +435,9 @@ export class WorkerPool {
   private record(store: Store, task: Task, job: Job, status: string, outcome?: Outcome) {
     const event = {
       taskId: task.id, actorId: job.workerId, kind: "task" as const,
-      summary: redactText(`WorkItem ${job.id} · ${status}`),
+      summary: `WorkItem ${job.id} · ${status}`,
       data: {
-        workItemId: job.id, workItemName: redactText(job.name), goalRevision: job.goalRevision,
+        workItemId: job.id, workItemName: job.name, goalRevision: job.goalRevision,
         workItemStatus: status, reason: outcome?.reason, result: outcome?.result, reportSource: outcome?.reportSource,
       },
     };
@@ -473,7 +473,7 @@ export class WorkerPool {
       if (!job.workerId || job.workerId !== result.workerId)
         throw new AppError(409, "INVALID_WORKER", "分工执行身份不匹配");
       const outcome = item ? result.report ?? parseWorkItemResult(result.result) : { status: "completed" as const, summary: result.result };
-      const summary = redactText(outcome.summary).slice(0, 16_000);
+      const summary = outcome.summary.slice(0, 16_000);
       return { id, status: outcome.status, workerId: result.workerId,
         reportSource: !item ? undefined : result.report ? "tool" : "text",
         ...(outcome.status === "completed" ? { result: summary } : { reason: summary }) };

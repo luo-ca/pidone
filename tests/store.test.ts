@@ -6,66 +6,49 @@ import {
   Store,
   newId,
   now,
-  redactText,
-  registerSecret,
   type ExecutionMonitorSnapshot,
 } from "../src/server/store.js";
 import { taskFixture, tempDir } from "./helpers.js";
 import { materialPrompt } from "../src/server/attachments.js";
 
-it("redacts legacy execution results on replay and task reads while preserving the original records", () => {
+it("preserves stored results and existing masks on replay and task reads", () => {
   const store = new Store(":memory:");
   try {
     const task = store.insertTask(taskFixture(store)), sessionId = task.originMainSessionId;
-    const credential = "fixture-legacy-result-key", result = `report ${credential} done`;
+    const result = "report [REDACTED] and Main / Task / Chat";
     const stamp = now(), id = newId("W");
     const execution = { id, taskId: task.id, sessionId, role: "worker" as const, name: "worker", model: "test",
       thinkingLevel: null, status: "completed" as const, assignment: "assigned work", result, createdAt: stamp, updatedAt: stamp };
     const cursor = store.lastSeq;
     store.putExecution(execution);
     const shared = store.event({ taskId: task.id, actorId: id, kind: "agent", role: "worker", summary: "worker result", data: { result } });
-    // These rows already exist when the old database is opened with saved credentials.
-    let readable = false;
-    store.useSavedExecutionSecrets(() => {
-      if (!readable) throw new Error("model library unavailable");
-      registerSecret(credential);
-      registerSecret("REDACT"); // Re-reading an existing mask must preserve it.
-    });
-    expect(store.executions(task.id)).toEqual([{ ...execution, result: "[REDACTED]" }]);
-    readable = true;
-    store.putExecution({ ...execution, id: newId("W"), result: "before REDACT after" });
-    expect(store.eventList().at(-1)?.data.execution).toMatchObject({ result: "before [REDACTED] after" });
-    const safe = "report [REDACTED] done", seq = store.lastSeq;
+    const seq = store.lastSeq;
     for (const rows of [store.eventList(undefined, cursor), store.eventList(task.id), store.taskExportEvents(task.id)]) {
-      expect(rows.find(row => row.data.execution)?.data.execution).toEqual({ ...execution, result: safe });
-      expect(rows.find(row => row.seq === shared.seq)).toEqual({ ...shared, data: { result: safe } });
+      expect(rows.find(row => row.data.execution)?.data.execution).toEqual(execution);
+      expect(rows.find(row => row.seq === shared.seq)).toEqual(shared);
     }
-    expect(store.executions(task.id).find(row => row.id === id)).toEqual({ ...execution, result: safe });
+    expect(store.executions(task.id).find(row => row.id === id)).toEqual(execution);
     expect(store.raw.prepare("SELECT result FROM executions WHERE id=?").get(id)).toEqual({ result });
     expect(store.raw.prepare("SELECT json_extract(data,'$.result') AS result FROM events WHERE seq=?").get(shared.seq)).toEqual({ result });
     expect(store.lastSeq).toBe(seq);
   } finally { store.close(); }
 });
 
-it("redacts overlapping credentials consistently and isolates partial chat text by stream", () => {
+it("delivers each chat chunk immediately and isolates snapshots by stream", () => {
   const store = new Store(":memory:");
-  const short = "overlap-test-key", long = short + "-rotated";
-  registerSecret(long);
-  registerSecret(short);
-  const chunk = (id: string, text: string, final = false) => store.delta({
+  const chunk = (id: string, text: string) => store.delta({
     sessionId: id, actorId: "test-actor", segment: { id, anchorUserMessageId: "input", createdAt: now() }, text,
-  }, final);
+  });
   const live: string[] = [];
   store.onDelta(event => { if (event.sessionId === "one") live.push(event.text); });
   try {
-    chunk("one", "first " + short);
-    expect(store.currentChatText("one")?.text).toBe("first ");
-    chunk("two", "-rotated", true);
-    expect(store.currentChatText("two")?.text).toBe("-rotated");
-    chunk("one", "-rotated and " + short);
-    chunk("one", "", true);
-    expect(live.join("")).toBe("first [REDACTED] and [REDACTED]");
-    expect(store.currentChatText("one")?.text).toBe(redactText("first " + long + " and " + short));
+    chunk("one", "Ma");
+    expect(store.currentChatText("one")?.text).toBe("Ma");
+    chunk("two", "Task");
+    chunk("one", "in / Chat");
+    expect(live).toEqual(["Ma", "in / Chat"]);
+    expect(store.currentChatText("one")?.text).toBe("Main / Chat");
+    expect(store.currentChatText("two")?.text).toBe("Task");
   } finally { store.close(); }
 });
 
@@ -876,48 +859,22 @@ it("validates visual preview replacements atomically and reopens only the latest
   }
 });
 
-it("rejects previews containing a registered credential before publishing anything", async () => {
+it("keeps the current preview and question when an invalid revision is rejected", async () => {
   const store = new Store(":memory:");
-  const credential = "synthetic-preview-credential-031";
-  registerSecret(credential);
   try {
     const session = store.createSession("Design");
-    const variant = {
-      id: "a",
-      label: "抽屉",
-      format: "html" as const,
-      content: "<p>original</p>",
-    };
-    const input = { title: "比较", variants: [variant] };
-    const error = { status: 400, code: "PREVIEW_CONTAINS_SECRET" };
-    await expect(store.publishPreview(session.id, { ...input, title: credential }))
-      .rejects.toMatchObject(error);
-    expect(store.messages(session.id)).toHaveLength(0);
-
+    const variant = { id: "a", label: "Task", format: "html" as const, content: "<p>Main / Task / Chat</p>" };
+    const input = { title: "Usage", variants: [variant] };
     const { messageId } = await store.publishPreview(session.id, input);
     const question = store.askQuestion(session.id, "采用哪种方案？", {
       kind: "single", previewMessageId: messageId, options: [{ id: variant.id, label: variant.label }],
     }, { type: "attention", taskId: null });
     const lastSeq = store.lastSeq;
-    for (const patch of [
-      { id: credential },
-      { label: credential },
-      { description: credential },
-      { content: `<p>${credential}</p>` },
-    ]) {
-      await expect(store.publishPreview(session.id, {
-        ...input,
-        messageId,
-        variants: [{ ...variant, ...patch }],
-      })).rejects.toMatchObject(error);
-    }
-    expect(store.visualPreview(session.id, messageId)).toMatchObject({
-      revision: 1,
-      variants: [variant],
-    });
+    await expect(store.publishPreview(session.id, { ...input, messageId, variants: [variant, variant] }))
+      .rejects.toThrow("方案标识须唯一");
+    expect(store.visualPreview(session.id, messageId)).toMatchObject({ revision: 1, variants: [variant] });
     expect(store.session(session.id).pendingQuestionId).toBe(question.id);
     expect(store.lastSeq).toBe(lastSeq);
-    expect(JSON.stringify(store.messages(session.id))).not.toContain(credential);
   } finally {
     store.close();
   }

@@ -45,13 +45,13 @@ for (const late of [false, true]) {
   });
 }
 
-test("a split credential is redacted during streaming, on reconnect and in saved history", async ({ page, request }) => {
+test("split words stay intact during streaming, on reconnect and in saved history", async ({ page, request }) => {
   const { id } = await (await request.post("/__test/chat/order")).json();
   await open(page, id);
-  await page.getByRole("textbox", { name: "输入消息" }).fill(`order-case:${id} redaction-case`);
+  await page.getByRole("textbox", { name: "输入消息" }).fill(`order-case:${id} split-case`);
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   const answer = page.locator(".messages .message.assistant .markdown");
-  const expected = "before [REDACTED] after";
+  const expected = "Main / Task / Chat";
   try {
     await expect(answer).toHaveText(expected, { timeout: 5000 });
     await page.reload();
