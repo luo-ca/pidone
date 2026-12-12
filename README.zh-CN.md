@@ -1,6 +1,8 @@
-# PiDone
+<p align="center">
+  <img src="docs/assets/pidone-logo.jpg" width="112" alt="PiDone 图标" />
+</p>
 
-<img src="docs/assets/pidone-logo.jpg" width="112" alt="PiDone Logo" />
+# PiDone
 
 **本地运行的 AI 任务开发工作台。**
 

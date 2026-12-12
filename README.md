@@ -1,4 +1,8 @@
-# <img src="docs/assets/pidone-logo.jpg" width="40" alt="" /> PiDone
+<p align="center">
+  <img src="docs/assets/pidone-logo.jpg" width="112" alt="PiDone logo" />
+</p>
+
+# PiDone
 
 **A local workbench for AI-assisted software development.**
 
