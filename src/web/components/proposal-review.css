@@ -9,8 +9,7 @@
 .proposal-workspace {
   display: flex;
   flex-direction: column;
-  width: min(100%, var(--proposal-chat-width, 100%));
-  margin-inline: auto;
+  width: 100%;
   border-block: 1px solid var(--aw-line);
   min-height: 0;
   height: min(550px, 68dvh);

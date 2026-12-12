@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import type { Proposal } from "../../shared/contracts";
@@ -22,19 +22,9 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const models = useModelConfiguration();
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<number>();
-  const [chatWidth, setChatWidth] = useState<number>();
   const card = useRef<HTMLDivElement>(null);
   const reader = useRef<ChangeReaderHandle>(null);
   const prototypeOrigin = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const chat = card.current?.closest(".workspace-chat");
-    if (!open || !chat) return;
-    const update = () => setChatWidth(chat.clientWidth || undefined);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(chat);
-    return () => observer.disconnect();
-  }, [open]);
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: ["snapshot"] }),
     client.invalidateQueries({ queryKey: ["messages", sessionId] }),
@@ -83,7 +73,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
         if (reader.current?.closeDirectory()) event.preventDefault();
         else if (prototype) { event.preventDefault(); returnFromPrototype(); }
       }}>
-      <div className="proposal-workspace" style={chatWidth ? { "--proposal-chat-width": `${chatWidth}px` } as CSSProperties : undefined}>
+      <div className="proposal-workspace">
         <ChangeReader ref={reader} identity={`proposal:${sessionId}:${proposal.id}`}
           directoryUrl={`${base}/change`} fileUrl={`${base}/file`}
           onSelectFile={() => setSelection(undefined)}

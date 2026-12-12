@@ -893,6 +893,21 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
     await expect(dialog.getByRole("table")).toBeVisible();
     await expect(dialog.getByRole("link", { name: "参考链接" })).toHaveAttribute("href", "https://example.com/");
     await expect(dialog.locator("pre code")).toContainText("wide-code-");
+    if (width === 360) {
+      const geometry = await dialog.evaluate(el => {
+        const measure = (selector: string) => {
+          const node = el.querySelector<HTMLElement>(selector)!;
+          return { client: node.clientWidth, scroll: node.scrollWidth, overflow: getComputedStyle(node).overflowX };
+        };
+        return { dialog: el.getBoundingClientRect().width, page: document.documentElement.scrollWidth, table: measure('.markdown-table-scroll'), code: measure('pre') };
+      });
+      console.log('360px', JSON.stringify(geometry));
+      expect(geometry.table.scroll).toBeGreaterThan(geometry.table.client);
+      expect(geometry.code.scroll).toBeGreaterThan(geometry.code.client);
+      expect(geometry.table.overflow).toMatch(/auto|scroll/);
+      expect(geometry.code.overflow).toMatch(/auto|scroll/);
+      await testInfo.attach('proposal-360-geometry', { body: Buffer.from(JSON.stringify(geometry)), contentType: 'application/json' });
+    }
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     const create = dialog.getByRole("button", { name: language === "en" ? "Create and run" : "创建并执行", exact: true });
@@ -928,7 +943,7 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
   });
 }
 
-test("docked Chat uses the narrow reader and older proposals do not backfill files", async ({ page, request }) => {
+test("docked Chat fills the dialog and older proposals do not backfill files", async ({ page, request }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const session = await openMain(page, request);
   const composer = page.getByRole("textbox", { name: "输入消息" });
@@ -939,24 +954,64 @@ test("docked Chat uses the narrow reader and older proposals do not backfill fil
   const card = page.locator(".question-card.goal-question");
   const proposalId = await card.getAttribute("data-proposal-id");
   expect(proposalId).toBeTruthy();
+  const dialog = page.getByRole("dialog", { name: "已评审的计划" });
+  const reader = dialog.locator("[data-change-reader]");
+  const measure = async (stage: string) => {
+    await expect(reader).toHaveAttribute("data-layout", "split");
+    const geometry = await dialog.evaluate(el => {
+      const d = el.getBoundingClientRect();
+      const w = el.querySelector(".proposal-workspace")!.getBoundingClientRect();
+      return { dialog: { x: d.x, width: d.width }, workspace: { x: w.x, width: w.width }, viewport: innerWidth };
+    });
+    console.log(stage, JSON.stringify(geometry));
+    expect(Math.abs(geometry.dialog.x * 2 + geometry.dialog.width - geometry.viewport)).toBeLessThan(2);
+    expect(Math.abs(geometry.workspace.width - (geometry.dialog.width - 2))).toBeLessThan(2);
+    await testInfo.attach(stage, { body: Buffer.from(JSON.stringify(geometry)), contentType: "application/json" });
+    return geometry;
+  };
+  await open.click();
+  const standalone = await measure("standalone");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "与任务看板并排" }).click();
-  await expect(page.getByRole("separator", { name: "调整左侧 Chat 宽度" })).toBeVisible();
+  const separator = page.getByRole("separator", { name: "调整左侧 Chat 宽度" });
+  await expect(separator).toBeVisible();
   await composer.fill("docked draft stays");
   const confirmations: string[] = [];
   page.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/confirm")) confirmations.push(req.url()); });
   await open.click();
-  const dialog = page.getByRole("dialog", { name: "已评审的计划" });
-  const reader = dialog.locator("[data-change-reader]");
-  const toggle = dialog.locator("[data-change-directory-toggle]");
-  await expect(reader).toHaveAttribute("data-layout", "focus");
+  const docked = await measure("docked");
+  expect(docked.dialog.width).toBeCloseTo(standalone.dialog.width, 0);
   await expect(dialog.locator("[data-change-reader-body]")).toContainText("核对已审计划的真实清单");
-  await toggle.click();
   await expect(dialog.locator('[data-change-file-path=".openspec.yaml"]')).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(toggle).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
   await expect(composer).toHaveText("docked draft stays");
+  expect(confirmations).toEqual([]);
+  const before = await separator.boundingBox();
+  expect(before).not.toBeNull();
+  await page.mouse.move(before!.x + before!.width / 2, before!.y + before!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(before!.x - 200, before!.y + before!.height / 2, { steps: 10 });
+  await page.mouse.up();
+  const after = await separator.boundingBox();
+  expect(after!.x).toBeLessThan(before!.x - 20);
+  await open.click();
+  const narrowed = await measure("narrowed-docked");
+  expect(narrowed.dialog.width).toBeCloseTo(standalone.dialog.width, 0);
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await expect(composer).toHaveText("docked draft stays");
+  expect(confirmations).toEqual([]);
+
+  await composer.fill("暂不创建");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(card.locator(".selection-hint")).toHaveText("仅供回看");
+  await open.click();
+  const history = await measure("docked-history");
+  expect(history.dialog.width).toBeCloseTo(standalone.dialog.width, 0);
+  await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
+  await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
+  await page.keyboard.press("Escape");
   expect(confirmations).toEqual([]);
 
   const legacy = await request.post("/__test/proposal/legacy", { data: { sessionId: session.id, proposalId } });
@@ -965,8 +1020,7 @@ test("docked Chat uses the narrow reader and older proposals do not backfill fil
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
   await page.getByRole("button", { name: "与任务看板并排" }).click();
   await open.click();
-  await expect(reader).toHaveAttribute("data-layout", "focus");
-  await toggle.click();
+  await expect(reader).toHaveAttribute("data-layout", "split");
   const directory = dialog.locator("[data-change-directory]");
   await expect(directory.locator('[data-change-note="legacy"]')).toBeVisible();
   await expect(directory.locator('[data-change-file-path=".openspec.yaml"]')).toHaveCount(0);

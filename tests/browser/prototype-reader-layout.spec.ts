@@ -1558,6 +1558,16 @@ test("split Chat keeps the current prototype reference and draft through resize"
     expect(layout.heading).toBe(fixture.pending.prototype.title);
     expect(layout.proposalButton?.current).toBe(true);
     expect(layout.render.rect?.height).toBeGreaterThan(260);
+    await expect(dialog.locator('[data-change-reader]')).toHaveAttribute('data-layout', 'split');
+    await expect(row).toBeVisible();
+    const geometry = await dialog.evaluate(el => {
+      const d = el.getBoundingClientRect();
+      const w = el.querySelector('.proposal-workspace')!.getBoundingClientRect();
+      return { dialog: d.width, workspace: w.width, x: d.x, viewport: innerWidth };
+    });
+    expect(Math.abs(geometry.workspace - (geometry.dialog - 2))).toBeLessThan(2);
+    expect(Math.abs(geometry.x * 2 + geometry.dialog - geometry.viewport)).toBeLessThan(2);
+    await testInfo.attach('split-prototype-geometry', { body: Buffer.from(JSON.stringify(geometry)), contentType: 'application/json' });
 
     await page.setViewportSize({ width: 960, height: 660 });
     await expect(dialog.locator(".change-reader-heading h2")).toHaveText(
