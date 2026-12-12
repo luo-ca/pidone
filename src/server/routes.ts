@@ -23,8 +23,7 @@ import { exportTasks } from "./task-export.js";
 import { diagnosticAttachment } from "./diagnostic-download.js";
 import { attachmentPath, requireReadableAttachments } from "./attachments.js";
 import { readEvolution } from "./evolution.js";
-import { modelAssignmentsSchema, modelSaveSchema, modelTestSchema } from "../shared/model-settings.js";
-import { testModelConnection } from "./model-test.js";
+import { registerModelRoutes } from "./model-routes.js";
 import { projectModelUsage } from "./model-usage.js";
 import {
   fileCreateSchema,
@@ -66,10 +65,6 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     reply.header("Cache-Control", "no-store");
     return readProjectFile(runtime.config, path, projectWorktrees(runtime));
   });
-  const settingsChanged = (runtime: Runtime) => {
-    notifyProjectResourceChange(runtime, "models", "全局模型配置已更新");
-    projects.broadcast("models", runtime);
-  };
   const resourcesChanged = (runtime: Runtime, summary: string, shared = true) => {
     notifyProjectResourceChange(runtime, "skills", summary);
     if (shared) projects.broadcast("skills", runtime);
@@ -84,36 +79,19 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     try { config = runtime.factory.modelSettingsStore.read(); } catch { /* Usage remains independently available. */ }
     return projectModelUsage(store, config);
   });
-  app.get("/model-settings", (request) => {
-    const runtime = projectRuntime(request);
-    z.object({}).strict().parse(request.query);
-    return runtime.factory.modelSettings();
-  });
-  app.post("/models", (request) => {
-    const runtime = projectRuntime(request);
-    const result = runtime.factory.modelSettingsStore.save(modelSaveSchema.parse(request.body));
-    settingsChanged(runtime); return result;
-  });
-  app.post("/model-settings", (request) => {
-    const runtime = projectRuntime(request);
-    const result = runtime.factory.modelSettingsStore.assign(modelAssignmentsSchema.parse(request.body));
-    settingsChanged(runtime); return result;
-  });
-  app.post("/models/test", async (request, reply) => {
-    const runtime = projectRuntime(request);
-    const { connection, previousKey } = runtime.factory.modelSettingsStore.draft(modelTestSchema.parse(request.body));
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    const close = () => { if (!reply.raw.writableFinished) abort(); };
-    projectLease(request).onStop(abort);
-    request.raw.once("aborted", abort); reply.raw.once("close", close);
-    try {
-      return await testModelConnection(connection, {
-        signal: controller.signal, previousKey,
-        fetch: runtime.factory.modelTransport.fetchFor(connection),
-      });
-    }
-    finally { request.raw.off("aborted", abort); reply.raw.off("close", close); }
+  registerModelRoutes(app, "", (request) => {
+    const lease = projectLease(request);
+    const { runtime } = lease;
+    return {
+      store: runtime.factory.modelSettingsStore,
+      transport: runtime.factory.modelTransport,
+      read: () => runtime.factory.modelSettings(),
+      changed: () => {
+        notifyProjectResourceChange(runtime, "models", "全局模型配置已更新");
+        projects.broadcast("models", runtime);
+      },
+      onStop: lease.onStop,
+    };
   });
   app.get("/evolution", (request) => {
     const runtime = projectRuntime(request);

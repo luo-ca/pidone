@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ChevronDown, ChevronUp, Folder, FolderGit2, FolderOpen, Plus, Search, ExternalLink, Square, Play, MoreHorizontal, Trash2, Info } from "lucide-react";
@@ -86,7 +86,7 @@ function AddProject() {
 
 type Confirmation = { kind: "stop" | "remove"; project: ProjectSummary };
 
-export function ProjectManagerContent({ dialog=false,onClose }: {dialog?:boolean;onClose?:()=>void}) {
+export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:boolean;onClose?:()=>void;notice?:ReactNode}) {
   const { t,locale }=useI18n();
   const list=useQuery({queryKey:projectsKey,queryFn:({signal})=>serviceApi<ProjectSummary[]>("/api/projects",undefined,{signal}),
     refetchInterval:1500,retry:false},serviceClient);
@@ -114,6 +114,7 @@ export function ProjectManagerContent({ dialog=false,onClose }: {dialog?:boolean
   const removal=(project:ProjectSummary)=>setConfirm({kind:"remove",project});
   return <section className={cn("project-manager-content",dialog&&"inside-dialog")}>
     <div className="project-manager-heading"><div><h1>{t(m,dialog?"all":"title")}</h1><p>{t(m,"description")}{!dialog&&<> {t(m,"choose")}</>}</p></div><AddProject/></div>
+    {notice}
     <div className="project-manager-tools">{list.data&&<div className="project-manager-counts"><span>{t(m,"count",{count:projects.length})}</span>
       <span className="project-state running"><i/>{t(m,"runningCount",{count:projects.filter(p=>p.status==="running").length})}</span>
       <span>{t(m,"tasksCount",{count:projects.reduce((sum,p)=>sum+(p.activeTasks??0),0)})}</span></div>}

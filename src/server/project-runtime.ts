@@ -11,7 +11,7 @@ export interface ProjectLease {
   readonly runtime: Runtime;
   readonly runtimeId: string;
   release(): void;
-  onStop(cancel: () => void): void;
+  onStop(cancel: () => void): () => void;
 }
 
 interface RequestLease extends ProjectLease {
@@ -220,7 +220,10 @@ export class ProjectRuntimeManager {
     const lease: RequestLease = {
       runtime: slot.runtime, runtimeId: slot.runtimeId!, mutating, done,
       release: () => { slot.requests.delete(lease); finish(); },
-      onStop: cancel => { if (stopped) cancel(); else cancellations.add(cancel); },
+      onStop: cancel => {
+        if (stopped) cancel(); else cancellations.add(cancel);
+        return () => { cancellations.delete(cancel); };
+      },
       stop: () => {
         stopped = true;
         for (const cancel of cancellations) cancel();
@@ -275,7 +278,7 @@ export class ProjectRuntimeManager {
     this.slots.delete(id);
   }
 
-  broadcast(kind: "models" | "skills", source: Runtime) {
+  broadcast(kind: "models" | "skills", source?: Runtime) {
     for (const slot of this.slots.values()) {
       if (slot.status !== "running" || !slot.runtime || slot.runtime === source) continue;
       notifyProjectResourceChange(slot.runtime, kind, kind === "models" ? "全局模型配置已更新" : "全局 Skills 已更新");

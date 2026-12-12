@@ -47,7 +47,10 @@ export async function buildFixtureServer(config: ServerConfig, store: Store, opt
       let resolve!:()=>void;
       const entry = { stop:()=>{for(const cb of callbacks)cb()},done:new Promise<void>(r=>resolve=r) };
       requests.add(entry);
-      return { runtime: runtime(), runtimeId: "fixture", release: ()=>{ requests.delete(entry);resolve(); }, onStop: cb=>callbacks.add(cb) };
+      return { runtime: runtime(), runtimeId: "fixture", release: ()=>{ requests.delete(entry);resolve(); }, onStop: cb=>{
+        callbacks.add(cb);
+        return () => { callbacks.delete(cb); };
+      } };
     },
     broadcast: (kind, source) => other?.broadcast(kind,source),
     close: async () => {

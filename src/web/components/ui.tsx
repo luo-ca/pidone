@@ -47,6 +47,20 @@ export function Select({ className, children, ...props }: React.ComponentPropsWi
   );
 }
 
+// A customized native picker must receive Escape before Radix dismisses its dialog.
+export function useNativeSelectEscape() {
+  React.useEffect(() => {
+    if (!CSS.supports("appearance: base-select") || !CSS.supports("selector(select:open)")) return;
+    const preserve = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && event.target instanceof Element && event.target.closest(".select-control:open")) {
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("keydown", preserve, true);
+    return () => window.removeEventListener("keydown", preserve, true);
+  }, []);
+}
+
 export function DisclosureIcon({ size = 14 }: { size?: number }) {
   return <ChevronRight className="disclosure-icon" size={size} aria-hidden="true" />;
 }

@@ -17,6 +17,12 @@ const chat=async(page:Page)=>{
   const input=page.getByRole("textbox",{name:"输入消息"});
   await expect(input).toBeVisible();return input;
 };
+async function openHomeAfterSkippingSetup(page: Page, name = "全局设置", skip = "稍后设置") {
+  await page.goto("/");
+  const setup = page.getByRole("dialog", { name, exact: true });
+  await setup.getByRole("button", { name: skip, exact: true }).click();
+  await expect(setup).toHaveCount(0);
+}
 async function addViaUI(page:Page,path:string){
   await page.getByRole("button",{name:"添加项目",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"添加本地项目"});
@@ -43,7 +49,7 @@ test("B project panel adds, switches and controls two independent runtimes and d
     Object.defineProperty(window,"Notification",{value:FakeNotification});
     Object.defineProperty(window,"AudioContext",{value:undefined});
   });
-  await page.goto("/");
+  await openHomeAfterSkippingSetup(page);
   await expect(page.getByRole("heading",{name:"项目控制面板"})).toBeVisible();
   await expect(page.getByRole("navigation",{name:"工作区导航"})).toHaveCount(0);
   await addViaUI(page,aPath);
@@ -213,7 +219,7 @@ test("a rapid explicit restart replaces the project snapshot and realtime connec
 
 test("directory dialog retains failures and accepts unprepared Git projects without a data path",async({page,request})=>{
   const repos=await(await request.post("/__test/multi-project/repositories")).json() as {invalid:string;unprepared:string};
-  await page.goto("/");
+  await openHomeAfterSkippingSetup(page);
   await page.getByRole("button",{name:"添加项目",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"添加本地项目"});
   const path=dialog.getByRole("textbox",{name:"仓库目录"});
@@ -265,7 +271,7 @@ test("English narrow directory browsing and duplicate feedback remain accessible
   await request.post("/api/projects",{data:{path:target}});
   await page.addInitScript(()=>localStorage.setItem("pidone.language","en"));
   await page.setViewportSize({width:360,height:780});
-  await page.goto("/");
+  await openHomeAfterSkippingSetup(page, "Global settings", "Set up later");
   await expect(page.getByRole("heading",{name:"Project control panel"})).toBeVisible();
   await page.getByRole("button",{name:"Add project"}).click();
   const dialog=page.getByRole("dialog",{name:"Add local project"});

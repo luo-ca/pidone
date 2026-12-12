@@ -1,0 +1,542 @@
+import { expect, test as base, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { buildServer } from "../../src/server/app.js";
+import { serviceConfig } from "../../src/server/config.js";
+import { freePort } from "../../src/server/preview.js";
+import { prepareServiceRoot, ProjectRegistry } from "../../src/server/project-registry.js";
+import { ProjectRuntimeManager } from "../../src/server/project-runtime.js";
+import { Runtime } from "../../src/server/runtime.js";
+import type { ModelSettings } from "../../src/shared/model-settings.js";
+import type { ProjectModelUsage } from "../../src/shared/model-usage.js";
+import type { ProjectSummary } from "../../src/shared/projects.js";
+import { exec, tempDir } from "../helpers.js";
+import { anthropicTextResponse } from "../model-http.js";
+
+const settingsPath = "/api/model-settings";
+const savePath = "/api/models";
+const usagePath = "/model-usage";
+const apiKey = "offline-browser-fixture-key";
+const otherKey = "offline-browser-fixture-other-key";
+const firstModel = "fixture-sonnet";
+const secondModel = "fixture-openai";
+const skipKey = "pidone.modelSetupSkipped";
+const roles = ["main", "taskLead", "worker"] as const;
+const roleNames = ["Main", "TaskLead", "Worker"] as const;
+const projectPath = (id: string) => `/api/projects/${id}`;
+const projectSettingsPath = (id: string) => `${projectPath(id)}/model-settings`;
+
+// The suite's existing pre-seeded project has a different model store. Use
+// the actual server and lifecycle manager with one shared, initially empty root.
+const test = base.extend<{
+  service: {
+    url: string; root: string; piDir: string; endpoint: string;
+    calls: { path: string | undefined; key: string | undefined }[]; starts: string[];
+    holdModelResponse(): { started: Promise<void>; isDisconnected(): boolean };
+  };
+}>({
+  service: async ({}, use) => {
+    const root = await tempDir();
+    const piDir = join(root, "pi");
+    const calls: { path: string | undefined; key: string | undefined }[] = [];
+    const starts: string[] = [];
+    let held: { start(): void; disconnect(): void } | undefined;
+    const holdModelResponse = () => {
+      let start!: () => void;
+      let disconnected = false;
+      const started = new Promise<void>(resolve => { start = resolve; });
+      held = { start, disconnect: () => { disconnected = true; } };
+      return { started, isDisconnected: () => disconnected };
+    };
+    const upstream = createServer(async (request, reply) => {
+      try {
+        for await (const _chunk of request) { /* Consume real SDK input. */ }
+        const key = request.headers["x-api-key"] as string | undefined;
+        calls.push({ path: request.url, key });
+        if (held) {
+          const active = held;
+          held = undefined;
+          reply.once("close", active.disconnect);
+          active.start();
+          return;
+        }
+        if (key !== apiKey) {
+          reply.writeHead(401, { "Content-Type": "application/json" });
+          reply.end(JSON.stringify({ type: "error", error: { type: "authentication_error", message: `Invalid ${key}` } }));
+          return;
+        }
+        reply.writeHead(200, { "Content-Type": "text/event-stream" });
+        reply.end(anthropicTextResponse());
+      } catch (error) { reply.destroy(error as Error); }
+    });
+    let registry: ProjectRegistry | undefined;
+    let app: Awaited<ReturnType<typeof buildServer>> | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        upstream.once("error", reject);
+        upstream.listen(0, "127.0.0.1", resolve);
+      });
+      const address = upstream.address();
+      if (!address || typeof address === "string") throw new Error("Expected a loopback model address");
+      await mkdir(piDir);
+      const config = prepareServiceRoot(serviceConfig(await freePort(), join(root, "app"), piDir));
+      registry = new ProjectRegistry(config);
+      const projects = new ProjectRuntimeManager(config, registry, (cfg, store) => {
+        starts.push(cfg.projectId!);
+        return new Runtime(cfg, store);
+      });
+      app = await buildServer(config, projects, { logger: false });
+      const url = await app.listen({ port: config.port, host: config.host });
+      await use({ url, root, piDir, endpoint: `http://127.0.0.1:${address.port}`, calls, starts, holdModelResponse });
+    } finally {
+      try { await app?.close(); }
+      finally {
+        registry?.close();
+        if (upstream.listening) await new Promise<void>(resolve => {
+          upstream.close(() => resolve());
+          upstream.closeAllConnections();
+        });
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  },
+  baseURL: async ({ service }, use) => { await use(service.url); },
+});
+
+const homeDialog = (page: Page, name = "全局设置") => page.getByRole("dialog", { name, exact: true });
+const gear = (page: Page, name = "全局设置") => page.getByRole("banner").getByRole("button", { name, exact: true });
+const modelId = (dialog: Locator) => dialog.getByRole("textbox", { name: "模型 ID", exact: true });
+const keyInput = (dialog: Locator) => dialog.getByLabel("API Key", { exact: true });
+const saveDefault = (dialog: Locator) => dialog.getByRole("button", { name: "保存为默认模型", exact: true });
+const defaultPicker = (dialog: Locator) => dialog.getByRole("combobox", { name: "默认模型", exact: true });
+const rolePicker = (dialog: Locator, role: string) => dialog.getByRole("combobox", { name: `${role} 模型`, exact: true });
+const modelEntry = (dialog: Locator, model: string) => dialog.getByRole("button", { name: new RegExp(`^${model} (Anthropic|OpenAI) · `) });
+const connect = (page: Page) => page.getByRole("button", { name: "连接模型", exact: true });
+const setup = (dialog: Locator) => dialog.getByRole("heading", { name: "连接第一个模型", exact: true });
+const testConnection = (dialog: Locator) => dialog.getByRole("button", { name: "测试连接", exact: true });
+const later = (dialog: Locator) => dialog.getByRole("button", { name: "稍后设置", exact: true });
+const modelRead = (page: Page, status = 200) => page.waitForResponse(response =>
+  new URL(response.url()).pathname === settingsPath && response.request().method() === "GET" && response.status() === status);
+
+async function readModelSettings(request: APIRequestContext, path = settingsPath): Promise<ModelSettings> {
+  const response = await request.get(path);
+  expect(response.status(), `GET ${path}`).toBe(200);
+  const text = await response.text();
+  expect(text).not.toContain(apiKey);
+  expect(text).not.toContain(otherKey);
+  return JSON.parse(text) as ModelSettings;
+}
+
+async function fill(dialog: Locator, baseUrl: string, model = firstModel, key = apiKey, protocol = "anthropic") {
+  await dialog.getByRole("combobox", { name: "接口类型", exact: true }).selectOption(protocol);
+  await dialog.getByRole("textbox", { name: "API 地址", exact: true }).fill(baseUrl);
+  await keyInput(dialog).fill(key);
+  await modelId(dialog).fill(model);
+}
+
+async function expectNoStoredKeys(page: Page) {
+  const storage = JSON.stringify(await page.context().storageState({ indexedDB: true }));
+  const session = await page.evaluate(() => JSON.stringify(sessionStorage));
+  for (const key of [apiKey, otherKey]) {
+    expect(storage).not.toContain(key);
+    expect(session).not.toContain(key);
+  }
+}
+
+async function openHome(page: Page) {
+  const read = modelRead(page);
+  await page.goto("/");
+  const settings = await (await read).json() as ModelSettings;
+  await expect(page.getByRole("heading", { name: "项目控制面板", includeHidden: true })).toBeVisible();
+  return settings;
+}
+
+async function createRepo(root: string, name: string) {
+  const path = join(root, name);
+  await mkdir(join(path, "openspec"), { recursive: true });
+  await writeFile(join(path, "openspec", "config.yaml"), "schema: spec-driven\n");
+  await exec("git", ["init", "--initial-branch=main"], { cwd: path });
+  await exec("git", ["add", "."], { cwd: path });
+  await exec("git", ["-c", "user.name=PiDone Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "Prepare browser fixture"], { cwd: path });
+  return path;
+}
+
+async function openProjectSettings(page: Page) {
+  await expect(page.getByRole("navigation", { name: "工作区导航" })).toBeVisible();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "设置", exact: true });
+  await expect(settings.getByRole("tab", { name: "Skills", exact: true })).toBeVisible();
+  return settings;
+}
+
+// Keep the browser local, even if a fixture/template ever introduces an external resource.
+test.beforeEach(async ({ context, service }) => {
+  await context.route(/^https?:\/\//, route =>
+    new URL(route.request().url()).origin === service.url ? route.continue() : route.abort());
+  // Keep the add dialog's default directory listing inside the test tree.
+  await context.route(`${service.url}/api/project-directories`, route =>
+    route.continue({ url: `${service.url}/api/project-directories?path=${encodeURIComponent(service.root)}` }));
+});
+
+test("first confirmed empty read opens only Models; Test is optional, skip persists, and the gear works by keyboard", async ({ page, request, service }, info) => {
+  const paths: string[] = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) paths.push(`${request.method()} ${path}`);
+  });
+  await openHome(page);
+  const dialog = homeDialog(page);
+  await expect(setup(dialog)).toBeVisible();
+  const category = dialog.getByRole("tab", { name: "模型", exact: true });
+  await expect(dialog.getByRole("tab")).toHaveCount(1);
+  await expect(category).toHaveAttribute("aria-selected", "true");
+  await expect(dialog.getByRole("tabpanel", { name: "模型", exact: true })).toBeVisible();
+  await expect(keyInput(dialog)).toHaveAttribute("type", "password");
+  await page.screenshot({ path: info.outputPath("01-first-setup-zh.png"), animations: "disabled" });
+
+  const before = await readModelSettings(request);
+  expect(before).toMatchObject({ source: "unconfigured", revision: 0, models: [] });
+  await fill(dialog, service.endpoint, firstModel, otherKey);
+  await testConnection(dialog).click();
+  await expect(dialog.getByRole("alert")).toContainText("连接测试认证失败");
+  await expect(dialog.getByRole("alert")).not.toContainText(otherKey);
+  await expect(keyInput(dialog)).toHaveValue(otherKey);
+  await keyInput(dialog).fill(apiKey);
+  await testConnection(dialog).click();
+  await expect(dialog.getByRole("status")).toHaveText("连接测试成功。当前输入尚未保存。");
+  expect(service.calls).toEqual([
+    { path: expect.stringMatching(/^\/v1\/messages/), key: otherKey },
+    { path: expect.stringMatching(/^\/v1\/messages/), key: apiKey },
+  ]);
+  expect(await readModelSettings(request)).toEqual(before);
+  await expectNoStoredKeys(page);
+
+  const pending = service.holdModelResponse();
+  await testConnection(dialog).click();
+  await pending.started;
+  await expect(saveDefault(dialog)).toBeDisabled();
+  await later(dialog).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(pending.isDisconnected, { timeout: 5_000 }).toBe(true);
+  expect(await readModelSettings(request)).toEqual(before);
+  const trigger = gear(page);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveText("");
+  await expect(trigger.locator("svg")).toBeVisible();
+  await expect(trigger).toHaveAttribute("title", "全局设置");
+  await expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(connect(page)).toBeVisible();
+  await expect(page.getByText(/还没有项目/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("02-skipped-home-zh.png"), animations: "disabled" });
+
+  const read = modelRead(page);
+  await page.reload();
+  await read;
+  await expect(connect(page)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(setup(dialog)).toBeVisible();
+  await expect(keyInput(dialog)).toHaveValue("");
+  await expect(modelId(dialog)).toHaveValue("");
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await connect(page).click();
+  await expect(setup(dialog)).toBeVisible();
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await expect(connect(page)).toBeFocused();
+  expect(paths.filter(path => !["GET /api/projects", `GET ${settingsPath}`, `POST ${savePath}/test`].includes(path))).toEqual([]);
+  expect(await (await request.get("/api/projects")).json()).toEqual([]);
+  expect(service.starts).toEqual([]);
+
+  await page.getByRole("button", { name: "添加项目", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "添加本地项目" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("can dismiss and manage projects when writing the skip preference is unavailable", async ({ page, service }) => {
+  await page.addInitScript(skipKey => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === skipKey) throw new DOMException("disabled for the fixture", "SecurityError");
+      write.call(this, key, value);
+    };
+  }, skipKey);
+  await openHome(page);
+  const dialog = homeDialog(page);
+  await expect(setup(dialog)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(gear(page)).toBeFocused();
+  expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBeNull();
+  await page.getByRole("button", { name: "添加项目", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "添加本地项目" });
+  await expect(add).toBeVisible();
+  await add.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await connect(page).click();
+  await expect(setup(dialog)).toBeVisible();
+  await later(dialog).click();
+  await expect(connect(page)).toBeFocused();
+  await page.reload();
+  await expect(setup(dialog)).toBeVisible();
+  expect(service.starts).toEqual([]);
+});
+
+test("pending and failed reads do not open setup; manually retry after repairing the isolated Pi configuration", async ({ page, service }) => {
+  const file = join(service.piDir, "settings.json");
+  await writeFile(file, "not JSON");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${settingsPath}`, async route => { await gate; await route.continue(); }, { times: 1 });
+  const requested = page.waitForRequest(request => new URL(request.url()).pathname === settingsPath);
+  const failed = modelRead(page, 503);
+  const dialog = homeDialog(page);
+  try {
+    await page.goto("/");
+    await requested;
+    await expect(page.getByRole("button", { name: "添加项目", exact: true })).toBeEnabled();
+    await expect(dialog).toHaveCount(0);
+    await expect(connect(page)).toHaveCount(0);
+  } finally { release(); }
+  await failed;
+  await expect(dialog).toHaveCount(0);
+  await expect(connect(page)).toHaveCount(0);
+  await gear(page).click();
+  await expect(dialog.getByRole("alert")).toContainText("读取失败");
+  await expect(setup(dialog)).toHaveCount(0);
+  await rm(file);
+  await dialog.getByRole("button", { name: "重新读取", exact: true }).click();
+  await expect(setup(dialog)).toBeVisible();
+  await later(dialog).click();
+  await expect(connect(page)).toBeVisible();
+  expect(service.starts).toEqual([]);
+  expect(service.calls).toEqual([]);
+});
+
+test("an existing local Pi model suppresses setup without a prior skip", async ({ page, service }) => {
+  const provider = "local-legacy-fixture";
+  await writeFile(join(service.piDir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: firstModel }));
+  await writeFile(join(service.piDir, "models.json"), JSON.stringify({ providers: {
+    [provider]: { api: "anthropic-messages", baseUrl: service.endpoint, models: [{ id: firstModel }] },
+  } }));
+  await writeFile(join(service.piDir, "auth.json"), JSON.stringify({ [provider]: { type: "api_key", key: apiKey } }));
+  const settings = await openHome(page);
+  expect(settings).toMatchObject({ source: "legacy", effective: { main: { model: `${provider}/${firstModel}` } } });
+  const dialog = homeDialog(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".global-model-notice")).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBeNull();
+  await gear(page).click();
+  await expect(dialog.getByRole("heading", { name: "模型库", exact: true })).toBeVisible();
+  await expect(setup(dialog)).toHaveCount(0);
+  await expect(dialog.getByText(/当前沿用既有 Pi 配置/)).toBeVisible();
+  expect(service.starts).toEqual([]);
+  expect(service.calls).toEqual([]);
+  await expectNoStoredKeys(page);
+});
+
+test("saves without testing or opening a project, then shares edits, defaults and role overrides across entries", async ({ page, context, request, service }, info) => {
+  await openHome(page);
+  const dialog = homeDialog(page);
+  await expect(setup(dialog)).toBeVisible();
+  await fill(dialog, service.endpoint);
+  // Simulate a single transient save failure, without replacing the real write on retry.
+  await page.route(`**${savePath}`, route => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE" } }), { times: 1 });
+  await saveDefault(dialog).click();
+  await expect(dialog.getByRole("alert")).toContainText("无法读取或保存模型配置");
+  await expect(modelId(dialog)).toHaveValue(firstModel);
+  await expect(keyInput(dialog)).toHaveValue(apiKey);
+  expect((await readModelSettings(request)).revision).toBe(0);
+  await saveDefault(dialog).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(gear(page)).toBeFocused();
+  const saved = await readModelSettings(request);
+  expect(saved).toMatchObject({ revision: 1, source: "global", models: [{ modelId: firstModel, hasApiKey: true }], roles: { main: null, taskLead: null, worker: null } });
+  expect(saved.defaultModelId).toBe(saved.models[0]!.id);
+  for (const role of roles) expect(saved.effective[role]).toMatchObject({ configured: true, model: `anthropic/${firstModel}` });
+  expect(await (await request.get("/api/projects")).json()).toEqual([]);
+  expect(service.starts).toEqual([]);
+  expect(service.calls).toEqual([]);
+  await expectNoStoredKeys(page);
+
+  // Assert removal of the complete row (not just hidden text in a spacer).
+  await expect(page.locator(".global-model-notice")).toHaveCount(0);
+  await expect(page.getByRole("main")).not.toContainText(firstModel);
+  await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+  await expect(page.getByText(/还没有项目/)).toBeVisible();
+  await page.screenshot({ path: info.outputPath("03-configured-home-zh.png"), animations: "disabled" });
+  expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBeNull();
+  await openHome(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(connect(page)).toHaveCount(0);
+
+  const aRepo = await createRepo(service.root, "alpha");
+  const aPage = await context.newPage();
+  await openHome(aPage);
+  await aPage.getByRole("button", { name: "添加项目", exact: true }).click();
+  const add = aPage.getByRole("dialog", { name: "添加本地项目" });
+  await add.getByRole("textbox", { name: "仓库目录" }).fill(aRepo);
+  await add.getByRole("button", { name: "添加并打开" }).click();
+  await expect(aPage).toHaveURL(/\/projects\/P-[a-f0-9]{12}$/);
+  const a = new URL(aPage.url()).pathname.split("/")[2]!;
+  const aSettings = await openProjectSettings(aPage);
+  expect(await readModelSettings(request, projectSettingsPath(a))).toEqual(saved);
+  await expect(defaultPicker(aSettings)).toHaveValue(saved.defaultModelId!);
+  for (const role of roleNames) await expect(rolePicker(aSettings, role)).toHaveValue("");
+  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await expect(aSettings.getByText(/当前项目还没有用量记录/)).toBeVisible();
+  await aPage.keyboard.press("Escape");
+  await aPage.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await aPage.getByRole("textbox", { name: "输入消息", exact: true }).fill("Check the inherited model and its project usage");
+  await aPage.getByRole("button", { name: "发送消息", exact: true }).click();
+  await expect(aPage.locator(".messages").getByText("OK", { exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const response = await request.get(projectPath(a) + usagePath);
+    expect(response.status()).toBe(200);
+    return (await response.json() as ProjectModelUsage).total;
+  }).toBe(2);
+  await openProjectSettings(aPage);
+  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);
+  await aSettings.getByRole("tab", { name: "配置", exact: true }).click();
+  await modelEntry(aSettings, firstModel).click();
+  await expect(keyInput(aSettings)).toHaveValue("");
+  await expect(keyInput(aSettings)).toHaveAttribute("placeholder", "已保存，留空保留原 Key");
+  const edited = "edited-in-project";
+  await modelId(aSettings).fill(edited);
+  await aSettings.getByRole("button", { name: "保存模型", exact: true }).click();
+  await expect(modelEntry(aSettings, edited)).toBeVisible();
+
+  // The initial home document explicitly re-reads the project edit on reopening.
+  const reread = modelRead(page);
+  await gear(page).click();
+  expect((await (await reread).json() as ModelSettings).models[0]?.modelId).toBe(edited);
+  await expect(modelEntry(dialog, edited)).toBeVisible();
+  await dialog.getByRole("button", { name: "添加模型", exact: true }).click();
+  await fill(dialog, `${service.endpoint}/v1`, secondModel, otherKey, "openai");
+  await dialog.getByRole("button", { name: "保存模型", exact: true }).click();
+  await expect(modelEntry(dialog, secondModel)).toBeVisible();
+  const nextDefault = (await readModelSettings(request)).models.find(model => model.modelId === secondModel)!.id;
+  await rolePicker(dialog, "Worker").selectOption(saved.defaultModelId!);
+  await expect(dialog.getByText("单独指定", { exact: true })).toBeVisible();
+  await defaultPicker(dialog).selectOption(nextDefault);
+  await expect(defaultPicker(dialog)).toHaveValue(nextDefault);
+  await expect(defaultPicker(dialog)).toBeEnabled();
+  await expect(rolePicker(dialog, "Worker")).toHaveValue(saved.defaultModelId!);
+  await expect(rolePicker(dialog, "Main")).toHaveValue("");
+  await expect(rolePicker(dialog, "TaskLead")).toHaveValue("");
+  await expect(dialog.getByRole("tab")).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("04-model-library-zh.png"), animations: "disabled" });
+
+  const shared = await readModelSettings(request);
+  expect(shared.roles.worker).toBe(saved.defaultModelId);
+  expect(shared.defaultModelId).toBe(nextDefault);
+  expect(shared.effective.main.model).toBe(`openai/${secondModel}`);
+  expect(shared.effective.taskLead.model).toBe(`openai/${secondModel}`);
+  expect(shared.effective.worker.model).toBe(`anthropic/${edited}`);
+  expect(await readModelSettings(request, projectSettingsPath(a))).toEqual(shared);
+  await expect(defaultPicker(aSettings)).toHaveValue(nextDefault);
+  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);
+  const bRepo = await createRepo(service.root, "beta");
+  const registration = await request.post("/api/projects", { data: { path: bRepo } });
+  expect(registration.status()).toBe(201);
+  const b = (await registration.json() as ProjectSummary).id;
+  await aPage.goto(`/projects/${b}`);
+  const bSettings = await openProjectSettings(aPage);
+  expect(await readModelSettings(request, projectSettingsPath(b))).toEqual(shared);
+  await expect(defaultPicker(bSettings)).toHaveValue(nextDefault);
+  await expect(rolePicker(bSettings, "Worker")).toHaveValue(saved.defaultModelId!);
+  await bSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await expect(bSettings.getByText(/当前项目还没有用量记录/)).toBeVisible();
+  await bSettings.getByRole("tab", { name: "配置", exact: true }).click();
+  await rolePicker(bSettings, "Worker").selectOption("");
+  await expect(bSettings.getByText("单独指定", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await gear(page).click();
+  await expect(defaultPicker(dialog)).toHaveValue(nextDefault);
+  await expect(rolePicker(dialog, "Worker")).toHaveValue("");
+  expect(service.starts).toEqual([a, b]);
+  expect(service.calls).toEqual([{ path: expect.stringMatching(/^\/v1\/messages/), key: apiKey }]);
+  await expectNoStoredKeys(page);
+  await expectNoStoredKeys(aPage);
+});
+
+test("a conflicting first save keeps the draft until explicitly discarded and preserves the valid configuration", async ({ page, request, service }) => {
+  await openHome(page);
+  const dialog = homeDialog(page);
+  await expect(setup(dialog)).toBeVisible();
+  await fill(dialog, service.endpoint, "stale-draft", otherKey);
+  const concurrent = await request.post(savePath, { data: {
+    protocol: "anthropic", modelId: firstModel, baseUrl: service.endpoint, apiKey, expectedRevision: 0,
+  } });
+  expect(concurrent.ok()).toBe(true);
+  const committed = await readModelSettings(request);
+  const conflict = page.waitForResponse(response => new URL(response.url()).pathname === savePath && response.status() === 409);
+  await saveDefault(dialog).click();
+  expect(await (await conflict).text()).not.toContain(otherKey);
+  await expect(dialog.getByRole("alert")).toContainText("模型配置已更新");
+  await expect(modelId(dialog)).toHaveValue("stale-draft");
+  await expect(keyInput(dialog)).toHaveValue(otherKey);
+  await expect(saveDefault(dialog)).toBeDisabled();
+  expect(await readModelSettings(request)).toEqual(committed);
+  await expectNoStoredKeys(page);
+
+  await dialog.getByRole("button", { name: "放弃草稿并重新读取", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await modelEntry(dialog, firstModel).click();
+  await expect(keyInput(dialog)).toHaveValue("");
+  await testConnection(dialog).click();
+  await expect(dialog.getByText("连接测试成功", { exact: true })).toBeVisible();
+  expect(service.calls.map(call => call.key)).toEqual([apiKey]);
+  expect(await readModelSettings(request)).toEqual(committed);
+  expect(service.starts).toEqual([]);
+});
+
+for (const [locale, title, category, heading, save, skip, connectLabel, library, worker] of [
+  ["zh-CN", "全局设置", "模型", "连接第一个模型", "保存为默认模型", "稍后设置", "连接模型", "模型库", "Worker 模型"],
+  ["en", "Global settings", "Models", "Connect your first model", "Save as default model", "Set up later", "Connect model", "Model library", "Worker model"],
+] as const) {
+  test(`360px setup and management remain usable in ${locale}`, async ({ page, request, service }, info) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.addInitScript(locale => localStorage.setItem("pidone.language", locale), locale);
+    await page.goto("/");
+    const dialog = homeDialog(page, title);
+    await expect(dialog.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: category, exact: true })).toHaveAttribute("aria-selected", "true");
+    const saveButton = dialog.getByRole("button", { name: save, exact: true });
+    await saveButton.scrollIntoViewIfNeeded();
+    await expect(saveButton).toBeInViewport({ ratio: 1 });
+    const expectNoHorizontalOverflow = async () => {
+      await expect.poll(() => dialog.evaluate(element => ({
+        page: document.documentElement.scrollWidth - innerWidth,
+        dialog: element.scrollWidth - element.clientWidth,
+        body: element.querySelector("[role=tabpanel]")!.scrollWidth - element.querySelector("[role=tabpanel]")!.clientWidth,
+      }))).toEqual({ page: 0, dialog: 0, body: 0 });
+    };
+    await expectNoHorizontalOverflow();
+    await page.screenshot({ path: info.outputPath(`05-first-setup-${locale}-360.png`), animations: "disabled" });
+    await dialog.getByRole("button", { name: skip, exact: true }).click();
+    await expect(page.getByRole("button", { name: connectLabel, exact: true })).toBeVisible();
+    const seed = await request.post(savePath, { data: {
+      protocol: "anthropic", modelId: "long-fixture-model-name-".repeat(4), baseUrl: service.endpoint, apiKey, expectedRevision: 0,
+    } });
+    expect(seed.ok()).toBe(true);
+    await gear(page, title).press("Space");
+    await expect(dialog.getByRole("heading", { name: library, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("combobox", { name: worker, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow();
+    await page.screenshot({ path: info.outputPath(`06-model-library-${locale}-360.png`), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await expect(gear(page, title)).toBeFocused();
+    await expect(page.getByRole("button", { name: connectLabel, exact: true })).toHaveCount(0);
+  });
+}

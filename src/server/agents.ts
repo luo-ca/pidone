@@ -18,7 +18,7 @@ import {
   getSupportedThinkingLevels,
 } from "@earendil-works/pi-ai/compat";
 import { z } from "zod";
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -26,7 +26,8 @@ import { roleConfig, loadSettings, type ServerConfig, type RoleConfig } from "./
 import { AppError, newId, now, errorText, Store } from "./store.js";
 import { modelDiagnostic } from "./model-credentials.js";
 import { ModelSettingsStore, type ModelConfiguration, type StoredModel } from "./model-settings.js";
-import { createManagedModelRuntime, mainManagedModel, managedProviderId, modelConnectionKey, supportedModelApis } from "./model-runtime.js";
+import { createManagedModelRuntime, mainManagedModel, managedProviderId, modelConnectionKey } from "./model-runtime.js";
+import { piModelPaths, readPiModelDefaults, resolveLegacyModel } from "./legacy-models.js";
 import { createModelTransport, type ModelTransport } from "./model-transport.js";
 import type { ModelSettings } from "../shared/model-settings.js";
 import { ActivityOutput, readsPrototypeFile, sdkToolPath, toolAction, toolText } from "./activity.js";
@@ -172,10 +173,7 @@ export class AgentFactory {
   models() {
     return (this.modelRuntime ??= this.override
       ? Promise.resolve(this.override.models)
-      : ModelRuntime.create({
-          authPath: join(this.config.piDir, "auth.json"),
-          modelsPath: join(this.config.piDir, "models.json"),
-        }));
+      : ModelRuntime.create(piModelPaths(this.config.piDir)));
   }
   private managedModels(config: ModelConfiguration) {
     if (this.managedRuntime?.revision !== config.revision)
@@ -206,36 +204,10 @@ export class AgentFactory {
       const model = modelRuntime.getModel(managedProviderId(connection), connection.modelId)!;
       return { profile, defaults: {}, modelRuntime, model: modelRole !== "worker" ? mainManagedModel(model) : model, key: modelConnectionKey(connection), connection };
     }
-    let defaults: { defaultProvider?: string; defaultModel?: string } = {};
-    try {
-      defaults = JSON.parse(
-        await readFile(join(this.config.piDir, "settings.json"), "utf8"),
-      );
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        throw new AppError(503, "MODEL_SETTINGS_UNAVAILABLE", `${roleName}：无法读取既有 Pi 模型设置，请检查本机配置`);
-    }
-    const modelRuntime = await this.models();
-    const provider =
-      profile.provider ?? this.override?.provider ?? defaults.defaultProvider;
-    const modelId =
-      profile.model ?? this.override?.model ?? defaults.defaultModel;
-    const model =
-      provider && modelId
-        ? modelRuntime.getModel(provider, modelId)
-        : undefined;
-    if (!model)
-      throw new AppError(
-        400,
-        "MODEL_CONFIGURATION_REQUIRED",
-        provider && modelId
-          ? `${roleName}：Pi 没有找到已配置模型 ${provider}/${modelId}`
-          : `${roleName}：请先配置默认模型`,
-      );
-    if (!supportedModelApis.has(model.api))
-      throw new AppError(400, "MODEL_INTERFACE_UNSUPPORTED", `${roleName}：仅支持 Anthropic 和 OpenAI 兼容接口，请打开模型设置`);
-    if (!await modelRuntime.checkAuth(model.provider))
-      throw new AppError(400, "MODEL_CONFIGURATION_REQUIRED", `${roleName}：模型缺少认证配置，请打开模型设置`);
+    const defaults = await readPiModelDefaults(this.config.piDir, `${roleName}：`);
+    const provider = profile.provider ?? this.override?.provider ?? defaults.defaultProvider;
+    const modelId = profile.model ?? this.override?.model ?? defaults.defaultModel;
+    const { model, modelRuntime } = await resolveLegacyModel(() => this.models(), provider, modelId, `${roleName}：`);
     return { profile, defaults, modelRuntime, model, key: `legacy:${model.provider}/${model.id}:${JSON.stringify(model)}` };
   }
   async modelSettings(): Promise<ModelSettings> {
