@@ -26,7 +26,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm dev` 通过 tsx 运行服务端源码，`pnpm start` 运行构建产物；两者均托管 `dist/web/`。启动见 [README](README.md#启动)，数据目录见[使用指南](docs/usage.md#数据与配置)。
+`pnpm dev` 通过 tsx 运行服务端源码，`pnpm start` 运行构建产物；两者均托管 `dist/web/`。启动见 [README](README.zh-CN.md#启动)，数据目录见[使用指南](docs/usage.md#数据与配置)。
 
 按改动选择相关已有检查，报告实际执行的命令与结果。局部测试用 `pnpm exec vitest run <测试文件>`；前端改动先构建，再运行适用的 [Playwright 用例](docs/validation.md#浏览器检查)。纯文档改动核对内容、命令、路径和链接。
 
