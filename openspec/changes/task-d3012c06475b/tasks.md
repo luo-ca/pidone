@@ -7,7 +7,7 @@
 
 ## 2. 整合验证
 
-- [ ] 2.1 通过 OpenSpec change 严格校验、`pnpm typecheck`、`pnpm build` 和生产构建的会话复制 Playwright 套件，记录结果与可复验的桌面/窄屏证据。
+- [x] 2.1 通过 OpenSpec change 严格校验、`pnpm typecheck`、`pnpm build` 和生产构建的会话复制 Playwright 套件，记录结果与可复验的桌面/窄屏证据。
 
 ## Workflow follow-up
 
