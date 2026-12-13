@@ -68,7 +68,9 @@ pnpm test:e2e
 
 构建前端后运行 `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`。综合用例从同一个隔离服务的空项目列表开始，检查首页和项目的全局设置重读，再用两个独立 Git 项目核对项目设置的数据边界。用例使用假 Key、独立 Pi 配置和服务数据，任务及用量为受控数据，不连接上游模型或改写日常配置；双语桌面及 360px 截图写入命令打印的 Playwright 输出目录。若 Node 24.2.0 下内联加载服务模块报告 `Unexpected module status 3`，使用较新的 Node 24（本次验证用 24.20.0）重试。`settings-layout`、`global-model-settings`、`model-settings`、`model-usage`、`agent-resources`、`logs-settings` 和 `task-export` 另有键盘和焦点、失败反馈、状态保留及下载的定向回归。涉及重置共享服务夹具的用例应在一次运行内使用 `--workers=1`；可并行启动多个隔离的 `pnpm test:e2e` 命令。
 
-2026-12-13 设置范围拆分验收：`pnpm typecheck`、`pnpm build` 通过；Node 24.2.0 下 `pnpm test --maxWorkers=4` 通过 69 文件、729 项。Node 24.20.0 下串行 Chromium 综合路径通过，生成首页和项目的中英文 1280px / 360px 共 8 张截图；核对了项目 A 保存后项目 B 与首页重读、两种下载的 UTC 文件名、ZIP 的项目边界及凭据脱敏。`chat-new-main`、`workbench`、`z-chat`、`task-elapsed-layout`、`board-language`、`project-navigation`、`multi-project` 共 160 项相邻回归通过。严格校验 `task-bcdac6dc62b8` 通过；对同期 `main` 试归档前后，正式规格均为 12 份中 9 份通过、3 份有既有长需求警告，无新增警告。
+2026-12-13 设置范围拆分验收：`pnpm typecheck`、`pnpm build` 通过；Node 24.2.0 下 `pnpm test --maxWorkers=4` 通过 69 文件、729 项。Node 24.20.0 下串行 Chromium 综合路径通过，生成首页和项目的中英文 1280px / 360px 共 8 张截图；核对了项目 A 保存后项目 B 与首页重读、两种下载的 UTC 文件名、ZIP 的项目边界及凭据脱敏。`chat-new-main`、`workbench`、`z-chat`、`task-elapsed-layout`、`board-language`、`project-navigation`、`multi-project` 共 160 项相邻回归通过。严格校验 `task-bcdac6dc62b8` 通过；正式归档后，严格校验结果与基线一致：12 份中 9 份通过、3 份有既有长需求警告，无新增警告。
+
+首次整合后 Chromium 回归通过 289/290 项。从提案错误进入设置的用例改为等待关闭按钮实际获得焦点再按 Escape，并断言弹窗关闭及焦点回到「配置模型」；模型与语言用例定向复测通过 15/15 项，包含首页、项目以鼠标与键盘打开原生下拉时的 Escape 顺序。在另一次重复运行中，有一轮已通过 Escape 和回焦断言，但最终任务创建未在 15 秒内完成。
 
 ### 目录原型 HTTPS 检查
 
