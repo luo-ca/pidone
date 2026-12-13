@@ -34,7 +34,8 @@ const project = await prepareDemo(join(folder, "project-a"));
 const otherProject = await prepareDemo(join(folder, "project-b"));
 const config = serverConfig(project, join(folder, "data-a"), address.port);
 config.globalSkillsDir = join(folder, "global-skills");
-config.piDir = join(folder, "pi-a"); config.globalModelSettingsFile = join(folder, "global", "models.sqlite");
+config.piDir = join(folder, "pi-a"); config.appRoot = join(folder, "global");
+config.globalModelSettingsFile = join(config.appRoot, "model-settings.sqlite");
 await loadSettings(config);
 let stage = "setup";
 const instrumented = new WeakSet<object>();
@@ -71,7 +72,7 @@ const create: typeof createAgentSession = async (options) => {
 const store = new Store(join(config.dataDir, "history.sqlite"));
 const runtime = new Runtime(config, store, new AgentFactory(config, store, create));
 const peerConfig = { ...serverConfig(otherProject, join(folder, "data-b"), address.port),
-  piDir: join(folder, "pi-b"), globalSkillsDir: config.globalSkillsDir, globalModelSettingsFile: config.globalModelSettingsFile };
+  piDir: join(folder, "pi-b"), appRoot: config.appRoot, globalSkillsDir: config.globalSkillsDir, globalModelSettingsFile: config.globalModelSettingsFile };
 await loadSettings(peerConfig);
 const peerStore = new Store(join(peerConfig.dataDir, "history.sqlite"));
 const peer = new Runtime(peerConfig, peerStore, new AgentFactory(peerConfig, peerStore, create));
@@ -81,7 +82,7 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
 page.setDefaultTimeout(90_000);
 const origin = `http://127.0.0.1:${config.port}`;
-const readSettings = async () => await (await page.request.get(origin + "/api/projects/P-000000000001/model-settings")).json() as ModelSettings;
+const readSettings = async () => await (await page.request.get(origin + "/api/model-settings")).json() as ModelSettings;
 const idle = async (sessionId: string) => {
   await expect.poll(() => runtime.snapshot().busySessionIds.includes(sessionId), { timeout: 120_000 }).toBe(false);
 };
@@ -117,6 +118,7 @@ try {
   checks.mainRealReply = true;
 
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("combobox", { name: "Worker 模型", exact: true }).selectOption("__add");
   await page.getByRole("textbox", { name: "API 地址", exact: true }).fill(source.baseUrl);
   await page.getByLabel("API Key", { exact: true }).fill(key);
@@ -151,6 +153,7 @@ try {
   await idle(main.id);
   checks.realVisualAnswer = true;
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("combobox", { name: "Main 模型", exact: true }).selectOption(second);
   await expect.poll(async () => (await readSettings()).roles.main).toBe(second);
   await page.screenshot({ path: join(folder, "b1-real-config.png"), fullPage: true });
@@ -174,7 +177,7 @@ try {
   other.dispose(); direct.delete(other);
   checks.actualImagePayload = requests.some((request) => request.stage === "main-image" && request.image && request.status === 200);
   checks.actualThinkingPayload = requests.some((request) => request.stage === "worker" && request.thinking && request.status === 200);
-  checks.savedKeysNeverReturned = !(await (await page.request.get(origin + "/api/projects/P-000000000001/model-settings")).text()).includes(key);
+  checks.savedKeysNeverReturned = !(await (await page.request.get(origin + "/api/model-settings")).text()).includes(key);
   checks.noEngineeringTasksCreated = store.listTasks().length === 0 && peerStore.listTasks().length === 0;
   report.model = source.id; report.protocol = "anthropic";
   report.limitations = ["Live calls used one already configured upstream model; separate connection IDs exercised role overrides. Both managed interface adapters are covered by local HTTP protocol tests."];

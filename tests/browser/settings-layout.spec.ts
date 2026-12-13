@@ -1,178 +1,115 @@
 import { expect, test } from "@playwright/test";
 
-for (const locale of ["zh-CN", "en-US"]) {
-  for (const width of [1280, 360]) {
-    test(`settings layout and navigation ${locale} ${width}`, async ({ page, request }, info) => {
-      expect((await request.post("/__test/models/reset", { data: {} })).ok()).toBe(true);
-      const model = await (await request.get("/__test/models/fixture")).json();
-      model.modelId = "fixture-model-with-a-long-name-to-exercise-select-alignment";
-      const settings = await (await request.get("/api/projects/P-000000000001/model-settings")).json();
-      expect((await request.post("/api/projects/P-000000000001/models", { data: { ...model, expectedRevision: settings.revision } })).ok()).toBe(true);
-      await page.setViewportSize({ width, height: 720 });
-      await page.goto("/projects/P-000000000001");
-      // Set the browser preference before opening settings, without relying on saved state.
-      if (locale === "en-US") {
-        await page.getByRole("button", { name: "设置", exact: true }).click();
-        await page.getByRole("tab", { name: "语言", exact: true }).click();
-        await page.getByRole("combobox", { name: "语言", exact: true }).selectOption("en");
-        await page.keyboard.press("Escape");
-      }
-      const trigger = page.getByRole("button", { name: locale === "en-US" ? "Settings" : "设置", exact: true });
-      await trigger.click();
-      const dialog = page.getByRole("dialog", { name: locale === "en-US" ? "Settings" : "设置", exact: true });
-      const nav = dialog.getByRole("tablist", { name: locale === "en-US" ? "Settings categories" : "设置分类", exact: true });
-      const tabs = nav.getByRole("tab");
-      const supportsCustomPicker = await page.evaluate(() => CSS.supports("appearance: base-select") && CSS.supports("selector(::picker(select))"));
-      await expect(tabs).toHaveText(locale === "en-US"
-        ? ["Models", "Skills", "Agent", "Notifications", "Trash", "Language", "Diagnostics"]
-        : ["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
-      await expect(dialog.locator(".model-settings-columns")).toBeVisible();
-      await expect(dialog.locator(".model-settings-library-list")).toContainText(model.modelId);
-      await expect(dialog.locator(".model-settings-assignment select").first()).toBeVisible();
-      const assignments = await dialog.locator(".model-settings-assignment select").evaluateAll(nodes => nodes.map(node => {
-        const { left, right, height } = node.getBoundingClientRect();
-        return { left, right, height };
-      }));
-      expect(assignments).toHaveLength(4);
-      expect(new Set(assignments.map(item => item.left)).size).toBe(1);
-      expect(new Set(assignments.map(item => item.right)).size).toBe(1);
-      expect(new Set(assignments.map(item => item.height)).size).toBe(1);
-      const columns = await dialog.locator(".model-settings-columns > section").evaluateAll(nodes => nodes.map(node => {
-        const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, bottom: r.bottom };
-      }));
-      if (width === 360) expect(columns[1]!.y).toBeGreaterThanOrEqual(columns[0]!.bottom - 1);
-      else { expect(Math.abs(columns[0]!.y - columns[1]!.y)).toBeLessThan(2); expect(columns[1]!.x).toBeGreaterThan(columns[0]!.x); }
-      await page.screenshot({ path: info.outputPath(`settings-${locale}-${width}.png`) });
-      if (supportsCustomPicker) {
-        const defaultModel = dialog.getByRole("combobox", { name: locale === "en-US" ? "Default model" : "默认模型", exact: true });
-        await defaultModel.click();
-        const selectedOption = dialog.locator("select:open option:checked");
-        await expect(selectedOption).toContainText(model.modelId);
-        const layout = await selectedOption.evaluate(option => {
-          const bounds = option.getBoundingClientRect();
-          const text = document.createRange();
-          text.selectNodeContents(option);
-          const lines = Array.from(text.getClientRects()).filter(rect => rect.width > 0);
-          const select = option.closest("select")!;
-          const optionTextStarts = Array.from(select.options).map(item => {
-            const label = document.createRange();
-            label.selectNodeContents(item);
-            return label.getBoundingClientRect().left;
-          });
-          const icons = [
-            getComputedStyle(select, "::picker-icon"),
-            getComputedStyle(option, "::checkmark"),
-          ].map(icon => ({
-            square: icon.width === icon.height && parseFloat(icon.width) > 0,
-            svg: icon.maskImage.includes("data:image/svg+xml"),
-          }));
-          return {
-            lineCount: lines.length,
-            fits: lines.every(line => line.left >= bounds.left - 1 && line.right <= bounds.right + 1),
-            textAlignment: Math.max(...optionTextStarts) - Math.min(...optionTextStarts),
-            icons,
-          };
-        });
-        expect(layout.lineCount).toBeGreaterThan(1);
-        expect(layout.fits).toBe(true);
-        expect(layout.textAlignment).toBeLessThanOrEqual(1);
-        expect(layout.icons).toEqual([{ square: true, svg: true }, { square: true, svg: true }]);
-        await page.keyboard.press("Escape");
-        await expect(defaultModel).toBeFocused();
-      }
-      const heading = dialog.locator(".model-settings-heading");
-      const close = heading.getByRole("button");
-      await expect(heading).toHaveCSS("height", "36px");
-      await expect(heading).toHaveCSS("background-color", "rgb(255, 255, 255)");
-      await expect(heading).toHaveCSS("border-bottom-width", "0px");
-      const baseline = await Promise.all([dialog.boundingBox(), heading.boundingBox(), close.boundingBox(), nav.boundingBox()]);
-      const geometry = await tabs.evaluateAll(nodes => nodes.map(node => {
-        const button = node.getBoundingClientRect(), icon = node.querySelector("svg")!.getBoundingClientRect(), label = node.querySelector("span")!;
-        return { y: button.y, icon: icon.width, labelWidth: label.getBoundingClientRect().width, labelScroll: label.scrollWidth, height: label.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(label).lineHeight) };
-      }));
-      for (const item of geometry) {
-        expect(item.icon).toBeCloseTo(15, 0);
-        expect(item.labelScroll).toBeLessThanOrEqual(item.labelWidth + 1);
-        expect(item.height).toBeLessThanOrEqual(item.lineHeight + 1);
-      }
-      if (width === 360) {
-        expect(new Set(geometry.map(item => item.y)).size).toBe(1);
-        expect(await nav.evaluate(el => el.scrollWidth)).toBeGreaterThan(await nav.evaluate(el => el.clientWidth));
-        await nav.hover();
-        await page.mouse.wheel(500, 0);
-        await expect.poll(() => nav.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-        await page.mouse.wheel(-500, 0);
-        await expect.poll(() => nav.evaluate(el => el.scrollLeft)).toBe(0);
-      }
-      await tabs.nth(3).click();
-      await page.screenshot({ path: info.outputPath(`settings-notifications-${locale}-${width}.png`) });
-      for (let i = 0; i < 7; i++) {
-        await tabs.nth(i).click();
-        expect(await Promise.all([dialog.boundingBox(), heading.boundingBox(), close.boundingBox(), nav.boundingBox()])).toEqual(baseline);
-        for (const element of [dialog, dialog.locator(".settings-content")]) {
-          const dimensions = await element.evaluate(el => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-          expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.client + 1);
-        }
-      }
-      await tabs.first().focus();
-      await page.keyboard.press("End");
-      await expect(tabs.last()).toBeFocused();
-      await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
-      if (width === 360) {
-        const visibility = await tabs.last().evaluate(el => {
-          const tab = el.getBoundingClientRect(), nav = el.parentElement!.getBoundingClientRect();
-          return tab.left >= nav.left - 1 && tab.right <= nav.right + 1;
-        });
-        expect(visibility).toBe(true);
-      }
-      await expect(dialog.getByRole("heading", { name: locale === "en-US" ? "Diagnostics" : "诊断", exact: true })).toBeVisible();
-      await expect(dialog.getByText(locale === "en-US"
-        ? "View PiDone process logs or export task execution records for this project."
-        : "查看 PiDone 进程服务日志，或导出当前项目任务执行记录。", { exact: true })).toBeVisible();
-      const taskTab = dialog.getByRole("tab", { name: locale === "en-US" ? "Task execution records" : "任务执行记录", exact: true });
-      const logTab = dialog.getByRole("tab", { name: locale === "en-US" ? "Service logs" : "服务日志", exact: true });
-      await expect(taskTab).toHaveAttribute("aria-selected", "true");
-      await taskTab.focus();
-      await page.keyboard.press("ArrowRight");
-      await expect(logTab).toBeFocused();
-      await expect(logTab).toHaveAttribute("aria-selected", "true");
-      await page.keyboard.press("Home");
-      await expect(taskTab).toBeFocused();
-      await page.keyboard.press("End");
-      await expect(logTab).toBeFocused();
-      await page.keyboard.press("ArrowLeft");
-      await expect(taskTab).toBeFocused();
-      await dialog.getByRole("tab", { name: locale === "en-US" ? "Language" : "语言", exact: true }).click();
-      const language = dialog.getByRole("combobox", { name: locale === "en-US" ? "Language" : "语言", exact: true });
-      await expect(language).toBeVisible();
-      await expect(dialog.getByRole("heading", { name: locale === "en-US" ? "Language" : "语言", exact: true })).toBeVisible();
-      await expect(language.locator("option")).toHaveText(locale === "en-US"
-        ? ["Follow browser", "简体中文", "English"] : ["跟随浏览器", "简体中文", "English"]);
-      await language.focus();
-      await expect(language).toBeFocused();
-      await page.screenshot({ path: info.outputPath(`settings-language-${locale}-${width}.png`) });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await expect(close).toBeInViewport();
-      if (supportsCustomPicker) {
-        await language.click();
-        await expect(dialog.locator("select:open")).toHaveCount(1);
-        const alignment = await language.evaluate(control => {
-          const option = control.querySelector("option:checked")!;
-          const text = document.createRange();
-          text.selectNodeContents(option);
-          const triggerStyle = getComputedStyle(control);
-          return text.getBoundingClientRect().left - control.getBoundingClientRect().left
-            - parseFloat(triggerStyle.borderLeftWidth) - parseFloat(triggerStyle.paddingLeft);
-        });
-        expect(Math.abs(alignment)).toBeLessThanOrEqual(1);
-        await page.keyboard.press("Escape");
-        await expect(dialog).toBeVisible();
-        await expect(dialog.locator("select:open")).toHaveCount(0);
-        await expect(language).toBeFocused();
-      }
-      await page.keyboard.press("Escape");
-      await expect(trigger).toBeFocused();
-      expect((await request.post("/__test/models/reset", { data: {} })).ok()).toBe(true);
-    });
-  }
+test("project first save stays in global models, retains draft across scopes and protects keys", async ({ page, request }) => {
+  await request.post("/__test/models/reset", { data: { unconfigured: true } });
+  try {
+    const model = await (await request.get("/__test/models/fixture")).json();
+    await page.goto("/projects/P-000000000001");
+    await page.getByRole("button", { name: "配置模型", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "设置", exact: true });
+    await expect(dialog.getByRole("button", { name: "稍后设置" })).toHaveCount(0);
+    await dialog.getByRole("textbox", { name: "API 地址" }).fill(model.baseUrl);
+    await dialog.getByLabel("API Key", { exact: true }).fill(model.apiKey);
+    await dialog.getByRole("textbox", { name: "模型 ID" }).fill(model.modelId);
+    await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+    await expect(dialog.getByLabel("API Key", { exact: true })).toHaveValue(model.apiKey);
+    await dialog.getByRole("button", { name: "保存为默认模型" }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".model-settings-library-list")).toContainText(model.modelId);
+    await dialog.locator(".model-settings-library-list button").first().click();
+    await expect(dialog.getByLabel("API Key", { exact: true })).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "配置模型", exact: true })).toHaveCount(0);
+  } finally { await request.post("/__test/models/reset", { data: {} }); }
+});
+
+for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
+  test(`scoped settings navigation ${locale} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    if (locale === "en") await page.addInitScript(() => localStorage.setItem("pidone-language", "en"));
+    await page.goto("/projects/P-000000000001");
+    // Set language through the real control; storage keys are intentionally not assumed.
+    let trigger = page.getByRole("button", { name: /^(设置|Settings)$/ });
+    await expect(trigger).toHaveAttribute("title", "设置");
+    await expect(trigger.locator("svg")).toHaveCount(1);
+    await expect(trigger).toHaveText("");
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    const global = dialog.getByRole("button", { name: /^(全局设置|Global settings)$/ });
+    await expect(dialog.getByRole("tab", { name: /^(模型用量|Model usage)$/ })).toHaveAttribute("aria-selected", "true");
+    await global.click();
+    await dialog.getByRole("tab", { name: /^(语言|Language)$/ }).click();
+    await dialog.getByRole("combobox").selectOption(locale === "en" ? "en" : "zh-CN");
+    const settingsName = locale === "en" ? "Settings" : "设置";
+    const closeName = locale === "en" ? "Close settings" : "关闭设置";
+    await expect(page.locator("[data-model-settings-trigger]")).toHaveAttribute("title", settingsName);
+    const close = dialog.getByRole("button", { name: closeName });
+    await expect(close).toHaveAttribute("title", closeName);
+    await expect(close.locator("svg")).toHaveCount(1);
+    await expect(close).toHaveText("");
+    const nav = dialog.getByRole("tablist", { name: locale === "en" ? "Settings categories" : "设置分类" });
+    const headingBox = await dialog.locator(".model-settings-heading").boundingBox();
+    const navBox = await nav.boundingBox();
+    await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Models", "Skills", "Notifications", "Language", "Service logs"] : ["模型", "Skills", "通知", "语言", "服务日志"]);
+    await dialog.getByRole("button", { name: locale === "en" ? "Project settings" : "项目设置" }).click();
+    await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Model usage", "Agent", "Trash", "Task execution records"] : ["模型用量", "Agent", "回收站", "任务执行记录"]);
+    const newHeadingBox = await dialog.locator(".model-settings-heading").boundingBox();
+    const newNavBox = await nav.boundingBox();
+    expect(newHeadingBox?.x).toBe(headingBox?.x); expect(newHeadingBox?.y).toBe(headingBox?.y);
+    expect(newNavBox?.x).toBe(navBox?.x); expect(newNavBox?.y).toBe(navBox?.y);
+    const usage = nav.getByRole("tab").first(); await usage.focus(); await page.keyboard.press(width === 360 ? "ArrowRight" : "ArrowDown");
+    await expect(nav.getByRole("tab").nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    const last = nav.getByRole("tab").last();
+    await expect(last).toBeFocused();
+    await expect(last).toHaveCSS("outline-style", /solid|auto/);
+    if (width === 360) await expect.poll(() => last.evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })).toBe(true);
+    await page.keyboard.press("Home");
+    await expect(usage).toBeFocused();
+    if (width === 360) await expect.poll(() => usage.evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })).toBe(true);
+    await close.focus();
+    await page.keyboard.press("Tab");
+    await expect(dialog.locator(":focus-visible")).toHaveCount(1);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    trigger = page.getByRole("button", { name: locale === "en" ? "Settings" : "设置", exact: true });
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: closeName }).click();
+    await expect(trigger).toBeFocused();
+  });
+
+  test(`global model layout ${locale} ${width}`, async ({ page, request }) => {
+    await request.post("/__test/models/reset", { data: { unconfigured: true } });
+    const model = await (await request.get("/__test/models/fixture")).json();
+    await page.setViewportSize({ width, height: 720 });
+    await page.goto("/projects/P-000000000001");
+    await page.getByRole("button", { name: "配置模型", exact: true }).click();
+    await page.getByRole("textbox", { name: "API 地址" }).fill(model.baseUrl);
+    await page.getByLabel("API Key", { exact: true }).fill(model.apiKey);
+    await page.getByRole("textbox", { name: "模型 ID" }).fill(model.modelId);
+    await page.getByRole("button", { name: "保存为默认模型" }).click();
+    await expect(page.locator(".model-settings-library")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+    if (locale === "en") {
+      await dialog.getByRole("tab", { name: "语言" }).click();
+      await dialog.getByRole("combobox").selectOption("en");
+      await dialog.getByRole("tab", { name: "Models" }).click();
+    }
+    const library = dialog.locator(".model-settings-library");
+    const assignment = dialog.locator(".model-settings-assignment");
+    await expect(library).toBeVisible(); await expect(assignment).toBeVisible();
+    const a = (await library.boundingBox())!, b = (await assignment.boundingBox())!;
+    if (width === 360) expect(b.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
+    else { expect(b.x).toBeGreaterThanOrEqual(a.x + a.width - 1); expect(Math.abs(a.y - b.y)).toBeLessThan(2); }
+    for (const row of await dialog.locator(".model-settings-assignment-row").all()) {
+      expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    }
+  });
 }

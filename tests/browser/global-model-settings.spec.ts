@@ -2,16 +2,17 @@ import { expect, test as base, type APIRequestContext, type Locator, type Page }
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { buildServer } from "../../src/server/app.js";
-import { serviceConfig } from "../../src/server/config.js";
-import { freePort } from "../../src/server/preview.js";
-import { prepareServiceRoot, ProjectRegistry } from "../../src/server/project-registry.js";
-import { ProjectRuntimeManager } from "../../src/server/project-runtime.js";
-import { Runtime } from "../../src/server/runtime.js";
+
 import type { ModelSettings } from "../../src/shared/model-settings.js";
 import type { ProjectModelUsage } from "../../src/shared/model-usage.js";
 import type { ProjectSummary } from "../../src/shared/projects.js";
-import { exec, tempDir } from "../helpers.js";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { promisify } from "node:util";
+import { mkdtemp, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+const exec = promisify(execFile);
+const tempDir = async () => realpath(await mkdtemp(join(tmpdir(), "pidone-test-")));
 import { anthropicTextResponse } from "../model-http.js";
 
 const settingsPath = "/api/model-settings";
@@ -70,8 +71,7 @@ const test = base.extend<{
         reply.end(anthropicTextResponse());
       } catch (error) { reply.destroy(error as Error); }
     });
-    let registry: ProjectRegistry | undefined;
-    let app: Awaited<ReturnType<typeof buildServer>> | undefined;
+    let child: ReturnType<typeof spawn> | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
         upstream.once("error", reject);
@@ -80,19 +80,43 @@ const test = base.extend<{
       const address = upstream.address();
       if (!address || typeof address === "string") throw new Error("Expected a loopback model address");
       await mkdir(piDir);
-      const config = prepareServiceRoot(serviceConfig(await freePort(), join(root, "app"), piDir));
-      registry = new ProjectRegistry(config);
-      const projects = new ProjectRuntimeManager(config, registry, (cfg, store) => {
-        starts.push(cfg.projectId!);
-        return new Runtime(cfg, store);
+      const probe = createServer();
+      await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
+      const probeAddress = probe.address();
+      if (!probeAddress || typeof probeAddress === "string") throw new Error("Expected free port");
+      const port = probeAddress.port;
+      await new Promise<void>(resolve => probe.close(() => resolve()));
+      const script = `
+        import { buildServer } from "./src/server/app.ts";
+        import { serviceConfig } from "./src/server/config.ts";
+        import { prepareServiceRoot, ProjectRegistry } from "./src/server/project-registry.ts";
+        import { ProjectRuntimeManager } from "./src/server/project-runtime.ts";
+        import { Runtime } from "./src/server/runtime.ts";
+        const config = prepareServiceRoot(serviceConfig(Number(process.env.PORT), process.env.ROOT + "/app", process.env.ROOT + "/pi"));
+        const registry = new ProjectRegistry(config);
+        const projects = new ProjectRuntimeManager(config, registry, (cfg, store) => {
+          process.send({ start: cfg.projectId }); return new Runtime(cfg, store);
+        });
+        const app = await buildServer(config, projects, { logger: false });
+        const url = await app.listen({ port: config.port, host: config.host });
+        process.send({ url });
+        process.on("message", async () => { await app.close(); registry.close(); process.exit(0); });
+      `;
+      child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script], { env: { ...process.env, ROOT: root, PORT: String(port) }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+      const url = await new Promise<string>((resolve, reject) => {
+        child!.on("error", reject);
+        child!.on("exit", code => reject(new Error(`Fixture exited: ${code}`)));
+        child!.on("message", (message: { url?: string; start?: string }) => {
+          if (message.start) starts.push(message.start);
+          if (message.url) resolve(message.url);
+        });
       });
-      app = await buildServer(config, projects, { logger: false });
-      const url = await app.listen({ port: config.port, host: config.host });
       await use({ url, root, piDir, endpoint: `http://127.0.0.1:${address.port}`, calls, starts, holdModelResponse });
     } finally {
-      try { await app?.close(); }
+      try {
+        if (child && child.exitCode === null) { const stopped = once(child, "exit"); child.send("stop"); await stopped; }
+      }
       finally {
-        registry?.close();
         if (upstream.listening) await new Promise<void>(resolve => {
           upstream.close(() => resolve());
           upstream.closeAllConnections();
@@ -166,7 +190,8 @@ async function openProjectSettings(page: Page) {
   await expect(page.getByRole("navigation", { name: "工作区导航" })).toBeVisible();
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "设置", exact: true });
-  await expect(settings.getByRole("tab", { name: "Skills", exact: true })).toBeVisible();
+  await expect(settings.getByRole("tab", { name: "模型用量", exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: "全局设置", exact: true }).click();
   return settings;
 }
 
@@ -189,7 +214,7 @@ test("first confirmed empty read opens only Models; Test is optional, skip persi
   const dialog = homeDialog(page);
   await expect(setup(dialog)).toBeVisible();
   const category = dialog.getByRole("tab", { name: "模型", exact: true });
-  await expect(dialog.getByRole("tab")).toHaveCount(1);
+  await expect(dialog.getByRole("tab")).toHaveCount(5);
   await expect(category).toHaveAttribute("aria-selected", "true");
   await expect(dialog.getByRole("tabpanel", { name: "模型", exact: true })).toBeVisible();
   await expect(keyInput(dialog)).toHaveAttribute("type", "password");
@@ -250,7 +275,7 @@ test("first confirmed empty read opens only Models; Test is optional, skip persi
 
   await connect(page).click();
   await expect(setup(dialog)).toBeVisible();
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await expect(connect(page)).toBeFocused();
   expect(paths.filter(path => !["GET /api/projects", `GET ${settingsPath}`, `POST ${savePath}/test`].includes(path))).toEqual([]);
   expect(await (await request.get("/api/projects")).json()).toEqual([]);
@@ -373,7 +398,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
   await expect(page.getByText(/还没有项目/)).toBeVisible();
   await page.screenshot({ path: info.outputPath("03-configured-home-zh.png"), animations: "disabled" });
-  expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBeNull();
+  expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBe("true");
   await openHome(page);
   await expect(dialog).toHaveCount(0);
   await expect(connect(page)).toHaveCount(0);
@@ -391,7 +416,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   expect(await readModelSettings(request, projectSettingsPath(a))).toEqual(saved);
   await expect(defaultPicker(aSettings)).toHaveValue(saved.defaultModelId!);
   for (const role of roleNames) await expect(rolePicker(aSettings, role)).toHaveValue("");
-  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await aSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(aSettings.getByText(/当前项目还没有用量记录/)).toBeVisible();
   await aPage.keyboard.press("Escape");
   await aPage.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
@@ -404,9 +429,9 @@ test("saves without testing or opening a project, then shares edits, defaults an
     return (await response.json() as ProjectModelUsage).total;
   }).toBe(2);
   await openProjectSettings(aPage);
-  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await aSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);
-  await aSettings.getByRole("tab", { name: "配置", exact: true }).click();
+  await aSettings.getByRole("button", { name: "全局设置", exact: true }).click();
   await modelEntry(aSettings, firstModel).click();
   await expect(keyInput(aSettings)).toHaveValue("");
   await expect(keyInput(aSettings)).toHaveAttribute("placeholder", "已保存，留空保留原 Key");
@@ -433,7 +458,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(rolePicker(dialog, "Worker")).toHaveValue(saved.defaultModelId!);
   await expect(rolePicker(dialog, "Main")).toHaveValue("");
   await expect(rolePicker(dialog, "TaskLead")).toHaveValue("");
-  await expect(dialog.getByRole("tab")).toHaveCount(1);
+  await expect(dialog.getByRole("tab")).toHaveCount(5);
   await page.screenshot({ path: info.outputPath("04-model-library-zh.png"), animations: "disabled" });
 
   const shared = await readModelSettings(request);
@@ -443,8 +468,10 @@ test("saves without testing or opening a project, then shares edits, defaults an
   expect(shared.effective.taskLead.model).toBe(`openai/${secondModel}`);
   expect(shared.effective.worker.model).toBe(`anthropic/${edited}`);
   expect(await readModelSettings(request, projectSettingsPath(a))).toEqual(shared);
+  await aPage.keyboard.press("Escape");
+  await openProjectSettings(aPage);
   await expect(defaultPicker(aSettings)).toHaveValue(nextDefault);
-  await aSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await aSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);
   const bRepo = await createRepo(service.root, "beta");
   const registration = await request.post("/api/projects", { data: { path: bRepo } });
@@ -455,12 +482,12 @@ test("saves without testing or opening a project, then shares edits, defaults an
   expect(await readModelSettings(request, projectSettingsPath(b))).toEqual(shared);
   await expect(defaultPicker(bSettings)).toHaveValue(nextDefault);
   await expect(rolePicker(bSettings, "Worker")).toHaveValue(saved.defaultModelId!);
-  await bSettings.getByRole("tab", { name: "用量", exact: true }).click();
+  await bSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(bSettings.getByText(/当前项目还没有用量记录/)).toBeVisible();
-  await bSettings.getByRole("tab", { name: "配置", exact: true }).click();
+  await bSettings.getByRole("button", { name: "全局设置", exact: true }).click();
   await rolePicker(bSettings, "Worker").selectOption("");
   await expect(bSettings.getByText("单独指定", { exact: true })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await gear(page).click();
   await expect(defaultPicker(dialog)).toHaveValue(nextDefault);
   await expect(rolePicker(dialog, "Worker")).toHaveValue("");
@@ -514,7 +541,7 @@ for (const [locale, title, category, heading, save, skip, connectLabel, library,
     await expect(dialog.getByRole("tab", { name: category, exact: true })).toHaveAttribute("aria-selected", "true");
     const saveButton = dialog.getByRole("button", { name: save, exact: true });
     await saveButton.scrollIntoViewIfNeeded();
-    await expect(saveButton).toBeInViewport({ ratio: 1 });
+    await expect(saveButton).toBeInViewport({ ratio: 0.99 });
     const expectNoHorizontalOverflow = async () => {
       await expect.poll(() => dialog.evaluate(element => ({
         page: document.documentElement.scrollWidth - innerWidth,

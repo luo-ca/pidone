@@ -74,6 +74,7 @@ export function serviceConfig(
   return { root: resolve(root), port, host: "127.0.0.1", piDir: resolve(piDir) };
 }
 export const serviceModelSettingsFile = (service: ServiceConfig) => join(service.root, "model-settings.sqlite");
+export const serviceSkillsDir = (service: ServiceConfig) => join(service.root, "agent-resources");
 
 export function projectConfig(
   service: ServiceConfig,
@@ -88,7 +89,7 @@ export function projectConfig(
     settingsFile: join(dataDir, "config.json"), piDir: service.piDir,
     globalModelSettingsFile: serviceModelSettingsFile(service),
     globalMemoryFile: join(service.root, "memory.sqlite"),
-    globalSkillsDir: join(service.root, "agent-resources"),
+    globalSkillsDir: serviceSkillsDir(service),
   };
 }
 export function serverConfig(

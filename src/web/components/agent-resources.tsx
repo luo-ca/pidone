@@ -7,7 +7,7 @@ import {
   Info, MoreHorizontal, Plus, Search, Trash2, X,
 } from "lucide-react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, useAgentResources, useProjectSkill, useSkillFile } from "../api";
+import { api, serviceApi, ApiError, useAgentResources, useProjectSkill, useSkillFile } from "../api";
 import { Avatar, Button, DialogCloseButton, DialogHeader, cn } from "./ui";
 import type { MainSettings, Role, ThinkingLevel } from "../../shared/contracts";
 import type {
@@ -15,6 +15,7 @@ import type {
   ResourceFileNode, RoleResourcesView, SkillFileView,
 } from "../../shared/agent-resources";
 import { useI18n } from "../i18n";
+import { currentProjectId } from "../project-context";
 import { agentResourcesMessages as m } from "../i18n/agent-resources.messages";
 import { chatUiMessages as uiMessages } from "../i18n/chat-ui.messages";
 import { getLocale } from "../i18n";
@@ -151,7 +152,7 @@ function FileTree({ nodes, current, drafts, skillId, onSelect, onMenu, onCreate,
   return <nav className="ar-file-tree" aria-label={t(m, "skillFileDirectory") }>{branch(nodes)}</nav>;
 }
 
-function SkillInfo({ skill, detail }: { skill: ProjectSkillSummary; detail?: ProjectSkillDetail }) {
+function SkillInfo({ skill, detail }: { skill: GlobalSkillSummary; detail?: GlobalSkillDetail }) {
   const { t, locale } = useI18n();
   return <details className="ar-info">
     <summary aria-label={t(m, "skillDetails") } title={t(m, "skillDetails") }><Info size={15} /></summary>
@@ -163,8 +164,6 @@ function SkillInfo({ skill, detail }: { skill: ProjectSkillSummary; detail?: Pro
         <dd>{skill.sourceDirectory ? t(m, "importSource", { name: skill.sourceDirectory }) : t(m, "createdInThisProject")}</dd>
         <dt>{t(m, "files")}</dt>
         <dd>{t(m, "fileCount", { count: (detail ? detail.fileCount : skill.fileCount).toLocaleString(locale) })}</dd>
-        <dt>{t(m, "usedBy")}</dt>
-        <dd>{roleNames(skill.roles, t(m, "noneSelected"), locale)}</dd>
       </dl>
     </div>
   </details>;
@@ -196,9 +195,13 @@ function InlineCreate({ folder, onCancel, onCreate }: {
   </form>;
 }
 
+type GlobalSkillSummary = Omit<ProjectSkillSummary, "roles" | "selectionVersion">;
+type GlobalSkillDetail = Omit<ProjectSkillDetail, "roles" | "selectionVersion">;
+
 function SkillsSettings({ enabled }: { enabled: boolean }) {
   const { t, locale } = useI18n();
-  const library = useAgentResources(enabled), client = useQueryClient();
+  const client = useQueryClient();
+  const library = useQuery({ queryKey: ["global-skills"], queryFn: ({ signal }) => serviceApi<{ skills: GlobalSkillSummary[] }>("/api/skills", undefined, { signal }), enabled, retry: false });
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
@@ -219,15 +222,16 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
   const menuOrigin = useRef<HTMLButtonElement | null>(null);
   const skills = library.data?.skills ?? [];
   const selected = skills.find((skill) => skill.id === selectedId);
-  const detail = useProjectSkill(enabled && selected ? selected.id : null);
+  const detail = useQuery({ queryKey: ["global-skills", "skill", selected?.id], queryFn: ({ signal }) => serviceApi<GlobalSkillDetail>(`/api/skills/${selected!.id}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
+  const impact = useQuery({ queryKey: ["skill-delete-impact", deleting?.kind === "skill" ? deleting.skillId : null], queryFn: ({ signal }) => api<AgentResourcesView>("/api/agent-resources", undefined, { signal }), enabled: enabled && !!currentProjectId && deleting?.kind === "skill", retry: false, staleTime: 0, refetchOnMount: "always" });
   const treeDetails = useQueries({ queries: skills.map((skill) => ({
-    queryKey: ["agent-resources", "skill", skill.id],
-    queryFn: ({ signal }: { signal: AbortSignal }) => api<ProjectSkillDetail>(`/api/agent-resources/skills/${skill.id}`, undefined, { signal }),
+    queryKey: ["global-skills", "skill", skill.id],
+    queryFn: ({ signal }: { signal: AbortSignal }) => serviceApi<GlobalSkillDetail>(`/api/skills/${skill.id}`, undefined, { signal }),
     enabled: enabled && !!expandedSkills[skill.id],
     retry: false,
   })) });
   const currentPath = selected ? files[selected.id] ?? "SKILL.md" : "SKILL.md";
-  const file = useSkillFile(enabled && selected ? selected.id : null, currentPath);
+  const file = useQuery({ queryKey: ["global-skills", "file", selected?.id, currentPath], queryFn: ({ signal }) => serviceApi<SkillFileView>(`/api/skills/${selected!.id}/file?path=${encodeURIComponent(currentPath)}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
   const draft = selected ? drafts[draftKey(selected.id, currentPath)] : undefined;
   const value = draft ?? file.data?.content ?? "";
   const dirty = draft !== undefined && draft !== (file.data?.content ?? "");
@@ -249,7 +253,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
     else document.querySelector<HTMLButtonElement>("#settings-panel-skills .ar-directory-heading.is-selected")
       ?.querySelector<HTMLButtonElement>(".ar-directory-name")?.focus();
   });
-  const refresh = async () => { await client.invalidateQueries({ queryKey: ["agent-resources"] }); };
+  const refresh = async () => { await Promise.all([client.invalidateQueries({ queryKey: ["global-skills"] }), client.invalidateQueries({ queryKey: ["agent-resources"] })]); };
   const openMenu = (target: DeleteTarget, trigger: HTMLButtonElement) => {
     const dirty = target.kind === "skill"
       ? Object.keys(drafts).some((key) => key.startsWith(`${target.skillId}\u0000`))
@@ -278,7 +282,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
     const expectedVersion = versions[key] ?? file.data.version;
     setError("");
     try {
-      const saved = await api<SkillFileView>(`/api/agent-resources/skills/${selected.id}/file`, {
+      const saved = await serviceApi<SkillFileView>(`/api/skills/${selected.id}/file`, {
         path: currentPath, content: draft, expectedVersion,
       });
       setDrafts((current) => {
@@ -297,7 +301,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
   };
   const createFile = async (skillId: string, folder: string, name: string) => {
     const path = [folder, name].filter(Boolean).join("/");
-    await api<SkillFileView>(`/api/agent-resources/skills/${skillId}/files`, { path, content: "" });
+    await serviceApi<SkillFileView>(`/api/skills/${skillId}/files`, { path, content: "" });
     await refresh();
     setSelectedId(skillId); setAdding(false);
     setFile(skillId, path);
@@ -308,7 +312,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
   const createSkill = async (event: React.FormEvent) => {
     event.preventDefault(); setError("");
     try {
-      const created = await api<ProjectSkillSummary>("/api/agent-resources/skills", {
+      const created = await serviceApi<GlobalSkillSummary>("/api/skills", {
         name: name.trim(), description: description.trim(),
       });
       await refresh();
@@ -338,7 +342,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
       }));
       if (!files.some((file) => file.path.endsWith("/SKILL.md")))
         throw new Error(t(m, "rootRequired"));
-      const imported = await api<ProjectSkillSummary>("/api/agent-resources/import", { files });
+      const imported = await serviceApi<GlobalSkillSummary>("/api/skills/import", { files });
       await refresh();
       setMessage({ key: "imported", name: imported.name });
     } catch (failure) { setImportError(failure); }
@@ -352,8 +356,8 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
         const index = skills.findIndex((skill) => skill.id === deleting.skillId);
         const remaining = skills.filter((skill) => skill.id !== deleting.skillId);
         const adjacent = remaining[Math.min(index, remaining.length - 1)];
-        const result = await api<{ committed: true; cleanup: { ok: boolean; message?: string } }>(
-          `/api/agent-resources/skills/${deleting.skillId}/delete-skill`,
+        const result = await serviceApi<{ committed: true; cleanup: { ok: boolean; message?: string } }>(
+          `/api/skills/${deleting.skillId}/delete-skill`,
           { expectedVersion: deleting.version, confirmed: true },
         );
         setDrafts((current) => Object.fromEntries(Object.entries(current)
@@ -368,8 +372,8 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
         const removedCurrent = prefix
           ? current === deleting.path || current?.startsWith(prefix)
           : current === deleting.path;
-        const result = await api<{ committed: true; cleanup: { ok: boolean; message?: string } }>(
-          `/api/agent-resources/skills/${deleting.skillId}/delete`,
+        const result = await serviceApi<{ committed: true; cleanup: { ok: boolean; message?: string } }>(
+          `/api/skills/${deleting.skillId}/delete`,
           { path: deleting.path, expectedVersion: deleting.version, confirmed: true },
         );
         setDrafts((current) => Object.fromEntries(Object.entries(current).filter(([key]) => {
@@ -410,9 +414,6 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
       </div>
       <p className="ar-page-scope">{t(m, "globalLibraryScope")}</p>
     </header>
-    {!!library.data.migrationWarnings?.length && <div className="ar-migration-warnings" tabIndex={0}>
-      {library.data.migrationWarnings.map((warning) => <p role="alert" key={warning}>{migrationWarning(warning, t)}</p>)}
-    </div>}
     <div className="ar-project-library">
       <aside className="ar-explorer">
         <label className="ar-search"><Search size={14} />
@@ -442,7 +443,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
                   <SkillActions label={t(m, "skillActionsFor", { name: skill.name })} onDelete={openMenu} target={{
                     kind: "skill", skillId: skill.id, name: skill.name,
                     version: treeDetail?.contentVersion ?? skill.contentVersion,
-                    roles: skill.roles, sourceDirectory: skill.sourceDirectory,
+                    roles: [], sourceDirectory: skill.sourceDirectory,
                   }} />
                 </div>
               </div>
@@ -528,7 +529,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
         {!skills.length && <p>{t(m, "createAMinimalSkillOnTheLeftOrImportAnExis")}</p>}
       </div>}
     </div>
-    <DeleteConfirmation target={deleting} onClose={() => setDeleting(null)}
+    <DeleteConfirmation impact={currentProjectId && deleting?.kind === "skill" ? (impact.isFetching || impact.isError || !impact.data ? null : impact.data.roles.filter(role => role.skillIds.includes(deleting.skillId)).map(role => role.role)) : undefined} target={deleting} onClose={() => setDeleting(null)}
       onConfirm={confirmDelete} restoreFocus={restoreFocus} />
     {message && <div className="ar-toast" role="status">{noticeText(message, t)}</div>}
   </div>;
@@ -540,7 +541,8 @@ function childDrafts(drafts: Drafts, skillId: string) {
     .map(([key, value]) => [key.slice(key.indexOf("\u0000") + 1), value]));
 }
 
-function DeleteConfirmation({ target, onClose, onConfirm, restoreFocus }: {
+function DeleteConfirmation({ target, impact, onClose, onConfirm, restoreFocus }: {
+  impact?: Role[] | null;
   target: DeleteTarget | null;
   onClose(): void;
   onConfirm(): void;
@@ -566,7 +568,7 @@ function DeleteConfirmation({ target, onClose, onConfirm, restoreFocus }: {
             {isSkill ? <>
               <p className="ar-delete-path">{name}</p>
               <p>{t(m, "thisWillPermanentlyDeleteThisSkillAndAllIt")}</p>
-              <p>{t(m, "unassign", { roles: roleNames(target.roles, t(m, "noneSelected"), locale) })}</p>
+              {impact === null ? <p>{t(m, "impactUnknown")}</p> : impact && <p>{t(m, "unassign", { roles: roleNames(impact, t(m, "noneSelected"), locale) })}</p>}
               {target.sourceDirectory && <p className="ar-delete-source">{t(m, "theImportedSourceDirectoryWillBeKept")}</p>}
             </> : <>
               <p className="ar-delete-path">{target.skillName}/{target.path}</p>

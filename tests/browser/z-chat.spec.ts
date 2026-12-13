@@ -2646,6 +2646,7 @@ test("shortcut menu supports dismissal, commands, and legacy slash messages", as
   await input.fill("/model");
   await input.press("Enter");
   await expect(page.getByRole("dialog", { name: "设置" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "模型", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await input.fill("/thinking");
   await input.press("Enter");

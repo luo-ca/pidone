@@ -34,8 +34,10 @@ initializeAgentProcessEnvironment();
 const port = Number(process.env.PIDONE_E2E_PORT ?? process.env.PORT ?? 4410);
 const root = await gitProject(),
   data = await tempDir(),
-  config = serverConfig(root, data, port),
+  serviceRoot = join(data, "service"),
+  config = { ...serverConfig(root, data, port), appRoot: serviceRoot, globalModelSettingsFile: join(serviceRoot, "model-settings.sqlite"), globalSkillsDir: join(serviceRoot, "agent-resources") },
   store = new Store(join(data, "test.sqlite"));
+await mkdir(serviceRoot, { recursive: true });
 await loadSettings(config);
 // Real project files for on-demand browser preview tests, isolated in this fixture repository.
 await mkdir(join(root, "ignored-fixture"));
@@ -1188,7 +1190,7 @@ await logs.init();
 logs.append(Buffer.from("browser fixture old output\n"));
 // Actual independent registered projects use the production lifecycle manager
 // inside the same test HTTP server. The established seeded fixture stays intact.
-const multiConfig = prepareServiceRoot(serviceConfig(port, join(data, "multi-project-app"), config.piDir));
+const multiConfig = prepareServiceRoot(serviceConfig(port, serviceRoot, config.piDir));
 const multiRegistry = new ProjectRegistry(multiConfig);
 const multiProjects = new ProjectRuntimeManager(multiConfig, multiRegistry, (cfg, projectStore) => {
   const controlled = controlledFactory(cfg, projectStore, async (input, text, signal) => {

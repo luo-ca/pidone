@@ -1,10 +1,15 @@
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { AgentResources } from "../src/server/agent-resources.js";
-import { tempDir, testConfig } from "./helpers.js";
+import { tempDir, testConfig, gitProject } from "./helpers.js";
+import { buildServer } from "../src/server/app.js";
+import { serviceConfig } from "../src/server/config.js";
+import { ProjectRegistry, prepareServiceRoot } from "../src/server/project-registry.js";
+import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
+import { Runtime } from "../src/server/runtime.js";
 
 const md = (description: string) => `---\nname: shared-kit\ndescription: ${description}\n---\n`;
 async function setup() {
@@ -105,4 +110,86 @@ it("rejects edits and deletion while another Node process holds a project lease"
     await once(child, "exit");
     await B.deleteSkill(skill.id, detail.contentVersion);
   } finally { child.kill(); }
+});
+
+it("serves a shared library without starting or migrating projects and protects cross-entry edits", async () => {
+  const root = await tempDir();
+  const config = prepareServiceRoot(serviceConfig(4310, join(root, "app"), join(root, "pi")));
+  const registry = new ProjectRegistry(config);
+  const open = vi.fn((...args: ConstructorParameters<typeof Runtime>) => new Runtime(...args));
+  const projects = new ProjectRuntimeManager(config, registry, open);
+  const app = await buildServer(config, projects, { logger: false, onClose: async () => registry.close() });
+  const headers = { host: "127.0.0.1:4310", origin: "http://127.0.0.1:4310" };
+  const get = (url: string) => app.inject({ url, headers });
+  const post = (url: string, payload: object) => app.inject({ method: "POST", url, headers, payload });
+  try {
+    expect((await get("/api/skills")).json()).toEqual({ skills: [] });
+    const created = await post("/api/skills", { name: "shared-kit", description: "Shared." });
+    expect(created.statusCode).toBe(200);
+    const skill = created.json();
+    expect(skill).not.toHaveProperty("roles");
+    expect(skill).not.toHaveProperty("selectionVersion");
+    expect(open).not.toHaveBeenCalled();
+    const notify = vi.spyOn(projects, "broadcast").mockImplementationOnce(() => { throw new Error("notification failed"); });
+    const imported = await post("/api/skills/import", { files: [{ path: "other/SKILL.md", data: Buffer.from("---\nname: other\ndescription: Other.\n---\n").toString("base64") }] });
+    expect(imported.statusCode).toBe(200);
+    notify.mockRestore();
+    const other = imported.json();
+    expect((await post(`/api/skills/${other.id}/files`, { path: "references/guide.md", content: "guide" })).statusCode).toBe(200);
+    const detail = (await get(`/api/skills/${other.id}`)).json();
+    const guide = detail.tree.children.find((entry: { name: string }) => entry.name === "references");
+    expect((await post(`/api/skills/${other.id}/delete`, { path: "references", expectedVersion: guide.version, confirmed: true })).statusCode).toBe(200);
+    const current = (await get(`/api/skills/${other.id}`)).json();
+    expect((await post(`/api/skills/${other.id}/delete-skill`, { expectedVersion: current.contentVersion, confirmed: true })).statusCode).toBe(200);
+    expect((await get("/api/projects")).json()).toEqual([]);
+    expect((await app.inject({ url: "/api/skills", headers: { host: "evil.example" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "POST", url: "/api/skills", headers: { ...headers, origin: "http://evil.example" }, payload: {} })).statusCode).toBe(403);
+    const a = (await post("/api/projects", { path: await gitProject() })).json().id;
+    const b = (await post("/api/projects", { path: await gitProject() })).json().id;
+    await legacy(join(config.root, "projects", a), "S-aaaa", "Legacy distinct.");
+    const privatePath = join(config.root, "projects", a, "agent-resources");
+    const legacyFile = join(privatePath, "skills/S-aaaa/content/shared-kit/SKILL.md");
+    const beforeLegacy = await readFile(legacyFile, "utf8");
+    // A corrupt private selection would fail a project load; global routes must not read it.
+    await writeFile(join(privatePath, "skill-selections.json"), "invalid private data");
+    expect((await get("/api/skills")).json().skills).toHaveLength(1);
+    expect((await post("/api/skills/import", { files: [{ path: "../escape/SKILL.md", data: Buffer.from(md("Bad.")).toString("base64") }] })).statusCode).toBe(400);
+    expect((await post("/api/skills/import", { files: [{ path: "bad/SKILL.md", data: "not-base64" }] })).statusCode).toBe(400);
+    expect((await post(`/api/skills/${skill.id}/files`, { path: "../escape", content: "bad" })).statusCode).toBe(400);
+    expect(await readFile(join(privatePath, "skill-selections.json"), "utf8")).toBe("invalid private data");
+    expect(await readFile(legacyFile, "utf8")).toBe(beforeLegacy);
+    expect(open).not.toHaveBeenCalled();
+    await rm(join(privatePath, "skill-selections.json"));
+    const runtimeA = await projects.start(a);
+    await projects.start(b);
+    const pa = `/api/projects/${a}/agent-resources`, pb = `/api/projects/${b}/agent-resources`;
+    const listA = (await get(pa)).json();
+    const listB = (await get(pb)).json();
+    expect(listA.skills.find((s: { id: string }) => s.id === skill.id)).toBeTruthy();
+    expect(listB.roles.every((r: { skillIds: string[] }) => !r.skillIds.length)).toBe(true);
+    expect((await post(`${pa}/roles/worker/skills`, { skillId: skill.id, selected: true, expectedVersion: 0 })).statusCode).toBe(200);
+    expect((await get(pb)).json().roles.every((r: { skillIds: string[] }) => !r.skillIds.length)).toBe(true);
+    const originalFile = (await get(`/api/skills/${skill.id}/file?path=SKILL.md`)).json();
+    const lease = await runtimeA.factory.resources.acquire("worker");
+    const denied = await post(`/api/skills/${skill.id}/delete-skill`, { expectedVersion: skill.contentVersion, confirmed: true });
+    expect(denied.json().code).toBe("SKILL_IN_USE");
+    expect((await get(pa)).json().roles.find((r: { role: string }) => r.role === "worker").skillIds).toContain(skill.id);
+    expect((await get(`/api/skills/${skill.id}/file?path=SKILL.md`)).json()).toEqual(originalFile);
+    lease.release();
+    await runtimeA.factory.resources.close();
+    const file = (await get(`/api/skills/${skill.id}/file?path=SKILL.md`)).json();
+    const changed = await post(`/api/skills/${skill.id}/file`, { path: "SKILL.md", content: md("Changed."), expectedVersion: file.version });
+    expect(changed.statusCode).toBe(200);
+    const stale = await post(`${pa}/skills/${skill.id}/file`, { path: "SKILL.md", content: md("Stale."), expectedVersion: file.version });
+    expect(stale.json().code).toBe("RESOURCE_VERSION_CONFLICT");
+    expect((await get(`${pb}/skills/${skill.id}/file?path=SKILL.md`)).json().content).toBe(md("Changed."));
+    const globalDetail = (await get(`/api/skills/${skill.id}`)).json();
+    expect(globalDetail).not.toHaveProperty("roles");
+    expect((await post(`/api/skills/${skill.id}/delete-skill`, { expectedVersion: globalDetail.contentVersion, confirmed: true })).statusCode).toBe(200);
+    expect((await get(pa)).json().roles.find((r: { role: string }) => r.role === "worker").skillIds).not.toContain(skill.id);
+    const replacement = await post("/api/skills/import", { files: [{ path: "shared-kit/SKILL.md", data: Buffer.from(md("Changed.")).toString("base64") }] });
+    expect(replacement.statusCode).toBe(200);
+    expect(replacement.json().id).not.toBe(skill.id);
+    expect((await get(pa)).json().roles.find((r: { role: string }) => r.role === "worker").skillIds).toEqual([]);
+  } finally { await app.close(); }
 });
