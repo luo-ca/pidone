@@ -107,7 +107,10 @@ const fixture = controlledFactory(
       }
       if (text.includes("只讨论B")) return "这是 B 的独立讨论。";
       if (text.includes("fixture:scoped-proposal")) {
-        await invoke(input, "review_task_scope", { scope: "为既有工作台审阅计划。\n\n- 保留会话\n- 审阅真实工件" }, signal);
+        const scope = text.includes("fixture:scoped-proposal:long")
+          ? "为既有工作台审阅计划。\n\n入口与样式：保留聊天中的配置入口，项目顶栏继续提供设置，并让全局设置和项目设置各自保持清晰的归属。\n\n分类按数据归属拆分：全局设置包含模型库、默认模型、角色模型分配、通知和语言；项目设置包含模型用量、角色配置、回收站和任务执行记录。\n\n只做必要改动：复用现有页面与业务规则，保留当前项目草稿，不增加新的设置项。对话中的配置入口继续通往对应配置页。\n\n验收：从首页和两个项目检查配置边界；桌面与窄屏均能操作，模型库保存后从另一个入口重读一致，项目的设置互不影响。\n\n- 保留会话\n- 审阅真实工件"
+          : "为既有工作台审阅计划。\n\n- 保留会话\n- 审阅真实工件";
+        await invoke(input, "review_task_scope", { scope }, signal);
         return "请先审阅范围。";
       }
       if (text.includes('"purpose":"task-scope"') && text.includes('"event":"question_answer"')) {

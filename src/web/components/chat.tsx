@@ -1082,6 +1082,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     <section
       ref={deck}
       className={cn("command-deck", "docked-chat", draggingFiles && "dragging-files")}
+      data-session-target={session.target}
       aria-label={t(uiMessages, "uiChatConsole")}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes("Files")) {

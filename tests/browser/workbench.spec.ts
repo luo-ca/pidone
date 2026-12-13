@@ -242,7 +242,12 @@ test("alerts once for typed Main messages and returns to the source conversation
   await expect(textbox).toHaveJSProperty("textContent", "A 草稿");
   await expect(page.locator(".command-deck.docked-chat")).toBeVisible();
   await expect(page.getByText("需要处理的事项")).toBeVisible();
-  await expect(page.locator(`[data-message-id="${attention.id}"]`)).toBeFocused();
+  const landing = page.locator(`[data-message-id="${attention.id}"]`);
+  await expect(landing).toBeFocused();
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").backgroundColor)).toBe("rgb(234, 240, 245)");
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::after").height)).toBe("24px");
+  await textbox.focus();
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   await expect(page.locator(".message-type.attention")).toHaveText("需关注");
   await expect(page.getByText("交付已完成")).toBeVisible();
   await expect(page.locator(".message-type.completion")).toHaveText("已完成");
