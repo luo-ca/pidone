@@ -196,6 +196,76 @@ test("a wide Markdown pipe table scrolls inside a narrow chat message", async ({
   await expect(page.getByRole("button", { name: "发送消息", exact: true })).toBeInViewport();
 });
 
+for (const width of [1440, 390]) test(`scope landing visual evidence ${width}px`, async ({ page, request }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const session = await openMain(page, request, `落点视觉 ${width}`);
+  if (width === 1440) {
+    await page.getByRole("button", { name: "与任务看板并排" }).click();
+    await expect(page.getByRole("separator", { name: "调整左侧 Chat 宽度" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "任务看板" })).toHaveAttribute("aria-current", "page");
+  } else {
+    await expect(page.getByRole("separator", { name: "调整左侧 Chat 宽度" })).toHaveCount(0);
+  }
+  const text = await (await request.post(`/__test/messages/${session.id}`, { data: { type: "attention", content: "受控通知文本落点" } })).json();
+  const textLanding = page.locator(`[data-message-id="${text.id}"]`);
+  await expect(textLanding).toBeVisible();
+  await textLanding.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath(`text-${width}-rest.png`) });
+  await textLanding.focus();
+  await page.screenshot({ path: info.outputPath(`text-${width}-focus.png`) });
+  await page.keyboard.press("Tab");
+  await expect(textLanding).not.toBeFocused();
+  await page.screenshot({ path: info.outputPath(`text-${width}-tab.png`) });
+  const composer = page.getByRole("textbox", { name: "输入消息" });
+  await composer.fill("fixture:scoped-proposal:long");
+  await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  const button = page.getByRole("button", { name: "按此范围拟提案" });
+  await expect(button).toBeVisible();
+  const landing = button.locator("xpath=ancestor::*[@data-message-id][1]");
+  await landing.scrollIntoViewIfNeeded();
+  await composer.focus();
+  const before = await landing.boundingBox();
+  expect(before!.height).toBeGreaterThan(350);
+  const scrollBefore = await page.locator(".messages").evaluate(el => el.scrollTop);
+  const baselineOverflow = await page.locator(".messages").evaluate(el => el.scrollWidth - el.clientWidth);
+  expect(baselineOverflow).toBe(0);
+  await page.screenshot({ path: info.outputPath(`scope-${width}-rest.png`) });
+  await page.locator(".message-trigger").click();
+  await page.locator("#message-center-panel button").filter({ hasText: "为既有工作台审阅计划" }).first().click();
+  await expect(landing).toBeFocused();
+  const after = await landing.boundingBox();
+  expect(after?.width).toBe(before?.width);
+  expect(after?.height).toBe(before?.height);
+  expect(after?.x).toBe(before?.x);
+  const scrollAfter = await page.locator(".messages").evaluate(el => el.scrollTop);
+  expect(after!.y + scrollAfter).toBeCloseTo(before!.y + scrollBefore, 0);
+  await expect.poll(() => textLanding.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  const motion = await landing.evaluate(el => ({ transition: getComputedStyle(el, "::before").transitionDuration, animation: getComputedStyle(el, "::before").animationName }));
+  expect(motion.transition).toBe("0s");
+  expect(motion.animation).toBe("none");
+  await expect(landing.locator(".question-card")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  expect(await page.locator(".messages").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(baselineOverflow);
+  await page.screenshot({ path: info.outputPath(`scope-${width}-focus.png`) });
+  await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS("outline-style", "solid");
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  await page.screenshot({ path: info.outputPath(`scope-${width}-tab.png`) });
+  await page.emulateMedia({ forcedColors: "active" });
+  await landing.focus();
+  await expect(landing).toHaveCSS("outline-style", "solid");
+  const outline = await landing.evaluate(el => ({ color: getComputedStyle(el).outlineColor, width: getComputedStyle(el).outlineWidth }));
+  expect(outline.color).not.toBe("rgba(0, 0, 0, 0)");
+  expect(parseFloat(outline.width)).toBeGreaterThan(0);
+  await page.screenshot({ path: info.outputPath(`scope-${width}-forced.png`) });
+  await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  const buttonOutline = await button.evaluate(el => ({ color: getComputedStyle(el).outlineColor, width: getComputedStyle(el).outlineWidth, style: getComputedStyle(el).outlineStyle }));
+  expect(buttonOutline.style).not.toBe("none");
+  expect(buttonOutline.color).not.toBe("rgba(0, 0, 0, 0)");
+  expect(parseFloat(buttonOutline.width)).toBeGreaterThan(0);
+});
+
 test("message center returns to pending cards across sessions and retains history after reload", async ({ page, request }) => {
   const first = await openMain(page, request, "消息中心第一会话");
   const firstId = await sendQuestion(page, request, first);
@@ -219,7 +289,13 @@ test("message center returns to pending cards across sessions and retains histor
   await expect(firstCard).toBeVisible();
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveText("第一会话未发送草稿");
   await expect(page.getByText("消息附件.txt")).toBeVisible();
-  await expect(firstCard.locator("xpath=ancestor::*[@data-message-id][1]")).toBeFocused();
+  const landing = firstCard.locator("xpath=ancestor::*[@data-message-id][1]");
+  await expect(landing).toBeFocused();
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").backgroundColor)).toBe("rgb(234, 240, 245)");
+  await expect(firstCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await page.keyboard.press("Tab");
+  await expect(landing).not.toBeFocused();
+  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
   await expect(bell.locator(".message-dot")).toHaveCount(1);
   await firstCard.getByText("先统一任务确认样式", { exact: true }).click();
   await firstCard.getByRole("button", { name: "确认发送" }).click();
