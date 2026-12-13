@@ -93,7 +93,10 @@ test("opens model settings from a rejected confirmation and preserves the pendin
   await expect(dialog).toBeHidden();
   await configure.click();
   await expect(dialog.getByRole("tab", { name: "模型", exact: true })).toHaveAttribute("aria-selected", "true");
+  // Radix moves focus on mount; a selected tab alone does not signal that its focus scope is ready.
+  await expect(dialog.getByRole("button", { name: "关闭设置", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await expect(configure).toBeFocused();
   await expect(confirm).toBeEnabled();
 
@@ -107,7 +110,8 @@ test("opens model settings from a rejected confirmation and preserves the pendin
   await expect(input).toHaveJSProperty("textContent", "配置过程中保留的草稿");
   expect(confirmations).toBe(1);
   expect(await (await request.get(`/api/projects/P-000000000001/sessions/${main.id}/messages`)).json()).toEqual(messages);
-  expect((await (await request.get("/api/projects/P-000000000001/snapshot")).json()).tasks).toEqual(snapshot.tasks);
+  // Existing running tasks can update independently; verify that no task was created by the rejected confirmation.
+  expect((await (await request.get("/api/projects/P-000000000001/snapshot")).json()).tasks.map((task: { id: string }) => task.id).sort()).toEqual(snapshot.tasks.map((task: { id: string }) => task.id).sort());
   await page.getByRole("button", { name: "查看提案", exact: true }).click();
   await confirm.click();
   await expect.poll(async () => (await (await request.get("/api/projects/P-000000000001/snapshot")).json()).tasks.some((task: { originMainSessionId: string }) => task.originMainSessionId === main.id)).toBe(true);
