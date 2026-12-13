@@ -12,7 +12,7 @@ Plan changes with Main. Once you approve a plan, TaskLead coordinates Workers to
 
 ![The PiDone task board alongside a Main conversation](docs/assets/screenshots/01-workbench.png)
 
-> These screenshots show the actual PiDone interface in Chinese, using a sample notes project and controlled execution records. They are not evidence of autonomous model delivery or performance.
+> These screenshots show the actual PiDone interface in English, using a sample notes project and controlled execution records. They are not evidence of autonomous model delivery or performance.
 
 ## Quick start
 
