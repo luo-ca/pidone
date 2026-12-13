@@ -17,12 +17,11 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"]) {
     });
     await page.goto("/projects/P-000000000001");
     await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "全局设置", exact: true }).click();
     if (language === "en") {
       await page.getByRole("tab", { name: "语言" }).click();
       await page.getByRole("combobox", { name: "语言" }).selectOption("en");
     }
-    expect(reads).toBe(0);
-    await page.getByRole("tab", { name: language === "en" ? "Diagnostics" : "诊断", exact: true }).click();
     expect(reads).toBe(0);
     const tab = page.getByRole("tab", { name: language === "en" ? "Service logs" : "服务日志", exact: true });
     await tab.focus();
@@ -63,7 +62,7 @@ test("logs empty and failure states", async ({ page }) => {
   await page.route("**/api/logs/export", route => route.fulfill({ status: exportStatus }));
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("tab", { name: "诊断", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "服务日志", exact: true }).click();
   await expect(page.getByText("暂无日志。" )).toBeVisible();
   await page.getByRole("button", { name: "导出完整日志" }).click();

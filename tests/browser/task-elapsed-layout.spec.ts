@@ -75,6 +75,7 @@ async function chooseLanguage(page: Page, target: Locale) {
   if (current === target) return;
   const english = current === "zh-CN";
   await page.getByRole("button", { name: english ? "设置" : "Settings", exact: true }).click();
+  await page.getByRole("button", { name: english ? "全局设置" : "Global settings", exact: true }).click();
   await page.getByRole("tab", { name: english ? "语言" : "Language" }).click();
   await page.getByRole("combobox", { name: english ? "语言" : "Language" }).selectOption(target);
   await page.keyboard.press("Escape");

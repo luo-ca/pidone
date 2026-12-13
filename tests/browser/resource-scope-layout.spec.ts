@@ -6,6 +6,8 @@ const evidence = process.env.PIDONE_SCOPE_EVIDENCE ?? join(process.cwd(), ".pido
 
 async function reset(request: APIRequestContext) {
   expect((await request.post("/__test/agent-resources/reset", { data: {} })).ok()).toBeTruthy();
+  const library = await (await request.get("/api/skills")).json() as { skills: { id: string; contentVersion: string }[] };
+  for (const skill of library.skills) expect((await request.post(`/api/skills/${skill.id}/delete-skill`, { data: { expectedVersion: skill.contentVersion, confirmed: true } })).ok()).toBeTruthy();
 }
 
 test.afterEach(async ({ request }) => { await reset(request); });
@@ -31,14 +33,16 @@ for (const language of ["zh", "en"] as const) {
       const metrics = [];
       await mkdir(evidence, { recursive: true });
       for (const tab of ["Skills", "Agent"] as const) {
+        await dialog.getByRole("button", { name: tab === "Skills" ? (language === "zh" ? "全局设置" : "Global settings") : (language === "zh" ? "项目设置" : "Project settings"), exact: true }).click();
         await dialog.getByRole("tab", { name: tab, exact: true }).click();
         const header = dialog.locator(".ar-page-header:visible");
         const scope = header.locator(".ar-page-scope");
         const warning = dialog.locator(".ar-migration-warnings:visible");
         await expect(scope).toBeVisible();
-        await expect(warning).toContainText(originalWarning);
+        if (tab === "Agent") await expect(warning).toContainText(originalWarning);
+        else await expect(warning).toHaveCount(0);
         if (tab === "Skills") await expect(header.locator(".ar-page-toolbar span")).toHaveText(language === "zh" ? "1 个 Skill" : "1 Skills");
-        const overflow = await warning.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+        const overflow = tab === "Agent" && await warning.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
         if (overflow) {
           await warning.focus();
           await expect(warning).toBeFocused();
@@ -57,7 +61,7 @@ for (const language of ["zh", "en"] as const) {
         expect(layout.aligned).toBeTruthy();
         expect(layout.fits).toBeTruthy();
         metrics.push(layout);
-        expect(await warning.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
+        if (tab === "Agent") expect(await warning.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBeTruthy();
         await page.screenshot({ path: join(evidence, `${tab.toLowerCase()}-${language}-${width}.png`) });
       }
@@ -86,6 +90,7 @@ for (const language of ["zh", "en"] as const) {
       await expect(instructions.locator(".dialog-header")).toHaveCSS("height", "36px");
       await page.keyboard.press("Escape");
       await expect(projectInstructions).toBeFocused({ timeout: 3000 });
+      await dialog.getByRole("button", { name: language === "zh" ? "全局设置" : "Global settings", exact: true }).click();
       await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
       await expect(dialog.locator(".ar-page-scope:visible")).toBeVisible();
       const skillDirectory=dialog.getByRole("button",{name:"conflict-kit",exact:true});

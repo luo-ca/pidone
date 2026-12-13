@@ -14,9 +14,10 @@ for (const narrow of [false, true]) test(`usage expands inline and preserves dra
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
+  await expect(dialog.getByRole("tab", { name: "模型用量", exact: true })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByLabel("API Key", { exact: true }).fill("temporary-key");
-  expect(reads).toBe(0);
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   const row = dialog.getByRole("button", { name: /model-a/ });
   await expect(row).toBeVisible();
   await expect(row).toContainText("50.0%");
@@ -28,11 +29,10 @@ for (const narrow of [false, true]) test(`usage expands inline and preserves dra
   await dialog.getByRole("button", { name: /model-b/ }).click();
   await expect(row).toHaveAttribute("aria-expanded", "false");
   await expect(dialog.getByText("仅历史记录")).toBeVisible();
-  await dialog.getByRole("tab", { name: "配置", exact: true }).click();
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await expect(dialog.getByLabel("API Key", { exact: true })).toHaveValue("temporary-key");
   await dialog.getByRole("tab", { name: "语言", exact: true }).click();
-  await dialog.getByRole("tab", { name: "模型", exact: true }).click();
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(dialog.getByRole("button", { name: /model-b/ })).toHaveAttribute("aria-expanded", "true");
   expect(reads).toBe(1);
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -44,27 +44,26 @@ test("usage preserves scroll and expansion across views and categories", async (
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
   await dialog.getByRole("button", { name: /model-a/ }).click();
   const panel = dialog.locator("#model-panel-usage");
   const position = await panel.evaluate(el => { el.scrollTop = 500; return el.scrollTop; });
   expect(position).toBeGreaterThan(0);
-  await dialog.getByRole("tab", { name: "配置", exact: true }).click();
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "语言", exact: true }).click();
-  await dialog.getByRole("tab", { name: "模型", exact: true }).click();
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(dialog.getByRole("button", { name: /model-a/ })).toHaveAttribute("aria-expanded", "true");
   expect(await panel.evaluate(el => el.scrollTop)).toBe(position);
 });
 
 test("configuration read failure does not block recorded usage", async ({ page }) => {
-  await page.route("**/api/projects/P-000000000001/model-settings", route => route.fulfill({ status: 500, json: { message: "failed" } }));
+  await page.route("**/api/model-settings", route => route.fulfill({ status: 500, json: { message: "failed" } }));
   await page.route("**/api/projects/P-000000000001/model-usage", route => route.fulfill({ json: usage }));
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(dialog.getByRole("button", { name: /model-a/ })).toBeVisible();
 });
 
@@ -78,12 +77,11 @@ test("usage error is independent and retry shows empty state", async ({ page }) 
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "设置" });
-  await dialog.getByRole("tab", { name: "用量", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("无法读取");
   await dialog.getByRole("button", { name: "重试" }).click();
   await expect(dialog.getByText(/还没有用量记录/)).toBeVisible();
-  await dialog.getByRole("tab", { name: "配置", exact: true }).click();
-  await expect(dialog.getByText("此设备上，你的所有 PiDone 项目共用模型配置。 ", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await expect(dialog.getByText("本机当前用户的所有项目共用模型设置。", { exact: false })).toBeVisible();
 });
 
 
@@ -92,10 +90,10 @@ test("English narrow usage is accessible", async ({ page }) => {
   await page.route("**/api/projects/P-000000000001/model-usage", route => route.fulfill({ json: usage }));
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "语言", exact: true }).click();
   await page.getByRole("combobox", { name: "语言" }).selectOption("en");
-  await page.getByRole("tab", { name: "Models", exact: true }).click();
-  await page.getByRole("tab", { name: "Usage", exact: true }).click();
+  await page.getByRole("button", { name: "Project settings", exact: true }).click();
   await page.getByRole("button", { name: /model-a/ }).click();
   await expect(page.getByRole("rowheader", { name: "Main conversation" })).toBeVisible();
   await expect(page.getByText("Cache write:").first()).toBeVisible();
@@ -126,12 +124,12 @@ for (const locale of ["zh", "en"] as const) for (const width of [1440, 360]) tes
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const dialog = page.getByRole("dialog");
   if (locale === "en") {
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
     await dialog.getByRole("tab", { name: "语言", exact: true }).click();
     await dialog.getByRole("combobox", { name: "语言" }).selectOption("en");
-    await dialog.getByRole("tab", { name: "Models", exact: true }).click();
+    await dialog.getByRole("button", { name: "Project settings", exact: true }).click();
   }
   const initialBox = await dialog.boundingBox();
-  await dialog.getByRole("tab", { name: locale === "en" ? "Usage" : "用量", exact: true }).click();
   const panel = dialog.locator("#model-panel-usage");
   const rows = panel.locator(".usage-row");
   await expect(rows).toHaveCount(2);
@@ -164,7 +162,6 @@ for (const total of [0, null]) test(`no share for ${total} project total`, async
   await page.route("**/api/projects/P-000000000001/model-usage", route => route.fulfill({ json: { ...usage, total } }));
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("tab", { name: "用量", exact: true }).click();
   const panel = page.locator("#model-panel-usage");
   await expect(panel.locator(".usage-row")).toHaveCount(2);
   await expect(panel.locator(".usage-share-track")).toHaveCount(0);
@@ -184,7 +181,6 @@ test("loading, retry and refresh show the actual response", async ({ page }) => 
   });
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("tab", { name: "用量", exact: true }).click();
   const panel = page.locator("#model-panel-usage");
   await expect(panel.getByRole("status")).toContainText("正在读取");
   release();

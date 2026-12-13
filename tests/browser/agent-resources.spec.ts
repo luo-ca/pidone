@@ -41,28 +41,6 @@ async function directory(files: Record<string, string>) {
 test.beforeEach(async ({ request }) => { await reset(request); });
 test.afterEach(async ({ request }) => { await reset(request); });
 
-test("keeps the setting categories, keyboard navigation and a model draft", async ({ page, request }) => {
-  await request.post("/__test/models/reset", { data: { unconfigured: true } });
-  const dialog = await openSettings(page);
-  const tabs = dialog.getByRole("tablist", { name: "设置分类", exact: true }).getByRole("tab");
-  await expect(tabs).toHaveText(["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
-  await tabs.first().focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(dialog.getByRole("tab", { name: "Skills", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("End");
-  await expect(dialog.getByRole("tab", { name: "诊断", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Home");
-  await expect(dialog.getByRole("tab", { name: "模型", exact: true })).toHaveAttribute("aria-selected", "true");
-
-  await dialog.getByRole("textbox", { name: "API 地址", exact: true }).fill("https://example.invalid");
-  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
-  await expect(dialog.getByText("全局库中还没有 Skills", { exact: true })).toBeVisible();
-  await dialog.getByRole("tab", { name: "模型", exact: true }).click();
-  await expect(dialog.getByRole("textbox", { name: "API 地址", exact: true })).toHaveValue("https://example.invalid");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-});
-
 test("imports a complete Skill folder and keeps new resources unassigned", async ({ page, request }) => {
   const source = await directory({
     "SKILL.md": "---\nname: imported-kit\ndescription: Imported design methods.\n---\n\n# Imported Kit\n",
@@ -70,6 +48,7 @@ test("imports a complete Skill folder and keeps new resources unassigned", async
     "assets/logo.bin": "binary-placeholder",
   });
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await dialog.getByLabel("Skill 目录选择器").setInputFiles(source.root);
   const imported = dialog.locator(".ar-directory-name").filter({ hasText: "imported-kit" });
@@ -85,9 +64,11 @@ test("imports a complete Skill folder and keeps new resources unassigned", async
   expect(library.skills[0].roles).toEqual([]);
   expect(library.skills[0].sourceDirectory).toBe("imported-kit");
 
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
   await expect(dialog.getByText("没有选择额外 Skills")).toHaveCount(3);
 
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await dialog.getByRole("button", { name: "新建 Skill", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Skill 名称", exact: true }).fill("created-kit");
@@ -105,6 +86,7 @@ test("keeps per-file drafts, saves one file and rejects a stale save", async ({ 
   await addFile(request, skill.id, "references/one.md", "first saved");
   await addFile(request, skill.id, "references/two.md", "second saved");
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await dialog.locator(".ar-directory-name").filter({ hasText: /draft-kit|collapsed-kit/ }).click();
   await dialog.getByRole("button", { name: "references", exact: true }).click();
@@ -115,7 +97,9 @@ test("keeps per-file drafts, saves one file and rejects a stale save", async ({ 
   await dialog.getByRole("button", { name: "打开 references/two.md", exact: true }).click();
   const second = dialog.getByRole("textbox", { name: "draft-kit/references/two.md 内容", exact: true });
   await second.fill("draft two");
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await expect(second).toHaveValue("draft two");
   await dialog.getByRole("button", { name: "打开 references/one.md", exact: true }).click();
@@ -155,6 +139,7 @@ test("creating beside collapsed rows preserves expansion and the current draft w
   const skill = await createSkill(request, "collapsed-kit");
   await addFile(request, skill.id, "references/one.md", "saved");
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await dialog.locator(".ar-directory-name").filter({ hasText: /draft-kit|collapsed-kit/ }).click();
   await dialog.getByRole("button", { name: "references", exact: true }).click();
@@ -189,6 +174,7 @@ test("configures role selections and instructions, then deletes with explicit im
   const shared = await createSkill(request, "shared-kit");
   await createSkill(request, "other-kit");
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
   await expect(dialog.getByText("Package", { exact: false })).toHaveCount(0);
   await expect(dialog.getByText("Worker 预设", { exact: false })).toHaveCount(0);
@@ -241,6 +227,7 @@ test("configures role selections and instructions, then deletes with explicit im
   expect(roles.roles.find((role: { role: string }) => role.role === "worker").instruction).toBe("WORKER_RULE");
   expect(roles.roles.find((role: { role: string }) => role.role === "main").instruction).toBe("");
 
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   // Cancel deletion keeps the resource and its reference.
   await dialog.getByRole("button", { name: `操作 Skill shared-kit`, exact: true }).click();
@@ -261,11 +248,32 @@ test("configures role selections and instructions, then deletes with explicit im
   await evidence(page, "skill-deletion");
 });
 
+test("reports unknown project references when deletion impact cannot be read", async ({ page, request }) => {
+  await createSkill(request, "unknown-impact-kit");
+  const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "操作 Skill unknown-impact-kit", exact: true })).toBeVisible();
+  const projectReads: string[] = [];
+  await page.route("**/api/projects/*/agent-resources", async route => {
+    projectReads.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 500, json: { message: "impact unavailable" } });
+  });
+  await dialog.getByRole("button", { name: "操作 Skill unknown-impact-kit", exact: true }).click();
+  await page.getByRole("menuitem", { name: "删除 Skill", exact: true }).click();
+  const confirm = page.getByRole("dialog", { name: /删除 Skill「unknown-impact-kit」/ });
+  await expect(confirm.getByText("当前项目的角色引用暂时无法确认。", { exact: true })).toBeVisible();
+  await expect(confirm.getByText(/当前项目的使用者：/)).toHaveCount(0);
+  expect(projectReads).toEqual(["/api/projects/P-000000000001/agent-resources"]);
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+});
+
 test("keeps Skills usable at 360px with directory return and keyboard menus", async ({ page, request }) => {
   const skill = await createSkill(request, "narrow-kit");
   await addFile(request, skill.id, "references/notes.md", "narrow content");
   await page.setViewportSize({ width: 360, height: 720 });
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   const directory = dialog.getByRole("button", { name: "narrow-kit", exact: true });
   await expect(directory).toHaveAttribute("aria-expanded", "false");
@@ -304,6 +312,7 @@ test("keeps Skills usable at 360px with directory return and keyboard menus", as
   await confirm.getByRole("button", { name: "取消", exact: true }).click();
   await expect(confirm).toBeHidden();
   expect((await (await request.get("/api/projects/P-000000000001/agent-resources")).json()).skills).toHaveLength(1);
+  await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Main", exact: true })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "TaskLead", exact: true })).toBeVisible();
@@ -316,6 +325,7 @@ test("deletes files and folders, keeps failures explicit and continues after an 
   await addFile(request, skill.id, "references/a.md", "a");
   await addFile(request, skill.id, "references/nested/b.md", "b");
   const dialog = await openSettings(page);
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await dialog.locator(".ar-directory-name").filter({ hasText: "delete-kit" }).click();
   await dialog.getByRole("button", { name: "references", exact: true }).click();
@@ -342,7 +352,7 @@ test("deletes files and folders, keeps failures explicit and continues after an 
 
   // A failed delete stays visible and is never retried automatically.
   let attempts = 0;
-  await page.route("**/api/projects/P-000000000001/agent-resources/skills/*/delete-skill", async (route) => {
+  await page.route("**/api/skills/*/delete-skill", async (route) => {
     attempts += 1;
     await route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "模拟删除失败" } });
   });
@@ -354,7 +364,7 @@ test("deletes files and folders, keeps failures explicit and continues after an 
   await page.waitForTimeout(500);
   expect(attempts).toBe(1);
   expect((await (await request.get("/api/projects/P-000000000001/agent-resources")).json()).skills).toHaveLength(1);
-  await page.unroute("**/api/projects/P-000000000001/agent-resources/skills/*/delete-skill");
+  await page.unroute("**/api/skills/*/delete-skill");
 
   await dialog.getByRole("button", { name: "操作 Skill delete-kit", exact: true }).click();
   await page.getByRole("menuitem", { name: "删除 Skill", exact: true }).click();
@@ -372,6 +382,7 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+  await dialog.getByRole("button", { name: "Global settings", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await expect(dialog.getByRole("heading", { name: "Global Skills" })).toBeVisible();
   await dialog.locator(".ar-directory-name").filter({ hasText: "english-kit" }).click();
@@ -379,6 +390,7 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
   const draft = dialog.getByRole("textbox", { name: "english-kit/SKILL.md content" });
   await draft.fill("Untranslated draft");
+  await dialog.getByRole("button", { name: "Project settings", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
   await dialog.getByRole("button", { name: "Select Skills for Worker" }).click();
   const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
@@ -390,9 +402,10 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   await page.keyboard.press("Escape");
   await expect(selection).toBeHidden();
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Global settings", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
   await expect(draft).toHaveValue("Untranslated draft");
-  await page.route("**/api/projects/P-000000000001/agent-resources/skills/*/file", async (route) => {
+  await page.route("**/api/skills/*/file", async (route) => {
     if (route.request().method() === "POST")
       await route.fulfill({ status: 500, json: { message: "raw diagnostic" } });
     else await route.continue();
@@ -408,7 +421,8 @@ for (const width of [1280, 360]) {
     const source = await directory({ "SKILL.md": "---\nname: imported-kit\ndescription: Imported.\n---\n\n# Import\n" });
     await page.setViewportSize({ width, height: 720 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
     const row = dialog.locator(".ar-directory-name").filter({ hasText: "existing-kit" });
     await expect(row).toHaveAttribute("aria-expanded", "false");
     await expect(dialog.getByText("展开任一 Skill，选择文件查看。" )).toBeVisible();
@@ -429,7 +443,7 @@ for (const width of [1280, 360]) {
     if (width === 360) await dialog.getByRole("button", { name: "打开 references/notes.md" }).click();
     await expect(draft).toHaveValue("unsaved");
     if (width === 360) await dialog.getByRole("button", { name: "返回 Skill 目录" }).click();
-    await page.route("**/api/projects/P-000000000001/agent-resources/import", route => route.fulfill({ status: 500, json: { message: "import failed diagnostic" } }));
+    await page.route("**/api/skills/import", route => route.fulfill({ status: 500, json: { message: "import failed diagnostic" } }));
     await dialog.getByLabel("Skill 目录选择器").setInputFiles(source.root);
     await expect(dialog.locator(".ar-import-error")).toContainText("import failed diagnostic");
     await expect(dialog.getByText("imported-kit 已导入，未分配给角色。" )).toHaveCount(0);
@@ -441,7 +455,8 @@ for (const width of [1280, 360]) {
     await addFile(request, skill.id, "references/notes.md", "supporting content");
     await page.setViewportSize({ width, height: 720 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
+    await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
     const opener = dialog.getByRole("button", { name: "为 Worker 选择 Skills" });
     await opener.click();
     const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
@@ -472,7 +487,8 @@ for (const width of [1280, 360]) {
     for (let i = 0; i < 15; i++) await createSkill(request, `scroll-choice-${String(i).padStart(2, "0")}`);
     await page.setViewportSize({ width, height: 720 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
+    await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
     await dialog.getByRole("button", { name: "为 Worker 选择 Skills" }).click();
     const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
     const search = selection.getByRole("textbox", { name: "搜索可选 Skills" });
@@ -493,7 +509,8 @@ for (const width of [1280, 360]) {
     const skill = await createSkill(request, "missing-kit");
     await page.setViewportSize({ width, height: 720 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
+    await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
     await dialog.getByRole("button", { name: "为 Worker 选择 Skills" }).click();
     const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
     await page.route(`**/api/projects/P-000000000001/agent-resources/skills/${skill.id}/file?**`, route => route.fulfill({ status: 500, json: { message: "read failed" } }));
@@ -517,6 +534,7 @@ for (const width of [1280, 360]) {
       await page.goto("/projects/P-000000000001");
       await page.getByRole("button", { name: language === "zh" ? "设置" : "Settings", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: language === "zh" ? "设置" : "Settings", exact: true });
+      await dialog.getByRole("button", { name: language === "zh" ? "全局设置" : "Global settings", exact: true }).click();
       await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
       const skillRow = dialog.locator(".ar-directory-name").filter({ hasText: "geometry-kit" });
       const folder = dialog.getByRole("button", { name: "references", exact: true });
@@ -584,7 +602,8 @@ for (const width of [1280, 360]) {
     for (let i = 0; i < 20; i++) await addFile(request, skill.id, `references/${String(i).padStart(2, "0")}.md`, "test");
     await page.setViewportSize({ width, height: 400 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
     await dialog.locator(".ar-directory-name").filter({ hasText: /scroll-kit|flip-kit/ }).click();
     await dialog.getByRole("button", { name: "references", exact: true }).click();
     const trigger = page.locator('[data-skill-menu-trigger][aria-label="操作文件 references/19.md"]');
@@ -614,7 +633,8 @@ for (const width of [1280, 360]) {
     for (let i = 0; i < 20; i++) await addFile(request, skill.id, `references/${String(i).padStart(2, "0")}.md`, "test");
     await page.setViewportSize({ width, height: 200 });
     const dialog = await openSettings(page);
-    await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+    await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
     await dialog.locator(".ar-directory-name").filter({ hasText: /scroll-kit|flip-kit/ }).click();
     await dialog.getByRole("button", { name: "references", exact: true }).click();
     const trigger = page.locator('[data-skill-menu-trigger][aria-label="操作文件 references/19.md"]');

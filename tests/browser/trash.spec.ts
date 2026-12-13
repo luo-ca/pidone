@@ -195,13 +195,14 @@ test("a failed delete keeps the task and details, shows the real reason and rech
 test("the recycle bin reads independently of model configuration and keeps a model draft", async ({ page, request }) => {
   const { first } = await setup(request);
   await request.post(`/api/projects/P-000000000001/tasks/${first.id}/delete`, { data: {} });
-  await page.route("**/api/projects/P-000000000001/model-settings", (route) =>
+  await page.route("**/api/model-settings", (route) =>
     route.fulfill({ status: 503, json: { message: "模型配置暂不可读" } }),
   );
   await page.goto("/projects/P-000000000001");
   await openSettings(page);
   await page.getByRole("tab", { name: "回收站", exact: true }).click();
   await expect(page.locator(".trash-row", { hasText: first.title })).toBeVisible();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "模型", exact: true }).click();
   await expect(page.locator(".model-settings-error")).toContainText("模型配置暂不可读");
   await page.keyboard.press("Escape");
@@ -212,31 +213,20 @@ test("settings recycle bin keeps drafts and layout on desktop and narrow screens
   await request.post(`/api/projects/P-000000000001/tasks/${first.id}/delete`, { data: {} });
   await page.goto("/projects/P-000000000001");
   await openSettings(page);
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   const add = page.getByRole("button", { name: /添加模型/ });
   if (await add.count()) await add.first().click();
   await page.getByRole("textbox", { name: "API 地址" }).fill("https://draft.example");
+  await page.getByRole("button", { name: "项目设置", exact: true }).click();
   await page.getByRole("tab", { name: "回收站", exact: true }).click();
   await expect(page.locator(".trash-row", { hasText: first.title })).toBeVisible();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "模型", exact: true }).click();
   await expect(page.getByRole("textbox", { name: "API 地址" })).toHaveValue("https://draft.example");
 
-  const tabs = page.getByRole("tablist", { name: "设置分类" }).getByRole("tab");
-  await page.getByRole("tab", { name: "模型", exact: true }).focus();
-  await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: "诊断", exact: true })).toBeFocused();
-  await page.keyboard.press("Home");
-  await expect(page.getByRole("tab", { name: "模型", exact: true })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("tab", { name: "通知", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
-  await expect(page.getByRole("tab", { name: "模型", exact: true })).toHaveAttribute("aria-selected", "true");
-
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 720 });
+    await page.getByRole("button", { name: "项目设置", exact: true }).click();
     await page.getByRole("tab", { name: "回收站", exact: true }).click();
     const row = page.locator(".trash-row", { hasText: first.title });
     await expect(row).toBeVisible();
@@ -244,6 +234,6 @@ test("settings recycle bin keeps drafts and layout on desktop and narrow screens
       await expect(button).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toBeInViewport();
-    await expect(tabs).toHaveText(["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
+    await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "任务执行记录"]);
   }
 });

@@ -3,6 +3,31 @@ import type { ModelSettings } from "../../src/shared/model-settings";
 
 test.use({ locale: "en-US" });
 
+for (const entry of ["home", "project"] as const) {
+  for (const open of ["click", "Space"] as const) {
+    test(`${entry} language picker consumes the first Escape when opened by ${open}`, async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("pidone.modelSetupSkipped", "true"));
+      await page.goto(entry === "home" ? "/" : "/projects/P-000000000001");
+      const trigger = page.getByRole("button", { name: entry === "home" ? "Global settings" : "Settings", exact: true });
+      await trigger.click();
+      if (entry === "project") await page.getByRole("button", { name: "Global settings", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("tab", { name: "Language" }).click();
+      const select = dialog.getByRole("combobox", { name: "Language" });
+      await select.focus();
+      const opening = open === "click" ? select.click() : page.keyboard.press("Space");
+      await expect.poll(() => select.evaluate(element => element.matches(":open"))).toBe(true);
+      await page.keyboard.press("Escape");
+      await opening;
+      await expect.poll(() => select.evaluate(element => element.matches(":open"))).toBe(false);
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+}
+
 test("detects preferences, persists overrides and preserves a draft", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "languages", { configurable: true, get: () => ["fr-FR", "zh-TW", "en-US"] });
@@ -14,6 +39,7 @@ test("detects preferences, persists overrides and preserves a draft", async ({ p
   await draft.fill("draft 草稿");
   await page.getByLabel("选择附件", { exact: true }).setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("attachment") });
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "语言" }).click();
   const language = page.getByRole("combobox", { name: "语言" });
   await expect(language.locator("option")).toHaveCount(3);
@@ -26,6 +52,7 @@ test("detects preferences, persists overrides and preserves a draft", async ({ p
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
   await page.getByRole("tab", { name: "Language" }).click();
   await page.getByRole("combobox", { name: "Language" }).selectOption("auto");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
@@ -40,7 +67,7 @@ test("keeps the draft while switching and supports narrow keyboard navigation", 
   };
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/projects/P-000000000001/model-settings", async (route) => {
+  await page.route("**/api/model-settings", async (route) => {
     await gate;
     await route.fulfill({ json: settings });
   });
@@ -51,6 +78,7 @@ test("keeps the draft while switching and supports narrow keyboard navigation", 
     await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
     await page.getByRole("textbox", { name: "Enter message" }).fill("unsent draft");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
     await tab.focus();
   } finally {
     release();
@@ -77,6 +105,7 @@ test("reports blocked storage without preventing a switch", async ({ page }) => 
   });
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
   await page.getByRole("tab", { name: "Language" }).click();
   await expect(page.getByRole("status").filter({ hasText: "could not be saved" })).toBeVisible();
   await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");

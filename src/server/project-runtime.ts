@@ -281,7 +281,11 @@ export class ProjectRuntimeManager {
   broadcast(kind: "models" | "skills", source?: Runtime) {
     for (const slot of this.slots.values()) {
       if (slot.status !== "running" || !slot.runtime || slot.runtime === source) continue;
-      notifyProjectResourceChange(slot.runtime, kind, kind === "models" ? "全局模型配置已更新" : "全局 Skills 已更新");
+      try {
+        notifyProjectResourceChange(slot.runtime, kind, kind === "models" ? "全局模型配置已更新" : "全局 Skills 已更新");
+      } catch (error) {
+        console.error("Failed to notify project of resource change", error);
+      }
     }
   }
 

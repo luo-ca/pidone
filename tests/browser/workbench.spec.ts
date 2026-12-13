@@ -133,6 +133,7 @@ async function openReminders(page: Page) {
   if (!await page.getByRole("dialog", { name: "设置", exact: true }).isVisible()) {
     await page.getByRole("button", { name: "设置", exact: true }).click();
   }
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "通知", exact: true }).click();
 }
 
@@ -347,7 +348,9 @@ test("unified settings keep a model draft while reminders change independently",
     const dialog = page.getByRole("dialog", { name: "设置", exact: true });
     const before = await dialog.boundingBox();
     const navigation = page.getByRole("tablist", { name: "设置分类" });
-    await expect(navigation.getByRole("tab")).toHaveText(["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
+    await expect(navigation.getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "任务执行记录"]);
+    await page.getByRole("button", { name: "全局设置", exact: true }).click();
+    await expect(navigation.getByRole("tab")).toHaveText(["模型", "Skills", "通知", "语言", "服务日志"]);
     await expect(page.getByRole("button", { name: "提醒设置", exact: true })).toHaveCount(0);
     await expect(page.locator(".model-settings-trigger")).toHaveText("");
     await page.getByRole("button", { name: "添加模型", exact: true }).click();
@@ -360,7 +363,6 @@ test("unified settings keep a model draft while reminders change independently",
     const writes: string[] = [];
     page.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
     await navigation.getByRole("tab", { name: "模型", exact: true }).focus();
-    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("tab", { name: "通知", exact: true })).toHaveAttribute("aria-selected", "true");
@@ -377,7 +379,7 @@ test("unified settings keep a model draft while reminders change independently",
     await expect(page.getByLabel("模型 ID", { exact: true })).toHaveValue("retained-draft-model");
     await expect(page.getByLabel("API Key", { exact: true })).toHaveValue(model.apiKey);
     await expect(page.getByText("连接测试成功", { exact: true })).toBeVisible();
-    await expect(navigation.getByRole("tab")).toHaveText(["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
+    await expect(navigation.getByRole("tab")).toHaveText(["模型", "Skills", "通知", "语言", "服务日志"]);
     await page.getByRole("button", { name: "保存模型", exact: true }).click();
     await expect(page.locator(".model-settings-library-list")).toContainText("retained-draft-model");
     await expect(dialog).toBeVisible();
@@ -385,10 +387,12 @@ test("unified settings keep a model draft while reminders change independently",
     await expect(page.locator(".notification-summary")).toHaveText("已开启");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "全局设置", exact: true }).click();
     await page.getByRole("button", { name: "添加模型", exact: true }).click();
     await page.getByLabel("API Key", { exact: true }).fill("discard-on-close");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "设置", exact: true }).click();
+    await page.getByRole("button", { name: "全局设置", exact: true }).click();
     await page.getByRole("button", { name: "添加模型", exact: true }).click();
     await expect(page.getByLabel("API Key", { exact: true })).toHaveValue("");
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(model.apiKey);
@@ -418,7 +422,7 @@ test("notification preparation survives closing settings without repeating permi
 
 test("notification recovery works despite a model read failure and fits desktop and mobile", async ({ page }, info) => {
   await installAlertFixture(page, { permission: "denied", soundFails: true });
-  await page.route("**/api/projects/P-000000000001/model-settings", route => route.fulfill({ status: 503, json: { message: "模型配置暂不可读" } }));
+  await page.route("**/api/model-settings", route => route.fulfill({ status: 503, json: { message: "模型配置暂不可读" } }));
   const writes: string[] = [];
   page.on("request", r => { if (r.method() === "POST") writes.push(r.url()); });
   await page.goto("/projects/P-000000000001");
@@ -433,24 +437,22 @@ test("notification recovery works despite a model read failure and fits desktop 
     await expect(recovery).toBeInViewport();
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型", "Skills", "Agent", "通知", "回收站", "语言", "诊断"]);
+    await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型", "Skills", "通知", "语言", "服务日志"]);
     await page.screenshot({ path: info.outputPath(`t2-notifications-${width}.png`) });
   }
   const models = page.getByRole("tab", { name: "模型", exact: true });
   await models.focus(); await page.keyboard.press("End");
-  await expect(page.getByRole("tab", { name: "诊断", exact: true })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "服务日志", exact: true })).toBeFocused();
   await page.keyboard.press("Home");
-  for (let index = 0; index < 3; index += 1) await page.keyboard.press("ArrowRight");
+  for (let index = 0; index < 2; index += 1) await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "通知", exact: true })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "回收站", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "语言", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "诊断", exact: true })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "服务日志", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(models).toBeFocused();
-  for (let index = 0; index < 3; index += 1) await page.keyboard.press("ArrowRight");
+  for (let index = 0; index < 2; index += 1) await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "通知", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.evaluate(() => (window as unknown as { __alertFixture: { allowSound(): void } }).__alertFixture.allowSound());
   await page.getByRole("button", { name: "重新尝试", exact: true }).click();

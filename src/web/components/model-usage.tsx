@@ -38,7 +38,7 @@ export function ModelUsage({ enabled, hidden }: { enabled: boolean; hidden: bool
     catch { setState("error"); }
   };
   useEffect(() => { if (enabled && state === "idle") void load(); }, [enabled, state]);
-  return <div className="model-view-scroll model-usage" role="tabpanel" id="model-panel-usage" aria-labelledby="model-tab-usage" hidden={hidden}>
+  return <div className="model-view-scroll model-usage" id="model-panel-usage" hidden={hidden}>
     <div className="usage-context"><div><span>{t(m, "currentProject")}</span>{state === "ready" && data?.total != null && <div className="usage-project-total"><strong><Token value={data.total} /></strong> {t(m, "recordedTokens")}</div>}</div>
       {state === "ready" && <button type="button" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" />{t(m, "refresh")}</button>}</div>
     {state === "loading" && <p className="usage-message" role="status">{t(m, "usageLoading")}</p>}

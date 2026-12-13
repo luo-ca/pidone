@@ -137,25 +137,27 @@ function decodeFiles(input: SkillImportInput) {
  * instructions.
  */
 export class AgentResources {
-  readonly root: string;
+  private readonly projectRoot?: string;
   private readonly skillsRoot: string;
-  private readonly instructionsRoot: string;
+  get root(): string {
+    if (!this.projectRoot) throw new Error("Project resources require project configuration");
+    return this.projectRoot;
+  }
+  private get instructionsRoot(): string { return join(this.root, "instructions"); }
   private readonly stagingRoot: string;
   private readonly removedRoot: string;
   private tail: Promise<void> = Promise.resolve();
-  private readonly selectionsPath: string;
+  private get selectionsPath(): string { return join(this.root, "skill-selections.json"); }
   private db?: Database.Database;
   private selections: Record<string, { roles: Record<Role, boolean>; version: number }> = {};
   private migrationWarnings: string[] = [];
 
-  constructor(readonly config: ServerConfig) {
-    this.root = join(config.dataDir, "agent-resources");
+  constructor(readonly config: ServerConfig | { globalSkillsDir: string }) {
+    this.projectRoot = "dataDir" in config ? join(config.dataDir, "agent-resources") : undefined;
     const globalRoot = config.globalSkillsDir ?? join(homedir(), ".pidone", "agent-resources");
     this.skillsRoot = join(globalRoot, "skills");
-    this.instructionsRoot = join(this.root, "instructions");
     this.stagingRoot = join(globalRoot, ".staging");
     this.removedRoot = join(globalRoot, ".removed");
-    this.selectionsPath = join(this.root, "skill-selections.json");
   }
 
   private locked<T>(action: () => Promise<T>): Promise<T> {
@@ -182,7 +184,7 @@ export class AgentResources {
     }
     try {
       db.exec("CREATE TABLE IF NOT EXISTS leases (token TEXT PRIMARY KEY, pid INTEGER NOT NULL, skill_id TEXT NOT NULL)");
-      await this.loadSelections();
+      if ("dataDir" in this.config) await this.loadSelections();
       const result = await action();
       db.exec("COMMIT");
       return result;
@@ -277,7 +279,7 @@ export class AgentResources {
   }
   private async ensureRoot() {
     await Promise.all(
-      [this.skillsRoot, this.instructionsRoot, this.stagingRoot, this.removedRoot].map(
+      [this.skillsRoot, ...(this.projectRoot ? [this.instructionsRoot] : []), this.stagingRoot, this.removedRoot].map(
         (path) => mkdir(path, { recursive: true, mode: 0o700 }),
       ),
     );
@@ -516,7 +518,15 @@ export class AgentResources {
     return `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${name}\n\n## 使用方法\n\n在此填写该 Skill 的工作方法。\n`;
   }
 
+  library(): Promise<{ skills: Omit<ProjectSkillSummary, "roles" | "selectionVersion">[] }> {
+    return this.locked(async () => {
+      const skills = await Promise.all((await this.records()).map(record => this.summary(record)));
+      skills.sort((a, b) => a.name.localeCompare(b.name));
+      return { skills: skills.map(({ roles: _roles, selectionVersion: _version, ...skill }) => skill) };
+    });
+  }
   list(): Promise<AgentResourcesView> {
+    void this.root;
     return this.locked(async () => {
       await this.ensureRoot();
       const skills = (await this.records()).map((record) => this.summary(record));
@@ -766,6 +776,7 @@ export class AgentResources {
     selected: boolean,
     expectedVersion: number,
   ): Promise<RoleResourcesView> {
+    void this.root;
     return this.locked(async () => {
       if (!agentResourceRoles.includes(role))
         throw new AppError(400, "INVALID_ROLE", "角色无效");
@@ -812,6 +823,7 @@ export class AgentResources {
     return this.locked(() => this.projectInstructionsLocked());
   }
   private async projectInstructionsLocked(): Promise<ProjectInstructionsView> {
+    if (!("project" in this.config)) throw new Error("Project resources require project configuration");
     const candidates = [
       "AGENTS.override.md",
       "AGENTS.md",
@@ -832,6 +844,7 @@ export class AgentResources {
   }
   /** Snapshot the selected resources and instruction for a new accepted call. */
   snapshot(role: Role): Promise<RoleResources> {
+    void this.root;
     return this.locked(() => this.snapshotLocked(role));
   }
   private async snapshotLocked(role: Role): Promise<RoleResources> {
@@ -886,10 +899,12 @@ export class AgentResources {
     };
   }
   use(resources: RoleResources): Promise<() => void> {
+    void this.root;
     return this.locked(() => this.reserve(resources));
   }
   /** Snapshot and reserve resources in one serialized step. */
   acquire(role: Role): Promise<RoleResourcesLease> {
+    void this.root;
     return this.locked(async () => {
       const resources = await this.snapshotLocked(role);
       const release = await this.reserve(resources);

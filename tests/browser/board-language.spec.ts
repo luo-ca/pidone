@@ -18,6 +18,7 @@ test("board and task details display both languages",  async ({ page, request })
     await expect(detail.getByRole("button", { name: "Move task to trash" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Global settings", exact: true }).click();
     await page.getByRole("tab", { name: "Language" }).click();
     await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
     await page.keyboard.press("Escape");

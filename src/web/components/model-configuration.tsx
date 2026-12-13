@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Cable, ChevronRight, CircleCheck, Cpu, KeyRound, LockKeyhole, Pencil, Plus, TriangleAlert } from "lucide-react";
+import { Cable, CircleCheck, Cpu, KeyRound, LockKeyhole, Pencil, Plus, TriangleAlert } from "lucide-react";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { api, ApiError, globalModelSettingsKey, serviceApi } from "../api";
+import { ApiError, globalModelSettingsKey, serviceApi } from "../api";
 import { useI18n } from "../i18n";
 import { modelUiMessages as m } from "../i18n/model-ui.messages";
 import { presentError } from "../presentation";
@@ -45,15 +45,13 @@ function ModelPicker({ target, settings, onChange }: {
   </Select>;
 }
 
-export function ModelConfiguration({ scope, query, pending, setPending, onClose, onFirstSaved }: {
-  scope: "global" | "project"; query: UseQueryResult<ModelSettings, Error>;
+export function ModelConfiguration({ query, pending, setPending, onClose, onFirstSaved, homeSetup = false }: {
+  scope: "global"; query: UseQueryResult<ModelSettings, Error>;
   pending: ModelWrite; setPending(value: ModelWrite): void;
-  onClose(): void; onFirstSaved?: () => void;
+  onClose(): void; onFirstSaved?: () => void; homeSetup?: boolean;
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
-  const global = scope === "global";
-  const request = global ? serviceApi : api;
   const settings = query.data;
   const [editor, setEditor] = useState<Editor | null>(null);
   const [assignmentError, setAssignmentError] = useState<unknown>(null);
@@ -61,7 +59,7 @@ export function ModelConfiguration({ scope, query, pending, setPending, onClose,
   const library = useRef<HTMLElement>(null);
   const editorOpener = useRef<HTMLElement | null>(null);
   // Do not start a first-model draft from a cached empty result while reopening.
-  const needsFirstModel = settings && (global ? settings.source === "unconfigured" : !settings.defaultModelId);
+  const needsFirstModel = settings && settings.source === "unconfigured";
   const firstRevision = needsFirstModel && !query.error && !query.isFetching ? settings.revision : undefined;
   useEffect(() => {
     if (firstRevision !== undefined)
@@ -78,11 +76,9 @@ export function ModelConfiguration({ scope, query, pending, setPending, onClose,
   };
 
   const accept = async (value: ModelSettings) => {
-    const key = global ? globalModelSettingsKey : ["model-settings"];
     // Do not let an overlapping read roll a committed write out of the cache.
-    await client.cancelQueries({ queryKey: key, exact: true });
-    client.setQueryData<ModelSettings>(key, (current) => current && current.revision > value.revision ? current : value);
-    if (!global) void client.invalidateQueries({ queryKey: ["main-settings"] });
+    await client.cancelQueries({ queryKey: globalModelSettingsKey, exact: true });
+    client.setQueryData<ModelSettings>(globalModelSettingsKey, (current) => current && current.revision > value.revision ? current : value);
   };
   const begin = (anchor: HTMLElement, target?: Editor["target"], existing?: ModelConnection) => {
     if (!settings || pending || conflict(assignmentError)) return;
@@ -97,14 +93,14 @@ export function ModelConfiguration({ scope, query, pending, setPending, onClose,
     setPending("assign");
     const patch: ModelAssignments = target === "default" ? { expectedRevision: settings.revision, defaultModelId: id }
       : { expectedRevision: settings.revision, roles: { [target]: id || null } };
-    try { await accept(await request<ModelSettings>("/api/model-settings", patch)); }
+    try { await accept(await serviceApi<ModelSettings>("/api/model-settings", patch)); }
     catch (error) { setAssignmentError(error); }
     finally { setPending(null); }
   };
   const save = async (input: ModelSave) => {
     setPending("save");
     try {
-      await accept(await request<ModelSettings>("/api/models", input));
+      await accept(await serviceApi<ModelSettings>("/api/models", input));
       if (editor?.first && onFirstSaved) onFirstSaved();
       else {
         setEditor(null);
@@ -117,30 +113,30 @@ export function ModelConfiguration({ scope, query, pending, setPending, onClose,
     if (!latest.isSuccess) return;
     setAssignmentError(null);
     const value = latest.data;
-    const first = global ? value.source === "unconfigured" : !value.defaultModelId;
+    const first = value.source === "unconfigured";
     setEditor(first ? { target: "default", revision: value.revision, first: true } : null);
     setDraftVersion((version) => version + 1);
     if (!first) focusLibrary(".model-settings-add");
   };
   const assignmentConflict = conflict(assignmentError);
-  const setup = global && !!editor?.first;
+  const setup = !!editor?.first;
   const form = editor && <ModelForm key={`${draftVersion}:${editor.existing?.id ?? editor.target ?? "library"}`} editor={editor}
-    setup={setup} request={request} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
-    onCancel={setup ? onClose : !editor.first ? () => {
+    setup={setup} request={serviceApi} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
+    onCancel={setup && homeSetup ? onClose : !editor.first ? () => {
       setEditor(null);
       focusLibrary(".model-settings-add");
     } : undefined} />;
   return <>
-    {!setup && <p className="model-settings-scope">{t(m, global ? "globalScope" : "scope")}</p>}
+    {!setup && <p className="model-settings-scope">{t(m, "globalScope")}</p>}
     {query.error && <div className="model-settings-error model-settings-read-error" role="alert">{t(m, "readFailed")}{presentError(locale, query.error)} <button type="button" disabled={query.isFetching || !!pending} onClick={() => void query.refetch()}>{t(m, "retry")}</button></div>}
     {!settings || (needsFirstModel && !editor && !query.error) ? !query.error && <p className="model-settings-loading" role="status">{t(m, "loading")}</p>
       : setup ? <section className="global-model-setup">{form}</section> : <div className="model-settings-columns">
         <section className="model-settings-library" ref={library} aria-label={t(m, "library")}>
           {editor ? form : <>
-            <div className="model-settings-section-title"><h3>{t(m, global ? "library" : "configured")}</h3>{!global && <span>{settings.models.length}</span>}</div>
+            <div className="model-settings-section-title"><h3>{t(m, "library")}</h3></div>
             <div className="model-settings-library-list">{settings.models.map((model) => <button key={model.id} type="button"
               disabled={!!pending || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}>
-              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small></span>{global ? <Pencil size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small></span><Pencil size={14} aria-hidden="true" />
             </button>)}</div>
             <button type="button" className="model-settings-add" disabled={!!pending || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={14} aria-hidden="true" />{t(m, "add")}</button>
           </>}
@@ -150,17 +146,16 @@ export function ModelConfiguration({ scope, query, pending, setPending, onClose,
             <legend>{t(m, "assignment")}</legend>
             <p>{settings.source === "legacy" ? t(m, "legacyInfo") : t(m, "defaultInfo")}</p>
             <div className="model-settings-assignment-row is-default">
-              <span className="model-settings-assignment-label">{global && <Cpu size={16} aria-hidden="true" />}<strong>{t(m, "defaultModel")}</strong></span>
+              <span className="model-settings-assignment-label"><Cpu size={16} aria-hidden="true" /><strong>{t(m, "defaultModel")}</strong></span>
               <ModelPicker target="default" settings={settings} onChange={choose} />
             </div>
             {roles.map((role) => <div className={`model-settings-assignment-row${settings.roles[role.id] ? " is-overridden" : ""}`} key={role.id}>
-              <div title={t(m, role.description)}><span className="model-settings-assignment-label">{global && <RoleAvatar name={role.name} />}<strong>{role.name}</strong></span>{settings.roles[role.id] && <span className="model-settings-override"> {t(m, "override")}</span>}</div>
+              <div title={t(m, role.description)}><span className="model-settings-assignment-label"><RoleAvatar name={role.name} /><strong>{role.name}</strong></span>{settings.roles[role.id] && <span className="model-settings-override"> {t(m, "override")}</span>}</div>
               <ModelPicker target={role.id} settings={settings} onChange={choose} />
             </div>)}
           </fieldset>
           {assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}{assignmentConflict && <> <button type="button" disabled={query.isFetching} onClick={() => void reload()}>{t(m, "retry")}</button></>}</div>}
           <footer className="model-settings-complete"><small role="status">{pending === "assign" ? t(m, "savingRoles") : editor ? t(m, "finishEdit") : t(m, "autoSave")}</small>
-            {!global && !editor && <Button type="button" variant="primary" size="small" disabled={!!pending} onClick={onClose}>{t(m, "done")}</Button>}
           </footer>
         </section>
       </div>}
@@ -236,7 +231,7 @@ function ModelForm({ editor, request, saving, unavailable, setup, onSave, onCanc
       {test.state === "testing" ? t(m, "testingConnection") : test.cause != null ? presentError(locale, test.cause) : test.state === "success" ? t(m, setup ? "setupTestSuccess" : "testSuccess") : test.message}
     </p>}
     <div className="model-settings-form-actions"><Button variant="outline" size="small" type="button" disabled={busy || unavailable || stale} onClick={(event) => { if (event.currentTarget.form) void connectionTest(event.currentTarget.form); }}>{setup && <Cable size={15} aria-hidden="true" />}{t(m, test.state === "testing" ? "testing" : "test")}</Button>
-      {setup && <Button type="button" variant="ghost" size="small" disabled={saving} onClick={onCancel}>{t(m, "setupLater")}</Button>}
+      {setup && onCancel && <Button type="button" variant="ghost" size="small" disabled={saving} onClick={onCancel}>{t(m, "setupLater")}</Button>}
       <Button variant="primary" size="small" type="submit" disabled={busy || unavailable || stale}>{t(m, saving ? "saving" : setup ? "setupSaveDefault" : editor.first ? "saveDefault" : "save")}</Button>
       {!setup && onCancel && <Button type="button" variant="ghost" size="small" disabled={saving} onClick={onCancel}>{t(m, "cancel")}</Button>}
     </div>

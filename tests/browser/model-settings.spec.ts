@@ -2,10 +2,10 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import type { ModelSettings } from "../../src/shared/model-settings";
 type Fixture = { protocol: "anthropic"; baseUrl: string; modelId: string; apiKey: string };
 async function fixture(request: APIRequestContext) { return await (await request.get("/__test/models/fixture")).json() as Fixture; }
-async function readSettings(request: APIRequestContext) { return await (await request.get("/api/projects/P-000000000001/model-settings")).json() as ModelSettings; }
+async function readSettings(request: APIRequestContext) { return await (await request.get("/api/model-settings")).json() as ModelSettings; }
 async function seed(request: APIRequestContext, model: Fixture) {
   const current = await readSettings(request);
-  const result = await request.post("/api/projects/P-000000000001/models", { data: { ...model, expectedRevision: current.revision } });
+  const result = await request.post("/api/models", { data: { ...model, expectedRevision: current.revision } });
   expect(result.ok()).toBe(true); return await result.json() as ModelSettings;
 }
 async function fill(page: Page, model: Fixture, name = model.modelId, protocol = "anthropic") {
@@ -37,11 +37,11 @@ test("sets up one default from an unsent draft without losing files or sending a
   await expect(dialog.getByRole("button", { name: "完成", exact: true })).toHaveCount(0);
   await expect(dialog.getByText("高级选项", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "测试连接", exact: true }).click();
-  await expect(page.getByText("连接测试成功", { exact: true })).toBeVisible();
+  await expect(page.getByText(/连接测试成功/)).toBeVisible();
   expect((await readSettings(request)).models).toHaveLength(0);
-  await page.getByRole("button", { name: "保存默认模型", exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await page.getByRole("button", { name: "保存为默认模型", exact: true }).click();
+  await expect(dialog.locator(".model-settings-library-list")).toContainText(model.modelId);
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(input).toHaveJSProperty("textContent", "配置前保留的草稿"); await expect(input).toBeFocused();
   await expect(page.locator(".draft-file").filter({ hasText: "note.txt" })).toBeVisible();
@@ -53,8 +53,8 @@ test("sets up one default from an unsent draft without losing files or sending a
 test("opens model settings from a rejected confirmation and preserves the pending goal", async ({ page, request }) => {
   const model = await fixture(request);
   const settings = await readSettings(request);
-  expect(settings.source).toBe("legacy");
-  expect(settings.effective.main.configured).toBe(true);
+  await seed(request, model);
+  expect((await readSettings(request)).effective.main.configured).toBe(true);
   const snapshot = await (await request.get("/api/projects/P-000000000001/snapshot")).json();
   const created = await request.post("/api/projects/P-000000000001/sessions", { data: { name: "模型确认验证" } });
   expect(created.ok()).toBe(true);
@@ -99,8 +99,9 @@ test("opens model settings from a rejected confirmation and preserves the pendin
 
   await configure.click();
   await fill(page, model);
-  await dialog.getByRole("button", { name: "保存默认模型", exact: true }).click();
-  await dialog.getByRole("button", { name: "完成", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存为默认模型", exact: true }).click();
+  await expect(dialog.locator(".model-settings-library-list")).toContainText(model.modelId);
+  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await expect(confirm).toBeEnabled();
   await page.getByRole("button", { name: "返回聊天", exact: true }).click();
   await expect(input).toHaveJSProperty("textContent", "配置过程中保留的草稿");
@@ -115,11 +116,11 @@ test("opens model settings from a rejected confirmation and preserves the pendin
 
 test("assigns only Worker, preserves pinning, and never reads a saved key into the form", async ({ page, request }) => {
   const model = await fixture(request); await seed(request, model);
-  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click(); await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("combobox", { name: "Worker 模型", exact: true }).selectOption("__add");
   await fill(page, model, "worker-model", "openai");
   await expect(page.getByRole("button", { name: "完成", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("dialog").locator(".btn-primary")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "保存模型", exact: true })).toHaveCount(1);
   await page.getByRole("button", { name: "保存模型", exact: true }).click();
   await expect(page.getByText("单独指定", { exact: true })).toHaveCount(1);
   const state = await readSettings(request), worker = state.roles.worker!;
@@ -134,14 +135,14 @@ test("assigns only Worker, preserves pinning, and never reads a saved key into t
   await expect(page.getByLabel("API Key", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("API Key", { exact: true })).toHaveAttribute("placeholder", "已保存，留空保留原 Key");
   await page.getByRole("button", { name: "测试连接", exact: true }).click();
-  await expect(page.getByText("连接测试成功", { exact: true })).toBeVisible();
-  const response = await request.get("/api/projects/P-000000000001/model-settings");
+  await expect(page.getByText(/连接测试成功/)).toBeVisible();
+  const response = await request.get("/api/model-settings");
   expect(await response.text()).not.toContain(model.apiKey);
 });
 
 test("keeps failed and stale tests separate from saving, and retains input on a conflicting write", async ({ page, request }) => {
   const model = await fixture(request); await seed(request, model);
-  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click(); await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("button", { name: "添加模型", exact: true }).click(); await fill(page, model, "draft-model");
   await request.post("/__test/models/mode", { data: { mode: "auth" } });
   await page.getByRole("button", { name: "测试连接", exact: true }).click();
@@ -155,9 +156,9 @@ test("keeps failed and stale tests separate from saving, and retains input on a 
   await expect(page.locator(".model-settings-test-result")).toHaveCount(0);
   await request.post("/__test/models/mode", { data: { mode: "success" } });
   await page.getByRole("button", { name: "测试连接", exact: true }).click();
-  await expect(page.getByText("连接测试成功", { exact: true })).toBeVisible();
+  await expect(page.getByText(/连接测试成功/)).toBeVisible();
   const current = await readSettings(request);
-  await request.post("/api/projects/P-000000000001/models", { data: { ...model, modelId: "another-project-model", expectedRevision: current.revision } });
+  await request.post("/api/models", { data: { ...model, modelId: "another-project-model", expectedRevision: current.revision } });
   await page.getByRole("button", { name: "保存模型", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("其他项目已更新");
   await expect(page.getByRole("textbox", { name: "模型 ID", exact: true })).toHaveValue("updated-draft");
@@ -167,15 +168,15 @@ test("keeps failed and stale tests separate from saving, and retains input on a 
 
 test("retains fields on save failure and cancels a pending Test when leaving the editor", async ({ page, request }) => {
   const model = await fixture(request); await seed(request, model);
-  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click(); await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("button", { name: "添加模型", exact: true }).click(); await fill(page, model, "failed-save-draft");
-  await page.route("**/api/projects/P-000000000001/models", async (route) => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE", message: "配置写入失败" } }));
+  await page.route("**/api/models", async (route) => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE", message: "配置写入失败" } }));
   await page.getByRole("button", { name: "保存模型", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("配置写入失败");
   await expect(page.getByRole("textbox", { name: "模型 ID", exact: true })).toHaveValue("failed-save-draft");
-  await page.unroute("**/api/projects/P-000000000001/models");
+  await page.unroute("**/api/models");
   await request.post("/__test/models/mode", { data: { mode: "slow" } });
-  const failed = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/api/projects/P-000000000001/models/test") });
+  const failed = page.waitForEvent("requestfailed", { predicate: (request) => request.url().endsWith("/api/models/test") });
   await page.getByRole("button", { name: "测试连接", exact: true }).click();
   await expect(page.getByRole("button", { name: "测试中…", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "取消", exact: true }).click();
@@ -190,7 +191,7 @@ test("reads an update from another instance and keeps T2 with B1 model content a
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 720 }); await page.goto("/projects/P-000000000001");
-    const trigger = page.getByRole("button", { name: "设置", exact: true }); await trigger.click();
+    const trigger = page.getByRole("button", { name: "设置", exact: true }); await trigger.click(); await page.getByRole("button", { name: "全局设置", exact: true }).click();
     await expect(page.getByRole("group", { name: "模型分配", exact: true }).locator("select")).toHaveCount(4);
     await page.getByRole("combobox", { name: "Worker 模型", exact: true }).scrollIntoViewIfNeeded();
     const library = await page.locator(".model-settings-library").boundingBox();
@@ -209,6 +210,7 @@ test("reads an update from another instance and keeps T2 with B1 model content a
   const current = await readSettings(request);
   await request.post("/__test/models/external", { data: { ...model, modelId: "added-by-other-instance", expectedRevision: current.revision } });
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await expect(page.locator(".model-settings-library-list")).toContainText("added-by-other-instance");
   expect(errors).toEqual([]);
 });
@@ -224,13 +226,13 @@ test("distinguishes a confirmed connection failure from the 30-second deadline a
     { status: 504, code: "MODEL_TEST_TIMEOUT", message: "" },
   ];
   let attempts = 0;
-  await page.route("**/api/projects/P-000000000001/models/test", async (route) => {
+  await page.route("**/api/models/test", async (route) => {
     const next = responses[attempts++];
     if (!next) throw new Error("Unexpected model test request");
     await route.fulfill({ status: next.status, json: { code: next.code, message: next.message } });
   });
   const result = page.locator(".model-settings-test-result");
-  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.goto("/projects/P-000000000001"); await page.getByRole("button", { name: "设置", exact: true }).click(); await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("button", { name: "添加模型", exact: true }).click();
   await fill(page, model, "deadline-draft");
   const retest = page.getByRole("button", { name: "测试连接", exact: true });
@@ -262,6 +264,7 @@ test("distinguishes a confirmed connection failure from the 30-second deadline a
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
   await page.getByRole("button", { name: "Add model", exact: true }).click();
   const enResult = page.locator(".model-settings-test-result");
   await page.getByRole("combobox", { name: "API type", exact: true }).selectOption("anthropic");
