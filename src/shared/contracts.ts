@@ -557,6 +557,11 @@ export const messageInput = z
     (value) => value.content.length > 0 || value.attachments.length > 0,
     "请输入文字或添加附件",
   );
+export const sessionNameSchema = z.string().trim().refine((name) => {
+  const length = Array.from(name).length;
+  return length >= 1 && length <= 100;
+}, "INVALID_SESSION_NAME");
+export const renameSessionInput = z.object({ name: sessionNameSchema }).strict();
 export const createSessionInput = z.object({
   name: z.string().max(100).optional(),
   taskId: z.string().optional(),

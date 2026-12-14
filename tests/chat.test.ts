@@ -149,6 +149,8 @@ it("delivers selected references through real SDK sessions to a controlled model
       await factory.resources.setRoleSkill(role, skill.id, true, current.selectionVersion);
       const task = role === "taskLead" ? store.insertTask(taskFixture(store, { worktree: root })) : null;
       const session = task ? store.createSession(task.title, task.id) : store.sessions()[0]!;
+      // This test exercises reference delivery, not the separate title request.
+      if (role === "main") store.renameSession(session.id, "Reference delivery");
       const content = `inspect @reference.txt $sdk-reference ${role}`;
       const start = content.indexOf("@reference.txt"), skillStart = content.indexOf("$sdk-reference");
       await runtime.send(session.id, content, [text("attached.txt", "attachment contents")], [

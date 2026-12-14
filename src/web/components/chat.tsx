@@ -20,6 +20,7 @@ import {
   Minimize2,
   MessageSquare,
   Paperclip,
+  Pencil,
   Pause,
   Plus,
   Search,
@@ -333,6 +334,7 @@ function SessionPicker({
   onClose,
   onCreate,
   onSelect,
+  onSavingChange,
 }: {
   session: ChatSession;
   sessions: ChatSession[];
@@ -341,12 +343,59 @@ function SessionPicker({
   onClose(): void;
   onCreate(): void;
   onSelect(id: string): void;
+  onSavingChange(saving: boolean): void;
 }) {
   const { t, locale } = useI18n();
   const [category, setCategory] = useState<ChatSession["target"]>(
       session.target,
     ),
     [search, setSearch] = useState("");
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
+  const [renameError, setRenameError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const composingName = useRef(false);
+  const focusAfterEdit = (id: string) => requestAnimationFrame(() => {
+    const button = document.getElementById(`rename-${id}`);
+    (button ?? searchRef.current)?.focus();
+  });
+  const cancelRename = () => {
+    if (!editing || saving) return;
+    const id = editing.id;
+    setEditing(null);
+    setRenameError("");
+    focusAfterEdit(id);
+  };
+  const saveRename = async () => {
+    if (!editing || saving) return;
+    const { id, value } = editing;
+    const name = value.trim();
+    if (!name || Array.from(name).length > 100) {
+      setRenameError(t(uiMessages, "uiRenameInvalid"));
+      return;
+    }
+    setSaving(true);
+    onSavingChange(true);
+    setRenameError("");
+    try {
+      const result = await api<ChatSession>(`/api/sessions/${id}/name`, { name }, { method: "PUT" });
+      await queryClient.cancelQueries({ queryKey: ["snapshot"] });
+      queryClient.setQueryData<Snapshot>(["snapshot"], (current) => current ? {
+        ...current,
+        sessions: current.sessions.map((row) => row.id === id ? { ...row, name: result.name } : row),
+      } : current);
+      setEditing(null);
+      focusAfterEdit(id);
+      void queryClient.invalidateQueries({ queryKey: ["snapshot"] });
+    } catch (error) {
+      setRenameError(presentError(locale, error));
+      requestAnimationFrame(() => document.getElementById(`session-name-${id}`)?.focus());
+    } finally {
+      setSaving(false);
+      onSavingChange(false);
+    }
+  };
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
   const copySequence = useRef(0);
@@ -376,13 +425,22 @@ function SessionPicker({
       row.name.toLowerCase().includes(query) ||
       (row.taskId ?? "").toLowerCase().includes(query),
     rows = sessions
-      .filter((row) => row.target === category && matches(row))
+      .filter((row) => row.target === category && (matches(row) || row.id === editing?.id))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     categoryLabel = category === "main" ? t(uiMessages, "uiMainConversations") : t(uiMessages, "uiTaskSessions");
   return (
     <aside
       id="chat-sessions"
       className="session-picker"
+      onKeyDown={(event) => {
+        if (editing && event.key === "Escape") {
+          event.stopPropagation();
+          if (!event.nativeEvent.isComposing && !composingName.current && event.nativeEvent.keyCode !== 229) {
+            event.preventDefault();
+            cancelRename();
+          }
+        }
+      }}
       aria-label={t(uiMessages, "uiSessionList")}
     >
       <header className="session-picker-head">
@@ -391,7 +449,7 @@ function SessionPicker({
           <Button
             aria-label={t(uiMessages, "uiNewMainSession")}
             title={t(uiMessages, "uiNewMainSession")}
-            disabled={creatingMain}
+            disabled={creatingMain || saving}
             onClick={onCreate}
           >
             <Plus size={16} />
@@ -399,6 +457,7 @@ function SessionPicker({
           <Button
             aria-label={t(uiMessages, "uiCloseSessionList")}
             title={t(uiMessages, "uiReturnToConversation")}
+            disabled={saving}
             onClick={onClose}
           >
             <X size={14} />
@@ -410,6 +469,7 @@ function SessionPicker({
       <div className="session-search">
         <Search size={14} aria-hidden="true" />
         <input
+          ref={searchRef}
           aria-label={t(uiMessages, "uiSearchSessions")}
           type="search"
           value={search}
@@ -442,9 +502,10 @@ function SessionPicker({
             aria-selected={category === target}
             aria-controls="session-picker-list"
             tabIndex={category === target ? 0 : -1}
+            disabled={saving}
             onClick={() => setCategory(target)}
             onKeyDown={(event) => {
-              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
+              if (saving || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key))
                 return;
               event.preventDefault();
               const next =
@@ -475,12 +536,31 @@ function SessionPicker({
             className={cn("session-row", row.id === session.id && "selected")}
             key={row.id}
           >
+            {editing?.id === row.id ? <>
+              <div className="session-rename-editor">
+                <SessionAvatar session={row} />
+                <input autoFocus id={`session-name-${row.id}`} readOnly={saving} aria-label={t(uiMessages, "uiSessionName")} value={editing.value}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onChange={(event) => setEditing({ id: row.id, value: event.target.value })}
+                  onCompositionStart={() => { composingName.current = true; }}
+                  onCompositionEnd={() => { composingName.current = false; }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || composingName.current || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
+                    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelRename(); }
+                    if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void saveRename(); }
+                  }} />
+                <button type="button" className="session-row-action session-rename-save" aria-label={t(uiMessages, "uiSaveName")} disabled={saving} onClick={() => void saveRename()}><Check size={14} /></button>
+                <button type="button" className="session-row-action" aria-label={t(uiMessages, "uiCancelRename")} disabled={saving} onClick={cancelRename}><X size={14} /></button>
+              </div>
+              {renameError && <p className="session-rename-error" role="alert">{renameError}</p>}
+            </> : <>
             <button
               type="button"
               className="session-row-open"
               data-session-id={row.id}
               aria-current={row.id === session.id ? "true" : undefined}
               title={row.name}
+              disabled={saving}
               onClick={() => onSelect(row.id)}
             >
               <SessionAvatar session={row} />
@@ -515,6 +595,12 @@ function SessionPicker({
             >
               {copiedId === row.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
             </button>
+            <button type="button" id={`rename-${row.id}`} className="session-row-action session-row-rename"
+              aria-label={t(uiMessages, "uiRenameSession", { name: row.name })}
+              title={t(uiMessages, "uiRenameSession", { name: row.name })}
+              disabled={saving}
+              onClick={() => { setRenameError(""); setEditing({ id: row.id, value: row.name }); }}><Pencil size={14} aria-hidden="true" /></button>
+            </>}
           </div>
         ))}
         {!rows.length && (
@@ -743,6 +829,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     [creatingMain, setCreatingMain] = useState(false),
     [draggingFiles, setDraggingFiles] = useState(false);
   const [inputExpanded, setInputExpanded] = useState(false);
+  const [renameSaving, setRenameSaving] = useState(false);
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
     height: window.innerHeight,
@@ -893,7 +980,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     }
   };
   const shortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!sessionId) return;
+    if (!sessionId || renameSaving) return;
     if (event.code !== "KeyN" && event.key.toLowerCase() !== "n") return;
     const primary = isMacPlatform()
       ? event.metaKey && !event.ctrlKey
@@ -1031,6 +1118,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     setError("");
   };
   const closeSessions = () => {
+    if (renameSaving) return;
     ui.set({ showSessions: false });
     focusChat();
   };
@@ -1139,7 +1227,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
             aria-label={t(uiMessages, "uiNewMainSession")}
             aria-keyshortcuts={mac ? "Meta+Alt+N" : "Control+Alt+N"}
             title={newMainHint}
-            disabled={creatingMain}
+            disabled={creatingMain || renameSaving}
             onClick={() => void makeMain()}
           >
             <SquarePen size={16} aria-hidden="true" />
@@ -1150,6 +1238,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
             title={t(uiMessages, "uiSessionList")}
             aria-expanded={ui.showSessions}
             aria-controls="chat-sessions"
+            disabled={renameSaving}
             onClick={() =>
               ui.set({ showSessions: !ui.showSessions })
             }
@@ -1170,6 +1259,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
               busySessionIds={data.busySessionIds}
               creatingMain={creatingMain}
               onClose={closeSessions}
+              onSavingChange={setRenameSaving}
               onCreate={() => void makeMain()}
               onSelect={chooseSession}
             />

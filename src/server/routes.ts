@@ -9,6 +9,7 @@ import {
   answerInput,
   confirmInput,
   createSessionInput,
+  renameSessionInput,
   messageInput,
   attachmentLimits,
   imageMimeTypes,
@@ -111,6 +112,11 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       body.taskId,
     );
     return reply.code(201).send(session);
+  });
+  app.put("/sessions/:id/name", (request) => {
+    const { id } = idParams.parse(request.params);
+    const { name } = renameSessionInput.parse(request.body);
+    return projectRuntime(request).store.renameSession(id, name);
   });
   app.get("/message-center", (request, reply) => {
     const store = projectRuntime(request).store;

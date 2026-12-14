@@ -1,3 +1,4 @@
+import { sessionNameSchema } from "../shared/contracts.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -343,6 +344,8 @@ export class Store {
       }[];
       if (!sessionColumns.some((column) => column.name === "pendingQuestionId"))
         this.raw.exec("ALTER TABLE sessions ADD COLUMN pendingQuestionId TEXT");
+      if (!sessionColumns.some((column) => column.name === "nameIsManual"))
+        this.raw.exec("ALTER TABLE sessions ADD COLUMN nameIsManual INTEGER NOT NULL DEFAULT 0");
       this.raw.exec(
         "CREATE UNIQUE INDEX IF NOT EXISTS message_answer ON messages(replyToQuestionId) WHERE replyToQuestionId IS NOT NULL",
       );
@@ -949,6 +952,31 @@ export class Store {
       .get();
     if (!value) throw new AppError(404, "SESSION_NOT_FOUND", "找不到这个会话");
     return value;
+  }
+  sessionNameIsManual(sessionId: string): boolean {
+    this.session(sessionId);
+    const row = this.raw.prepare("SELECT nameIsManual FROM sessions WHERE id = ?").get(sessionId) as { nameIsManual: number };
+    return row.nameIsManual === 1;
+  }
+  setAutomaticSessionName(sessionId: string, name: string): boolean {
+    const parsed = sessionNameSchema.parse(name);
+    const event = this.db.transaction(() => {
+      const result = this.raw.prepare("UPDATE sessions SET name = ? WHERE id = ? AND target = 'main' AND nameIsManual = 0").run(parsed, sessionId);
+      return result.changes ? this.insertEvent({ sessionId, kind: "system", summary: "会话名称已更新" }) : undefined;
+    });
+    if (event) this.publish(event);
+    return !!event;
+  }
+  renameSession(sessionId: string, name: string): ChatSession {
+    const parsed = sessionNameSchema.parse(name);
+    const { session, event } = this.db.transaction(() => {
+      if (!this.visibleSessions().some((item) => item.id === sessionId))
+        throw new AppError(404, "SESSION_NOT_FOUND", "找不到这个会话");
+      this.raw.prepare("UPDATE sessions SET name = ?, nameIsManual = 1 WHERE id = ?").run(parsed, sessionId);
+      return { session: this.session(sessionId), event: this.insertEvent({ sessionId, kind: "system", summary: "会话名称已更新" }) };
+    });
+    this.publish(event);
+    return session;
   }
   createSession(name: string, taskId?: string): ChatSession {
     if (taskId) {
