@@ -2138,6 +2138,9 @@ app.post<{Params: {id: string}; Body: {stage: "plan" | "verified" | "update" | "
     }
   },
 );
+app.post<{ Params: { id: string }; Body: { name: string } }>("/__test/session/:id/automatic-name", async (request) => ({
+  updated: store.setAutomaticSessionName(request.params.id, request.body.name),
+}));
 app.post("/__test/live/setup", async () => {
   const workspace = await tempDir();
   const tasks = join(workspace, "tasks.md");

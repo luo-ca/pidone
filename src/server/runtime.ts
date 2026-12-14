@@ -5,9 +5,10 @@ import { basename, join } from "node:path";
 import { homedir } from "node:os";
 import { MemoryService } from "./memory.js";
 import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shared/memory.js";
-import { roleSchema } from "../shared/contracts.js";
+import { roleSchema, sessionNameSchema } from "../shared/contracts.js";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { generateSessionName } from "./session-name-generation.js";
 import { aborted } from "node:util";
 import { realpath, rename } from "node:fs/promises";
 import { z } from "zod";
@@ -218,6 +219,8 @@ export class Runtime {
   private closed = false;
   private closing?: Promise<void>;
   private detachedOperations = new Set<Promise<unknown>>();
+  private titleAbort = new AbortController();
+  private titleCandidates = new Map<string, string>();
   private taskConfirmations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
   private mutations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
   private conversations = new Map<string, Set<ConversationCall>>();
@@ -1247,6 +1250,29 @@ export class Runtime {
       role: "main", taskId: null, sessionId, name: "Main", cwd: this.config.project,
       tools: this.mainTools(sessionId), persistConversation: true, preparedModel: slot.prepared,
       resources: slot.resources,
+      onMainRunFinished: (run) => {
+        const candidate = this.titleCandidates.get(sessionId);
+        if (!candidate || !run.inputIds.includes(candidate)) return;
+        this.titleCandidates.delete(sessionId);
+        if (!run.completed || !run.finalMessageId || !run.finalAnchorId || !run.inputIds.includes(run.finalAnchorId) ||
+            !run.assistantIds.includes(run.finalMessageId) || !run.model || this.closed || this.store.sessionNameIsManual(sessionId)) return;
+        const messages = this.store.messages(sessionId);
+        const inputIds = new Set(run.inputIds), assistantIds = new Set(run.assistantIds);
+        const userText = messages.filter(message => message.role === "user" && inputIds.has(message.id)).map(message => message.content.trim()).filter(Boolean).join("\n");
+        const assistantText = messages.filter(message => message.role === "assistant" && assistantIds.has(message.id)).map(message => message.content.trim()).filter(Boolean).join("\n");
+        if (!userText || !assistantText) return;
+        const model = run.model;
+        if (model.provider !== slot.prepared.model.provider || model.id !== slot.prepared.model.id ||
+            model.api !== slot.prepared.model.api || model.baseUrl !== slot.prepared.model.baseUrl) return;
+        const operation = generateSessionName({ prepared: slot.prepared, model,
+          fetch: slot.prepared.connection ? this.factory.modelTransport.fetchFor(slot.prepared.connection) : undefined,
+          signal: this.titleAbort.signal, user: userText, assistant: assistantText, store: this.store,
+          sdkSessionId: run.sdkSessionId, executionId: run.executionId,
+        }).then(title => {
+          if (title && !this.closed) this.store.setAutomaticSessionName(sessionId, title);
+        }).catch(() => {});
+        this.trackOperation(operation);
+      },
       onModelAvailability: this.modelAvailability(sessionId, undefined, undefined, () => this.mainLayer.agents.get(sessionId) === slot),
     }).then((actor) => { slot.actor = actor; return actor; })
       .catch((error) => { slot.failed = true; throw error; });
@@ -1307,10 +1333,23 @@ export class Runtime {
       }
       await saveAttachmentFiles(this.config.dataDir, files);
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
+      // Decide synchronously before inserting: concurrent sends cannot both be first.
+      // A bound SDK file may contain earlier system-driven conversation even
+      // when the UI has no user messages. Conservatively exclude it without
+      // reading an unvalidated path or inspecting the SDK's private format.
+      const firstMain = session.target === "main" && !this.store.session(sessionId).sdkSessionFile &&
+        !this.conversations.get(sessionId)?.size && !this.store.messages(sessionId).some(m => m.role === "user");
       message = this.store.message(sessionId, "user", content, {
         taskId: session.taskId,
         attachments: files,
       });
+      if (firstMain) {
+        this.titleCandidates.set(sessionId, message.id);
+        const temporary = Array.from(content.trim() || message.attachments[0]?.name.trim() || session.name).slice(0, 28).join("").trim();
+        if (sessionNameSchema.safeParse(temporary).success) {
+          try { this.store.setAutomaticSessionName(sessionId, temporary); } catch { /* Naming must not prevent sending. */ }
+        }
+      }
     } catch (error) {
       lease.release();
       await removeAttachmentFiles(this.config.dataDir, files);
@@ -1329,17 +1368,6 @@ export class Runtime {
         mimeType: file.mimeType,
         data: file.bytes.toString("base64"),
       }));
-    if (
-      session.target === "main" &&
-      this.store.messages(sessionId).filter((m) => m.role === "user").length ===
-        1
-    )
-      this.store.patchSession(sessionId, {
-        name: (content || message.attachments[0]?.name || session.name).slice(
-          0,
-          28,
-        ),
-      });
     if (session.target === "main") this.tellMain(sessionId, text, images, lease, message.id);
     else {
       const task = this.store.task(session.taskId!);
@@ -1457,7 +1485,10 @@ export class Runtime {
           await Promise.race([handoff, running]);
         });
         await running;
-      } finally { lease.release(); }
+      } finally {
+        if (userMessageId && this.titleCandidates.get(sessionId) === userMessageId) this.titleCandidates.delete(sessionId);
+        lease.release();
+      }
     });
   }
   private startConversation(
@@ -1834,6 +1865,7 @@ export class Runtime {
   }
   async stopSession(sessionId: string) {
     const session = this.store.session(sessionId);
+    this.titleCandidates.delete(sessionId);
     if (session.taskId) {
       const task = this.store.task(session.taskId);
       if (["running", "pausing"].includes(task.status) || this.mutations.has(task.id))
@@ -3402,6 +3434,8 @@ export class Runtime {
   }
   private beginClosing() {
     this.closed = true;
+    this.titleAbort.abort();
+    this.titleCandidates.clear();
     // Stop the timer source at the shutdown boundary; cleanup time is not run time.
     clearInterval(this.elapsedCheckpoint);
     this.store.settleElapsed();

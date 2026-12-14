@@ -1327,7 +1327,7 @@ svg.lucide {
   text-align: left;
   border-radius: 6px;
 }
-.session-row-copy {
+.session-row-copy, .session-row-action {
   display: grid;
   place-items: center;
   flex: none;
@@ -1336,20 +1336,28 @@ svg.lucide {
   border-radius: 5px;
   color: var(--aw-muted);
 }
-.session-row-copy:hover { color: var(--aw-accent); }
+.session-row-copy:hover, .session-row-action:hover { color: var(--aw-accent); }
+.session-rename-editor { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 4px 0 4px 6px; }
+.session-rename-editor input { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--aw-line-strong); border-radius: 6px; background: var(--aw-canvas); color: var(--aw-ink); font-weight: 400; }
+.session-rename-editor input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
+.session-rename-save { background: var(--aw-action); color: var(--aw-on-accent); }
+.session-rename-save:hover { color: var(--aw-on-accent); background: var(--aw-action-hover); }
+.session-row:has(.session-rename-error) { flex-wrap: wrap; gap: 0; }
+.session-rename-error { width: 100%; padding: 0 6px 5px; color: var(--aw-danger); font-weight: 400; overflow-wrap: anywhere; }
 .session-row-copy.copied { color: var(--aw-success); }
 @media (hover: hover) and (pointer: fine) {
+  .session-row:not(:hover):not(:focus-within) .session-row-rename,
   .session-row:not(:hover) .session-row-copy:not(:focus-visible):not(.copied) {
     opacity: 0;
     pointer-events: none;
   }
 }
-.session-row-open:focus-visible, .session-row-copy:focus-visible {
+.session-row-open:focus-visible, .session-row-copy:focus-visible, .session-row-action:focus-visible {
   outline: 2px solid var(--aw-focus);
   outline-offset: -2px;
 }
 @media (any-pointer: coarse) {
-  .session-row-copy { width: 36px; height: 36px; }
+  .session-row-copy, .session-row-action { width: 36px; height: 36px; }
 }
 .session-copy-error {
   flex: none;

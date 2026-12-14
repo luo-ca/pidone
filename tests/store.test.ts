@@ -900,3 +900,33 @@ it("opens legacy preview bodies and ordinary tasks without creating prototype di
     expect((await import("node:fs")).existsSync(join(root, "tasks"))).toBe(false);
   } finally { db.close(); }
 });
+
+
+it("migrates and persists manual session names without changing activity", async () => {
+  const path = join(await tempDir(), "legacy.sqlite");
+  let store = new Store(path);
+  const main = store.createSession("legacy"), task = store.insertTask(taskFixture(store));
+  const taskSession = store.createSession(task.title, task.id);
+  store.raw.exec("ALTER TABLE sessions DROP COLUMN nameIsManual");
+  store.close();
+  store = new Store(path);
+  try {
+    expect(store.session(main.id)).toMatchObject({ name: main.name, updatedAt: main.updatedAt });
+    expect(store.session(taskSession.id)).toMatchObject({ name: taskSession.name, updatedAt: taskSession.updatedAt });
+    expect(store.sessionNameIsManual(main.id)).toBe(false);
+    expect(store.setAutomaticSessionName(taskSession.id, "ignored")).toBe(false);
+    expect(store.setAutomaticSessionName(main.id, "temporary")).toBe(true);
+    expect(store.session(main.id).updatedAt).toBe(main.updatedAt);
+    const seq = store.lastSeq;
+    expect(store.renameSession(main.id, "temporary").name).toBe("temporary");
+    expect(store.lastSeq).toBeGreaterThan(seq);
+    expect(store.setAutomaticSessionName(main.id, "late")).toBe(false);
+    store.renameSession(taskSession.id, "task renamed");
+    store.close();
+    store = new Store(path);
+    expect(store.sessionNameIsManual(main.id)).toBe(true);
+    expect(store.session(main.id)).toMatchObject({ name: "temporary", updatedAt: main.updatedAt });
+    expect(store.createSession("unused", task.id)).toMatchObject({ name: "task renamed", updatedAt: taskSession.updatedAt });
+    expect(store.setAutomaticSessionName(main.id, "late")).toBe(false);
+  } finally { store.close(); }
+});

@@ -152,6 +152,7 @@ it("attributes usage after Runtime rebuilds Main for a changed model without rec
   const f = await fixture();
   try {
     const session = f.store.sessions()[0]!;
+    f.store.renameSession(session.id, "Usage attribution test");
     await f.request(`/api/projects/P-000000000001/sessions/${session.id}/messages`, { content: "fixture:ordinary:first" });
     await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(session.id), 15_000);
     const before = projectModelUsage(f.store, null);

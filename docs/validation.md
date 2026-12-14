@@ -155,6 +155,12 @@ PIDONE_TEST_HARNESS_ROOT="$PWD/dist/harness" pnpm exec vitest run tests/harness.
 
 `serve-cc.ts` 沿用正常用户级模型库路径，独立 `PIDONE_TEST_DATA` 不会隔离全局模型设置；已保存的全局默认模型仍优先于其 ccProfile 回退。需要验证全局模型设置时，使用下文自行覆盖模型库位置的专用验收脚本，不把此启动器当作隔离全局设置的方式。
 
+### 会话命名
+
+受控服务端检查运行 `pnpm exec vitest run tests/session-name-generation.test.ts tests/session-names-api.test.ts`。先构建，再运行 `pnpm test:e2e tests/browser/chat-session-rename.spec.ts tests/browser/chat-session-copy.spec.ts --workers=1`，核对行内编辑、复制 ID、双语和窄栏。浏览器中的迟到标题由夹具经真实 SSE 推送，不代表真实上游请求。
+
+真实模型检查运行 `pnpm exec tsx scripts/verify-session-naming.ts`。脚本只读复用 `~/.pidone` 模型库中 Main 的有效连接（可用 `PIDONE_TEST_MODEL_ID` 指定连接 ID），用独立 Git 仓库、运行数据、模型库和回环端口发送带多个 Skill 前缀的中文首轮。此检查会消耗模型 Token。脱敏结果保存在 `.pidone/session-naming-acceptance/<本次目录>/evidence.json`；核对自动标题与 HTTP 重读一致，并人工确认标题概括主题而非照抄前缀。
+
 ### Main 可视预览
 
 从 Main Chat 发送单张流程图需求，再在另一会话请求两个有可点日志页的任务详情原型。在 Chat 试用第二个方案，打开新窗口核对页签，关闭后向关联单选卡提交第一个方案和修改意见。核对原消息 ID、内容标记、回答数和 Task 数。浏览器受控夹具可用下列命令复验，先执行 `pnpm build`。

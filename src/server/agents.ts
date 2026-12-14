@@ -78,6 +78,7 @@ export interface ActorInput {
   onWorkerWrite?: (path: string) => void;
   endWorkerWaitTurn?: () => boolean;
   onModelAvailability?: (state: ModelAvailability) => void;
+  onMainRunFinished?: (run: { inputIds: string[]; assistantIds: string[]; finalMessageId?: string; finalAnchorId?: string; model?: Model<Api>; executionId: string; sdkSessionId: string; completed: boolean }) => void;
   /** Public summary for a Worker assignment carrying private Skill materials. */
   publicAssignment?: string;
   preparedModel?: ModelResolution;
@@ -653,6 +654,11 @@ export class AgentFactory {
     let reply: ReplyActivity | undefined;
     let replyMessageId: string | undefined;
     let anchorUserMessageId: string | undefined;
+    let runInputIds: string[] = [];
+    let runAssistantIds: string[] = [];
+    let runFinalMessageId: string | undefined;
+    let runFinalAnchorId: string | undefined;
+    let runFinalModel: Model<Api> | undefined;
     let segment: ReplySegment | undefined;
     let textStarted = false;
     const chatDelta = (text: string) => {
@@ -760,6 +766,7 @@ export class AgentFactory {
       }
       if (input.role === "main" && event.type === "message_start" && event.message.role === "user") {
         anchorUserMessageId = inputIds.get(event.message);
+        if (anchorUserMessageId) runInputIds.push(anchorUserMessageId);
       }
       if (event.type === "agent_settled") {
         skillPrompts.clear();
@@ -907,6 +914,7 @@ export class AgentFactory {
         });
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
+        if (input.role === "main") { runFinalMessageId = undefined; runFinalAnchorId = undefined; runFinalModel = undefined; }
         const text = event.message.content
           .filter((part) => part.type === "text")
           .map((part) => part.text)
@@ -976,6 +984,13 @@ export class AgentFactory {
             },
           );
           replyMessageId = message.id;
+          if (input.role === "main") {
+            if (anchorUserMessageId && runInputIds.includes(anchorUserMessageId)) runAssistantIds.push(message.id);
+            const current = session.model;
+            runFinalMessageId = event.message.stopReason === "stop" && !event.message.content.some(part => part.type === "toolCall") ? message.id : undefined;
+            runFinalAnchorId = anchorUserMessageId;
+            runFinalModel = current && current.provider === event.message.provider && current.id === event.message.model ? current : undefined;
+          }
           if (reply) this.store.replyActivity({ ...reply, message });
           segment = undefined;
         }
@@ -1009,6 +1024,11 @@ export class AgentFactory {
       monitor?.startRun();
       segment = undefined;
       anchorUserMessageId = undefined;
+      runInputIds = [];
+      runAssistantIds = [];
+      runFinalMessageId = undefined;
+      runFinalAnchorId = undefined;
+      runFinalModel = undefined;
       if (input.role !== "worker") beginReply();
       this.store.putExecution(record, input.implementationWorker);
     };
@@ -1190,6 +1210,9 @@ export class AgentFactory {
           if (ownsRun) {
             try {
               finishRun();
+              if (input.role === "main") input.onMainRunFinished?.({ inputIds: [...runInputIds], assistantIds: [...runAssistantIds], finalMessageId: runFinalMessageId, finalAnchorId: runFinalAnchorId,
+                model: runFinalModel, executionId: record.id, sdkSessionId: session.sessionManager.getSessionId(),
+                completed: record.status === "completed" && revision === abortRevision });
             } finally {
               if (releaseRun) { mainRunFinished = undefined; releaseRun(); }
             }
