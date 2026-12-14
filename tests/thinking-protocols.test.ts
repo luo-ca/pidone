@@ -141,6 +141,7 @@ it("sends accepted chat images through the configured profile and real SDK HTTP 
     );
     const session = store.sessions()[0]!,
       other = store.createSession("Other Main");
+    store.renameSession(session.id, "Image request test");
     const png =
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
     const accepted = await runtime.send(session.id, "Inspect this image.", [

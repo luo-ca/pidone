@@ -144,6 +144,7 @@ it.each(["next prompt", "tool continuation"])("protects the actual legacy key on
     await configureModel(f, "legacy", `http://127.0.0.1:${address.port}`);
     const models = await f.runtime.factory.models();
     const id = f.store.sessions()[0]!.id;
+    f.store.renameSession(id, "Credential test");
     const received = once(server, "request");
     await f.runtime.send(id, "first");
     const [first, ok] = await received;
@@ -199,6 +200,7 @@ it("batches ready Main additions at SDK input boundaries", async () => {
   try {
     f.runtime.factory.modelSettingsStore.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
     const id = f.store.sessions()[0]!.id;
+    f.store.renameSession(id, "Input batching test");
     await f.runtime.send(id, "original-A");
     await waitFor(() => p.requests.length === 1, 15_000);
     await f.runtime.send(id, "addition-B", [{ name: "sample.png", mimeType: "image/png", data: png }]);
@@ -265,6 +267,7 @@ it.each(["finish", "stop"])("hands off exactly once when A reaches %s while an i
     await writeFile(f.config.settingsFile, JSON.stringify(settings));
     f.runtime.factory.modelSettingsStore.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
     const id = f.store.sessions()[0]!.id;
+    f.store.renameSession(id, "Input handoff test");
     await f.runtime.send(id, "slow-A");
     await waitFor(() => p.requests.length === 1);
     await f.runtime.send(id, "slow-B");
@@ -364,6 +367,7 @@ it("pins running and queued messages to the original address/key and switches th
   try {
     const saved = settings.save({ ...model, baseUrl: a.baseUrl, expectedRevision: 0 });
     const main = f.store.sessions()[0]!;
+    f.store.renameSession(main.id, "Connection pinning test");
     await f.runtime.send(main.id, "first request");
     await waitFor(() => a.requests.length === 1, 15_000);
     settings.save({ ...model, id: saved.defaultModelId!, baseUrl: b.baseUrl, apiKey: "runtime-updated-test-key", modelId: "fixture-b", expectedRevision: 1 });
@@ -412,6 +416,7 @@ it("does not rebuild Main when only the Worker selection changes", async () => {
     const settings = f.runtime.factory.modelSettingsStore;
     settings.save({ ...model, baseUrl: a.baseUrl, expectedRevision: 0 });
     const main = f.store.sessions()[0]!;
+    f.store.renameSession(main.id, "Worker selection test");
     await f.runtime.send(main.id, "before Worker override");
     await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(main.id), 15_000);
     settings.save({ ...model, baseUrl: "http://127.0.0.1:9", modelId: "worker-only", expectedRevision: 1, assignTo: "worker" });

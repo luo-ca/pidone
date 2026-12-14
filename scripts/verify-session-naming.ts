@@ -63,8 +63,16 @@ try {
   if (sent.status !== 202) throw Error(`Message rejected: HTTP ${sent.status}`);
   const temp = runtime.store.session(session.id).name;
   evidence.temporaryName = temp;
-  const deadline = Date.now() + 180000;
-  while (Date.now() < deadline && (runtime.snapshot().busySessionIds.includes(session.id) || runtime.store.session(session.id).name === temp)) await new Promise(r => setTimeout(r, 250));
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    if (!runtime.snapshot().busySessionIds.includes(session.id)) {
+      const execution = runtime.store.executions().find(e => e.role === "main" && e.sessionId === session.id);
+      if (execution?.status === "failed" || execution?.status === "paused")
+        throw Error(`Upstream Main turn ${execution.status}; no title requested`);
+      if (runtime.store.session(session.id).name !== temp) break;
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
   const executions = runtime.store.executions();
   const completed = executions.some(e => e.role === "main" && e.status === "completed");
   const messages = runtime.store.messages(session.id);
