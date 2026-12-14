@@ -1393,6 +1393,7 @@ function ChatMessage({
     delivery = showDelivery ? (task?.result ?? message.delivery) : null,
     typeLabel =
       message.role === "assistant" ? messageTypeLabel(message.type) : null;
+  const ordinaryUser = message.role === "user" && !message.preview && !message.question && !message.proposal && !replyQuestion && !message.replyActivity;
   const confirm = async (action: "confirm" | "reject") => {
     setConfirming(action);
     onError("");
@@ -1412,7 +1413,7 @@ function ChatMessage({
     }
   };
   return (
-    <div className={cn("message", message.role)} data-message-id={message.id} tabIndex={-1}>
+    <div className={cn("message", message.role, ordinaryUser && "ordinary-user")} data-message-id={message.id} tabIndex={-1}>
       <div className="message-by">
         {message.role === "user"
           ? t(m, "you")
@@ -1454,7 +1455,7 @@ function ChatMessage({
       ) : proposal?.review ? (
         pending ? <ChatMarkdown>{t(m, "proposalPending")}</ChatMarkdown> : null
       ) : (
-        <ChatMarkdown>{replyQuestion?.question?.purpose === "task-scope" ? t(m, "approveScope")
+        <ChatMarkdown user={ordinaryUser}>{replyQuestion?.question?.purpose === "task-scope" ? t(m, "approveScope")
           : message.role === "user" && message.proposal?.review ? t(m, "proposalCreate") : message.content}</ChatMarkdown>
       )}
       <Attachments files={message.attachments ?? []} />

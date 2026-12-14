@@ -150,6 +150,16 @@
 .docked-chat .message.user { align-self: stretch; background: var(--aw-well); padding: 10px 12px; border-radius: 8px; }
 .docked-chat .message-by { font-size: 10px; margin-bottom: 5px; }
 .docked-chat .message .markdown { font-size: 14px; }
+.docked-chat .message.ordinary-user {
+  align-self: flex-end;
+  width: fit-content;
+  min-width: min(136px, 100%);
+  max-width: min(calc(72ch + 24px), calc(100% - 28px));
+  text-align: left;
+}
+.docked-chat .message.ordinary-user .markdown { white-space: normal; }
+.docked-chat .message.ordinary-user .markdown :is(ul, ol) { list-style: revert; }
+.docked-chat .message.ordinary-user .markdown li + li { margin-top: 8px; }
 .docked-chat .composer { margin: 0 11px 12px; padding: 8px; box-shadow: none; max-height: calc(100dvh - 190px); }
 .docked-chat .composer-tools, .docked-chat .composer-actions { gap: 1px; }
 .docked-chat .composer-toolbar { gap: 4px; }
@@ -169,6 +179,13 @@
 .workbench:not(.workbench-split) .docked-chat .messages > .message.user {
   width: calc(min(768px, 100cqw - 22px) - 28px);
   align-self: center;
+}
+.workbench:not(.workbench-split) .docked-chat .messages > .message.ordinary-user {
+  width: fit-content;
+  max-width: min(calc(72ch + 24px), calc(min(768px, 100cqw - 22px) - 28px));
+  align-self: auto;
+  margin-left: auto;
+  margin-right: max(0px, calc((100% - 768px) / 2));
 }
 .workbench:not(.workbench-split) .docked-chat .composer {
   width: min(768px, calc(100% - 22px));
