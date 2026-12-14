@@ -61,7 +61,7 @@ test("detects preferences, persists overrides and preserves a draft", async ({ p
 test("keeps the draft while switching and supports narrow keyboard navigation", async ({ page }) => {
   const unconfigured = { configured: false, model: null, reason: null };
   const settings: ModelSettings = {
-    revision: 0, source: "unconfigured", models: [], defaultModelId: null,
+    revision: 0, context: { defaultWindow: 256000, autoCompact: true, thresholdPercent: 80 }, source: "unconfigured", models: [], defaultModelId: null,
     roles: { main: null, taskLead: null, worker: null },
     effective: { main: unconfigured, taskLead: unconfigured, worker: unconfigured },
   };

@@ -1,6 +1,5 @@
 import type { FastifyInstance } from "fastify";
 import { serviceModelSettingsFile, type ServiceConfig } from "./config.js";
-import { userModelSettings } from "./legacy-models.js";
 import { registerModelRoutes } from "./model-routes.js";
 import { ModelSettingsStore } from "./model-settings.js";
 import { createModelTransport } from "./model-transport.js";
@@ -15,8 +14,7 @@ export function registerServiceModelRoutes(app: FastifyInstance, config: Service
   registerModelRoutes(app, "/api", () => {
     if (closing) throw new AppError(503, "SERVICE_CLOSING", "PiDone 服务正在关闭");
     return {
-      store, transport,
-      read: () => userModelSettings(store, config.piDir),
+      store, transport, piDir: config.piDir,
       changed: () => projects.broadcast("models"),
       onStop: cancel => {
         let finish!: () => void;

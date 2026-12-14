@@ -12,9 +12,9 @@ import { exists } from "../src/server/engineering.js";
 import { Store } from "../src/server/store.js";
 import { tempDir, testConfig, taskFixture, gitProject, reviewedProposalFixture } from "./helpers.js";
 import { waitFor } from "./fakes.js";
-import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
+import { anthropicInterruptedText, anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
-async function provider(hold = false, holdSecond = false, responseText = "OK") {
+async function provider(hold = false, holdSecond = false, responseText: string | ((index: number) => string | 400 | 429) = "OK") {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let releaseSecond!: () => void;
@@ -23,10 +23,13 @@ async function provider(hold = false, holdSecond = false, responseText = "OK") {
   const server = createServer(async (request, reply) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     requests.push({ key: request.headers["x-api-key"] as string | undefined, body: JSON.parse(Buffer.concat(chunks).toString()) });
-    if (hold && requests.length === 1) await gate;
-    if (holdSecond && requests.length === 2) await second;
+    const index = requests.length - 1;
+    if (hold && index === 0) await gate;
+    if (holdSecond && index === 1) await second;
     if (reply.destroyed) return;
-    reply.writeHead(200, { "Content-Type": "text/event-stream" }); reply.end(anthropicTextResponse(responseText));
+    const body = typeof responseText === "function" ? responseText(index) : anthropicTextResponse(responseText);
+    if (typeof body === "number") { reply.writeHead(body).end(body === 429 ? "rate limit exceeded" : "fixture failure"); return; }
+    reply.writeHead(200, { "Content-Type": "text/event-stream" }); reply.end(body);
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); if (!address || typeof address === "string") throw Error("No HTTP provider");
@@ -192,6 +195,126 @@ it("withholds SDK error details when the legacy credential is unavailable", asyn
     expect(messages.find(m => m.role === "system")?.content).toContain("模型调用失败");
     expect(JSON.stringify([messages, f.store.eventList()])).not.toContain(model.apiKey);
   } finally { await f.close(); }
+});
+
+it.each([
+  { autoCompact: true, recovery: "partial A", outcome: "completed" },
+  { autoCompact: false, recovery: "partial A", outcome: "failed" },
+  { autoCompact: true, recovery: "", outcome: "completed" },
+  { autoCompact: true, recovery: 400, outcome: "completed" },
+  { autoCompact: true, recovery: 400, outcome: "failed" },
+  { autoCompact: false, recovery: 400, outcome: "completed" },
+  { autoCompact: false, recovery: 400, outcome: "failed" },
+] as const)("settles a truncated Main reply before its queued input ($autoCompact, $recovery, $outcome)", async ({ autoCompact, recovery, outcome }) => {
+  const p = await provider(false, true, index => {
+    if (index === 0) return anthropicToolResponse("read", {}, "max_tokens");
+    if (index === 1) return recovery === 400 ? 400 : anthropicTextResponse(recovery, "max_tokens");
+    return index === 2 && outcome === "completed" ? anthropicTextResponse("answer B") : 400;
+  });
+  const f = await workbench();
+  try {
+    const settings = f.runtime.factory.modelSettingsStore;
+    settings.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
+    settings.assign({ expectedRevision: 1, context: { autoCompact } });
+    const id = f.store.sessions()[0]!.id;
+    await f.runtime.send(id, "original-A");
+    await waitFor(() => p.requests.length === 2);
+    await f.runtime.send(id, "addition-B");
+    await waitFor(() => f.runtime.mainLayer.agents.get(id)?.actor?.sdk.pendingMessageCount === 1);
+    p.releaseSecond();
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    expect(p.requests).toHaveLength(3);
+    expect(JSON.stringify(p.requests.map(r => r.body.messages)).match(/addition-B/g)).toHaveLength(1);
+    const rows = f.store.messages(id);
+    const users = rows.filter(row => row.role === "user");
+    expect(users.map(row => row.content)).toEqual(["original-A", "addition-B"]);
+    const replies = rows.filter(row => row.role === "assistant");
+    expect(replies.map(row => [row.anchorUserMessageId, row.content, row.replyActivity?.status])).toEqual([
+      [users[0]!.id, recovery === 400 ? "" : recovery, "failed"],
+      [users[1]!.id, outcome === "completed" ? "answer B" : "", outcome],
+    ]);
+    const firstEvents = replies[0]?.replyActivity?.events;
+    expect(firstEvents?.at(-1)).toEqual({ kind: "failed", reason: recovery === 400 ? "recovery_error" : "length" });
+    expect(firstEvents?.filter(event => event.kind === "tool_error")).toHaveLength(1);
+    expect(replies[1]?.replyActivity?.events.map(event => event.kind))
+      .toEqual(outcome === "completed" ? ["started", "text", "completed"] : ["started", "failed"]);
+    expect(replies[0]?.replyActivity?.id).not.toBe(replies[1]?.replyActivity?.id);
+    expect(replies[1]?.replyActivity?.events.at(-1)?.reason).toBeUndefined();
+  } finally { p.releaseSecond(); await f.close(); await p.close(); }
+});
+
+async function queueDuringFirstAttempt(f: Awaited<ReturnType<typeof workbench>>, p: Awaited<ReturnType<typeof provider>>) {
+  f.runtime.factory.modelSettingsStore.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
+  const id = f.store.sessions()[0]!.id;
+  await f.runtime.send(id, "original-A");
+  await waitFor(() => p.requests.length === 1);
+  await f.runtime.send(id, "addition-B");
+  await waitFor(() => f.runtime.mainLayer.agents.get(id)?.actor?.sdk.pendingMessageCount === 1);
+  const sdk = f.runtime.mainLayer.agents.get(id)!.actor!.sdk;
+  sdk.settingsManager.applyOverrides({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 10 } });
+  p.release();
+  return id;
+}
+
+it.each(["tool", "retry", "truncated tool", "partial retry"] as const)("keeps an intermediate %s in the combined reply when a supplement is queued", async mode => {
+  const read = anthropicToolResponse("read", { path: "probe.txt" });
+  const attempts = {
+    tool: [read],
+    retry: [429],
+    "truncated tool": [anthropicToolResponse("read", {}, "max_tokens"), read],
+    "partial retry": [anthropicInterruptedText("partial A")],
+  } as const;
+  const responses = attempts[mode];
+  const p = await provider(true, false, index => responses[index] ?? anthropicTextResponse("combined"));
+  const f = await workbench();
+  const terminals: string[] = [];
+  f.store.onReplyActivity(event => {
+    if (event.status !== "running") terminals.push(event.status);
+  });
+  try {
+    const usesTool = mode === "tool" || mode === "truncated tool";
+    if (usesTool) await writeFile(join(f.config.project, "probe.txt"), "tool evidence");
+    const id = await queueDuringFirstAttempt(f, p);
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    expect(p.requests).toHaveLength(responses.length + 1);
+    const body = JSON.stringify(p.requests.at(-1)!.body.messages);
+    expect(body).toContain("original-A");
+    expect(body.match(/addition-B/g)).toHaveLength(1);
+    if (usesTool) expect(body).toContain("tool evidence");
+    expect(terminals).toEqual(["completed"]);
+    const rows = f.store.messages(id);
+    const users = rows.filter(row => row.role === "user");
+    const replies = rows.filter(row => row.role === "assistant");
+    const combined = [users[1]!.id, "combined", "completed"];
+    expect(replies.map(row => [row.anchorUserMessageId, row.content, row.replyActivity?.status])).toEqual(
+      mode === "partial retry" ? [[users[0]!.id, "partial A", undefined], combined] : [combined],
+    );
+    const events = replies.at(-1)!.replyActivity!.events.map(event => event.kind);
+    expect(events.filter(kind => kind === "started")).toHaveLength(1);
+    if (usesTool) expect(events.filter(kind => kind === "tool_end")).toHaveLength(1);
+    if (mode === "truncated tool") expect(events.filter(kind => kind === "tool_error")).toHaveLength(1);
+  } finally { p.release(); await f.close(); await p.close(); }
+});
+
+it.each(["failed", "paused"] as const)("settles a partial retry under the queued input when %s", async status => {
+  const p = await provider(true, true, index => index === 0 ? anthropicInterruptedText("partial A") : 400);
+  const f = await workbench();
+  try {
+    const id = await queueDuringFirstAttempt(f, p);
+    await waitFor(() => p.requests.length === 2);
+    const users = f.store.messages(id).filter(row => row.role === "user");
+    const active = f.store.currentReplyActivities().find(row => row.sessionId === id);
+    expect(active?.segment?.anchorUserMessageId).toBe(users[1]!.id);
+    if (status === "paused") await f.runtime.stopSession(id);
+    p.releaseSecond();
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    expect(p.requests).toHaveLength(2);
+    const replies = f.store.messages(id).filter(row => row.role === "assistant");
+    expect(replies.map(row => [row.anchorUserMessageId, row.content, row.replyActivity?.status])).toEqual([
+      [users[0]!.id, "partial A", undefined], [users[1]!.id, "", status],
+    ]);
+    expect(replies[1]?.replyActivity?.id).toBe(active!.id);
+  } finally { p.release(); p.releaseSecond(); await f.close(); await p.close(); }
 });
 
 it("batches ready Main additions at SDK input boundaries", async () => {
@@ -419,4 +542,50 @@ it("does not rebuild Main when only the Worker selection changes", async () => {
     await waitFor(() => a.requests.length === 2 && !f.runtime.snapshot().busySessionIds.includes(main.id), 15_000);
     expect(f.store.executions().filter((row) => row.role === "main")).toHaveLength(1);
   } finally { await f.close(); await a.close(); }
+});
+
+it("pins a context policy through queued work, then updates idle agents without losing history", async () => {
+  const p = await provider(false, true), f = await workbench(), settings = f.runtime.factory.modelSettingsStore;
+  const id = f.store.sessions()[0]!.id;
+  const prepared = () => f.runtime.mainLayer.agents.get(id)!.prepared;
+  const idle = (sessionId: string) => waitFor(() => !f.runtime.snapshot().busySessionIds.includes(sessionId), 15000);
+  try {
+    const saved = settings.save({ ...model, expectedRevision: 0, baseUrl: p.baseUrl });
+    const task = f.store.insertTask(taskFixture(f.store, { status: "paused" }));
+    const lead = f.store.createSession("Lead", task.id);
+    await f.runtime.send(lead.id, "old policy");
+    await idle(lead.id);
+    const prior = f.runtime.scope(task.id).lead!;
+    await f.runtime.send(id, "before change");
+    await waitFor(() => p.requests.length === 2);
+    const original = prepared();
+    settings.assign({ expectedRevision: 1, context: { thresholdPercent: 90 } });
+    await f.runtime.send(id, "queued input");
+    await waitFor(() => f.runtime.mainLayer.agents.get(id)?.actor?.sdk.pendingMessageCount === 1);
+    p.releaseSecond();
+    await idle(id);
+    expect(prepared()).toBe(original);
+    expect(original.context?.thresholdPercent).toBe(80);
+    expect(JSON.stringify(p.requests.at(-1)?.body)).toContain("queued input");
+    await f.runtime.send(lead.id, "after policy change");
+    await idle(lead.id);
+    expect(f.runtime.scope(task.id).lead).not.toBe(prior);
+    expect(f.runtime.scope(task.id).lead?.preparedModel?.context?.thresholdPercent).toBe(90);
+    expect((await f.runtime.factory.resolveModel("worker")).context?.thresholdPercent).toBe(90);
+    await f.runtime.send(id, "after change");
+    await idle(id);
+    expect(prepared()).not.toBe(original);
+    expect(prepared().context?.thresholdPercent).toBe(90);
+    const sessionFile = f.store.session(id).sdkSessionFile;
+    settings.assign({ expectedRevision: 2, context: { defaultWindow: 512000 } });
+    await f.runtime.send(id, "new default");
+    await idle(id);
+    expect(prepared().model.contextWindow).toBe(512000);
+    settings.save({ ...model, expectedRevision: 3, id: saved.defaultModelId!, baseUrl: p.baseUrl, contextWindow: 128000 });
+    await f.runtime.send(id, "smaller window");
+    await idle(id);
+    expect(prepared().model.contextWindow).toBe(128000);
+    expect(f.store.session(id).sdkSessionFile).toBe(sessionFile);
+    expect(JSON.stringify(p.requests.at(-1)?.body)).toContain("before change");
+  } finally { p.releaseSecond(); await f.close(); await p.close(); }
 });

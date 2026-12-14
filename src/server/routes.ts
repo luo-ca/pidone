@@ -85,7 +85,8 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     return {
       store: runtime.factory.modelSettingsStore,
       transport: runtime.factory.modelTransport,
-      read: () => runtime.factory.modelSettings(),
+      piDir: runtime.config.piDir,
+      readProject: () => runtime.factory.modelSettings(),
       changed: () => {
         notifyProjectResourceChange(runtime, "models", "全局模型配置已更新");
         projects.broadcast("models", runtime);

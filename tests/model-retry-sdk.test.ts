@@ -4,7 +4,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as realDelay } from "node:timers/promises";
-import { createAgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { compactionThreshold } from "../src/shared/model-settings.js";
+import { normalizeContext } from "@earendil-works/pi-ai";
+import { requestBudget } from "../src/server/context-budget.js";
+import { createAgentSession, ModelRuntime, shouldCompact } from "@earendil-works/pi-coding-agent";
 import { AgentFactory, tool } from "../src/server/agents.js";
 import { z } from "zod";
 import { loadSettings } from "../src/server/config.js";
@@ -212,8 +215,9 @@ it("protects the original connection on a stream failure after a key change", as
   }
 });
 
-async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" = "anthropic-messages") {
-  const requests: { body: { messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
+async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" = "anthropic-messages",
+  limits?: { contextWindow: number; maxTokens: number }) {
+  const requests: { body: { max_tokens: number; messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -229,7 +233,7 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
   const models = await ModelRuntime.create({ refreshOnCreate: false });
   models.registerProvider("fixture", {
     api, baseUrl: `http://127.0.0.1:${address.port}/v1`, apiKey: "private-test-key",
-    models: [{ id: "fixture", name: "fixture", reasoning: true, input: ["text"], contextWindow: 32000, maxTokens: 1000,
+    models: [{ id: "fixture", name: "fixture", reasoning: !limits, input: ["text"], contextWindow: 32000, maxTokens: 1000, ...limits,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
   });
   const factory = new AgentFactory(config, store, createAgentSession, { models, provider: "fixture", model: "fixture" });
@@ -237,9 +241,10 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
   const session = store.createSession("Task", task.id);
   const actors: Awaited<ReturnType<typeof factory.createActor>>[] = [];
   let edits = 0;
-  const makeActor = async (role: "worker" | "taskLead", goalUpdate = false, editDelayMs = 0) => {
+  const makeActor = async (role: "worker" | "taskLead" | "main", goalUpdate = false, editDelayMs = 0) => {
     const actor = await factory.createActor({ role, goalUpdate, implementationWorker: role === "worker",
-      taskId: task.id, sessionId: session.id, name: role, cwd: config.project,
+      taskId: role === "main" ? null : task.id, sessionId: role === "main" ? store.createSession("Main").id : session.id,
+      name: role, cwd: config.project,
       tools: [tool("count_once", "Count executions", z.object({ arg: z.string().optional() }), async () => {
         edits++;
         if (editDelayMs) await new Promise(resolve => setTimeout(resolve, editDelayMs));
@@ -798,4 +803,253 @@ it("switches from a scheduled TaskLead request when queued foreground input is a
     { purpose: "background", outcome: "stop" },
     { purpose: "foreground", outcome: "stop" },
   ]);
+});
+
+it("uses inclusive context thresholds and preserves ordinary and split summary budgets", async test => {
+  const fixture = await streamFixture(test, "anthropic-messages", { contextWindow: 1_000_000, maxTokens: 32768 });
+  const lead = await fixture.makeActor("taskLead");
+  const sdk = lead.actor.sdk;
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const settings = sdk.settingsManager.getCompactionSettings(sdk.model);
+  expect(shouldCompact(799999, 1_000_000, settings)).toBe(false);
+  expect(shouldCompact(800000, 1_000_000, settings)).toBe(true);
+  expect(compactionThreshold(256000, 90)).toBe(230400);
+  expect(compactionThreshold(99999, 85)).toBe(85000);
+  const first = lead.run(true, "History ".repeat(200));
+  reply(await fixture.request(0));
+  await first;
+  const second = lead.run(true, "Current ".repeat(100));
+  reply(await fixture.request(1), anthropicTextResponse("answer ".repeat(40)));
+  await second;
+  const summary = sdk.compact();
+  reply(await fixture.request(2), anthropicTextResponse("history summary"));
+  reply(await fixture.request(3), anthropicTextResponse("prefix summary"));
+  await summary;
+  expect(fixture.requests.slice(2).map(req => req.body.max_tokens)).toEqual([13107, 8192]);
+});
+
+it("checks the final request budget at the exact trigger and after a context edit", async test => {
+  const fixture = await streamFixture(test, "anthropic-messages", { contextWindow: 256000, maxTokens: 16384 });
+  const { actor } = await fixture.makeActor("taskLead");
+  const sdk = actor.sdk, model = sdk.model!;
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const settings = sdk.settingsManager.getCompactionSettings(model);
+  expect(shouldCompact(204799, 256000, settings)).toBe(false);
+  expect(shouldCompact(204800, 256000, settings)).toBe(true);
+  const input = (tokens: number) => normalizeContext({ messages: [{ role: "user" as const, timestamp: 1, content: "x".repeat(tokens * 4) }] });
+  expect(requestBudget(model, input(204799), 80).reached).toBe(false);
+  expect(requestBudget(model, input(204800), 80).reached).toBe(true);
+  const small = { ...model, contextWindow: 128000 };
+  expect(requestBudget(small, input(72382), 80)).toEqual({ exhausted: false, reached: false });
+  expect(requestBudget(small, input(126027), 80)).toEqual({ exhausted: true, reached: true });
+  expect(requestBudget(model, input(126027), 80)).toEqual({ exhausted: false, reached: false });
+});
+
+it.for(["success", "error", "cancel", "disabled"] as const)("gates exhausted context before transport and handles %s", async (mode, test) => {
+  const fixture = await streamFixture(test, "anthropic-messages", { contextWindow: 128000, maxTokens: 16384 });
+  const lead = await fixture.makeActor("taskLead"), sdk = lead.actor.sdk;
+  const first = lead.run(false, "Completed turn ".repeat(200));
+  reply(await fixture.request(0), anthropicTextResponse("saved").replace('"input_tokens":1', '"input_tokens":126025'));
+  await first;
+  // A later context edit invalidates projected usage without removing the provider's high estimate.
+  const hidden = sdk.sessionManager.appendMessage({ role: "user", content: "omit me", timestamp: Date.now() });
+  sdk.sessionManager.appendContextEdit(hidden, null);
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: mode !== "disabled" } });
+  const next = lead.run(false, "follow-up ".repeat(25));
+  if (mode === "disabled") {
+    await expect(next).rejects.toThrow("已关闭");
+    expect(fixture.requests).toHaveLength(1);
+    return;
+  }
+  const summary = await fixture.request(1);
+  expect(fixture.requests[1]!.body.max_tokens).toBe(13107);
+  if (mode === "cancel") {
+    await lead.actor.abort();
+    await expect(next).rejects.toMatchObject({ name: "AbortError" });
+    expect(lead.actor.record.status).toBe("paused");
+  } else if (mode === "error") {
+    summary.writeHead(400); summary.end("private-test-key");
+    await expect(next).rejects.toThrow("压缩");
+    expect(lead.actor.record.status).toBe("failed");
+    expect(JSON.stringify(fixture.store.eventList(fixture.task.id))).not.toContain("private-test-key");
+  } else {
+    reply(summary, anthropicTextResponse("private compressed context"));
+    reply(await fixture.request(2), anthropicTextResponse("resume"));
+    await expect(next).resolves.toBe("resume");
+    expect(fixture.requests[2]!.body.max_tokens).toBe(16384);
+    expect(JSON.stringify(fixture.requests[2]!.body.messages).split("follow-up ".repeat(25))).toHaveLength(2);
+    expect(JSON.stringify(fixture.requests[1]!.body.messages)).not.toContain("follow-up ");
+    expect(JSON.stringify(fixture.store.eventList(fixture.task.id))).not.toContain("private compressed context");
+  }
+  expect(fixture.requests).toHaveLength(mode === "success" ? 3 : 2);
+  expect(lead.activity().attempts.map(a => a.purpose)).toEqual(mode === "success" ?
+    ["foreground", "compaction", "foreground"] : ["foreground", "compaction"]);
+});
+
+it("stops before sending an oversized first context without any history", async test => {
+  const fixture = await streamFixture(test);
+  const lead = await fixture.makeActor("taskLead");
+  lead.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  await expect(lead.run(false, "x".repeat(140000))).rejects.toThrow("上下文空间不足");
+  expect(fixture.requests).toHaveLength(0);
+  expect(lead.actor.record.status).toBe("failed");
+});
+
+it("does not loop when a compressed budget still cannot fit the pending user input", async test => {
+  const fixture = await streamFixture(test);
+  const worker = await fixture.makeActor("worker");
+  const first = worker.run(true, "history ".repeat(100));
+  reply(await fixture.request(0));
+  await first;
+  worker.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const next = worker.run(true, "x".repeat(150000));
+  reply(await fixture.request(1), anthropicTextResponse("summary"));
+  await expect(next).rejects.toThrow("压缩后上下文空间仍不足");
+  expect(fixture.requests).toHaveLength(2);
+  expect(worker.activity().attempts.map(a => a.purpose)).toEqual(["delegation", "compaction"]);
+  expect(fixture.store.eventList(fixture.task.id).flatMap(row => row.data.compaction ?? []))
+    .toEqual(["compaction_start", "compaction_done"]);
+  expect(fixture.usage()[0]?.compactions).toBe(1);
+});
+
+it("bounds context recovery after editing and never executes a truncated tool call", async test => {
+  const fixture = await streamFixture(test);
+  const lead = await fixture.makeActor("taskLead");
+  lead.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const result = lead.run(true, "do the edit ".repeat(100));
+  reply(await fixture.request(0), anthropicToolResponse("count_once", {}));
+  const partial = await fixture.request(1);
+  begin(partial, toolBlock, 31000);
+  partial.write(contentDelta(brokenArguments));
+  end(partial, "max_tokens");
+  const summary = await fixture.request(2);
+  expect(lead.activity().attempts[2]?.purpose).toBe("compaction");
+  reply(summary, anthropicTextResponse("one edit complete"));
+  reply(await fixture.request(3), anthropicTextResponse("done"));
+  await expect(result).resolves.toBe("done");
+  expect(fixture.edits).toBe(1);
+  expect(fixture.requests).toHaveLength(4);
+  expect(lead.activity().phases.filter(p => p.kind === "compaction")).toHaveLength(1);
+});
+
+it("cancels a worker's context recovery during 503 backoff without publishing a summary", async test => {
+  const fixture = await streamFixture(test);
+  const worker = await fixture.makeActor("worker");
+  const first = worker.run(true, "history ".repeat(200));
+  reply(await fixture.request(0));
+  await first;
+  worker.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const next = worker.run(true, "x".repeat(150000));
+  (await fixture.request(1)).writeHead(503, { "retry-after": "60" }).end("private-test-key");
+  await eventually(() => worker.activity().phases.some(phase => phase.kind === "http_503"));
+  await worker.actor.abort();
+  await expect(next).rejects.toMatchObject({ name: "AbortError" });
+  expect(fixture.requests).toHaveLength(2);
+  expect(worker.activity().phases.find(phase => phase.kind === "compaction")?.outcome).toBe("cancelled");
+  expect(fixture.usage()[0]?.compactions).toBe(0);
+  const events = fixture.store.eventList(fixture.task.id);
+  expect(events.flatMap(row => row.data.compaction ?? [])).toEqual(["compaction_start"]);
+  expect(JSON.stringify(events)).not.toContain("private-test-key");
+});
+
+it("distinguishes a threshold summary hitting its limit from an exhausted window", async test => {
+  const fixture = await streamFixture(test);
+  const lead = await fixture.makeActor("taskLead");
+  const first = lead.run(false, "completed request ".repeat(100));
+  reply(await fixture.request(0), anthropicTextResponse("saved").replace('"input_tokens":1', '"input_tokens":25590'));
+  await first;
+  lead.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const next = lead.run(false, "trigger the threshold ".repeat(12));
+  reply(await fixture.request(1), anthropicTextResponse("private unfinished summary").replace("end_turn", "max_tokens"));
+  await expect(next).rejects.toThrow("达到压缩阈值");
+  const messages = fixture.store.messages(lead.actor.record.sessionId);
+  expect(messages.at(-1)?.replyActivity?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "compaction_limit", "failed"]);
+  expect(JSON.stringify(messages)).not.toContain("private unfinished summary");
+  expect(fixture.requests).toHaveLength(2);
+});
+
+function truncatedTool(response: ServerResponse, input = 1000) {
+  begin(response, toolBlock, input);
+  response.write(contentDelta(brokenArguments));
+  end(response, "max_tokens");
+}
+
+for (const role of ["main", "taskLead", "worker"] as const) {
+  it.for(["disabled", "below threshold", "above threshold"] as const)(
+    `limits repeated tool truncation in ${role} with compaction %s`, async (mode, test) => {
+      const fixture = await streamFixture(test);
+      const client = await fixture.makeActor(role);
+      const { actor } = client;
+      actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: mode !== "disabled" } });
+      const run = client.run(false, "one instruction ".repeat(100));
+      const high = mode === "above threshold";
+      truncatedTool(await fixture.request(0), high ? 31000 : 1000);
+      if (high) reply(await fixture.request(1), anthropicTextResponse("compressed"));
+      const attempt = high ? 2 : 1;
+      truncatedTool(await fixture.request(attempt));
+      // If the core loop or the outer SDK tries again, fail promptly rather than hang.
+      await eventually(() => actor.record.status !== "running" || fixture.requests.length > attempt + 1);
+      expect(fixture.requests).toHaveLength(attempt + 1);
+      await expect(run).rejects.toMatchObject({ code: "MODEL_FAILED", message: expect.stringContaining("连续") });
+      expect(actor.record.status).toBe("failed");
+      expect(fixture.edits).toBe(0);
+      expect(actor.sdk.sessionManager.getEntries().filter(e => e.type === "compaction")).toHaveLength(high ? 1 : 0);
+      if (role !== "worker") expect(fixture.store.messages(actor.record.sessionId).at(-1)?.replyActivity?.status).toBe("failed");
+      const next = client.run(false, "new request");
+      reply(await fixture.request(attempt + 1), anthropicTextResponse("fresh"));
+      await expect(next).resolves.toBe("fresh");
+    });
+}
+
+it("restores the truncation allowance only after a real tool executes", async test => {
+  const fixture = await streamFixture(test);
+  const lead = await fixture.makeActor("taskLead");
+  const result = lead.run();
+  truncatedTool(await fixture.request(0));
+  reply(await fixture.request(1), anthropicToolResponse("count_once", {}));
+  truncatedTool(await fixture.request(2));
+  reply(await fixture.request(3), anthropicTextResponse("done"));
+  await expect(result).resolves.toBe("done");
+  expect(fixture.edits).toBe(1);
+  expect(fixture.requests).toHaveLength(4);
+});
+
+it.for(["complete", "stop"] as const)("owns TaskLead preflight compaction before generation and can %s", async (mode, test) => {
+  const fixture = await streamFixture(test);
+  const lead = await fixture.makeActor("taskLead");
+  const { actor } = lead;
+  const sessionId = actor.record.sessionId;
+  const history = () => fixture.store.messages(sessionId).flatMap(row => row.replyActivity ?? []);
+  const first = lead.run(false, "earlier history ".repeat(100));
+  reply(await fixture.request(0));
+  await first;
+  const prior = lead.run(false, "recent question ".repeat(100));
+  reply(await fixture.request(1), anthropicTextResponse("prior").replace('"input_tokens":1', '"input_tokens":28000'));
+  await prior;
+  // Rechecking the prior usage before prompt admission triggers native compaction.
+  actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const result = lead.run(false, "after policy change");
+  const summary = await fixture.request(2);
+  const active = fixture.store.currentReplyActivities().find(item => item.sessionId === sessionId);
+  expect(active?.events.map(e => e.kind)).toEqual(["started", "compaction_start"]);
+  expect(lead.activity().attempts.at(-1)?.purpose).toBe("compaction");
+  if (mode === "stop") {
+    await actor.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(history().at(-1)).toMatchObject({ id: active!.id, status: "paused" });
+    expect(history().at(-1)?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "paused"]);
+    expect(fixture.requests).toHaveLength(3);
+    const resumed = lead.run(false, "next question");
+    reply(await fixture.request(3), anthropicTextResponse("short summary"));
+    reply(await fixture.request(4), anthropicTextResponse("finished"));
+    await expect(resumed).resolves.toBe("finished");
+    expect(history().map(r => r.status)).toEqual(["completed", "completed", "paused", "completed"]);
+  } else {
+    reply(summary, anthropicTextResponse("short summary"));
+    reply(await fixture.request(3), anthropicTextResponse("finished"));
+    await expect(result).resolves.toBe("finished");
+    expect(history()).toHaveLength(3);
+    expect(history().at(-1)).toMatchObject({ id: active!.id, status: "completed" });
+    expect(history().at(-1)?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "compaction_done", "text", "completed"]);
+  }
 });

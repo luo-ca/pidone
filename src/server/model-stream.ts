@@ -41,6 +41,12 @@ function errorResponse(model: Model<Api>, errorMessage: string, stopReason: "err
   };
 }
 
+export function localModelError(model: Model<Api>, message: string, cancelled = false) {
+  const stream = createAssistantMessageEventStream();
+  complete(stream, errorResponse(model, message, cancelled ? "aborted" : "error"));
+  return stream;
+}
+
 export function blockedModelStream(model: Model<Api>, previous: ModelStreamFailure, cancelled: boolean) {
   const stream = createAssistantMessageEventStream();
   // The SDK can check pending input after exhausting and resetting its retry

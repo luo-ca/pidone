@@ -4,6 +4,9 @@ import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError, globalModelSettingsKey, serviceApi } from "../api";
 import { useI18n } from "../i18n";
 import { modelUiMessages as m } from "../i18n/model-ui.messages";
+import { contextMessages as c } from "../i18n/context.messages";
+import { ContextField, ContextForm, ThresholdPreview } from "./context-settings";
+import { formatToken } from "../tokens";
 import { presentError } from "../presentation";
 import type { ModelAssignments, ModelConnection, ModelSave, ModelSettings, ModelTest } from "../../shared/model-settings";
 import type { Role } from "../../shared/contracts";
@@ -15,7 +18,7 @@ const roles = [
   { id: "worker", name: "Worker", description: "workerDesc" },
 ] as const;
 type Editor = { existing?: ModelConnection; target?: Role | "default"; revision: number; first?: boolean };
-export type ModelWrite = "save" | "assign" | null;
+export type ModelWrite = "save" | "assign" | "context" | null;
 const conflict = (error: unknown) => error instanceof ApiError && error.code === "MODEL_SETTINGS_CONFLICT";
 
 function RoleAvatar({ name }: { name: string }) {
@@ -54,6 +57,8 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const client = useQueryClient();
   const settings = query.data;
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [policyDraft, setPolicyDraft] = useState<ModelSettings | null>(null);
+  const policyOpener = useRef<HTMLButtonElement>(null);
   const [assignmentError, setAssignmentError] = useState<unknown>(null);
   const [draftVersion, setDraftVersion] = useState(0);
   const library = useRef<HTMLElement>(null);
@@ -81,13 +86,13 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
     client.setQueryData<ModelSettings>(globalModelSettingsKey, (current) => current && current.revision > value.revision ? current : value);
   };
   const begin = (anchor: HTMLElement, target?: Editor["target"], existing?: ModelConnection) => {
-    if (!settings || pending || conflict(assignmentError)) return;
+    if (!settings || pending || policyDraft || conflict(assignmentError)) return;
     editorOpener.current = anchor;
     setAssignmentError(null);
     setEditor({ target, existing, revision: settings.revision });
   };
   const choose = async (target: Role | "default", id: string, anchor: HTMLSelectElement) => {
-    if (!settings || editor || pending) return;
+    if (!settings || editor || policyDraft || pending) return;
     if (id === "__add") { begin(anchor, target); return; }
     setAssignmentError(null);
     setPending("assign");
@@ -108,9 +113,25 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       }
     } finally { setPending(null); }
   };
+  const closePolicy = () => {
+    setPolicyDraft(null);
+    setAssignmentError(null);
+    requestAnimationFrame(() => policyOpener.current?.focus());
+  };
+  const savePolicy = async (context: ModelSettings["context"]) => {
+    if (!policyDraft || pending) return;
+    setPending("context");
+    setAssignmentError(null);
+    try {
+      await accept(await serviceApi<ModelSettings>("/api/model-settings", { expectedRevision: policyDraft.revision, context }));
+      closePolicy();
+    } catch (error) { setAssignmentError(error); }
+    finally { setPending(null); }
+  };
   const reload = async () => {
     const latest = await query.refetch();
     if (!latest.isSuccess) return;
+    if (policyDraft) { closePolicy(); return; }
     setAssignmentError(null);
     const value = latest.data;
     const first = value.source === "unconfigured";
@@ -120,7 +141,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   };
   const assignmentConflict = conflict(assignmentError);
   const setup = !!editor?.first;
-  const form = editor && <ModelForm key={`${draftVersion}:${editor.existing?.id ?? editor.target ?? "library"}`} editor={editor}
+  const form = editor && settings && <ModelForm context={settings.context} key={`${draftVersion}:${editor.existing?.id ?? editor.target ?? "library"}`} editor={editor}
     setup={setup} request={serviceApi} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
     onCancel={setup && homeSetup ? onClose : !editor.first ? () => {
       setEditor(null);
@@ -135,14 +156,15 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
           {editor ? form : <>
             <div className="model-settings-section-title"><h3>{t(m, "library")}</h3></div>
             <div className="model-settings-library-list">{settings.models.map((model) => <button key={model.id} type="button"
-              disabled={!!pending || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}>
-              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small></span><Pencil size={14} aria-hidden="true" />
+              disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}>
+              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small>
+              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><Pencil size={14} aria-hidden="true" />
             </button>)}</div>
-            <button type="button" className="model-settings-add" disabled={!!pending || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={14} aria-hidden="true" />{t(m, "add")}</button>
+            <button type="button" className="model-settings-add" disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={14} aria-hidden="true" />{t(m, "add")}</button>
           </>}
         </section>
         <section className="model-settings-assignment">
-          <fieldset disabled={!!pending || !!editor || !!query.error || assignmentConflict}>
+          <fieldset disabled={!!pending || !!policyDraft || !!editor || !!query.error || assignmentConflict}>
             <legend>{t(m, "assignment")}</legend>
             <p>{settings.source === "legacy" ? t(m, "legacyInfo") : t(m, "defaultInfo")}</p>
             <div className="model-settings-assignment-row is-default">
@@ -154,16 +176,29 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
               <ModelPicker target={role.id} settings={settings} onChange={choose} />
             </div>)}
           </fieldset>
-          {assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}{assignmentConflict && <> <button type="button" disabled={query.isFetching} onClick={() => void reload()}>{t(m, "retry")}</button></>}</div>}
-          <footer className="model-settings-complete"><small role="status">{pending === "assign" ? t(m, "savingRoles") : editor ? t(m, "finishEdit") : t(m, "autoSave")}</small>
-          </footer>
+          {!policyDraft && assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}{assignmentConflict && <> <button type="button" disabled={query.isFetching} onClick={() => void reload()}>{t(m, "retry")}</button></>}</div>}
+          {!policyDraft && <footer className="model-settings-complete"><small role="status">{pending === "assign" ? t(m, "savingRoles") : editor ? t(m, "finishEdit") : t(m, "autoSave")}</small>
+          </footer>}
         </section>
       </div>}
+    {settings && !editor && <section className="context-settings" aria-label={t(c, "title")}>
+      <div className="context-heading"><h3>{t(c, "title")}</h3>
+        {!policyDraft && <Button variant="ghost" size="small" ref={policyOpener} disabled={!!pending || !!query.error || assignmentConflict}
+          onClick={() => { setAssignmentError(null); setPolicyDraft(settings); }}>{t(c, "edit")}</Button>}
+      </div>
+      {policyDraft ? <>
+        <p>{t(c, "policy")}</p>
+        <ContextForm initial={policyDraft.context} saving={pending === "context"} unavailable={!!query.error || assignmentConflict} onSave={savePolicy} onCancel={closePolicy} />
+        {assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}
+          {assignmentConflict && <button type="button" onClick={() => void reload()}>{t(m, "reloadDiscard")}</button>}</div>}
+      </> : <p>{t(c, "defaultWindow")} {formatToken(settings.context.defaultWindow, locale)} · {settings.context.autoCompact
+        ? t(c, "enabled", { percent: settings.context.thresholdPercent }) : t(c, "disabled")}</p>}
+    </section>}
   </>;
 }
 
-function ModelForm({ editor, request, saving, unavailable, setup, onSave, onCancel, onReload }: {
-  editor: Editor; request: typeof serviceApi; saving: boolean; unavailable: boolean; setup: boolean;
+function ModelForm({ editor, context, request, saving, unavailable, setup, onSave, onCancel, onReload }: {
+  editor: Editor; context: ModelSettings["context"]; request: typeof serviceApi; saving: boolean; unavailable: boolean; setup: boolean;
   onSave(input: ModelSave): Promise<void>; onCancel?: () => void; onReload(): Promise<void>;
 }) {
   const { t, locale } = useI18n();
@@ -171,8 +206,10 @@ function ModelForm({ editor, request, saving, unavailable, setup, onSave, onCanc
   // First-model drafts arrive asynchronously; leave focus with the dialog or the user.
   const focusOnMount = !editor.first;
   const [draft, setDraft] = useState<ModelTest>(() => existing ? {
-    id: existing.id, protocol: existing.protocol, baseUrl: existing.baseUrl, modelId: existing.modelId,
+    id: existing.id, protocol: existing.protocol, baseUrl: existing.baseUrl, modelId: existing.modelId, contextWindow: existing.contextWindow ?? null,
   } : { protocol: "anthropic", baseUrl: "", modelId: "" });
+  const sameModel = existing && draft.modelId.trim() === existing.modelId && draft.protocol === existing.protocol && draft.baseUrl.trim() === existing.baseUrl;
+  const previewWindow = draft.contextWindow ?? (sameModel ? existing.catalogWindow ?? context.defaultWindow : null);
   const [key, setKey] = useState("");
   const generation = useRef(0), controller = useRef<AbortController | null>(null);
   const [error, setError] = useState<unknown>(null), [test, setTest] = useState<{ state: "idle" | "testing" | "success" | "error"; message?: string; cause?: unknown }>({ state: "idle" });
@@ -220,6 +257,11 @@ function ModelForm({ editor, request, saving, unavailable, setup, onSave, onCanc
       <label>{t(m, "address")}<input aria-label={t(m, "address")} type="url" autoComplete="off" spellCheck={false} value={draft.baseUrl} onChange={(event) => change({ baseUrl: event.target.value })} placeholder={draft.protocol === "anthropic" ? "https://your-service.example" : "https://your-service.example/v1"} required />{!setup && <small>{t(m, "addressHelp")}</small>}</label>
       <label>{t(m, "apiKey")}<span className={setup ? "global-model-key" : undefined}>{setup && <KeyRound size={15} aria-hidden="true" />}<input aria-label={t(m, "apiKey")} type="password" autoComplete="off" value={key} onChange={(event) => { resetTest(); setKey(event.target.value); }} placeholder={existing?.hasApiKey ? t(m, "savedKey") : t(m, "enterKey")} required={!existing?.hasApiKey} /></span></label>
       <label>{t(m, "modelId")}<input aria-label={t(m, "modelId")} autoComplete="off" spellCheck={false} value={draft.modelId} onChange={(event) => change({ modelId: event.target.value })} placeholder={t(m, "modelIdHelp")} required /></label>
+      <ContextField field="window" value={draft.contextWindow ?? null} onChange={contextWindow => change({ contextWindow })} />
+      {previewWindow == null
+        ? <small>{t(c, "automaticHint", { window: formatToken(context.defaultWindow, locale)! })}</small>
+        : previewWindow > 0 && <small>{formatToken(previewWindow, locale)} · {t(c, draft.contextWindow != null ? "override" : existing?.catalogWindow ? "catalog" : "default")}</small>}
+      {previewWindow != null && <ThresholdPreview window={previewWindow} context={context} />}
     </fieldset>
     {setup && <p className="global-model-key-hint"><LockKeyhole size={14} aria-hidden="true" />{t(m, "setupKeyHint")}</p>}
     {error != null && <div className="model-settings-error" role="alert">{presentError(locale, error)}{stale && <> <button type="button" disabled={reloading} onClick={async () => {

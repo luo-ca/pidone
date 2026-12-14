@@ -62,7 +62,7 @@ it("tests a draft through real HTTP without changing settings or creating work, 
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); if (!address || typeof address === "string") throw Error("No server");
-  const draft = { ...input, baseUrl: `http://127.0.0.1:${address.port}` };
+  const draft = { ...input, contextWindow: 1_000_000, baseUrl: `http://127.0.0.1:${address.port}` };
   try {
     const previous = runtime.factory.modelSettingsStore.public();
     const before = { events: store.eventList().length, sessions: store.sessions().length, tasks: store.listTasks().length, executions: store.executions().length };
@@ -181,7 +181,7 @@ it("passes the server-selected transport fetch to the Test route once and maps i
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); if (!address || typeof address === "string") throw Error("No server");
-  const draft = { ...input, baseUrl: `http://127.0.0.1:${address.port}` };
+  const draft = { ...input, contextWindow: 1_000_000, baseUrl: `http://127.0.0.1:${address.port}` };
   try {
     const previous = runtime.factory.modelSettingsStore.public();
     const before = { events: store.eventList().length, sessions: store.sessions().length, executions: store.executions().length };
@@ -238,4 +238,18 @@ it("bounds Test timeout, cancellation, and refused connections without retrying"
     controller.abort(); await rejected;
     await expect(testModelConnection({ ...connection, baseUrl: "http://127.0.0.1:1" })).rejects.toMatchObject({ code: "MODEL_TEST_FAILED" });
   } finally { server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); }
+});
+
+it("keeps omitted windows, resets explicit null and never publishes a saved key", async () => {
+  const { app } = await appFixture();
+  const post = (payload: object) => app.inject({ method: "POST", url: "/api/projects/P-000000000001/models", headers, payload });
+  try {
+    const saved = (await post({ ...input, expectedRevision: 0, contextWindow: 350000 })).json();
+    const edit = { ...input, id: saved.defaultModelId, apiKey: undefined };
+    expect((await post({ ...edit, expectedRevision: 1 })).json().models[0]).toMatchObject({ effectiveWindow: 350000, windowSource: "override" });
+    expect((await post({ ...edit, expectedRevision: 2, contextWindow: -1 })).statusCode).toBe(400);
+    const reset = await post({ ...edit, expectedRevision: 2, contextWindow: null });
+    expect(reset.json().models[0]).toMatchObject({ effectiveWindow: 256000, windowSource: "default", hasApiKey: true });
+    expect(reset.body).not.toContain(input.apiKey);
+  } finally { await app.close(); }
 });

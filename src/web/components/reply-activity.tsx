@@ -1,16 +1,19 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { ReplyActivity, ReplyActivityKind, ReplyTool } from "../../shared/contracts";
+import { compactionMessages, replyFailureMessages } from "../i18n/runtime.messages";
 import { defineMessages, translate, useI18n, type Locale } from "../i18n";
 
 type Activity = Omit<ReplyActivity, "message">;
 const messages = defineMessages({
+  ...compactionMessages.zh,
   read: "读取", write: "编辑", command: "运行命令", search: "搜索", other: "工具",
   started: "开始处理", tool_start: "正在{tool}", tool_end: "{tool}完成", tool_error: "{tool}遇到问题",
   text: "正在回复", completed: "回复完成", paused: "已停止", failed: "回复失败",
   model_waiting: "模型接口暂不可用（503），等待自动重试", model_recovered: "模型接口已恢复，继续执行",
   waiting: "等待执行动态", unknown: "未知", log: "本轮公开执行日志",
 }, {
+  ...compactionMessages.en,
   read: "Read", write: "Edit", command: "Command", search: "Search", other: "Tool",
   started: "Started", tool_start: "{tool} in progress", tool_end: "{tool} completed", tool_error: "{tool} encountered a problem",
   text: "Responding", completed: "Reply completed", paused: "Stopped", failed: "Reply failed",
@@ -18,6 +21,7 @@ const messages = defineMessages({
   waiting: "Waiting for activity", unknown: "Unknown", log: "Public activity for this reply",
 });
 function label(event: Activity["events"][number], locale: Locale): string {
+  if (event.kind === "failed" && event.reason) return translate(locale, replyFailureMessages, event.reason);
   const tool: ReplyTool = event.tool ?? "other";
   const kind: ReplyActivityKind = event.kind;
   return translate(locale, messages, kind, { tool: translate(locale, messages, tool) });

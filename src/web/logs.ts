@@ -1,5 +1,6 @@
 import type { Message, TaskEvent, TaskView } from "../shared/contracts.js";
 import { defineMessages, translate, type Locale } from "./i18n";
+import { presentRuntimeFact, compactionMessages } from "./i18n/runtime.messages";
 import { miscMessages } from "./i18n/misc.messages";
 import { workspaceMessages } from "./i18n/workspace.messages";
 
@@ -7,6 +8,7 @@ const availabilityMessages = defineMessages({ waiting: "模型接口暂不可用
   waiting: "Model API unavailable (503), waiting to retry automatically", recovered: "Model API recovered, continuing execution",
 });
 export function logSummary(event: TaskEvent, locale: Locale) {
+  if (event.data.compaction) return translate(locale, compactionMessages, event.data.compaction);
   return event.data.modelAvailability ? translate(locale, availabilityMessages, event.data.modelAvailability) : event.summary;
 }
 
@@ -149,11 +151,11 @@ function recordForm(event: TaskEvent): LogRecordForm {
   return event.kind === "message" ? "message" : "step";
 }
 
-function initialText(event: TaskEvent) {
+function initialText(event: TaskEvent, locale: Locale) {
   const output = event.data.output;
   if (typeof output === "string" && output) return output;
   const message = event.data.message as Message | undefined;
-  return message?.content ?? "";
+  return message?.role === "system" ? presentRuntimeFact(locale, message.content) : message?.content ?? "";
 }
 
 type WorkingRecord = LogRecord & { hasStart: boolean };
@@ -179,7 +181,7 @@ function createRecord(
       form === "step" && event.data.phase === "end"
         ? logSummary(event, locale)
         : undefined,
-    text: form === "message" ? initialText(event) : "",
+    text: form === "message" ? initialText(event, locale) : "",
     output:
       form === "step" && typeof event.data.output === "string"
         ? event.data.output
