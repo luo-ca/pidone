@@ -120,9 +120,10 @@ async function installedNpmPackage(cache) {
 async function assertPackageLicense() {
   const installed = JSON.parse(await readFile(join(stage, "package.json"), "utf8"));
   assert.equal(installed.license, packageJson.license);
-  const expected = await readFile(new URL("../LICENSE", import.meta.url));
-  const actual = await readFile(join(stage, "LICENSE"));
-  assert(actual.equals(expected), "Packaged LICENSE must match the repository license");
+  const expected = await readFile(new URL("../LICENSE", import.meta.url), "utf8");
+  const actual = await readFile(join(stage, "LICENSE"), "utf8");
+  assert(actual.replaceAll("\r\n", "\n") === expected.replaceAll("\r\n", "\n"),
+    "Packaged LICENSE must match the repository license");
   return installed;
 }
 
