@@ -44,10 +44,36 @@ export const ProposalMarkdown = memo(function ProposalMarkdown({ children }: { c
   </div>;
 });
 
-export const ChatMarkdown = memo(function ChatMarkdown({ children }: { children: string }) {
+// Markdown's renderer inserts structural newlines between blocks. Preserve only
+// source soft breaks as <br>, rather than applying pre-wrap to those separators.
+type MarkdownNode = { type: string; value?: string; children?: MarkdownNode[] };
+
+const userPlugins: NonNullable<Options["remarkPlugins"]> = [
+  ...remarkPlugins,
+  function preserveSoftBreaks() {
+    return (tree) => {
+      function visit(node: MarkdownNode) {
+        if (!node.children) return;
+        node.children = node.children.flatMap((child) => {
+          if (child.type !== "text" || child.value === undefined || !child.value.includes("\n")) {
+            visit(child);
+            return [child];
+          }
+          return child.value.split("\n").flatMap((value, index) => [
+            ...(index ? [{ type: "break" }] : []),
+            ...(value ? [{ type: "text", value }] : []),
+          ]);
+        });
+      }
+      visit(tree);
+    };
+  },
+];
+
+export const ChatMarkdown = memo(function ChatMarkdown({ children, user = false }: { children: string; user?: boolean }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+      <ReactMarkdown remarkPlugins={user ? userPlugins : remarkPlugins} components={components}>
         {children}
       </ReactMarkdown>
     </div>
