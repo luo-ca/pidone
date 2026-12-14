@@ -280,3 +280,21 @@
   .task-export-toolbar { padding:6px 10px; }
   .task-export-row { gap:8px; padding:7px 10px; }
 }
+
+.context-settings { flex:none; margin-top:16px; padding:12px 0 16px; border-top:1px solid var(--aw-line); }
+.context-heading,.context-toggle { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.context-heading h3 { font-size:var(--aw-text-section); font-weight:650; }
+.context-heading .btn { font-size:12px; color:var(--aw-accent); }
+.context-settings p,.context-preview { display:block; font-size:12px; color:var(--aw-muted); line-height:1.6; overflow-wrap:anywhere; }
+.context-settings p { margin-top:5px; }
+.context-form { margin-top:12px; }
+.context-form fieldset { display:grid; gap:12px; }
+.context-field,.context-field label { display:grid; min-width:0; gap:6px; }
+.context-field label,.context-toggle { font-size:12px; font-weight:550; }
+.context-form .context-field label { grid-template-columns:minmax(0, 1fr) minmax(120px, 46%); align-items:center; }
+.context-field [role=alert] { grid-column:1/-1; color:var(--aw-danger); font-weight:400; }
+.context-field :is(select,input) { min-width:0; }
+.context-form .model-settings-form-actions { justify-content:flex-end; }
+@media (max-width:480px) {
+  .context-form .context-field label { grid-template-columns:minmax(0,1fr); }
+}

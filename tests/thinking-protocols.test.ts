@@ -584,3 +584,14 @@ it.each(["adaptive", "budget"] as const)("TaskLead sends managed Anthropic %s an
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it("changes only the window for same-ID connections, preserving protocol and output caps", async () => {
+  const common = { protocol: "openai" as const, baseUrl: "https://one.test/v1", apiKey: "offline", modelId: "custom" };
+  const a = { ...common, id: "a" }, b = { ...common, baseUrl: "https://two.test/v1", id: "b", contextWindow: 1_000_000 };
+  const runtime = await createManagedModelRuntime([a, b]);
+  for (const record of [a, b]) {
+    const model = mainManagedModel(runtime.getModel(managedProviderId(record), common.modelId)!);
+    expect(model).toMatchObject({ contextWindow: record === a ? 256000 : 1_000_000,
+      api: "openai-completions", maxTokens: 16384, reasoning: true, input: ["text", "image"] });
+  }
+});

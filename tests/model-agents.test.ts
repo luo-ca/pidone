@@ -65,3 +65,26 @@ it("keeps same-named models and credentials in separate SDK connections", async 
   expect((await runtime.getAuth(one))?.auth.apiKey).toBe(first.apiKey);
   expect((await runtime.getAuth(two))?.auth.apiKey).toBe(other.apiKey);
 });
+
+it("selects the same catalog, override or default window in the library and SDK", async () => {
+  const root = await tempDir(), config = testConfig(root, root, 4310), store = new Store(":memory:");
+  await loadSettings(config);
+  const factory = new AgentFactory(config, store), library = factory.modelSettingsStore;
+  try {
+    const first = library.save({ ...main, expectedRevision: 0, protocol: "openai", modelId: "gpt-4o" });
+    library.save({ ...main, expectedRevision: 1, modelId: "claude-opus-4-6", assignTo: "taskLead" });
+    library.save({ ...main, expectedRevision: 2, assignTo: "worker" });
+    const saved = library.assign({ expectedRevision: 3, context: { defaultWindow: 512000 } });
+    expect(saved.models.map(m => [m.windowSource, m.effectiveWindow])).toEqual([
+      ["catalog", 128000], ["catalog", 1000000], ["default", 512000],
+    ]);
+    for (const [i, role] of (["main", "taskLead", "worker"] as const).entries()) {
+      expect((await factory.resolveModel(role)).model.contextWindow).toBe(saved.models[i]!.effectiveWindow);
+    }
+    const update = { ...main, protocol: "openai" as const, modelId: "gpt-4o", id: first.defaultModelId! };
+    library.save({ ...update, expectedRevision: 4, contextWindow: 350000 });
+    expect((await factory.resolveModel("main")).model.contextWindow).toBe(350000);
+    library.save({ ...update, expectedRevision: 5, contextWindow: null });
+    expect((await factory.resolveModel("main")).model.contextWindow).toBe(128000);
+  } finally { library.close(); store.close(); }
+});

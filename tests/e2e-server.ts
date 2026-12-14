@@ -20,7 +20,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { previewHttpsProxy } from "../scripts/https-preview-proxy.js";
 import { once } from "node:events";
 import Database from "better-sqlite3";
-import { anthropicTextResponse } from "./model-http.js";
+import { anthropicInterruptedText, anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 import { AppError } from "../src/server/store.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
 import type { ModelSave } from "../src/shared/model-settings.js";
@@ -450,20 +450,33 @@ const monitorProvider = createServer(async (request, reply) => {
   let body = "";
   for await (const chunk of request) body += chunk;
   const messages = (JSON.parse(body) as { messages: { content: unknown }[] }).messages;
-  const orderSession = JSON.stringify(messages).match(/order-case:(S-[a-f0-9]+)/)?.[1];
+  const inputText = JSON.stringify(messages);
+  const orderSession = inputText.match(/order-case:(S-[a-f0-9]+)/)?.[1];
   if (orderSession && orderSessions.has(orderSession)) {
     const text = JSON.stringify(messages.at(-1)?.content);
     const answer = text.includes("change-C") ? "answer through C" : text.includes("change-B") ? "answer through B" : "answer A";
-    const stream = anthropicTextResponse(text.includes("split-case") ? ["Main / Ta", "sk / Chat"] : answer);
+    if (text.includes("truncate-case")) {
+      reply.writeHead(200, { "Content-Type": "text/event-stream" });
+      reply.end(anthropicToolResponse("read", {}, "max_tokens"));
+      return;
+    }
+    const truncated = inputText.includes("truncate-case") && answer === "answer A";
+    const failedRecovery = truncated && inputText.includes("recovery-error");
+    const stream = text.includes("partial-retry") ? anthropicInterruptedText(answer)
+      : anthropicTextResponse(text.includes("split-case") ? ["Main / Ta", "sk / Chat"] : answer,
+          truncated ? "max_tokens" : "end_turn");
     const stop = stream.indexOf("event: content_block_stop");
-    reply.writeHead(200, { "Content-Type": "text/event-stream" });
-    reply.write(stream.slice(0, stop));
+    if (!failedRecovery) {
+      reply.writeHead(200, { "Content-Type": "text/event-stream" });
+      reply.write(stream.slice(0, stop));
+    }
     await new Promise<void>(resolve => {
       finishChatText.set(orderSession, resolve);
       reply.once("close", resolve);
     });
     finishChatText.delete(orderSession);
-    reply.end(stream.slice(stop));
+    if (failedRecovery) reply.writeHead(400).end("PRIVATE_RECOVERY_DIAGNOSTIC");
+    else reply.end(stream.slice(stop));
     return;
   }
   const last = messages.at(-1)?.content;
@@ -1982,6 +1995,14 @@ app.post<{ Params: { id: string }; Body: { kind: string; tool?: string } }>("/__
   }
   if (!control) throw new Error("Activity fixture not running");
   if (["completed", "failed", "paused"].includes(kind)) control.finish(kind);
+  else if (kind === "compact") control.emit({ type: "compaction_start", reason: "threshold" });
+  else if (kind === "compacted" || kind === "compressionFailed") {
+    control.emit({ type: "compaction_end", reason: "threshold", aborted: false, willRetry: false,
+      result: kind === "compacted" ? { summary: "SECRET_SUMMARY" } : undefined, errorMessage: "SECRET_SUMMARY" } as AgentSessionEvent);
+  } else if (kind === "truncated") {
+    control.emit({ type: "message_end", message: { role: "assistant", stopReason: "length",
+      content: [{ type: "text", text: "受控截断正文" }] } } as AgentSessionEvent);
+  }
   else if (kind === "unrelated") store.message(request.params.id, "assistant", "独立消息");
   else if (kind === "text" || kind === "delta" || kind === "message_end") {
     const message = { role: "assistant", content: [{ type: "text", text: "受控流式正文" }] };

@@ -1,9 +1,19 @@
 import { z } from "zod";
 import { roleSchema, type Role } from "./contracts.js";
 
+const windowSchema = z.number().int().positive().safe();
+export const contextSchema = z.object({
+  defaultWindow: windowSchema,
+  autoCompact: z.boolean(),
+  thresholdPercent: z.number().int().min(1).max(99),
+}).strict();
+export type ContextSettings = z.infer<typeof contextSchema>;
+export const defaultContext: ContextSettings = { defaultWindow: 256_000, autoCompact: true, thresholdPercent: 80 };
+
 export const modelProtocolSchema = z.enum(["anthropic", "openai"]);
 export const modelConnectionSchema = z.object({
   protocol: modelProtocolSchema,
+  contextWindow: windowSchema.nullable().optional(),
   baseUrl: z.string().trim().refine((value) => {
     try {
       const url = new URL(value);
@@ -25,7 +35,8 @@ export const modelAssignmentsSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
   defaultModelId: z.string().min(1).optional(),
   roles: modelRolesSchema.partial().optional(),
-}).strict().refine((input) => input.defaultModelId !== undefined || Object.keys(input.roles ?? {}).length > 0,
+  context: contextSchema.partial().refine(value => Object.keys(value).length > 0).optional(),
+}).strict().refine((input) => input.context !== undefined || input.defaultModelId !== undefined || Object.keys(input.roles ?? {}).length > 0,
   "请选择要更新的默认模型或角色");
 
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
@@ -39,6 +50,10 @@ export interface ModelConnection {
   baseUrl: string;
   modelId: string;
   hasApiKey: boolean;
+  contextWindow?: number | null;
+  effectiveWindow: number;
+  windowSource: "override" | "catalog" | "default";
+  catalogWindow: number | null;
 }
 export interface ModelReadiness {
   configured: boolean;
@@ -47,9 +62,15 @@ export interface ModelReadiness {
 }
 export interface ModelSettings {
   revision: number;
+  context: ContextSettings;
   source: "global" | "legacy" | "unconfigured";
   models: ModelConnection[];
   defaultModelId: string | null;
   roles: ModelRoles;
   effective: Record<Role, ModelReadiness>;
+}
+
+// Avoid rounding before the comparison, including safe integers near 2^53.
+export function compactionThreshold(window: number, percent: number) {
+  return Number((BigInt(window) * BigInt(percent) + 99n) / 100n);
 }

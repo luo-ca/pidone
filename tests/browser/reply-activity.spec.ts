@@ -45,6 +45,101 @@ for (const late of [false, true]) {
   });
 }
 
+test("queued Main input preserves the previous truncation and its reason after reload", async ({ page, request }) => {
+  const { id } = await (await request.post("/__test/chat/order")).json();
+  await open(page, id);
+  const a = `order-case:${id} truncate-case`, b = "change-B";
+  const send = async (text: string) => {
+    await page.getByRole("textbox", { name: "输入消息" }).fill(text);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  };
+  const finish = () => request.post(`/__test/chat/order/${id}/finish`);
+  const rows = page.locator(".messages .message .markdown");
+  const activities = page.locator(".messages .reply-activity");
+  try {
+    await send(a);
+    await expect(rows).toHaveText([a, "answer A"]);
+    await send(b);
+    await expect(rows).toHaveText([a, "answer A", b]);
+    await finish();
+    await expect(rows).toHaveText([a, "answer A", b, "answer through B"]);
+    await expect(activities.first()).toContainText("回复失败，模型输出被截断");
+    await finish();
+    await expect(activities.last()).toContainText("回复完成");
+    await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
+    await page.reload();
+    await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
+    await expect(activities).toHaveCount(2);
+    await expect(activities.first()).toContainText("Reply failed. Model output was cut short.");
+    await expect(activities.last()).toContainText("Reply completed");
+    await expect(rows).toHaveText([a, "answer A", b, "answer through B"]);
+  } finally { await finish(); }
+});
+
+test("a partial retry keeps the original text and settles only the combined reply", async ({ page, request }) => {
+  const { id } = await (await request.post("/__test/chat/order")).json();
+  await open(page, id);
+  const a = `order-case:${id} partial-retry`, b = "change-B";
+  const send = async (text: string) => {
+    await page.getByRole("textbox", { name: "输入消息" }).fill(text);
+    await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  };
+  const finish = () => request.post(`/__test/chat/order/${id}/finish`);
+  const rows = page.locator(".messages .message .markdown");
+  const activity = page.locator(".messages .reply-activity");
+  try {
+    await send(a);
+    await expect(rows).toHaveText([a, "answer A"]);
+    await send(b);
+    await expect(rows).toHaveText([a, "answer A", b]);
+    await finish();
+    await expect(rows).toHaveText([a, "answer A", b, "answer through B"]);
+    await expect(activity).toHaveCount(1);
+    await expect(activity).toHaveAttribute("data-status", "running");
+    await finish();
+    await expect(activity).toHaveAttribute("data-status", "completed");
+    await page.reload();
+    await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
+    await expect(rows).toHaveText([a, "answer A", b, "answer through B"]);
+    await expect(activity).toHaveCount(1);
+    await expect(activity).toHaveAttribute("data-status", "completed");
+  } finally { await finish(); }
+});
+
+test("a bodyless recovery error keeps its tool log when a queued Main reply succeeds", async ({ page, request }) => {
+  const { id } = await (await request.post("/__test/chat/order")).json();
+  await open(page, id);
+  const input = page.getByRole("textbox", { name: "输入消息" });
+  const send = page.getByRole("button", { name: "发送消息", exact: true });
+  const finish = () => request.post(`/__test/chat/order/${id}/finish`);
+  const failed = page.locator('.messages .reply-activity[data-status="failed"]');
+  const done = page.locator('.messages .reply-activity[data-status="completed"]');
+  try {
+    await input.fill(`order-case:${id} truncate-case recovery-error`);
+    await send.click();
+    await expect(page.locator(".messages .reply-activity")).toContainText("读取遇到问题");
+    await input.fill("change-B");
+    await send.click();
+    await expect(page.locator(".messages .markdown").last()).toHaveText("change-B");
+    await expect.poll(async () => (await (await finish()).json()).finished).toBe(true);
+    await expect(failed).toContainText("回复失败，截断后的恢复请求出错");
+    await expect(page.locator(".messages .markdown").last()).toHaveText("answer through B");
+    await finish();
+    await expect(done).toContainText("回复完成");
+    await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
+    await page.reload();
+    await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
+    await expect(failed).toContainText("Reply failed during recovery from truncated output.");
+    await failed.locator("button").click();
+    await expect(failed.locator("ol")).toContainText("Read encountered a problem");
+    await done.locator("button").click();
+    await expect(done.locator("ol")).toContainText("Reply completed");
+    await expect(done.locator("ol")).not.toContainText("Read encountered a problem");
+    const history = await request.get(`/api/projects/P-000000000001/sessions/${id}/messages`);
+    expect(await history.text()).not.toContain("PRIVATE_RECOVERY_DIAGNOSTIC");
+  } finally { await finish(); }
+});
+
 test("split words stay intact during streaming, on reconnect and in saved history", async ({ page, request }) => {
   const { id } = await (await request.post("/__test/chat/order")).json();
   await open(page, id);
@@ -187,4 +282,48 @@ test("narrow TaskLead failure remains isolated from Main and can be reopened", a
   // A late callback from an invalidated reply must not revive its activity.
   expect((await request.post(`/__test/activity/${main.id}`, { data: { kind: "recovered" } })).ok()).toBeTruthy();
   await expect(stopped).not.toContainText("模型接口已恢复");
+});
+
+test("compaction stays on the current reply and preserves completion, failure and stop", async ({ page, request }) => {
+  const { id } = (await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "Context" } })).json());
+  await open(page, id);
+  await start(page, request, id);
+  const current = page.locator('.reply-activity[data-status="running"]');
+  await event(request, id, "compact");
+  await expect(current).toContainText("正在压缩上下文");
+  await event(request, id, "compacted");
+  await expect(current).toContainText("上下文已压缩");
+  await event(request, id, "text");
+  await event(request, id, "completed");
+  await expect(page.locator('.reply-activity[data-status="completed"]')).toContainText("回复完成");
+  await start(page, request, id);
+  await event(request, id, "compact");
+  await expect(current).toContainText("正在压缩上下文");
+  await page.getByRole("button", { name: "停止生成", exact: true }).click();
+  await expect(page.locator('.reply-activity[data-status="paused"]')).toContainText("已停止");
+
+  const { session } = await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json();
+  trackChatTask(session.taskId);
+  await open(page, session.id);
+  await start(page, request, session.id);
+  await event(request, session.id, "truncated");
+  await event(request, session.id, "compact");
+  await expect(current).toContainText("正在压缩上下文");
+  await event(request, session.id, "compressionFailed");
+  await event(request, session.id, "completed");
+  const failed = page.locator('.reply-activity[data-status="failed"]');
+  await expect(failed).toContainText("回复失败");
+  await expect(page.locator(".messages").getByText(/模型回复被截断，上下文压缩失败/)).toBeVisible();
+  await page.reload();
+  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
+  await expect(page.locator(".messages").getByText("受控截断正文")).toBeVisible();
+  await expect(page.locator(".messages").getByText(/模型回复被截断，上下文压缩失败/)).toBeVisible();
+  await failed.locator("button").click();
+  await expect(failed.locator("ol")).toContainText("上下文压缩失败");
+  await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
+  await page.reload();
+  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Chat" }).click();
+  await expect(page.locator(".messages")).toContainText("The reply was cut short and context compaction failed.");
+  await expect(page.locator(".messages")).toContainText("受控截断正文");
+  expect(await (await request.get(`/api/projects/P-000000000001/sessions/${session.id}/messages`)).text()).not.toContain("SECRET_SUMMARY");
 });

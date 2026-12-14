@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { InMemoryCredentialStore, InMemoryModelsStore } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import { defaultContext, type ModelConnection } from "../shared/model-settings.js";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { StoredModel } from "./model-settings.js";
@@ -43,7 +45,18 @@ export function managedNativeProviderId(record: StoredModel): "opencode-go" | "o
 export const isManagedGoConnection = (record: StoredModel) =>
   managedNativeProviderId(record) === "opencode-go";
 
-export async function createManagedModelRuntime(records: StoredModel[]) {
+export function connectionWindow(record: StoredModel, fallback: number): Pick<ModelConnection, "effectiveWindow" | "windowSource" | "catalogWindow"> {
+  const provider = managedNativeProviderId(record) ?? record.protocol;
+  const window = getBuiltinModels(provider).find(m => m.id === record.modelId)?.contextWindow;
+  const catalogWindow = window && window > 0 ? window : null;
+  return {
+    effectiveWindow: record.contextWindow ?? catalogWindow ?? fallback,
+    windowSource: record.contextWindow != null ? "override" : catalogWindow ? "catalog" : "default",
+    catalogWindow,
+  };
+}
+
+export async function createManagedModelRuntime(records: StoredModel[], fallback = defaultContext.defaultWindow) {
   const runtime = await ModelRuntime.create({
     modelsPath: null, credentials: new InMemoryCredentialStore(), modelsStore: new InMemoryModelsStore(),
     refreshOnCreate: false, allowModelNetwork: false,
@@ -75,7 +88,7 @@ export async function createManagedModelRuntime(records: StoredModel[]) {
       },
       models: [{
         id: record.modelId, name: record.modelId, api, reasoning: true, input: ["text", "image"],
-        contextWindow: known?.contextWindow ?? 128_000, maxTokens: known?.maxTokens ?? 16_384,
+        contextWindow: connectionWindow(record, fallback).effectiveWindow, maxTokens: known?.maxTokens ?? 16_384,
         thinkingLevelMap: sameApi?.thinkingLevelMap, compat: sameApi?.compat,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       }],

@@ -35,6 +35,7 @@ export interface TestModelConnectionOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   previousKey?: string;
+  defaultWindow?: number;
   /** Server-side transport chosen for this connection, if any. */
   fetch?: typeof fetch;
 }
@@ -59,7 +60,7 @@ export async function testModelConnection(connection: StoredModel, options: Test
   });
   try {
     signal.throwIfAborted();
-    const runtime = await createManagedModelRuntime([connection]);
+    const runtime = await createManagedModelRuntime([connection], options.defaultWindow);
     signal.throwIfAborted();
     const model = runtime.getModel(managedProviderId(connection), connection.modelId)!;
     const result = await runtime.completeSimple(model, {

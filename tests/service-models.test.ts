@@ -65,6 +65,21 @@ it("distinguishes an empty service, private project profiles, and offline Pi def
     expect((await get("/api/projects")).json()).toEqual([]);
     expect(f.openRuntime).not.toHaveBeenCalled();
 
+    const patch = { expectedRevision: 0, context: { autoCompact: false, thresholdPercent: 85 } };
+    const validSettings = await readFile(settings);
+    await writeFile(settings, "{");
+    const failed = await post(path, patch);
+    expect(failed.statusCode).toBe(503);
+    expect(failed.body).not.toContain(legacyKey);
+    await writeFile(settings, validSettings);
+    expect((await get()).json()).toEqual(legacy.json());
+
+    const changed = await post(path, patch);
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toMatchObject({ revision: 1, source: "legacy", effective: legacy.json().effective, context: patch.context });
+    expect((await post(path, patch)).statusCode).toBe(409);
+    expect((await get()).json()).toEqual(changed.json());
+    expect(changed.body).not.toContain(legacyKey);
     await rm(settings);
     const { id } = (await post("/api/projects", { path: await gitProject() })).json();
     const privateDir = join(config.root, "projects", id);
@@ -81,6 +96,55 @@ it("distinguishes an empty service, private project profiles, and offline Pi def
     expect(f.openRuntime).toHaveBeenCalledTimes(1);
     expect(fetch).not.toHaveBeenCalled();
   } finally { fetch.mockRestore(); await f.close(); }
+});
+
+it("rejects unreadable Pi settings before either context write while preserving project readiness reads", async () => {
+  const { config, projects, get, post, close } = await fixture();
+  try {
+    const { id } = await projects.add(await gitProject());
+    const projectPath = `/api/projects/${id}/model-settings`;
+    const projectDir = join(config.root, "projects", id);
+    await mkdir(projectDir, { recursive: true });
+    await writeFile(join(projectDir, "config.json"), JSON.stringify({
+      roles: { main: { provider: "gateway", model: "private-model" }, taskLead: {}, worker: {} },
+    }));
+    const pi = config.piDir;
+    await mkdir(pi, { recursive: true });
+    await writeFile(join(pi, "settings.json"), JSON.stringify({ defaultProvider: "gateway", defaultModel: "default-model" }));
+    await writeFile(join(pi, "models.json"), JSON.stringify({ providers: { gateway: {
+      api: "anthropic-messages", baseUrl: input.baseUrl, models: [{ id: "default-model" }, { id: "private-model" }],
+    } } }));
+    await writeFile(join(pi, "auth.json"), JSON.stringify({ gateway: { type: "api_key", key: legacyKey } }));
+    const runtime = await projects.start(id);
+    const before = (await get(projectPath)).json<ModelSettings>();
+    expect(before).toMatchObject({ source: "legacy", revision: 0, effective: { main: { model: "gateway/private-model" } } });
+    const patch = { expectedRevision: before.revision, context: { autoCompact: false } };
+    for (const file of ["settings.json", "models.json", "auth.json", "models-store.json"]) {
+      const target = join(pi, file);
+      const original = file === "models-store.json" ? undefined : await readFile(target);
+      await writeFile(target, "{" + legacyKey);
+      if (file === "settings.json") {
+        const display = await get(projectPath);
+        expect(display.statusCode).toBe(200);
+        expect(display.json().effective.main.configured).toBe(false);
+      }
+      for (const url of [path, projectPath]) {
+        const failed = await post(url, patch);
+        expect(failed.statusCode, `${file} at ${url}`).toBe(503);
+        expect(failed.json().code).toBe("MODEL_SETTINGS_UNAVAILABLE");
+        expect(failed.body).not.toContain(legacyKey);
+        expect(runtime.factory.modelSettingsStore.read()).toMatchObject({ revision: 0, context: before.context });
+      }
+      if (original) await writeFile(target, original);
+      else await rm(target);
+    }
+    const saved = await post(projectPath, patch);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ source: "legacy", revision: 1, effective: before.effective, context: patch.context });
+    expect(saved.body).not.toContain(legacyKey);
+    expect((await get()).json()).toMatchObject({ revision: 1, context: patch.context, effective: { main: { model: "gateway/default-model" } } });
+    expect((await post(projectPath, patch)).statusCode).toBe(409);
+  } finally { await close(); }
 });
 
 it("restores a locally cached Pi model without refreshing upstream or persisting credentials", async () => {
@@ -419,4 +483,21 @@ it("still waits for a project's test cancellation before stopping its Runtime", 
     expect((await f.get()).json()).toMatchObject({ source: "unconfigured", revision: 0, models: [] });
     expect(f.openRuntime).toHaveBeenCalledTimes(1);
   } finally { await f.close(); await upstream.close(); }
+});
+
+it("shares the context policy across service and project settings without changing roles", async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.post("/api/models", { ...input, expectedRevision: 0 })).json<ModelSettings>();
+    const { id } = await f.projects.add(await gitProject());
+    await f.projects.start(id);
+    const projectPath = `/api/projects/${id}/model-settings`;
+    const context = { defaultWindow: 512000, thresholdPercent: 85, autoCompact: true };
+    const saved = await f.post(path, { expectedRevision: 1, context });
+    expect(saved.statusCode).toBe(200);
+    expect((await f.get(projectPath)).json()).toMatchObject({ roles: first.roles, context, models: [{ effectiveWindow: 512000 }] });
+    const disabled = await f.post(projectPath, { expectedRevision: 2, context: { autoCompact: false } });
+    expect(disabled.body).not.toContain(input.apiKey);
+    expect((await f.get()).json().context).toEqual({ ...context, autoCompact: false });
+  } finally { await f.close(); }
 });

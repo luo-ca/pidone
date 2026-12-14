@@ -9,6 +9,7 @@ import Database from "better-sqlite3";
 import { initializeAgentProcessEnvironment } from "../src/server/agent-environment.js";
 import { buildFixtureServer as buildServer, attachFixtureRuntime } from "../tests/project-server.js";
 import { loadSettings, serverConfig } from "../src/server/config.js";
+import { defaultContext } from "../src/shared/model-settings.js";
 import type { ModelConfiguration, StoredModel } from "../src/server/model-settings.js";
 import { freePort } from "../src/server/preview.js";
 import { Runtime } from "../src/server/runtime.js";
@@ -85,7 +86,7 @@ try {
   const selected = new Set([main, ...Object.values(modelIds)]);
   const connections: StoredModel[] = source.models.filter(model => selected.has(model.id));
   if (connections.length !== selected.size) throw new Error("A required saved connection is unavailable.");
-  models = { models: connections, defaultModelId: main, roles: { main, ...modelIds } };
+  models = { context: source.context ?? defaultContext, models: connections, defaultModelId: main, roles: { main, ...modelIds } };
 } finally { library.close(); }
 await mkdir(dirname(config.globalModelSettingsFile), { mode: 0o700 });
 await writeFile(config.globalModelSettingsFile, "", { mode: 0o600, flag: "wx" });

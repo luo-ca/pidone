@@ -1547,3 +1547,46 @@ it.each(["correct", "text", "error", "abort", "extension", "queued", "late reque
     server.close();
   }
 });
+
+it.each(["aborted", "stop"] as const)("settles only this invocation after a truncated attempt exposes an older %s", async previous => {
+  const root = await tempDir(), store = new Store(":memory:"), config = serverConfig(root, root, 4310);
+  await loadSettings(config);
+  let emit!: (event: AgentSessionEvent) => void;
+  const factory = new AgentFactory(config, store, async options => {
+    const result = await createAgentSession(options);
+    const subscribe = result.session.subscribe.bind(result.session);
+    vi.spyOn(result.session, "subscribe").mockImplementation(listener => { emit = listener; return subscribe(listener); });
+    return result;
+  });
+  factory.modelSettingsStore.save({ protocol: "openai", modelId: "offline", apiKey: "fixture-key", baseUrl: "http://127.0.0.1:9", expectedRevision: 0 });
+  const session = store.createSession("Main");
+  const actor = await factory.createActor({ role: "main", name: "Main", taskId: null, sessionId: session.id, cwd: root, tools: [] });
+  const end = (stopReason: string, text: string) => emit({ type: "message_end",
+    message: { role: "assistant", stopReason, content: text ? [{ type: "text", text }] : [] } } as AgentSessionEvent);
+  try {
+    // After context_edit the SDK still exposes the preceding assistant in its projection.
+    vi.spyOn(actor.sdk, "messages", "get").mockReturnValue([
+      { role: "assistant", stopReason: previous, content: [{ type: "text", text: "old reply" }] } as typeof actor.sdk.messages[number],
+    ]);
+    const prompt = vi.spyOn(actor.sdk, "prompt");
+    prompt.mockImplementationOnce(async () => {
+      end("length", "");
+      emit({ type: "compaction_end", reason: "overflow", aborted: false, willRetry: false, result: undefined });
+    });
+    await expect(actor.run("try again")).rejects.toMatchObject({ code: "MODEL_FAILED" });
+    expect(actor.record).toMatchObject({ status: "failed", result: null });
+    prompt.mockImplementationOnce(async () => {
+      end("length", "partial");
+      end("toolUse", "");
+      end("stop", "recovered");
+      emit({ type: "compaction_end", reason: "threshold", aborted: false, willRetry: false, result: undefined });
+    });
+    await expect(actor.run("recover")).resolves.toBe("recovered");
+    expect(actor.record).toMatchObject({ status: "completed", result: "recovered" });
+    prompt.mockImplementationOnce(async () => end("length", "cut"));
+    await expect(actor.run("truncated again")).rejects.toMatchObject({ code: "MODEL_FAILED" });
+    expect(actor.record.result).toBeNull();
+    const replies = store.messages(session.id).flatMap(m => m.replyActivity?.status ?? []);
+    expect(replies).toEqual(["failed", "completed", "failed"]);
+  } finally { actor.dispose(); factory.modelSettingsStore.close(); store.close(); }
+});

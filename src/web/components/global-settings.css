@@ -64,7 +64,7 @@
   .global-settings-body { grid-template-columns:minmax(0, 1fr); align-content:start; gap:12px; overflow:auto; overscroll-behavior:contain; }
   .global-settings-nav { padding:0; border:0; }
   .global-settings-nav > .btn[aria-selected="true"] { width:auto; }
-  .global-settings-panel { overflow:visible; padding:2px 2px 4px; }
+  .global-settings-panel { padding:2px 2px 4px; }
   .global-settings-panel .model-settings-columns { grid-template-columns:minmax(0,1fr); }
   .global-model-setup :is(input, select) { min-height:40px; }
   .global-model-setup .model-settings-form-actions > .btn { min-height:40px; }

@@ -78,3 +78,31 @@ it("rolls back a failed write without replacing a saved key", async () => {
   expect(store.read().models[0]!.apiKey).toBe(connection.apiKey);
   db.close(); store.close();
 });
+
+it("upgrades old settings on read and validates atomic context edits", async () => {
+  const path = join(await tempDir(), "old.sqlite");
+  const store = new ModelSettingsStore(path);
+  const saved = store.save({ ...connection, expectedRevision: 0, assignTo: "worker" });
+  const db = new Database(path);
+  try {
+    db.exec("UPDATE settings SET value=json_remove(value,'$.context')");
+    expect(store.public()).toMatchObject({ roles: saved.roles, defaultModelId: saved.defaultModelId,
+      context: { defaultWindow: 256000, autoCompact: true, thresholdPercent: 80 },
+      models: [{ effectiveWindow: 256000, windowSource: "default" }] });
+    db.exec("UPDATE settings SET value=json_set(value, '$.context', json('{\"autoCompact\":false}'))");
+    const before = store.read();
+    expect(before.context).toEqual({ defaultWindow: 256000, autoCompact: false, thresholdPercent: 80 });
+    for (const defaultWindow of [0, -1, 1.25, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => store.assign({ expectedRevision: 1, context: { defaultWindow } })).toThrow();
+      expect(() => store.save({ ...connection, expectedRevision: 1, contextWindow: defaultWindow })).toThrow();
+    }
+    for (const thresholdPercent of [0, 100, -1, 85.5])
+      expect(() => store.assign({ expectedRevision: 1, context: { thresholdPercent } })).toThrow();
+    expect(store.read()).toEqual(before);
+    const updated = store.assign({ expectedRevision: 1, context: { defaultWindow: 350000, thresholdPercent: 85 } });
+    expect(() => store.assign({ expectedRevision: 1, context: { autoCompact: false } })).toThrow("其他项目已更新");
+    expect(store.public()).toEqual(updated);
+    expect(updated.models[0]?.effectiveWindow).toBe(350000);
+    expect(store.read().models).toEqual(before.models);
+  } finally { db.close(); store.close(); }
+});

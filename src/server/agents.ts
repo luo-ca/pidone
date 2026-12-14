@@ -12,7 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { WorkItemSubmission } from "./work-item-result.js";
 import { Type } from "typebox";
-import type { Api, ImageContent, Model, UserMessage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, ImageContent, Model, UserMessage } from "@earendil-works/pi-ai";
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels,
@@ -29,11 +29,11 @@ import { ModelSettingsStore, type ModelConfiguration, type StoredModel } from ".
 import { createManagedModelRuntime, mainManagedModel, managedProviderId, modelConnectionKey } from "./model-runtime.js";
 import { piModelPaths, readPiModelDefaults, resolveLegacyModel } from "./legacy-models.js";
 import { createModelTransport, type ModelTransport } from "./model-transport.js";
-import type { ModelSettings } from "../shared/model-settings.js";
+import { defaultContext, type ModelSettings, type ContextSettings } from "../shared/model-settings.js";
 import { ActivityOutput, readsPrototypeFile, sdkToolPath, toolAction, toolText } from "./activity.js";
 import { ExecutionMonitorCollector } from "./monitor.js";
 import { ProjectUsageCollector } from "./model-usage.js";
-import { OVERSIZED_TEXT_LENGTH, type Execution, type Role, type MainSettings, type TaskLeadSettings, type ThinkingLevel, type ReplyActivity, type ReplyActivityKind, type ReplySegment, type ReplyTool } from "../shared/contracts.js";
+import { compactionLabels, type CompactionActivity, OVERSIZED_TEXT_LENGTH, type Execution, type Role, type MainSettings, type TaskLeadSettings, type ThinkingLevel, type ReplyActivity, type ReplyActivityKind, type ReplyFailureReason, type ReplySegment, type ReplyTool } from "../shared/contracts.js";
 import { exists, existingWithin, within } from "./engineering.js";
 import { AgentResources, type RoleResources } from "./agent-resources.js";
 import { bundledOpenSpecBashPrefix, bundledOpenSpecPowerShellPrefix } from "./openspec-runtime.js";
@@ -42,7 +42,8 @@ import type { MemoryService } from "./memory.js";
 import { memoryCreateSchema } from "../shared/memory.js";
 import { modelRetryFetch, type ModelAvailability, type ModelTransportProgress } from "./model-retry.js";
 import { ModelActivityCollector } from "./model-activity.js";
-import { blockedModelStream, observeModelStream, type ModelStreamFailure } from "./model-stream.js";
+import { configureCompaction, hasCompactableHistory, localOverflow, preservePendingInput, requestBudget } from "./context-budget.js";
+import { localModelError, blockedModelStream, observeModelStream, type ModelStreamFailure } from "./model-stream.js";
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
 
 const queuedInputWake = "pidone-queued-input";
@@ -101,6 +102,7 @@ export interface ModelResolution {
   key?: string;
   /** Stored connection backing a managed model, used for its transport policy. */
   connection?: StoredModel;
+  context?: ContextSettings;
 }
 
 export function tool<T extends z.ZodType>(
@@ -180,7 +182,7 @@ export class AgentFactory {
     if (this.managedRuntime?.revision !== config.revision)
       this.managedRuntime = {
         revision: config.revision,
-        value: createManagedModelRuntime(config.models).catch(() => {
+        value: createManagedModelRuntime(config.models, config.context.defaultWindow).catch(() => {
           // Provider setup can fail on any record in this configuration.
           throw new AppError(503, "MODEL_SETTINGS_UNAVAILABLE", "无法初始化模型连接，请检查模型配置");
         }),
@@ -199,17 +201,23 @@ export class AgentFactory {
         throw new AppError(error.status, error.code, `${roleName}：${errorText(error)}`);
       throw error;
     }
+    const context = global.context;
+    const policyKey = context.autoCompact ? context.thresholdPercent : "off";
     if (global.defaultModelId) {
       const connection = global.models.find((item) => item.id === (global.roles[modelRole] ?? global.defaultModelId))!;
       const modelRuntime = await this.managedModels(global);
       const model = modelRuntime.getModel(managedProviderId(connection), connection.modelId)!;
-      return { profile, defaults: {}, modelRuntime, model: modelRole !== "worker" ? mainManagedModel(model) : model, key: modelConnectionKey(connection), connection };
+      return {
+        profile, defaults: {}, modelRuntime, model: modelRole !== "worker" ? mainManagedModel(model) : model,
+        key: [modelConnectionKey(connection), model.contextWindow, policyKey].join(":"), connection, context,
+      };
     }
     const defaults = await readPiModelDefaults(this.config.piDir, `${roleName}：`);
     const provider = profile.provider ?? this.override?.provider ?? defaults.defaultProvider;
     const modelId = profile.model ?? this.override?.model ?? defaults.defaultModel;
-    const { model, modelRuntime } = await resolveLegacyModel(() => this.models(), provider, modelId, `${roleName}：`);
-    return { profile, defaults, modelRuntime, model, key: `legacy:${model.provider}/${model.id}:${JSON.stringify(model)}` };
+    const { model: original, modelRuntime } = await resolveLegacyModel(() => this.models(), provider, modelId, `${roleName}：`);
+    const model = original.contextWindow > 0 ? original : { ...original, contextWindow: context.defaultWindow };
+    return { profile, defaults, modelRuntime, model, context, key: `legacy:${policyKey}:${model.provider}/${model.id}:${JSON.stringify(model)}` };
   }
   async modelSettings(): Promise<ModelSettings> {
     const configuration = this.modelSettingsStore.read();
@@ -329,10 +337,33 @@ export class AgentFactory {
             includeDefaults: false,
           })
         : { skills: [], diagnostics: [] };
+    const policy = prepared.context ?? defaultContext;
+    let summaryReserve: number;
+    let compacted = false;
+    // SDK recovery can remove an attempt from the projection. Keep its
+    // outcome until the corresponding reply has been settled.
+    let lastAttempt: { message: AssistantMessage; retrying: boolean } | undefined;
+    // One retry per input or real tool boundary, shared by the core tool
+    // loop and AgentSession's post-turn compaction recovery.
+    let consecutiveTruncations = 0;
+    const recoveryExhausted = () => consecutiveTruncations >= 2;
+    let compressionFailed = false;
+    let budgetError: string | undefined;
     const loader = new RoleResourceLoader(settingsManager, {
       cwd: input.cwd,
       agentDir: this.config.piDir,
       extensionFactories: [pi => {
+        // The SDK uses reserveTokens for two jobs. Only the trigger depends on
+        // the percentage. Keep both regular and split summaries at their old cap.
+        pi.on("session_before_compact", event => {
+          const { preparation } = event;
+          preparation.settings = { ...preparation.settings, reserveTokens: summaryReserve };
+          if (event.reason !== "manual") {
+            if (compacted || recoveryExhausted()) return { cancel: true };
+            compacted = true;
+            if (budgetError && !preservePendingInput(event)) return { cancel: true };
+          }
+        });
         pi.on("tool_call", (event) => {
           if (event.toolName === "powershell" && typeof event.input.command === "string") {
             event.input.command = `${bundledOpenSpecPowerShellPrefix()}\n${event.input.command}`;
@@ -372,6 +403,7 @@ export class AgentFactory {
           .join("\n")),
       );
     const { modelRuntime, model } = prepared;
+    summaryReserve = configureCompaction(settingsManager, model, policy);
     // A queued prompt can overlap the current turn. Keep its diagnostics separate.
     type CallDiagnostics = { key?: string; started: boolean };
     const diagnostics = new AsyncLocalStorage<CallDiagnostics>();
@@ -437,24 +469,30 @@ export class AgentFactory {
       customTools: input.tools,
     }));
     await withModelErrors(() => session.bindExtensions({}));
-    if (input.endWorkerWaitTurn || input.submission) {
-      const finishTurn = session.agent.finishTurn;
-      session.agent.finishTurn = async (turn, signal) => {
-        const decision = await finishTurn?.(turn, signal);
-        if (input.submission?.finishTurn(turn.toolResults)) {
-          // This Worker owns one assignment. Do not start a post-run summary.
-          session.settingsManager.applyOverrides({ compaction: { enabled: false } });
-          return { action: "end" };
-        }
-        if (input.endWorkerWaitTurn?.()) {
-          // The batch is already saved. Stop the outer SDK call as well as
-          // the core turn. Runtime can resume any queued foreground input.
-          void session.abort();
-          return { action: "end" };
-        }
-        return decision || undefined;
-      };
-    }
+    const finishTurn = session.agent.finishTurn;
+    session.agent.finishTurn = async (turn, signal) => {
+      const decision = await finishTurn?.(turn, signal);
+      if (turn.message.stopReason === "length") {
+        consecutiveTruncations++;
+        if (recoveryExhausted()) return { action: "end" };
+        // The SDK reissues truncated tool calls through the tool loop,
+        // without an auto_retry_start event.
+        if (lastAttempt && turn.toolResults.length && decision?.action !== "end")
+          lastAttempt.retrying = true;
+      }
+      if (input.submission?.finishTurn(turn.toolResults)) {
+        // This Worker owns one assignment. Do not start a post-run summary.
+        session.settingsManager.applyOverrides({ compaction: { enabled: false } });
+        return { action: "end" };
+      }
+      if (input.endWorkerWaitTurn?.()) {
+        // The batch is already saved. Stop the outer SDK call as well as
+        // the core turn. Runtime can resume any queued foreground input.
+        void session.abort();
+        return { action: "end" };
+      }
+      return decision || undefined;
+    };
     if (input.submission) {
       // finishTurn ends the core loop. AgentSession separately honors queued
       // input and agent_before_settle. Let extensions finalize their entries
@@ -482,6 +520,24 @@ export class AgentFactory {
       const turn = !!options?.signal && options.signal === session.agent.signal;
       if (modelActivity && failedStream && (turn ? !modelActivity.willRetryTurn : transportActive)) {
         return blockedModelStream(model, failedStream, signal.aborted);
+      }
+      if (signal.aborted) return localModelError(model, "Model call cancelled", true);
+      if (turn) {
+        const { exhausted, reached } = requestBudget(model, context, policy.thresholdPercent);
+        const enabled = settingsManager.getCompactionEnabled();
+        // Threshold checks in the SDK can run before user/steering input joins
+        // the request, and use a different estimate after a context edit.
+        if (enabled && !compacted && (exhausted || (reached &&
+          hasCompactableHistory(session.sessionManager, settingsManager.getCompactionKeepRecentTokens(model))))) {
+          budgetError = exhausted ? "上下文空间不足，未能完成压缩" : "达到压缩阈值，上下文压缩未完成";
+          return localModelError(model, localOverflow);
+        }
+        if (exhausted) {
+          budgetError = !enabled ? "上下文空间不足，自动压缩已关闭"
+            : compressionFailed ? "上下文空间不足，未能完成压缩" : "压缩后上下文空间仍不足";
+          return localModelError(model, budgetError);
+        }
+        budgetError = undefined;
       }
       // A tool continuation or SDK retry can use a new key in the same run.
       // Use the SDK's prepared request without a second credential resolution.
@@ -574,7 +630,7 @@ export class AgentFactory {
         steer(message);
       };
     }
-    const leadInput = new AsyncLocalStorage<boolean>();
+    const leadInput = new AsyncLocalStorage<{ foreground: boolean; start?: () => void }>();
     const foregroundInputs = new WeakSet<object>();
     if (input.role === "taskLead") {
       const convert = session.agent.convertToLlm.bind(session.agent);
@@ -583,11 +639,11 @@ export class AgentFactory {
       const steer = session.agent.steer?.bind(session.agent);
       const followUp = session.agent.followUp?.bind(session.agent);
       if (steer) session.agent.steer = message => {
-        if (leadInput.getStore() && message.role === "user") foregroundInputs.add(message);
+        if (leadInput.getStore()?.foreground && message.role === "user") foregroundInputs.add(message);
         steer(message);
       };
       if (followUp) session.agent.followUp = message => {
-        if (leadInput.getStore() && message.role === "user") foregroundInputs.add(message);
+        if (leadInput.getStore()?.foreground && message.role === "user") foregroundInputs.add(message);
         followUp(message);
       };
     }
@@ -671,7 +727,7 @@ export class AgentFactory {
       reply = { id: newId("reply"), sessionId: input.sessionId, thinkingLevel: session.thinkingLevel ?? null, status: "running", events: [] };
       addReplyEvent("started");
     };
-    const finishReply = (status: "completed" | "failed" | "paused") => {
+    const finishReply = (status: "completed" | "failed" | "paused", reason?: ReplyFailureReason) => {
       if (!reply) return;
       // A stopped stream may have produced public text before message_end.
       const live = segment && this.store.currentChatText(input.sessionId);
@@ -682,24 +738,34 @@ export class AgentFactory {
           taskId: input.taskId, ...(segment && { id: segment.id, anchorUserMessageId: segment.anchorUserMessageId }),
         }, { actorId: record.id, role: input.role, model: record.model }).id;
       }
-      const final = { ...reply, status, events: [...reply.events, { kind: status }] };
+      const final = { ...reply, status, events: [...reply.events, { kind: status, ...(reason && { reason }) }] };
       const message = this.store.attachReplyActivity(messageId, input.sessionId, final);
       this.store.replyActivity({ ...final, message });
       reply = undefined;
     };
-    const beginSegment = () => {
-      if (reply && (reply.segment || replyMessageId) && reply.segment?.anchorUserMessageId !== anchorUserMessageId) {
-        if (replyMessageId) {
-          finishReply("completed");
-          beginReply();
-        } else {
-          // A tool-only turn can continue with new input without inventing a
-          // completed assistant text message at the previous placeholder.
-          reply = { ...reply, segment: undefined };
-          if (!anchorUserMessageId) this.store.replyActivity(reply);
-        }
-        segment = undefined;
+    const adoptMainInput = (nextId: string | undefined) => {
+      if (nextId === anchorUserMessageId) return;
+      const reason = lastAttempt?.message.stopReason;
+      const failed = reason === "error" || reason === "length";
+      if (reason === "aborted" || (!lastAttempt?.retrying && (failed || replyMessageId))) {
+        if (failed) {
+          const failedRecovery = reason === "error" && consecutiveTruncations > 0;
+          finishReply("failed", failedRecovery ? "recovery_error" : reason);
+        } else finishReply(reason === "aborted" ? "paused" : "completed");
+        beginReply();
+      } else if (reply) {
+        // Keep one activity through recovery, but leave any saved partial
+        // text on its original input. The new segment owns the final status.
+        replyMessageId = undefined;
+        textStarted = false;
+        reply = { ...reply, segment: undefined };
+        if (!nextId) this.store.replyActivity(reply);
       }
+      lastAttempt = undefined;
+      segment = undefined;
+      anchorUserMessageId = nextId;
+    };
+    const beginSegment = () => {
       if (!anchorUserMessageId || segment || !reply) return;
       segment = { id: newId("msg"), anchorUserMessageId, createdAt: now() };
       reply = { ...reply, segment };
@@ -709,6 +775,12 @@ export class AgentFactory {
       if (!reply) return;
       reply = { ...reply, events: [...reply.events, { kind, ...(tool ? { tool } : {}) }] };
       this.store.replyActivity(reply);
+    };
+    const reportCompaction = (kind: CompactionActivity) => {
+      if (!transportActive || transportAbort.signal.aborted) return;
+      if (input.role === "worker") {
+        this.store.event({ ...context, kind: "agent", summary: compactionLabels[kind], data: { compaction: kind } });
+      } else addReplyEvent(kind);
     };
     const toolCategory = (name: string): ReplyTool => {
       if (["read", "read_scope"].includes(name)) return "read";
@@ -752,21 +824,52 @@ export class AgentFactory {
         case "agent_end":
           if (input.submission?.closed) session.clearQueue();
           break;
-        case "compaction_start": modelActivity?.startCompaction(); break;
+        case "compaction_start":
+          // The SDK checks the previous turn after handling/queueing input,
+          // but before it signals that this prompt has started.
+          if (event.reason !== "manual") leadInput.getStore()?.start?.();
+          if (recoveryExhausted() && event.reason !== "manual") break;
+          modelActivity?.startCompaction();
+          reportCompaction("compaction_start");
+          break;
         case "compaction_end":
+          if (recoveryExhausted() && event.reason !== "manual") break;
+          // Summary failures can contain the full provider response. Publish
+          // only the failure category, never the raw error or summary.
+          if (!event.aborted) {
+            compressionFailed = !event.result;
+            if (lastAttempt && event.willRetry && event.result) lastAttempt.retrying = true;
+            const incomplete = event.errorMessage?.endsWith("generation hit the token cap and the summary is incomplete");
+            reportCompaction(event.result ? "compaction_done" : incomplete ? "compaction_limit" : "compaction_failed");
+          }
           modelActivity?.finishCompaction(event.aborted ? "cancelled" : event.result ? "completed" : "failed");
           break;
-        case "auto_retry_start": modelActivity?.scheduleRetry(false); break;
-        case "auto_retry_end": modelActivity?.finishRetry(false); break;
+        case "auto_retry_start":
+          if (lastAttempt) lastAttempt.retrying = true;
+          modelActivity?.scheduleRetry(false);
+          break;
+        case "auto_retry_end":
+          if (lastAttempt) lastAttempt.retrying = false;
+          modelActivity?.finishRetry(false);
+          break;
         case "summarization_retry_scheduled": modelActivity?.scheduleRetry(true); break;
         case "summarization_retry_finished": modelActivity?.finishRetry(true); break;
         case "message_start":
+          if (input.role === "main" && event.message.role === "user") {
+            const inputId = inputIds.get(event.message);
+            adoptMainInput(inputId);
+            if (inputId) runInputIds.push(inputId);
+          }
+          // The SDK emits a synthetic failed result for every tool in a
+          // length-truncated message. No tool actually ran in this case.
+          if (event.message.role === "user" ||
+              (event.message.role === "toolResult" && lastAttempt?.message.stopReason !== "length")) {
+            consecutiveTruncations = 0;
+            compacted = false;
+            compressionFailed = false;
+          }
           if (foregroundInputs.has(event.message)) callPurpose = "foreground";
           break;
-      }
-      if (input.role === "main" && event.type === "message_start" && event.message.role === "user") {
-        anchorUserMessageId = inputIds.get(event.message);
-        if (anchorUserMessageId) runInputIds.push(anchorUserMessageId);
       }
       if (event.type === "agent_settled") {
         skillPrompts.clear();
@@ -915,6 +1018,7 @@ export class AgentFactory {
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
         if (input.role === "main") { runFinalMessageId = undefined; runFinalAnchorId = undefined; runFinalModel = undefined; }
+        if (transportActive) lastAttempt = { message: event.message, retrying: false };
         const text = event.message.content
           .filter((part) => part.type === "text")
           .map((part) => part.text)
@@ -1015,6 +1119,11 @@ export class AgentFactory {
     const beginRun = (text: string, purpose: ModelAttemptPurpose) => {
       if (transportAbort.signal.aborted) transportAbort = new AbortController();
       transportActive = true;
+      lastAttempt = undefined;
+      budgetError = undefined;
+      compacted = false;
+      compressionFailed = false;
+      record.result = null;
       callPurpose = purpose;
       failedStream = undefined;
       record.assignment = (input.publicAssignment ?? text).slice(0, 3000);
@@ -1034,6 +1143,8 @@ export class AgentFactory {
     };
     const finishRun = () => {
       transportActive = false;
+      consecutiveTruncations = 0;
+      lastAttempt = undefined;
       if (reply) finishReply(record.status === "running" ? "failed" : record.status);
       flushOutputs();
       monitor?.finishRun();
@@ -1043,14 +1154,18 @@ export class AgentFactory {
       this.store.putExecution(record);
     };
     const resultOfRun = () => {
-      const last = session.messages.findLast(message => message.role === "assistant");
-      if (last?.role === "assistant" && last.stopReason === "error")
-        throw new AppError(502, "MODEL_FAILED", last.errorMessage ?? "模型调用失败");
-      if (last?.role === "assistant" && last.stopReason === "aborted")
+      const last = lastAttempt?.message;
+      if (last?.stopReason === "error")
+        throw new AppError(502, "MODEL_FAILED", budgetError ?? last.errorMessage ?? "模型调用失败");
+      if (last?.stopReason === "length" && recoveryExhausted())
+        throw new AppError(502, "MODEL_FAILED", "模型连续输出被截断，本轮未完成");
+      if (last?.stopReason === "length")
+        throw new AppError(502, "MODEL_FAILED", compressionFailed
+          ? "模型回复被截断，上下文压缩失败" : "模型回复达到输出上限，本轮未完成");
+      if (last?.stopReason === "aborted")
         throw new DOMException("Agent execution aborted", "AbortError");
-      const result = input.submission && last?.role === "assistant"
-        ? last.content.filter(part => part.type === "text").map(part => part.text).join("\n")
-        : session.getLastAssistantText() ?? "";
+      const result = last?.content.filter(part => part.type === "text")
+        .map(part => part.text).join(input.submission ? "\n" : "") ?? "";
       record.status = "completed";
       if (!input.submission) record.result = result;
       return result;
@@ -1074,7 +1189,7 @@ export class AgentFactory {
       if (text === undefined && (!session.isIdle || !session.pendingMessageCount)) return "";
       const purpose = input.goalUpdate ? "goal_update" : background ? "background" : "foreground";
       if (text !== undefined && !handoff && !session.isIdle) {
-        await leadInput.run(purpose === "foreground", () => behavior === "steer"
+        await leadInput.run({ foreground: purpose === "foreground" }, () => behavior === "steer"
           ? session.steer(text, images) : session.followUp(text, images));
         return "";
       }
@@ -1110,6 +1225,7 @@ export class AgentFactory {
         const appliedWhileIdle = session.isIdle;
         if (appliedWhileIdle) session.setThinkingLevel(thinkingLevel, { persist: false });
         const start = () => {
+          if (started) return;
           checkAbort();
           // An input hook can finish after the previous turn goes idle.
           settleLeadTurn?.();
@@ -1123,7 +1239,7 @@ export class AgentFactory {
           release();
           await session.sendCustomMessage({ customType: queuedInputWake, content: [], display: false }, { triggerTurn: true });
         } else {
-          await leadInput.run(purpose === "foreground", () => session.prompt(text, { streamingBehavior: behavior, images, preflightResult: disposition => {
+          await leadInput.run({ foreground: purpose === "foreground", start }, () => session.prompt(text, { streamingBehavior: behavior, images, preflightResult: disposition => {
             checkAbort();
             if (disposition === "started") start();
             release();

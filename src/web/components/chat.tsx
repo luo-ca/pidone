@@ -53,7 +53,7 @@ import { messageTypeLabel } from "../alerts";
 import { useI18n } from "../i18n";
 import { chatUiMessages as uiMessages } from "../i18n/chat-ui.messages";
 import { chatMessages as m } from "../i18n/chat.messages";
-import { presentError } from "../presentation";
+import { presentError, presentRuntimeFact } from "../presentation";
 import {
   attachmentKind,
   attachmentLimits,
@@ -1546,7 +1546,8 @@ function ChatMessage({
         pending ? <ChatMarkdown>{t(m, "proposalPending")}</ChatMarkdown> : null
       ) : (
         <ChatMarkdown user={ordinaryUser}>{replyQuestion?.question?.purpose === "task-scope" ? t(m, "approveScope")
-          : message.role === "user" && message.proposal?.review ? t(m, "proposalCreate") : message.content}</ChatMarkdown>
+          : message.role === "user" && message.proposal?.review ? t(m, "proposalCreate")
+          : message.role === "system" ? presentRuntimeFact(locale, message.content) : message.content}</ChatMarkdown>
       )}
       <Attachments files={message.attachments ?? []} />
       {proposal?.review ? (

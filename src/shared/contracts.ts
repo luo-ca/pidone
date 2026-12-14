@@ -256,7 +256,16 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
 }
-export type ReplyActivityKind = "started" | "tool_start" | "tool_end" | "tool_error" | "text" | "completed" | "paused" | "failed" | "model_waiting" | "model_recovered";
+export const compactionLabels = {
+  compaction_start: "正在压缩上下文",
+  compaction_done: "上下文已压缩",
+  compaction_failed: "上下文压缩失败",
+  compaction_limit: "压缩失败，摘要达到输出上限",
+} as const;
+export type CompactionActivity = keyof typeof compactionLabels;
+export type ReplyActivityKind = CompactionActivity | "started" | "tool_start" | "tool_end" | "tool_error" | "text" | "completed" | "paused" | "failed" | "model_waiting" | "model_recovered";
+// Only public categories may be saved on a reply. SDK errors can contain credentials.
+export type ReplyFailureReason = "length" | "error" | "recovery_error";
 export type ReplyTool = "read" | "write" | "command" | "search" | "other";
 export interface ReplySegment {
   id: string;
@@ -269,7 +278,7 @@ export interface ReplyActivity {
   sessionId: string;
   thinkingLevel: ThinkingLevel | null;
   status: "running" | "completed" | "paused" | "failed";
-  events: { kind: ReplyActivityKind; tool?: ReplyTool }[];
+  events: { kind: ReplyActivityKind; tool?: ReplyTool; reason?: ReplyFailureReason }[];
   message?: Message;
 }
 export interface Message {
@@ -335,6 +344,7 @@ export interface ActivityData {
   oversized?: boolean;
   sessionName?: string;
   modelAvailability?: "waiting" | "recovered";
+  compaction?: CompactionActivity;
 }
 export interface TaskEvent {
   seq: number;
