@@ -8,5 +8,5 @@
 
 ## 2. 集成验收
 
-- [ ] 2.1 运行 `pnpm typecheck`、`pnpm build`，构建后运行 `pnpm test:e2e tests/browser/chat-column.spec.ts`，记录结果；核对 Main 和 Task 既有居中列、输入框、滚动与并排调宽回归通过。
-- [ ] 2.2 用截图长文、短句及手动换行样例对照 `chat-fit-v1`，保留宽屏、360px 和并排布局的实际界面截图或测量结果；确认无多余灰底与空行，助手回复和提案等卡片未改变，未出现原型对比工具。
+- [x] 2.1 运行 `pnpm typecheck`、`pnpm build`，构建后运行 `pnpm test:e2e tests/browser/chat-column.spec.ts`，记录结果；核对 Main 和 Task 既有居中列、输入框、滚动与并排调宽回归通过。
+- [x] 2.2 用截图长文、短句及手动换行样例对照 `chat-fit-v1`，保留宽屏、360px 和并排布局的实际界面截图或测量结果；确认无多余灰底与空行，助手回复和提案等卡片未改变，未出现原型对比工具。
