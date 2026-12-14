@@ -870,6 +870,10 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
         initiallyPositioned.current = true;
         target.scrollIntoView({ block: "center" });
         target.focus({ preventScroll: true });
+        if (session?.target === "main" && document.activeElement === target && !target.dataset.landing) {
+          target.dataset.landing = "true";
+          target.addEventListener("blur", () => { delete target.dataset.landing; }, { once: true });
+        }
         onSourceDone(true);
       } else onSourceDone(false);
       return;

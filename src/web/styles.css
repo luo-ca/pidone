@@ -1020,36 +1020,15 @@ svg.lucide {
   overscroll-behavior: contain;
 }
 .message[data-message-id]:focus-visible { outline: 2px solid var(--accent, #635bff); outline-offset: 3px; }
-/* Main message destinations use the same quiet landing treatment as B v1.
-   The message itself, not its descendants, owns this temporary focus state. */
-.command-deck[data-session-target="main"] .message[data-message-id]:focus {
-  position: relative;
-  isolation: isolate;
-  border-radius: var(--aw-radius-lg);
-  outline: 2px solid transparent;
+/* Only a successful Main message jump gets a landing frame. */
+.command-deck[data-session-target="main"] .message[data-message-id]:focus { outline: none; }
+.command-deck[data-session-target="main"] .message[data-message-id][data-landing]:focus {
+  outline: 2px solid var(--aw-focus);
   outline-offset: 3px;
-}
-.command-deck[data-session-target="main"] .message[data-message-id]:focus::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -4px 0 -4px -5px;
-  border-radius: inherit;
-  background: var(--aw-selected);
-  pointer-events: none;
-}
-.command-deck[data-session-target="main"] .message[data-message-id]:focus::after {
-  content: "";
-  position: absolute;
-  inset: 8px auto auto -5px;
-  width: 3px;
-  height: 24px;
-  border-radius: 3px;
-  background: var(--aw-focus);
-  pointer-events: none;
+  border-radius: var(--aw-radius-lg);
 }
 @media (forced-colors: active) {
-  .command-deck[data-session-target="main"] .message[data-message-id]:focus { outline-color: Highlight; }
+  .command-deck[data-session-target="main"] .message[data-message-id][data-landing]:focus { outline-color: Highlight; }
 }
 .message {
   padding: 9px 2px;

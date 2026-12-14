@@ -115,6 +115,19 @@ async function selectSession(
   await page.locator(`button[data-session-id="${id}"]`).click();
 }
 
+async function expectNoLanding(message: Locator) {
+  await expect(message).toHaveCSS("outline-style", "none");
+  expect(await message.evaluate(el => [getComputedStyle(el, "::before").content, getComputedStyle(el, "::after").content])).toEqual(["none", "none"]);
+}
+async function expectLanding(message: Locator) {
+  await expect(message).toHaveCSS("outline-width", "2px");
+  await expect(message).toHaveCSS("outline-style", "solid");
+  await expect(message).toHaveCSS("outline-color", "rgb(86, 122, 155)");
+  await expect(message).toHaveCSS("outline-offset", "3px");
+  await expect(message).toHaveCSS("border-radius", "12px");
+  expect(await message.evaluate(el => [getComputedStyle(el, "::before").content, getComputedStyle(el, "::after").content])).toEqual(["none", "none"]);
+}
+
 async function sendQuestion(
   page: Page,
   request: APIRequestContext,
@@ -209,16 +222,59 @@ for (const width of [1440, 390]) test(`scope landing visual evidence ${width}px`
   const text = await (await request.post(`/__test/messages/${session.id}`, { data: { type: "attention", content: "受控通知文本落点" } })).json();
   const textLanding = page.locator(`[data-message-id="${text.id}"]`);
   await expect(textLanding).toBeVisible();
+  await expectNoLanding(textLanding);
+  await page.locator(".message-trigger").click();
+  await expectNoLanding(textLanding);
+  await page.keyboard.press("Escape");
   await textLanding.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath(`text-${width}-rest.png`) });
-  await textLanding.focus();
+  const textBackground = await textLanding.evaluate(el => getComputedStyle(el).backgroundColor);
+  await textLanding.click();
+  await expectNoLanding(textLanding);
+  await expect(textLanding).toHaveCSS("background-color", textBackground);
+  await page.locator(".message-trigger").click();
+  await page.locator("#message-center-panel button").filter({ hasText: "受控通知文本落点" }).first().click();
+  await expect(textLanding).toBeFocused();
+  await expectLanding(textLanding);
+  await expect(textLanding).toHaveCSS("background-color", textBackground);
+  expect(await page.locator(".messages").evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await page.screenshot({ path: info.outputPath(`text-${width}-focus.png`) });
   await page.keyboard.press("Tab");
   await expect(textLanding).not.toBeFocused();
+  await expect(textLanding).not.toHaveAttribute("data-landing");
+  await textLanding.click();
+  await expect(textLanding).not.toHaveAttribute("data-landing");
+  await page.locator(".message-trigger").click();
+  await page.locator("#message-center-panel button").filter({ hasText: "受控通知文本落点" }).first().click();
+  await expect(textLanding).toHaveAttribute("data-landing", "true");
+  await page.getByRole("textbox", { name: "输入消息" }).click();
+  await expect(textLanding).not.toHaveAttribute("data-landing");
   await page.screenshot({ path: info.outputPath(`text-${width}-tab.png`) });
   const composer = page.getByRole("textbox", { name: "输入消息" });
   await composer.fill("fixture:scoped-proposal:long");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
+  const userMessage = page.locator('.message.user').filter({ hasText: 'fixture:scoped-proposal:long' });
+  await userMessage.click();
+  await expectNoLanding(userMessage);
+  await expect(userMessage).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const message of [userMessage, textLanding]) {
+    await message.scrollIntoViewIfNeeded();
+    const textNode = message.locator(".markdown p").first();
+    const box = (await textNode.boundingBox())!;
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + Math.min(box.width - 2, 100), box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => window.getSelection()?.toString() ?? "");
+    expect(selected.length).toBeGreaterThan(0);
+    await page.keyboard.press("ControlOrMeta+c");
+    await composer.fill("");
+    await composer.focus();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(composer).toHaveText(selected);
+    await composer.fill("");
+    await expectNoLanding(message);
+  }
   const button = page.getByRole("button", { name: "按此范围拟提案" });
   await expect(button).toBeVisible();
   const landing = button.locator("xpath=ancestor::*[@data-message-id][1]");
@@ -239,8 +295,9 @@ for (const width of [1440, 390]) test(`scope landing visual evidence ${width}px`
   expect(after?.x).toBe(before?.x);
   const scrollAfter = await page.locator(".messages").evaluate(el => el.scrollTop);
   expect(after!.y + scrollAfter).toBeCloseTo(before!.y + scrollBefore, 0);
-  await expect.poll(() => textLanding.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
-  const motion = await landing.evaluate(el => ({ transition: getComputedStyle(el, "::before").transitionDuration, animation: getComputedStyle(el, "::before").animationName }));
+  await expect(page.locator('.message[data-landing]')).toHaveCount(1);
+  await expectLanding(landing);
+  const motion = await landing.evaluate(el => ({ transition: getComputedStyle(el).transitionDuration, animation: getComputedStyle(el).animationName }));
   expect(motion.transition).toBe("0s");
   expect(motion.animation).toBe("none");
   await expect(landing.locator(".question-card")).toHaveCSS("background-color", "rgb(255, 255, 255)");
@@ -249,11 +306,12 @@ for (const width of [1440, 390]) test(`scope landing visual evidence ${width}px`
   await page.keyboard.press("Tab");
   await expect(button).toBeFocused();
   await expect(button).toHaveCSS("outline-style", "solid");
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  await expect(landing).not.toHaveAttribute("data-landing");
   await page.screenshot({ path: info.outputPath(`scope-${width}-tab.png`) });
   await page.emulateMedia({ forcedColors: "active" });
-  await landing.focus();
-  await expect(landing).toHaveCSS("outline-style", "solid");
+  await page.locator(".message-trigger").click();
+  await page.locator("#message-center-panel button").filter({ hasText: "为既有工作台审阅计划" }).first().click();
+  await expect(landing).toBeFocused();
   const outline = await landing.evaluate(el => ({ color: getComputedStyle(el).outlineColor, width: getComputedStyle(el).outlineWidth }));
   expect(outline.color).not.toBe("rgba(0, 0, 0, 0)");
   expect(parseFloat(outline.width)).toBeGreaterThan(0);
@@ -275,6 +333,10 @@ test("message center returns to pending cards across sessions and retains histor
   const second = (await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "消息中心第二会话" } })).json()) as ChatSession;
   await selectSession(page, second.id, "main");
   const secondId = await sendQuestion(page, request, second, "fixture:question:confirm");
+  await expectNoLanding(page.locator(`.question-card[data-question-id="${secondId}"]`).locator("xpath=ancestor::*[@data-message-id][1]"));
+  await selectSession(page, first.id, "main");
+  await expectNoLanding(page.locator(`.question-card[data-question-id="${firstId}"]`).locator("xpath=ancestor::*[@data-message-id][1]"));
+  await selectSession(page, second.id, "main");
   const bell = page.locator(".message-trigger");
   await expect(bell.locator(".message-dot")).toHaveCount(1);
   await bell.click();
@@ -291,11 +353,11 @@ test("message center returns to pending cards across sessions and retains histor
   await expect(page.getByText("消息附件.txt")).toBeVisible();
   const landing = firstCard.locator("xpath=ancestor::*[@data-message-id][1]");
   await expect(landing).toBeFocused();
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").backgroundColor)).toBe("rgb(234, 240, 245)");
+  await expectLanding(landing);
   await expect(firstCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await page.keyboard.press("Tab");
   await expect(landing).not.toBeFocused();
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  await expect(landing).not.toHaveAttribute("data-landing");
   await expect(bell.locator(".message-dot")).toHaveCount(1);
   await firstCard.getByText("先统一任务确认样式", { exact: true }).click();
   await firstCard.getByRole("button", { name: "确认发送" }).click();
