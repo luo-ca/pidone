@@ -124,3 +124,7 @@ The detailed guides are currently in Chinese.
 ## License
 
 PiDone is licensed under the [Apache License 2.0](LICENSE).
+
+## Acknowledgments and Community
+
+Thanks to [LinuxDo](https://linux.do/).
