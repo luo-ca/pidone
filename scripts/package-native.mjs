@@ -18,7 +18,7 @@ try {
   await mkdir(release, { recursive: true });
   const app = join(stage, "pidone");
   await mkdir(app);
-  for (const file of ["package.json", "pnpm-lock.yaml", "dist"]) {
+  for (const file of ["package.json", "pnpm-lock.yaml", "LICENSE", "dist"]) {
     await cp(join(root, file), join(app, file), { recursive: true, verbatimSymlinks: true });
   }
   // A fresh, hoisted production install gives the archive relocatable packages
@@ -36,9 +36,9 @@ try {
   if (binding.error) throw binding.error;
   if (binding.status !== 0) throw new Error("Packaged SQLite binding failed to load.");
   // The consumer starts an already-built application and never runs a package install.
-  const { version, name: packageName, type, private: isPrivate } = pkg;
+  const { version, name: packageName, license, type, private: isPrivate } = pkg;
   await writeFile(join(app, "package.json"), JSON.stringify({
-    name: packageName, version, private: isPrivate, type, engines: { node: "24.x" },
+    name: packageName, version, license, private: isPrivate, type, engines: { node: "24.x" },
     scripts: { start: "node dist/server/cli.js serve" },
   }, null, 2) + "\n");
   await cp(join(root, "scripts/package-readme.md"), join(app, "README.md"));

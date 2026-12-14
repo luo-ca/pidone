@@ -117,8 +117,17 @@ async function installedNpmPackage(cache) {
   return found[0];
 }
 
-async function checkNpmDependencies() {
+async function assertPackageLicense() {
   const installed = JSON.parse(await readFile(join(stage, "package.json"), "utf8"));
+  assert.equal(installed.license, packageJson.license);
+  const expected = await readFile(new URL("../LICENSE", import.meta.url));
+  const actual = await readFile(join(stage, "LICENSE"));
+  assert(actual.equals(expected), "Packaged LICENSE must match the repository license");
+  return installed;
+}
+
+async function checkNpmDependencies() {
+  const installed = await assertPackageLicense();
   assert.equal(installed.name, "@pphboy/pidone");
   assert.equal(installed.version, packageJson.version);
   assert.deepEqual(installed.os, ["linux", "win32"]);
@@ -199,7 +208,8 @@ try {
     if (stage !== input) await cp(input, stage, { recursive: true, verbatimSymlinks: true });
     assert.match(stage, /\p{Script=Han}/u, "extract to a path containing Chinese characters");
     assert.match(stage, / /, "extract to a path containing spaces");
-    assert.deepEqual((await readdir(stage)).sort(), ["README.md", "dist", "node_modules", "package.json"].sort());
+    assert.deepEqual((await readdir(stage)).sort(), ["LICENSE", "README.md", "dist", "node_modules", "package.json"].sort());
+    await assertPackageLicense();
     cli = join(stage, "dist/server/cli.js");
     openSpecEntry = join(stage, "node_modules/@fission-ai/openspec/bin/openspec.js");
     openSpecShim = join(stage, "node_modules/.bin/openspec");

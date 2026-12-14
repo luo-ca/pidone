@@ -57,7 +57,7 @@ function checkPack(pack) {
   assert.equal(pack.name, distribution.name);
   assert.equal(pack.version, distribution.version);
   const paths = new Set(pack.files.map(file => file.path));
-  for (const path of ["package.json", "README.md", "npm-shrinkwrap.json", distribution.bin.pidone, "dist/web/index.html",
+  for (const path of ["package.json", "README.md", "LICENSE", "npm-shrinkwrap.json", distribution.bin.pidone, "dist/web/index.html",
     ...["main", "task-lead", "worker"].flatMap(role => ["package.json", "instructions.md"].map(file => `dist/harness/${role}/${file}`))]) {
     assert(paths.has(path), `Missing npm package file ${path}`);
   }
@@ -74,9 +74,7 @@ try {
   }
   assert.match(await readFile(join(stage, distribution.bin.pidone), "utf8"), /^#!\/usr\/bin\/env node\r?\n/);
   await cp(join(root, "README.md"), join(stage, "README.md"));
-  await cp(join(root, "LICENSE"), join(stage, "LICENSE")).catch(error => {
-    if (error.code !== "ENOENT") throw error;
-  });
+  await cp(join(root, "LICENSE"), join(stage, "LICENSE"));
 
   const manifest = join(stage, "package.json");
   const overrides = { ...lock.overrides, ...sdk };

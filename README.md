@@ -120,3 +120,7 @@ The detailed guides are currently in Chinese.
 | Checks, packaging, and live model validation | [Validation guide](https://github.com/pphboy/pidone/blob/main/docs/validation.md) |
 | Historical model settings validation | [Model settings validation records](https://github.com/pphboy/pidone/blob/main/docs/model-settings-validation.md) |
 | Formal product requirements | [OpenSpec specifications](https://github.com/pphboy/pidone/tree/main/openspec/specs/) |
+
+## License
+
+PiDone is licensed under the [Apache License 2.0](LICENSE).

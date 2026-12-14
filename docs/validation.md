@@ -36,7 +36,7 @@ pnpm package
 node scripts/verify-package.mjs "<解压目录>/pidone"
 ```
 
-检查将成品复制到含空格和中文的临时路径；若已解压到符合条件的专用验收副本，可追加 `--in-place`。检查使用独立 HOME、Git 仓库和数据目录，核对真实 CLI/HTTP、宿主 Git、受控 SDK 及内置 OpenSpec 在 PATH 存在其他 Node 时的版本优先、入口缺失与恢复，不修改宿主 Git 或 Node 安装。两个原生平台的检查入口见 [应用打包工作流](../.github/workflows/native-package.yml)。系统 Git 的外部工具和传输配置按部署环境提供，不作为 PiDone 随包能力验收。
+检查将成品复制到含空格和中文的临时路径；若已解压到符合条件的专用验收副本，可追加 `--in-place`。检查核对包内的 [LICENSE](../LICENSE) 及 `package.json` 许可证字段，并使用独立 HOME、Git 仓库和数据目录验证真实 CLI/HTTP、宿主 Git、受控 SDK 及内置 OpenSpec 在 PATH 存在其他 Node 时的版本优先、入口缺失与恢复，不修改宿主 Git 或 Node 安装。两个原生平台的检查入口见 [应用打包工作流](../.github/workflows/native-package.yml)。系统 Git 的外部工具和传输配置按部署环境提供，不作为 PiDone 随包能力验收。
 
 旧版内置 Git 的实际发行与传输证据见 [历史 Git 发行验收](git-acceptance.md)，不适用于当前成品。
 
@@ -47,10 +47,10 @@ node scripts/verify-package.mjs "<解压目录>/pidone"
 在 Node.js 24 和 Git 2.43.0 以上的 Linux x64、Windows x64 环境验收同一份 tarball。
 
 ```sh
-node scripts/verify-package.mjs "release/pphboy-pidone-0.5.0.tgz" --npm
+node scripts/verify-package.mjs "release/pphboy-pidone-0.5.1.tgz" --npm
 ```
 
-验收使用空 npm 缓存、临时用户数据目录和独立 Git 项目。记录包摘要、安装后的依赖版本、CLI 与页面、项目登记及受控 SDK 的宿主 Git 和 OpenSpec 结果。[应用打包工作流](../.github/workflows/native-package.yml) 将单次构建的 `pidone-npm` Artifact 分别交给 Linux 和 Windows 验收。公开发布使用通过双平台验收的同一份归档。
+验收使用空 npm 缓存、临时用户数据目录和独立 Git 项目。核对安装后的许可证文本和字段，并记录包摘要、依赖版本、CLI 与页面、项目登记及受控 SDK 的宿主 Git 和 OpenSpec 结果。[应用打包工作流](../.github/workflows/native-package.yml) 将单次构建的 `pidone-npm` Artifact 分别交给 Linux 和 Windows 验收。公开发布使用通过双平台验收的同一份归档。
 
 ## 浏览器检查
 
