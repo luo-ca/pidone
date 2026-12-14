@@ -245,10 +245,16 @@ test("alerts once for typed Main messages and returns to the source conversation
   await expect(page.getByText("需要处理的事项")).toBeVisible();
   const landing = page.locator(`[data-message-id="${attention.id}"]`);
   await expect(landing).toBeFocused();
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").backgroundColor)).toBe("rgb(234, 240, 245)");
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::after").height)).toBe("24px");
+  await expect(landing).toHaveCSS("outline-width", "2px");
+  await expect(landing).toHaveCSS("outline-color", "rgb(86, 122, 155)");
   await textbox.focus();
-  await expect.poll(() => landing.evaluate(el => getComputedStyle(el, "::before").content)).toBe("none");
+  await expect(landing).toHaveCSS("outline-style", "none");
+  await landing.click();
+  await expect(landing).toHaveCSS("outline-style", "none");
+  await page.evaluate(() => {
+    (window as unknown as { __alertFixture: { notifications: Array<{ onclick: (() => void) | null }> } }).__alertFixture.notifications[0]?.onclick?.();
+  });
+  await expect(landing).toHaveCSS("outline-width", "2px");
   await expect(page.locator(".message-type.attention")).toHaveText("需关注");
   await expect(page.getByText("交付已完成")).toBeVisible();
   await expect(page.locator(".message-type.completion")).toHaveText("已完成");
