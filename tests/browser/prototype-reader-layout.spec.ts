@@ -1179,6 +1179,8 @@ test("task details rows, change selection and nested Escape keep the real readin
       name: "查看 OpenSpec Change",
     });
     await openChange.click();
+    await expect(openChange).toHaveAttribute("aria-current", "true");
+    await expect(first).not.toHaveAttribute("aria-current", "true");
     const body = detail.locator("[data-change-reader-body]");
     await expect(body).toContainText("WORKTREE-TODO-ONE");
     const longFile = detail.locator(

@@ -3,7 +3,7 @@ import { PreviewFrame } from "./components/preview-frame";
 import { ChangeReader, type ChangeReaderHandle } from "./components/change-reader";
 import type { PrototypeReference } from "../shared/prototype";
 import { trashMessages } from "./i18n/trash-settings.messages";
-import React, { useEffect, useRef, useState, useCallback } from "react";
+import React, { useEffect, useRef, useState, useCallback, useId } from "react";
 import { createRoot } from "react-dom/client";
 import {
   QueryClient,
@@ -15,7 +15,7 @@ import {
   Check,
   CheckCheck,
   ArrowLeft,
-  Eye,
+  ChevronRight,
   FileText,
   Circle,
   CircleCheck,
@@ -441,6 +441,7 @@ function TaskCard({
 }
 
 function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
+  const prototypeVersionId = useId();
   const { locale, t } = useI18n();
   const ui = useUI(),
     { data: task, error } = useTask(ui.selectedTask),
@@ -611,7 +612,10 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
                 {localizedStatus(task.status, locale)}
               </span>
               {task.deletedAt && <span className="badge trashed">{t(boardMessages, "trash")}</span>}
-              <TaskElapsed taskId={task.id} elapsed={task.elapsed} variant="detail" />
+              <div className="task-detail-timing">
+                <TaskElapsed taskId={task.id} elapsed={task.elapsed} variant="detail" />
+                <TaskMonitor key={task.id} task={task} onOpenMemory={onOpenMemory} />
+              </div>
             </div>
             <TaskTagList tags={task.tags} className="detail-tags" />
             <p>{presentRuntimeFact(locale, task.phase)}</p>
@@ -716,29 +720,32 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
             <section className="task-goal">
               <div className="task-section-heading">
                 <h3>{t(boardMessages, "taskGoal")}</h3>
-                <button type="button" aria-label={t(boardMessages, "expandGoal")} title={t(boardMessages, "expandGoal")}
-                  onClick={event => read("goal", event.currentTarget)}><Eye size={16} aria-hidden="true" /></button>
               </div>
               <p id="task-goal-text" className="task-goal-clamped">{task.confirmedGoal}</p>
+              <button type="button" className="task-goal-open" onClick={event => read("goal", event.currentTarget)}>{t(boardMessages, "expandGoal")}</button>
             </section>
             {(task.changeName || task.changeRoot || !!task.prototypes?.length) && <section className="task-materials">
               <div className="task-section-heading"><h3>{t(boardMessages, "materials")}</h3></div>
-              {task.prototypes?.map(item => {
+              {task.prototypes?.map((item, index) => {
                 const version = /-v\d+\/$/.exec(item.path)?.[0].slice(1, -1);
                 const label = t(boardMessages, "openPrototype", { title: item.title });
                 const current = typeof reading === "object" && reading?.path === item.path;
                 return <div className="task-material-row task-material-row-prototype" key={item.path}>
                   <button type="button" className="task-material-button" aria-label={label} title={label}
-                    aria-current={current || undefined} onClick={event => read(item, event.currentTarget)}>
-                    <span>{item.title}{version && <small>{version}</small>}</span>
-                    <Eye size={16} aria-hidden="true" />
+                    aria-describedby={version ? `${prototypeVersionId}-${index}` : undefined} aria-current={current || undefined} onClick={event => read(item, event.currentTarget)}>
+                    <PanelsTopLeft size={16} aria-hidden="true" />
+                    <span>{item.title}{version && <small id={`${prototypeVersionId}-${index}`}>{version}</small>}</span>
+                    <ChevronRight size={16} aria-hidden="true" />
                   </button>
                 </div>;
               })}
               {(task.changeName || task.changeRoot) && <div className="task-material-row">
-                <span>{t(boardMessages, "changeMaterial")}</span>
-                <button type="button" aria-label={t(boardMessages, "openChange")} title={t(boardMessages, "openChange")}
-                  onClick={event => read("change", event.currentTarget)}><FileText size={16} aria-hidden="true" /></button>
+                <button type="button" className="task-material-button" aria-label={t(boardMessages, "openChange")} title={t(boardMessages, "openChange")}
+                  aria-current={reading === "change" || undefined} onClick={event => read("change", event.currentTarget)}>
+                  <FileText size={16} aria-hidden="true" />
+                  <span>{t(boardMessages, "changeMaterial")}</span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
               </div>}
             </section>}
             <section className="detail-section todos-section">
@@ -789,8 +796,7 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
             </div>
             <div className="task-team-panel" id="task-detail-panel-team" role="tabpanel" aria-labelledby="task-detail-tab-team" hidden={tab !== "team"}>
               <TaskTeam key={task.id} task={task} active={tab === "team"} reading={logReading}
-                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)}
-                monitor={<TaskMonitor task={task} onOpenMemory={onOpenMemory} />} />
+                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)} />
             </div>
           </div>
           </div>

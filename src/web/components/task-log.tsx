@@ -771,6 +771,7 @@ export function TaskLog({
                           {tag}
                         </span>
                         <time dateTime={record.createdAt}>{time}</time>
+                        {onOpen && <ChevronRight className="task-team-log-chevron" size={16} aria-hidden="true" />}
                       </span>
                     ) : (
                       <>
@@ -915,11 +916,6 @@ export function TaskLog({
                             )}
                           </>
                         )}
-                        <ChevronRight
-                          className="task-team-log-chevron"
-                          size={16}
-                          aria-hidden="true"
-                        />
                       </button>
                     ) : (
                       <>

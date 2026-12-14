@@ -17,6 +17,16 @@ for (const width of [1440, 360, 390]) {
       const toggle = detail.locator("[data-change-directory-toggle]");
       const openChange = detail.getByRole("button", { name: "查看 OpenSpec Change" });
       const todoList = detail.locator("#task-todo-list");
+      const run = detail.getByRole("button", { name: "运行详情", exact: true });
+      const roundTrip = async () => {
+        await expect(run).toHaveCount(1);
+        await run.click();
+        const modal = page.getByRole("dialog", { name: "运行详情" });
+        await expect(modal.getByRole("tab", { name: "Token 用量" })).toHaveAttribute("aria-selected", "true");
+        await page.keyboard.press("Escape");
+        await expect(modal).toHaveCount(0);
+        await expect(run).toBeFocused();
+      };
       const showDirectory = async () => {
         if (width < 740) {
           await toggle.click();
@@ -41,11 +51,46 @@ for (const width of [1440, 360, 390]) {
       await expect(todoList.locator(".todo span")).toHaveText(markers.worktree.todos);
       await expect(todoList.locator(".todo.done")).toHaveCount(2);
       expect(prototypeRequests).toEqual([]);
-      await openChange.click();
+      await detail.getByRole("button", { name: "查看全文" }).click();
+      const goal = detail.locator("[data-task-goal-full]");
+      await expect(goal).toBeVisible();
+      await roundTrip();
+      await expect(goal).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(goal).toHaveCount(0);
+      if (width === 1440) {
+        await page.setViewportSize({ width, height: 350 });
+        const source = detail.locator(".task-content-panel");
+        await source.evaluate(node => { node.scrollTop = 30; });
+        const sourceScroll = await source.evaluate(node => node.scrollTop);
+        expect(sourceScroll).toBeGreaterThan(0);
+        for (const target of [openChange.locator("svg").first(), openChange.locator("span")]) {
+          await target.click();
+          const activatedScroll = await source.evaluate(node => node.scrollTop);
+          await expect(reader).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(openChange).toBeFocused();
+          expect(await source.evaluate(node => node.scrollTop)).toBe(activatedScroll);
+        }
+        const box = await openChange.boundingBox();
+        expect(box).not.toBeNull();
+        await openChange.click({ position: { x: box!.width - 45, y: box!.height / 2 } });
+        const activatedScroll = await source.evaluate(node => node.scrollTop);
+        await expect(reader).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(openChange).toBeFocused();
+        expect(await source.evaluate(node => node.scrollTop)).toBe(activatedScroll);
+        await page.setViewportSize({ width, height: 800 });
+      }
+      await openChange.focus();
+      await page.keyboard.press("Enter");
+      if (width === 1440) await expect(openChange).toHaveAttribute("aria-current", "true");
       await expect(reader).toHaveAttribute("data-layout", width < 740 ? "focus" : "split");
       await expect(body).toContainText(markers.worktree.todos[0]);
       await showDirectory();
       await expect(directory.locator('[data-change-file-path=".openspec.yaml"]')).toBeVisible();
+      await roundTrip();
+      await expect(directory).toBeVisible();
       if (width < 740) {
         await page.keyboard.press("Escape");
         await expect(toggle).toBeFocused();
@@ -77,7 +122,14 @@ for (const width of [1440, 360, 390]) {
       await page.keyboard.press("Escape");
       await expect(openChange).toBeFocused();
       const prototype = detail.getByRole("button", { name: `试用原型：${markers.prototype.title}` });
-      await prototype.click();
+      await expect(prototype).toHaveAccessibleDescription("v1");
+      await expect(prototype.locator("button")).toHaveCount(0);
+      await prototype.focus();
+      await page.keyboard.press("Space");
+      if (width === 1440) {
+        await expect(prototype).toHaveAttribute("aria-current", "true");
+        await expect(openChange).not.toHaveAttribute("aria-current", "true");
+      }
       const attachment = detail.locator(".prototype-attachment");
       await expect(attachment.locator(".prototype-path")).toHaveText("v1");
       await expect(attachment.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
@@ -86,6 +138,8 @@ for (const width of [1440, 360, 390]) {
       await expect(frame.getByText(markers.prototype.details)).toBeVisible();
       await attachment.getByRole("button", { name: "只读源码" }).click();
       await attachment.getByRole("button", { name: "app.js" }).click();
+      await expect(attachment.locator("pre")).toContainText("reader-toggle");
+      await roundTrip();
       await expect(attachment.locator("pre")).toContainText("reader-toggle");
       const download = page.waitForEvent("download");
       await attachment.getByRole("button", { name: "导出 ZIP" }).click();
