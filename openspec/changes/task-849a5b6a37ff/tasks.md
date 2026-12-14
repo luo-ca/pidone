@@ -9,4 +9,6 @@
 
 ## 2. 联合验证
 
-- [ ] 2.1 执行 `pnpm typecheck`、`pnpm build` 后运行上述定向 Playwright 用例与 `tests/browser/message-center.spec.ts`，核对桌面并排与 390px 窄屏截图、长卡及纯文本边框无横溢，确认原定位、草稿、未读和卡片操作不回退。记录实际结果并通过 `openspec validate task-849a5b6a37ff --type change --strict --no-interactive`。
+- [x] 2.1 执行 `pnpm typecheck`、`pnpm build` 后运行上述定向 Playwright 用例与 `tests/browser/message-center.spec.ts`，核对桌面并排与 390px 窄屏截图、长卡及纯文本边框无横溢，确认原定位、草稿、未读和卡片操作不回退。记录实际结果并通过 `openspec validate task-849a5b6a37ff --type change --strict --no-interactive`。
+
+验证：Node 24.20.0 下类型检查、生产构建、23 项 Chromium 定向回归和变更严格校验通过（`check-3421209c3c79`）。已复核 1440px 并排和 390px 的文本、长卡及强制颜色截图；其两种视口的专项用例在 HTTPS 下另经 Chromium、Firefox 共 4 项通过。
