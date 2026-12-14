@@ -149,7 +149,7 @@ for (const long of [false, true]) test(`${long ? "long" : "short"} goal opens re
   const detail = page.getByRole("dialog", { name: "Task 详情" });
   const text = detail.locator("#task-goal-text");
   await expect(text).toHaveText(goal);
-  const expandGoal = detail.getByRole("button", { name: "展开全文" });
+  const expandGoal = detail.getByRole("button", { name: "查看全文" });
   await expandGoal.click();
   await expect(detail.locator("[data-task-goal-full]")).toHaveText(goal);
   await page.keyboard.press("Escape");

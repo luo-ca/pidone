@@ -5,7 +5,6 @@ import React, {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import {
   ArrowDownToLine,
@@ -67,7 +66,6 @@ const toolTitleKeys = new Map<string, keyof typeof m.zh>([
 export interface TaskTeamProps {
   task: TaskView;
   active: boolean;
-  monitor: ReactNode;
   /**
    * Optional controlled reading state. TaskTeam owns the selected record and
    * sibling navigation; the shell only mirrors whether the reader is open.
@@ -84,7 +82,6 @@ export interface TaskTeamProps {
 export function TaskTeam({
   task,
   active,
-  monitor,
   reading,
   onRead,
   onCloseReader,
@@ -632,7 +629,7 @@ export function TaskTeam({
           </div> : <p className="task-team-empty">{t(m, "noMembers")}</p>}
           <div className="task-team-log-heading"><h2>{t(w, "executionLog")}</h2><Select aria-label={t(w, "filterActors")} value={filter} onChange={(event) => select(event.target.value)}><option value="all">{t(w, "allActors")}</option><option value="runtime">{t(m, "runtime")}</option>{task.executions.map((execution) => <option key={execution.id} value={execution.id}>{execution.name} · {execution.id.slice(0, 10)}</option>)}</Select>
             {filter !== "all" && filter !== "runtime" && <button type="button" className="task-team-icon" aria-label={t(m, "copy")} title={t(m, "copy")} onClick={copy}><Copy size={16} /></button>}
-            {(!bottom || activeWindow) && <button type="button" className="task-team-icon" aria-label={t(m, "latest")} title={t(m, "latest")} onClick={jumpToLatest}><ArrowDownToLine size={16} /></button>}{monitor}
+            {(!bottom || activeWindow) && <button type="button" className="task-team-icon" aria-label={t(m, "latest")} title={t(m, "latest")} onClick={jumpToLatest}><ArrowDownToLine size={16} /></button>}
           </div><div className="sr-only" role="status">{copyStatus}</div>
           {activeWindow && (!open || (!narrow && !sourceHidden)) && (
             <p className="task-team-old-window" role="status">
@@ -645,11 +642,8 @@ export function TaskTeam({
       {open && selected && identity && selectedEvent && (
         <section className="task-team-reader" role="region" aria-label={t(m, "logDetails")} data-form={selected.form} data-settled={selected.settled} data-pending={selected.pending ? "true" : undefined}>
           <header className="task-team-reader-header">
-            <div className="task-team-reader-back-row">
-              <button ref={backButton} type="button" className="task-team-reader-back" aria-label={t(m, "backToLog")} title={t(m, "backToLog")} onClick={closeReader}><ChevronLeft size={18} /></button>
-              <span className="task-team-reader-context">{filterName}</span>
-            </div>
             <div className="task-team-reader-title">
+              <button ref={backButton} type="button" className="task-team-reader-back" aria-label={t(m, "backToLog")} title={t(m, "backToLog")} onClick={closeReader}><ChevronLeft size={18} /></button>
               <h2 ref={readerHeading} tabIndex={-1}>{t(m, "logDetails")}</h2>
               <div className="task-team-reader-sequence">
                 <button ref={previousButton} type="button" aria-label={t(m, "previousLog")} title={t(m, "previousLog")} disabled={selectedIndex <= 0} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
@@ -657,6 +651,7 @@ export function TaskTeam({
                 <button ref={nextButton} type="button" aria-label={t(m, "nextLog")} title={t(m, "nextLog")} disabled={selectedIndex >= records.length - 1} onClick={() => move(1)}><ChevronRight size={16} /></button>
               </div>
             </div>
+            <div className="task-team-reader-context">{t(m, "filterScope", { name: filterName })}</div>
             {activeWindow && (narrow || sourceHidden) && (
               <p className="task-team-old-window task-team-reader-old-window" role="status">
                 <History size={14} aria-hidden="true" />{t(m, "olderWindow")}

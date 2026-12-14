@@ -167,6 +167,11 @@ test("desktop keeps the same total readable on board, evolution and detail in bo
   await zhLegacyCard.click();
   const zhLegacyDetail = page.getByRole("dialog", { name: detailName("zh-CN") });
   await expectEmptyDetail(zhLegacyDetail, "zh-CN", "not-recorded");
+  const legacyRun = zhLegacyDetail.getByRole("button", { name: "运行详情", exact: true });
+  await legacyRun.click();
+  await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(legacyRun).toBeFocused();
   await closeDetail(zhLegacyDetail, "zh-CN").click();
   await expect(zhLegacyCard).toBeFocused();
 
@@ -175,6 +180,11 @@ test("desktop keeps the same total readable on board, evolution and detail in bo
   await zhFreshCard.click();
   const zhFreshDetail = page.getByRole("dialog", { name: detailName("zh-CN") });
   await expectEmptyDetail(zhFreshDetail, "zh-CN", "not-started");
+  const freshRun = zhFreshDetail.getByRole("button", { name: "运行详情", exact: true });
+  await freshRun.click();
+  await expect(page.getByRole("dialog", { name: "运行详情" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(freshRun).toBeFocused();
   await closeDetail(zhFreshDetail, "zh-CN").click();
   await expect(zhFreshCard).toBeFocused();
 

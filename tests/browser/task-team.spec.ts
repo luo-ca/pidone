@@ -776,12 +776,19 @@ test("reads the complete public command and output with filtered siblings", asyn
     await request.post(`/__test/live/${task.id}/release`);
     const outputRow = logs.locator(".log-entry").filter({ hasText: "命令退出 0" }).last();
     await expect(outputRow).toBeVisible();
-    await outputRow.locator(".task-team-log-open").click();
+    const opener = outputRow.locator(".task-team-log-open");
+    await expect(outputRow.locator(".log-meta-end time + .task-team-log-chevron")).toHaveCount(1);
+    await expect(outputRow.locator("button")).toHaveCount(1);
+    await opener.focus();
+    await page.keyboard.press("Enter");
 
     const reader = detail.getByRole("region", { name: "日志详情" });
     await expect(reader).toBeVisible();
     await expect(logs).toBeHidden();
     await expect(reader.getByRole("heading", { name: "日志详情" })).toBeVisible();
+    await expect(reader.locator(".task-team-reader-context")).toHaveText("筛选范围：Developer 1");
+    const headerFits = await reader.locator(".task-team-reader-header").evaluate((node) => node.scrollWidth <= node.clientWidth);
+    expect(headerFits).toBeTruthy();
     await expect(reader.locator(".task-team-reader-event")).toContainText("Developer 1");
     await expect(reader.locator(".task-team-reader-meta")).toContainText("worker");
     await expect(reader.locator(".task-team-reader-meta")).toContainText("fixture/model");

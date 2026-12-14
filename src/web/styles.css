@@ -553,7 +553,8 @@ svg.lucide {
 .task-elapsed-detail [data-elapsed-value] { color: var(--aw-ink); font-weight: 650; }
 .task-elapsed-detail[data-elapsed-state="not-started"] [data-elapsed-value],
 .task-elapsed-detail[data-elapsed-state="not-recorded"] [data-elapsed-value] { color: var(--aw-muted); font-weight: 500; }
-.task-card .task-elapsed, .drawer-meta .task-elapsed-detail { margin-left: auto; }
+.task-card .task-elapsed { margin-left: auto; }
+.task-detail-timing { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; max-width: 100%; }
 .badge.trashed {
   background: #f3f0e9;
   color: #8a7a55;
@@ -2577,7 +2578,7 @@ details[open] > summary > .disclosure-icon,
   text-align: start;
   overflow-wrap: anywhere;
 }
-.task-material-button > span { min-width: 0; }
+.task-material-button > span { flex: 1; min-width: 0; }
 .task-material-button > svg { flex: none; color: var(--aw-accent); }
 .task-material-row .task-material-button:hover { background: var(--aw-hover); }
 .task-material-row .task-material-button[aria-current="true"] { background: var(--aw-selected); color: var(--aw-accent); }
@@ -2594,11 +2595,15 @@ details[open] > summary > .disclosure-icon,
 .task-section-heading h3 { flex: 1; margin: 0; font-size: 15px; }
 .task-section-heading button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--aw-secondary); }
 .task-section-heading button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.task-goal-open { color: var(--aw-accent); font-size: 13px; margin-top: 6px; }
+.task-goal-open:hover { text-decoration: underline; }
+.task-goal-open:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
 .task-goal-clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .task-progress { display: block; width: 100%; height: 4px; margin: 6px 0; accent-color: var(--aw-success); }
 .task-details-panels .todo-list { max-height: none; overflow: visible; }
-.task-monitor-trigger { color: var(--aw-accent); padding: 4px 7px; min-height: 32px; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.task-monitor-trigger { color: var(--aw-accent); border: 1px solid var(--aw-line); border-radius: 6px; padding: 4px 8px; min-height: 32px; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .task-monitor-trigger:hover { background: var(--aw-selected); }
+.task-monitor-trigger:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
 .task-content-panel .todos-section { padding: 12px 0; }
 .task-goal { padding: 10px 0; }
 .task-prototypes { padding: 12px 0; }

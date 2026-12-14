@@ -1,13 +1,3 @@
-/* Scoped to the final task-detail entry and its dialog. */
-.task-details-panels > .detail-section.task-monitor-entry {
-  padding: 4px 0 0;
-  border-bottom: 0;
-}
-.task-monitor-entry > .section-toggle > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 .task-monitor-overlay {
   position: fixed;
   inset: 0;
