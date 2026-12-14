@@ -18,4 +18,4 @@
 ## 4. 共用详情整体验证
 
 - [ ] 4.1 运行 pnpm typecheck、pnpm exec vitest run tests/i18n.test.ts、pnpm build，再运行相关 Playwright 回归，含 prototype-reader-layout 中受影响的入口检查；报告实际命令、结果和未覆盖项。
-- [ ] 4.2 在构建后的看板与任务演进核验同一详情，留存桌面与 360/390px 中英文代表性截图和交互证据；对照 A v1 检查长标题、无原型、无时长、筛选后往返、控件可达且无横溢，验证 OpenSpec change 严格校验通过。
+- [x] 4.2 在构建后的看板与任务演进核验同一详情，留存桌面与 360/390px 中英文代表性截图和交互证据；对照 A v1 检查长标题、无原型、无时长、筛选后往返、控件可达且无横溢，验证 OpenSpec change 严格校验通过。
