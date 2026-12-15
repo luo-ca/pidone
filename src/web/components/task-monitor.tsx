@@ -13,30 +13,14 @@ import { MemoryEvidence } from "./memory-records";
 import { api, useTaskMonitor } from "../api";
 import { TaskLog } from "./task-log";
 import { memoryMessages } from "./memory";
-import { formatRate as rate, formatToken } from "../tokens";
+import { formatRate as rate } from "../tokens";
 import { useI18n } from "../i18n";
 import { monitorMessages as m } from "../i18n/monitor.messages";
 import { presentError } from "../presentation";
 import { Avatar, DialogCloseButton, DialogHeader, DisclosureIcon } from "./ui";
 import "./task-monitor.css";
-import { WorkerExecutionDetail } from "./worker-execution-detail";
+import { TokenValue, WorkerExecutionDetail } from "./worker-execution-detail";
 
-function TokenValue({ value }: { value: number }) {
-  const { locale } = useI18n();
-  const compact = formatToken(value, locale)!;
-  const full = value.toLocaleString(locale);
-  return (
-    <span
-      className="task-monitor-token"
-      title={full}
-      data-compact={compact}
-      data-exact={full}
-    >
-      <span aria-hidden="true">{compact}</span>
-      <span className="sr-only">{full}</span>
-    </span>
-  );
-}
 const duration = (value: number, locale: string, t: ReturnType<typeof useI18n>["t"]) => {
   const seconds = Math.max(0, Math.floor(value / 1000));
   const minutes = Math.floor(seconds / 60);

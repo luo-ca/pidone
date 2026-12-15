@@ -1,10 +1,12 @@
-import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import { test, expect, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import type { TaskTeamSummary } from "../../src/shared/worker-observability";
 
-async function openTeam(page: Page, id: string) {
+async function openTeam(page: Page, id: string, english = false) {
   await page.goto("/projects/P-000000000001");
   await page.locator(`.task-card[data-task-id="${id}"]`).click();
-  const detail = page.getByRole("dialog", { name: "Task 详情" });
-  await detail.getByRole("tab", { name: "团队", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: english ? "Task details" : "Task 详情" });
+  await detail.getByRole("tab", { name: english ? "Team" : "团队", exact: true }).click();
   return detail;
 }
 
@@ -82,7 +84,7 @@ async function scrollToOldest(page: Page, logs: Locator) {
 }
 
 async function waitForMemberLog(detail: Locator, member: string, label: string) {
-  await expect(detail.locator(".task-team-member").filter({ hasText: member })).toHaveAttribute("title", new RegExp(label));
+  await expect(detail.locator(".task-team-member").filter({ hasText: member })).toHaveAccessibleDescription(new RegExp(label));
 }
 
 async function settleFrames(page: Page) {
@@ -260,47 +262,341 @@ async function expectRangeMatchesGeometry(detail: Locator) {
     .toEqual({ first: true, last: true, total: true });
 }
 
-test("context pressure uses the 60% and 85% boundaries", async ({ page, request }) => {
+test("execution context pressure uses the 60% and 85% boundaries and clears after compaction", async ({ page, request }) => {
   const { task } = await (await request.post("/__test/live/setup")).json();
-  await request.post(`/__test/live/${task.id}/members`, { data: { count: 4 } });
-  const percentages = [59.9, 60, 84.9, 85];
-  await page.route(`**/tasks/${task.id}/monitor/team`, async (route) => {
+  const id = `${task.id}-pressure`;
+  const identity = { id, name: "Pressure fixture", role: "worker", status: "running", createdAt: new Date().toISOString() };
+  const putIdentity = async () => expect((await request.post(`/__test/live/${task.id}/identity`, { data: identity })).ok()).toBe(true);
+  await putIdentity();
+
+  let percent: number | null = 59.9;
+  await page.route(`**/tasks/${task.id}/monitor/executions/${id}`, async route => {
     const response = await route.fetch();
-    const summary = await response.json();
-    summary.members = summary.members.map((member: object, index: number) => {
-      const percent = percentages[index]!; // This fixture seeds exactly four executions.
-      return { ...member, context: { tokens: percent * 10, window: 1000, percent } };
-    });
-    await route.fulfill({ response, json: summary });
+    const data = await response.json();
+    data.execution.context = { tokens: percent == null ? null : Math.round(percent * 10), window: 1000, percent, sampledAt: new Date().toISOString() };
+    data.execution.compactions = percent == null ? 1 : 0;
+    await route.fulfill({ response, json: data });
   });
   const detail = await openTeam(page, task.id);
-  await expect(detail.locator(".task-team-context")).toHaveCount(4);
-  await expect.poll(() => detail.locator(".task-team-context").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-pressure"))))
-    .toEqual(["low", "medium", "medium", "high"]);
+  await detail.locator(`.task-team-member[data-execution-id="${id}"]`).click();
+  const dialog = page.getByRole("dialog", { name: "运行详情" });
+  await expect(dialog.getByText("59.9% · 正常", { exact: true })).toBeVisible();
+  for (const [next, pressure] of [[60, "注意"], [84.9, "注意"], [85, "高压力"]] as const) {
+    percent = next;
+    await putIdentity(); // A real SSE invalidation, not a reload or interval.
+    await expect(dialog.getByText(`${next}% · ${pressure}`, { exact: true })).toBeVisible();
+  }
+  percent = null;
+  await putIdentity();
+  await expect(dialog.getByText("— · 未知", { exact: true })).toBeVisible();
+  const context = dialog.getByText("上下文", { exact: true }).locator("..").locator("dd");
+  await expect(context).toContainText("— /");
+  await expect(context.locator('[data-compact="1K"]')).toBeVisible();
+  await expect(dialog.getByText("成功压缩次数", { exact: true }).locator("..").locator("dd")).toHaveText("1");
+  await expect(dialog.getByText("85% · 高压力", { exact: true })).toHaveCount(0);
 });
 
-test("empty and many real executions, duplicate names and thinking levels", async ({ page, request }) => {
-  const { task, other } = await (await request.post("/__test/live/setup")).json();
-  let detail = await openTeam(page, other.id);
-  await expect(detail.getByText("暂未分配成员")).toBeVisible();
-  await detail.getByRole("button", { name: "关闭详情" }).click();
-  for (let i = 0; i < 12; i++) {
-    const response = await request.post(`/__test/live/${task.id}/identity`, { data: {
-      id: `${task.id}-identity-${i}`, name: i < 2 ? "同名超长成员名称用于验证完整提示和筛选定位" : `成员 ${i}`,
-      role: i === 0 ? "taskLead" : "worker", status: "running", createdAt: `2026-01-01T00:00:${String(i).padStart(2, "0")}Z`, thinkingLevel: i === 0 ? "off" : null,
+const longMemberName = "团队长名 · 验证多项目隔离、实时更新和成员执行历史记录";
+
+async function seedLargeRoster(request: APIRequestContext) {
+  const seeded = await request.post("/__test/live/team-observability");
+  expect(seeded.ok()).toBeTruthy();
+  const { taskId, activeId, historyId } = await seeded.json() as { taskId: string; activeId: string; historyId: string };
+  // Three leads, then three active workers (including the seeded one), then
+  // the seeded same-name history and other history. Only the existing two
+  // workers have rich detail records, including the historical zero metrics.
+  const earlier = Date.now() - 120_000;
+  const later = Date.now() - 1000;
+  const roles = ["TaskLead", longMemberName, "TaskLead · 复核", "界面回归", "事件校验"];
+  let lastId = "";
+  for (let i = 0; i < 40; i++) {
+    const response = await request.post(`/__test/live/${taskId}/identity`, { data: {
+      id: `${taskId}-identity-${i}`,
+      name: roles[i] ?? `检查 ${String(i - 4).padStart(2, "0")}`,
+      role: i < 3 ? "taskLead" : "worker",
+      status: i === 0 ? "paused" : i === 2 || i % 9 === 8 ? "failed" : i < 5 && i >= 3 ? "running" : "completed",
+      createdAt: new Date(i < 4 ? earlier + i * 1000 : later + i * 16).toISOString(),
+      thinkingLevel: i === 0 ? "off" : i === 1 ? null : i === 2 ? "high" : "medium",
+    } });
+    expect(response.ok()).toBeTruthy();
+    lastId = `${taskId}-identity-${i}`;
+  }
+  // Plain public messages keep the screenshots close to the customer's log
+  // stream and give a reliable old reading position on both viewports.
+  for (let i = 0; i < 28; i++) {
+    const response = await request.post(`/__test/live/${taskId}/event`, { data: {
+      actorId: activeId, role: "worker", label: `公开日志 ${String(i + 1).padStart(2, "0")} · 回归检查通过`,
     } });
     expect(response.ok()).toBeTruthy();
   }
-  detail = await openTeam(page, task.id);
-  const members = detail.locator(".task-team-member");
-  await expect(members).toHaveCount(12);
-  await expect(members.first()).toHaveAttribute("title", /同名超长成员名称/);
-  await expect(members.first().locator(".task-team-member-line small").first()).toHaveText("off");
-  await expect(members.nth(1).locator(".task-team-member-line small")).toHaveCount(0);
-  await expect(detail.getByRole("button", { name: "下一组成员" })).toBeVisible();
-  const filter = detail.getByLabel("筛选执行成员");
-  await filter.selectOption(`${task.id}-identity-1`);
-  await expect(members.nth(1).locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
+  expect((await request.post(`/__test/live/${taskId}/event`, { data: {
+    actorId: historyId, role: "worker", label: "历史执行：已核对交付结果",
+  } })).ok()).toBeTruthy();
+  return { taskId, activeId, historyId, lastId };
+}
+
+async function captureRoster(page: Page, detail: Locator, logs: Locator, info: TestInfo, state: string) {
+  const roster = await rosterGeometry(detail);
+  const complete = roster.cards.filter(row => row.top >= -0.5 && row.bottom <= roster.clientHeight + 0.5);
+  expect(complete.length).toBeGreaterThanOrEqual(4);
+  const fullyVisibleLogs = (view: Awaited<ReturnType<typeof logViewport>>) =>
+    view.rows.filter(row => row.top >= -1 && row.bottom <= view.height + 1);
+  await expect.poll(async () => fullyVisibleLogs(await logViewport(logs)).length).toBeGreaterThan(0);
+  const view = await logViewport(logs);
+  const completeLogs = fullyVisibleLogs(view);
+  const geometry = {
+    viewport: page.viewportSize(), drawerWidth: (await detail.boundingBox())?.width,
+    members: complete.length, rosterHeight: roster.clientHeight,
+    rowHeight: complete[0]?.height, logHeight: view.height, completeLogRows: completeLogs.length,
+    firstLog: completeLogs[0]?.text, lastLog: completeLogs.at(-1)?.text,
+  };
+  const measurement = info.outputPath(`${state}-geometry.json`);
+  await writeFile(measurement, JSON.stringify(geometry, null, 2));
+  await info.attach(`${state}-geometry`, { path: measurement, contentType: "application/json" });
+  await page.screenshot({ path: info.outputPath(`${state}.png`), animations: "disabled" });
+}
+
+const rosterLayouts = [
+  { label: "desktop zh light", width: 1440, height: 1000, hasTouch: false, english: false, colorScheme: "light" },
+  { label: "360px zh light touch", width: 360, height: 800, hasTouch: true, english: false, colorScheme: "light" },
+  { label: "360px en dark touch", width: 360, height: 800, hasTouch: true, english: true, colorScheme: "dark" },
+] as const;
+
+for (const layout of rosterLayouts) test.describe(layout.label, () => {
+  test.use({ viewport: { width: layout.width, height: layout.height }, hasTouch: layout.hasTouch, colorScheme: layout.colorScheme });
+
+  test("42 executions stay compact; tools filter logs and details preserve the reading position", async ({ page, request, context, browserName }, info) => {
+    const { english, hasTouch } = layout;
+    const text = (zh: string, en: string) => english ? en : zh;
+    const { taskId, activeId, historyId, lastId } = await seedLargeRoster(request);
+    const executionReads: string[] = [];
+    page.on("request", req => {
+      const path = new URL(req.url()).pathname;
+      if (path.includes(`/tasks/${taskId}/monitor/executions/`)) executionReads.push(path.split("/").at(-1)!);
+    });
+    if (english) await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+    if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // There is no public fixture endpoint for an unstarted job. Extend only
+    // the lightweight response to test presentation; roster + logs + details
+    // still read the actual persisted executions from the isolation server.
+    await page.route(`**/tasks/${taskId}/monitor/team`, async route => {
+      const response = await route.fetch();
+      const data = await response.json() as TaskTeamSummary;
+      data.unstarted.push({ goalRevision: 1, workItemId: "pending", name: "补充验证", objective: "运行额外检查", state: "blocked", reason: "等待测试环境", dependencies: [] });
+      await route.fulfill({ response, json: data });
+    });
+    const detail = await openTeam(page, taskId, english);
+    if (layout.colorScheme === "dark") {
+      // The workbench has no dark setting. Use the same dark token fixture
+      // as worker-execution-detail.spec.ts to exercise inherited colours.
+      await page.addStyleTag({ content: `:root {
+        color-scheme: dark; --aw-canvas: #1d2126; --aw-workspace: #13161a; --aw-sidebar: #252b32;
+        --aw-hover: #2b333d; --aw-line: #373f49; --aw-line-strong: #66717c; --aw-ink: #edf1f5;
+        --aw-secondary: #c6cdd7; --aw-muted: #acb6c4; --aw-accent: #a2c7e7; --aw-selected: #263f52;
+        --aw-success: #85d2ad; --aw-attention: #edbf78; --aw-danger: #ffa096; --aw-focus: #a2c7e7;
+      }` });
+    }
+    const roster = detail.locator(".task-team-roster");
+    const rows = roster.locator(".task-team-member");
+    const logs = detail.getByRole("log", { name: text("Task 执行日志", "Task execution log") });
+    const filter = detail.getByRole("combobox", { name: text("筛选执行成员", "Filter execution members") });
+    const next = detail.getByRole("button", { name: text("下一组成员", "Next members") });
+    const dialog = page.getByRole("dialog", { name: text("运行详情", "Run details") });
+    const close = dialog.getByRole("button", { name: text("关闭运行详情", "Close run details") });
+    const member = (id: string) => roster.locator(`[data-execution-id="${id}"]`);
+    const funnel = (id: string) => roster.locator(`[data-execution-id="${id}"] + .task-team-icon`);
+    const active = member(activeId);
+    const history = member(historyId);
+    const activeFunnel = funnel(activeId);
+    const hint = page.locator(".task-team-hint:visible");
+    const assertIconOnly = async (button: Locator, minSize: number) => {
+      await expect(button.locator("svg")).toBeVisible();
+      await expect(button).toHaveText("");
+      const box = (await button.boundingBox())!;
+      expect(Math.min(box.height, box.width)).toBeGreaterThanOrEqual(minSize);
+    };
+
+    await expect(rows).toHaveCount(42);
+    await expect(detail.locator(".task-team-heading h2")).toHaveText(new RegExp(`^${text("成员", "Members")} \\d+–\\d+ / 42$`));
+    await expect(rows.first().locator("small")).toHaveText("off");
+    await expect(rows.nth(1).locator("small")).toHaveCount(0);
+    const long = rows.nth(1).locator("strong");
+    await expect(rows.nth(1)).toHaveAccessibleName(new RegExp(longMemberName));
+    expect(await long.evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === "ellipsis")).toBe(true);
+    const statuses = [text("已暂停", "Paused"), text("已完成", "Completed"), text("失败", "Failed"), text("执行中", "Running")];
+    for (const [i, label] of statuses.entries()) await expect(rows.nth(i).locator(".task-team-member-status")).toHaveText(label);
+    const duration = rows.first().locator(".task-team-member-duration");
+    if (hasTouch) await expect(duration).toBeHidden();
+    else await expect(duration).toBeVisible();
+    const alignment = await roster.locator(".task-team-member-row").evaluateAll(nodes => nodes.map(row => {
+      const bounds = row.getBoundingClientRect();
+      const selectors = [".pixel-avatar", "strong", "small", "time", ".task-team-status", ".task-team-member-chevron", ".task-team-icon"];
+      const visible = selectors.flatMap(selector => {
+        const element = row.querySelector(selector);
+        const rect = element?.getBoundingClientRect();
+        return rect?.width && rect.height ? [{ x: rect.x, right: rect.right, y: (rect.top + rect.bottom) / 2 }] : [];
+      });
+      return {
+        height: bounds.height,
+        aligned: visible.length >= 5 && visible.every(rect => Math.abs(rect.y - (bounds.top + bounds.bottom) / 2) <= 2 && rect.x >= bounds.x && rect.right <= bounds.right + 1),
+      };
+    }));
+    expect(new Set(alignment.map(row => row.height)).size).toBe(1);
+    expect(alignment[0]?.height).toBeGreaterThanOrEqual(44);
+    expect(alignment[0]?.height).toBeLessThanOrEqual(50);
+    expect(alignment.every(row => row.aligned)).toBe(true);
+    await expect(roster.locator(".task-team-objective, [role='progressbar']")).toHaveCount(0);
+    await expect(roster).not.toContainText(/未记录目标|Objective not recorded|暂无进行中的动作|No active operation/);
+    const pending = detail.locator(".task-team-unstarted");
+    const pendingToggle = pending.locator("summary");
+    await expect(pendingToggle).toHaveText(text("未开工 · 1", "Not started · 1"));
+    await pendingToggle.click();
+    await expect(pending).toContainText(text("受阻", "Blocked"));
+    await expect(pending.getByText("等待测试环境")).toBeVisible();
+    await expect(rows).toHaveCount(42);
+    await pendingToggle.click();
+    for (const area of [detail, roster, logs, detail.locator(".task-team-log-heading")]) {
+      expect(await area.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    await expect(next).toHaveAccessibleName(text("下一组成员", "Next members"));
+    await assertIconOnly(next, hasTouch ? 44 : 32);
+    expect(await page.evaluate(() => navigator.maxTouchPoints > 0 && matchMedia("(any-pointer: coarse)").matches)).toBe(hasTouch);
+    await expect(activeFunnel).toHaveCSS("opacity", hasTouch ? "1" : "0");
+    await assertIconOnly(activeFunnel, hasTouch ? 44 : 32);
+    await waitForVisibleRows(logs);
+    await expect.poll(async () => (await logViewport(logs)).bottom).toBeLessThan(3);
+    await captureRoster(page, detail, logs, info, "roster");
+
+    if (!hasTouch) {
+      // Moving from the page control into the roster is also part of the
+      // keyboard path; programmatic focus alone would miss navigation bugs.
+      await next.focus();
+      await page.keyboard.press("Tab");
+      await expect(rows.first(), "Tab from pagination should reach the first member").toBeFocused({ timeout: 1500 });
+      const firstFunnel = rows.first().locator("+ .task-team-icon");
+      await page.keyboard.press("Tab");
+      await expect(firstFunnel, "Tab from a keyboard-focused member should reach its filter").toBeFocused({ timeout: 1500 });
+      await expect(firstFunnel).toHaveCSS("outline-style", "solid");
+      await expect(hint).toHaveText("筛选日志");
+      const identityBox = await active.boundingBox();
+      await active.hover();
+      await expect(activeFunnel).toHaveCSS("opacity", "1");
+      expect(await active.boundingBox()).toEqual(identityBox);
+      await activeFunnel.hover();
+      await expect(hint).toHaveText("筛选日志");
+      await next.hover();
+      await expect(hint).toHaveText("下一组成员");
+      await long.hover();
+      await expect(hint).toContainText(longMemberName);
+      const longHint = (await hint.boundingBox())!;
+      expect(longHint.x).toBeGreaterThanOrEqual(0);
+      expect(longHint.x + longHint.width).toBeLessThanOrEqual(layout.width);
+      await page.mouse.move(1, 1);
+      // Direct focus also checks the hint and keyboard activation while the
+      // sequential path above separately detects a broken tab order.
+      await activeFunnel.focus();
+      await expect(hint).toHaveText("筛选日志");
+      await expect(activeFunnel).toHaveCSS("opacity", "1");
+      await expect(activeFunnel).toHaveCSS("outline-style", "solid");
+      await expect(activeFunnel).toHaveAccessibleName(new RegExp(`筛选日志.*${activeId}`));
+      await page.keyboard.press("Space");
+    } else {
+      await activeFunnel.tap();
+    }
+    await expect(filter).toHaveValue(activeId);
+    await expect(dialog).toHaveCount(0);
+    await expect(activeFunnel).toHaveAttribute("aria-pressed", "true");
+    await filter.focus();
+    await expect(activeFunnel).toHaveCSS("opacity", "1");
+    await expect(logs.getByText("历史执行：已核对交付结果")).toHaveCount(0);
+    await expectTailInViewport(logs, "公开日志 28");
+    await captureRoster(page, detail, logs, info, "filtered");
+
+    // The same funnel toggles back to all, never opening or fetching detail.
+    if (hasTouch) await activeFunnel.tap();
+    else await activeFunnel.click();
+    await expect(filter).toHaveValue("all");
+    await expectTailInViewport(logs, "历史执行：已核对交付结果");
+    await expect(dialog).toHaveCount(0);
+    await filter.selectOption(lastId);
+    await expect(funnel(lastId)).toHaveAttribute("aria-pressed", "true");
+    const located = await rosterGeometry(detail);
+    expect(located.scrollTop).toBeGreaterThan(500);
+    expect(located.cards.at(-1)!.bottom).toBeLessThanOrEqual(located.clientHeight + 1);
+    await filter.selectOption(historyId);
+    await filter.selectOption(activeId);
+    if (browserName === "chromium") {
+      const copy = detail.getByRole("button", { name: text("复制成员 ID", "Copy member ID") });
+      await copy.click();
+      await expect(detail.getByText(text("已复制成员 ID", "Member ID copied"), { exact: true })).toBeAttached();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(activeId);
+    }
+    expect(executionReads).toEqual([]);
+    await expectTailInViewport(logs, "公开日志 28");
+    // Move just enough to expose both same-name rows without resetting logs.
+    const viewport = await rosterGeometry(detail);
+    const historyRow = viewport.cards.find(row => row.id === historyId)!;
+    if (historyRow.bottom > viewport.clientHeight) await roster.evaluate((node, delta) => { node.scrollTop += delta; }, historyRow.bottom - viewport.clientHeight);
+    await logs.evaluate(node => { node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 3); });
+    await expect(detail.getByRole("button", { name: text("跳到最新记录", "Jump to latest") })).toBeVisible();
+    await waitForVisibleRows(logs);
+    await settleFrames(page);
+    const logTop = await logs.evaluate(node => node.scrollTop);
+    const readingRow = (await visibleLogRows(logs))[0]!;
+    const rosterTop = (await rosterGeometry(detail)).scrollTop;
+    expect(logTop).toBeGreaterThan(20);
+    expect(rosterTop).toBeGreaterThan(0);
+    const expectReturn = async (button: Locator, expectedRosterTop = rosterTop) => {
+      await expect(dialog).toHaveCount(0);
+      await expect(button).toBeFocused();
+      await expect(filter).toHaveValue(activeId);
+      await expect.poll(async () => Math.abs((await rosterGeometry(detail)).scrollTop - expectedRosterTop)).toBeLessThan(1);
+      await expect.poll(() => logs.evaluate((node, top) => Math.abs(node.scrollTop - top), logTop)).toBeLessThan(2);
+      await expect.poll(async () => (await visibleLogRows(logs))[0]?.seq).toBe(readingRow.seq);
+    };
+
+    if (hasTouch) await history.tap();
+    else await history.click();
+    await expect(dialog.getByRole("tab", { name: text("执行与交付", "Execution and delivery") })).toHaveAttribute("aria-selected", "true");
+    await expect(dialog.getByText(historyId, { exact: true })).toBeVisible();
+    await expect(dialog.getByText("验证旧执行的结果。", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("0%", { exact: true })).toBeVisible();
+    expect(executionReads).toEqual([historyId]);
+    expect(await dialog.locator(".task-monitor-scroll").evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath("detail.png"), animations: "disabled" });
+    await close.click();
+    await expectReturn(history);
+
+    if (!hasTouch) {
+      await history.press("Enter");
+      await expect(dialog.getByText(historyId, { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expectReturn(history);
+      // Click the previous row at its on-screen position. An auto-retrying
+      // locator click can scroll the roster when a floating hint covers it.
+      await expect(hint).toContainText("日志校验");
+      const neighbor = rows.nth(5);
+      const neighborId = (await neighbor.getAttribute("data-execution-id"))!;
+      const neighborBox = (await neighbor.boundingBox())!;
+      await page.mouse.click(neighborBox.x + neighborBox.width / 2, neighborBox.y + neighborBox.height / 2);
+      await expect(dialog.getByText(neighborId, { exact: true }), "Restored hint must not intercept the adjacent member").toBeVisible({ timeout: 1500 });
+      await page.keyboard.press("Escape");
+      await expectReturn(neighbor);
+      await active.scrollIntoViewIfNeeded();
+      const activeTop = (await rosterGeometry(detail)).scrollTop;
+      await active.press("Enter");
+      await expect(dialog.getByText(activeId, { exact: true })).toBeVisible();
+      await expect(dialog.getByText(historyId, { exact: true })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expectReturn(active, activeTop);
+      await history.scrollIntoViewIfNeeded();
+      const historyTop = (await rosterGeometry(detail)).scrollTop;
+      await history.press("Space");
+      await expect(dialog.getByText(historyId, { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expectReturn(history, historyTop);
+    }
+  });
 });
 
 test("member strip groups leads, running workers and history without changing other orders", async ({ page, request }) => {
@@ -331,11 +627,11 @@ test("member strip groups leads, running workers and history without changing ot
   await expect(detail.locator(".task-team-empty")).toHaveCount(0);
   await expect(detail.locator(".task-team-heading h2")).toContainText("7");
   await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] .task-team-status`)).toHaveClass(/completed/);
-  await expect(detail.locator(`[data-execution-id="${id(leadOne)}"]`)).toHaveAttribute("title", /已完成/);
+  await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] .task-team-member-status`)).toHaveText("已完成");
   await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] .task-team-member-line small`).first()).toHaveText("off");
   await expect(detail.locator(`[data-execution-id="${id(early)}"] .task-team-status`)).toHaveClass(/running/);
   await expect(detail.locator(`[data-execution-id="${id(failed)}"] .task-team-status`)).toHaveClass(/failed/);
-  await expect(detail.locator(`[data-execution-id="${id(failed)}"]`)).toHaveAttribute("title", /失败/);
+  await expect(detail.locator(`[data-execution-id="${id(failed)}"] .task-team-member-status`)).toHaveText("失败");
 
   const options = detail.getByLabel("筛选执行成员").locator("option");
   const originalOptions = ["all", "runtime", ...fixture.map(id)];
@@ -362,6 +658,7 @@ test("member strip groups leads, running workers and history without changing ot
     .poll(() => options.evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value)))
     .toEqual(originalOptions);
 
+  await detail.locator(`[data-execution-id="${id(failed)}"]`).hover();
   await detail.locator(`[data-execution-id="${id(failed)}"] + .task-team-icon`).click();
   await expect(filter).toHaveValue(id(failed));
   await expect(detail.locator(`[data-execution-id="${id(failed)}"] + .task-team-icon`)).toHaveAttribute("aria-pressed", "true");
@@ -451,7 +748,7 @@ test("live regrouping keeps member identity, focus, log filter and reader contex
   const fifthId = await putMember(request, task.id, fifth);
   await expectMemberOrder(detail, [leadId, secondId, fifthId, firstId, thirdId, fourthId]);
   await expect(detail.locator(`[data-execution-id="${fifthId}"] .task-team-status`)).toHaveClass(/running/);
-  await expect(detail.locator(`[data-execution-id="${fifthId}"]`)).toHaveAttribute("title", /执行中/);
+  await expect(detail.locator(`[data-execution-id="${fifthId}"] .task-team-member-status`)).toHaveText("执行中");
   await expect(firstCard).toBeFocused();
   await expect(firstCard.locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
   await expect(reader.locator(".task-team-reader-document")).toContainText("LIVE-READ");
@@ -465,7 +762,7 @@ test("live regrouping keeps member identity, focus, log filter and reader contex
   await expect(detail.locator(`[data-execution-id="${thirdId}"] .task-team-status`)).toHaveClass(/paused/);
   const secondCard = detail.locator(`[data-execution-id="${secondId}"]`);
   await request.post(`/__test/live/${task.id}/logs`, { data: { count: 2, label: "LIVE-PLAIN", actorIndex: 1 } });
-  await expect(secondCard).toHaveAttribute("title", /LIVE-PLAIN-1/);
+  await expect(secondCard).toHaveAccessibleDescription(/LIVE-PLAIN-1/);
   expect(await memberIds(detail)).toEqual([leadId, secondId, fifthId, firstId, thirdId, fourthId]);
   await expect(firstCard).toBeFocused();
   expect(await body.evaluate((node) => node.scrollTop)).toBe(bodyTop);
@@ -596,7 +893,7 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await request.post(`/__test/live/${task.id}/logs`, {
     data: { count: 1, label: "HIST-PLAIN", actorIndex: plainActorIndex },
   });
-  await expect(plainCard).toHaveAttribute("title", /HIST-PLAIN-0/);
+  await expect(plainCard).toHaveAccessibleDescription(/HIST-PLAIN-0/);
   expect(await memberIds(detail)).toEqual(historyOrder);
   expect(Math.abs((await rosterGeometry(detail)).scrollTop - historyScroll)).toBeLessThan(1);
   await expectRangeMatchesGeometry(detail);
@@ -750,7 +1047,7 @@ test("updates while task tab is active are not replayed on returning to team", a
   await detail.getByRole("tab", { name: "任务", exact: true }).click();
   await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: "INACTIVE" } });
   // Wait for the public SSE to update the mounted hidden team, not just the POST response.
-  await expect(detail.locator(".task-team-member").first()).toHaveAttribute("title", /INACTIVE/);
+  await expect(detail.locator(".task-team-member").first()).toHaveAccessibleDescription(/INACTIVE/);
   await detail.getByRole("tab", { name: "团队", exact: true }).click();
   expect(await page.evaluate(() => (window as any).__memberAnimations)).toBe(1);
 });
@@ -987,15 +1284,17 @@ test("sustained matching logs yield to one wheel or keyboard scroll and keep the
     await logs.focus();
 
     const prefix = `YIELD-${index}`;
+    // Make the first SSE update observable before starting the burst. A poll
+    // for an exact early label can otherwise miss it once the burst advances.
+    await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: `${prefix}-START` } });
+    await waitForMemberLog(detail, "Developer 1", `${prefix}-START-0`);
     const streaming = (async () => {
       for (let i = 0; i < 60; i++) {
         await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: `${prefix}-${i}` } });
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     })();
-    // The first SSE rows have landed while the tail alignment for them is
-    // still pending; this is the overlap the upward gesture must win.
-    await waitForMemberLog(detail, "Developer 1", `${prefix}-1`);
+    // The gesture and continuing SSE updates must contend for the live tail.
     if (gesture === "wheel") await page.mouse.wheel(0, -300);
     else await page.keyboard.press("PageUp");
     await streaming;
@@ -1381,7 +1680,7 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
 
     await reader.getByRole("button", { name: "返回团队日志" }).click();
     await expect(commandRow.locator(".task-team-log-open")).toBeFocused();
-    expect(await detail.locator(".task-team-member").first().getAttribute("title")).toContain("Merged Lead");
+    await expect(detail.locator(".task-team-member").first()).toHaveAccessibleName(/Merged Lead/);
     expect(await detail.locator(".detail-copy").getAttribute("title")).toBeTruthy();
   } finally {
     await request.post("/__test/live/merged/cleanup");
@@ -1490,13 +1789,14 @@ test.describe("narrow team log", () => {
     await expectTailInViewport(logs, "TOUCH-BEFORE-59");
 
     const prefix = "TOUCH-LIVE";
+    await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: `${prefix}-START` } });
+    await waitForMemberLog(detail, "Developer 1", `${prefix}-START-0`);
     const streaming = (async () => {
       for (let i = 0; i < 40; i++) {
         await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: `${prefix}-${i}` } });
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
     })();
-    await waitForMemberLog(detail, "Developer 1", `${prefix}-1`);
     const box = (await logs.boundingBox())!;
     const cdp = await page.context().newCDPSession(page);
     const x = box.x + box.width / 2;

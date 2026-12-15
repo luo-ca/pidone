@@ -1,14 +1,71 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { MonitorModelActivity, TaskView } from "../../shared/contracts";
-import type { WorkerExecutionDetail as Detail } from "../../shared/worker-observability";
-import { api } from "../api";
+import type { MonitorExecution, MonitorModelActivity, TaskView } from "../../shared/contracts";
+import type { WorkerActivity, WorkerExecutionDetail as Detail } from "../../shared/worker-observability";
+import { api, ApiError } from "../api";
+import { useEvolutionActivitySession } from "../evolution-activity";
 import { useI18n } from "../i18n";
 import { workerExecutionMessages as m } from "../i18n/worker-execution.messages";
 import { taskTeamMessages as team } from "../i18n/task-team.messages";
 import { presentError } from "../presentation";
+import { formatToken } from "../tokens";
 import { TaskLog } from "./task-log";
+import { Button } from "./ui";
 import "./worker-execution-detail.css";
+
+export function TokenValue({ value }: { value: number }) {
+  const { locale } = useI18n();
+  const compact = formatToken(value, locale)!;
+  const full = value.toLocaleString(locale);
+  return (
+    <span className="task-monitor-token" title={full} data-compact={compact} data-exact={full}>
+      <span aria-hidden="true">{compact}</span>
+      <span className="sr-only">{full}</span>
+    </span>
+  );
+}
+
+function ContextUsage({ context }: { context: MonitorExecution["context"] }) {
+  const { t, locale } = useI18n();
+  const percent = context?.percent;
+  const pressure = percent == null ? "pressureUnknown" : percent >= 85 ? "pressureHigh" : percent >= 60 ? "pressureMedium" : "pressureLow";
+  return <div>
+    <dt>{t(m, "context")}</dt>
+    <dd>
+      <span>{context?.tokens == null ? "—" : <TokenValue value={context.tokens} />} / {context?.window == null ? "—" : <TokenValue value={context.window} />}</span>
+      <span className={`worker-context-pressure ${pressure}`}>{percent == null ? "—" : `${percent.toLocaleString(locale)}%`} · {t(team, pressure)}</span>
+    </dd>
+  </div>;
+}
+
+const TOOL_ACTIVITY = new Set(["read", "write", "search", "command", "tool"]);
+const ACTIVITY_HINT_DELAY = 60_000;
+
+function ExecutionActivity({ activity: { current, lastActivityAt }, running }: { activity: WorkerActivity; running: boolean }) {
+  const { t, locale } = useI18n();
+  const connected = useEvolutionActivitySession(running);
+  const hintSince = current ? (TOOL_ACTIVITY.has(current.kind) ? current.startedAt : null) : lastActivityAt;
+  const startedAt = hintSince ? Date.parse(hintSince) : NaN;
+  const deadline = connected && Number.isFinite(startedAt) ? startedAt + ACTIVITY_HINT_DELAY : null;
+  const [, refreshHint] = React.useReducer((n: number) => n + 1, 0);
+  const hintReady = deadline != null && Date.now() >= deadline;
+  React.useEffect(() => {
+    if (deadline == null || hintReady) return;
+    // A local presentation deadline, not a poll or another server read.
+    const timer = setTimeout(refreshHint, Math.max(0, deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [deadline, hintReady]);
+  const hint = hintReady ? t(team, current ? "longTool" : "silent") : null;
+  return <>
+    <div><dt>{t(m, "currentActivity")}</dt><dd>
+      {!connected && running && `${t(team, "lastKnown")}: `}
+      {current ? t(team, `activity_${current.kind}`) : lastActivityAt ? t(team, "activityMissing") : "—"}
+      {current?.target && ` · ${current.target}`}
+      {hint && <span className="worker-activity-hint">{hint}</span>}
+    </dd></div>
+    <div><dt>{t(m, "activity")}</dt><dd>{lastActivityAt ? <time dateTime={lastActivityAt}>{new Date(lastActivityAt).toLocaleString(locale)}</time> : "—"}</dd></div>
+  </>;
+}
 
 function ModelHistory({ history }: { history: MonitorModelActivity | undefined }) {
   const { t, locale } = useI18n();
@@ -31,8 +88,13 @@ export function WorkerExecutionDetail({ task, id }: { task: TaskView; id: string
   const { t, locale } = useI18n();
   const query = useQuery({ queryKey: ["task-execution-detail", task.id, id], queryFn: ({ signal }) => api<Detail>(`/api/tasks/${encodeURIComponent(task.id)}/monitor/executions/${encodeURIComponent(id)}`, undefined, { signal }), retry: false });
   const [filter, setFilter] = React.useState("all");
-  if (query.isPending) return <p>{t(m, "loading")}</p>;
-  if (query.isError) return <p role="alert">{t(m, "failed")} {presentError(locale, query.error)} <button type="button" onClick={() => void query.refetch()}>{t(m, "retry")}</button></p>;
+  if (query.isPending) return <p className="task-monitor-loading" role="status">{t(m, "loading")}</p>;
+  if (query.isError) {
+    if (query.error instanceof ApiError && query.error.status === 404 && query.error.code === "EXECUTION_NOT_FOUND") {
+      return <p className="task-monitor-loading" role="status">{t(m, "notFound")}</p>;
+    }
+    return <div className="task-monitor-error"><p role="alert">{t(m, "failed")} {presentError(locale, query.error)}</p><Button type="button" size="small" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>{t(m, "retry")}</Button></div>;
+  }
   const { execution: e, work, settlement, result, events, activity } = query.data;
   const list = (label: string, values: string[]) => <div><dt>{label}</dt><dd>{values.length ? <ul>{values.map((v, i) => <li key={i}>{v}</li>)}</ul> : "—"}</dd></div>;
   return <div className="worker-execution-detail">
@@ -40,11 +102,13 @@ export function WorkerExecutionDetail({ task, id }: { task: TaskView; id: string
     <dl className="worker-execution-facts">
       <div><dt>{t(m, "execution")}</dt><dd>{t(team, e.status)}</dd></div><div><dt>{t(m, "model")}</dt><dd>{e.model}</dd></div>
       <div><dt>{t(m, "thinking")}</dt><dd>{e.thinkingLevel ?? "—"}</dd></div><div><dt>{t(m, "elapsed")}</dt><dd>{Math.floor(e.elapsedMs / 1000).toLocaleString(locale)} s</dd></div>
-      <div><dt>{t(m, "context")}</dt><dd>{e.context?.tokens != null ? `${e.context.tokens.toLocaleString(locale)} / ${e.context.window.toLocaleString(locale)} (${e.context.percent == null ? "—" : `${e.context.percent.toLocaleString(locale)}%`})` : "—"}</dd></div>
-      <div><dt>{t(m, "compactions")}</dt><dd>{e.compactions ?? "—"}</dd></div><div><dt>{t(m, "usage")}</dt><dd>{e.usage?.total.toLocaleString(locale) ?? "—"}</dd></div><div><dt>{t(m, "hitRate")}</dt><dd>{e.usage?.hitRate == null ? "—" : `${e.usage.hitRate.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</dd></div>
-      {(["input", "output", "cacheRead", "cacheWrite", "reasoning"] as const).map(key => <div key={key}><dt>{t(m, key)}</dt><dd>{e.usage?.[key]?.toLocaleString(locale) ?? "—"}</dd></div>)}
-      <div><dt>{t(m, "currentActivity")}</dt><dd>{activity.current ? <>{t(team, `activity_${activity.current.kind}`)}{activity.current.target ? ` · ${activity.current.target}` : ""}</> : t(team, "activityMissing")}</dd></div>
-      <div><dt>{t(m, "activity")}</dt><dd>{activity.lastActivityAt ? new Date(activity.lastActivityAt).toLocaleString(locale) : "—"}</dd></div>
+      <ContextUsage context={e.context} />
+      <div><dt>{t(m, "compactions")}</dt><dd>{e.compactions ?? "—"}</dd></div><div><dt>{t(m, "usage")}</dt><dd>{e.usage == null ? "—" : <TokenValue value={e.usage.total} />}</dd></div><div><dt>{t(m, "hitRate")}</dt><dd>{e.usage?.hitRate == null ? "—" : `${e.usage.hitRate.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</dd></div>
+      {(["input", "output", "cacheRead", "cacheWrite", "reasoning"] as const).map(key => {
+        const value = e.usage?.[key];
+        return <div key={key}><dt>{t(m, key)}</dt><dd>{value == null ? "—" : <TokenValue value={value} />}</dd></div>;
+      })}
+      <ExecutionActivity activity={activity} running={e.status === "running"} />
     </dl>
     <section><h3>{t(m, "assignment")}</h3>{work ? <dl><div><dt>{t(m, "revision")}</dt><dd>{work.goalRevision} · {work.workItemId}</dd></div><div><dt>{t(m, "objective")}</dt><dd>{work.objective}</dd></div><div><dt>{t(m, "assignment")}</dt><dd>{work.assignment}</dd></div>{list(t(m, "paths"), work.ownedPaths)}{list(t(m, "dependencies"), work.dependencies)}{list(t(m, "criteria"), work.acceptanceCriteria)}{list(t(m, "artifacts"), work.expectedArtifacts)}</dl> : <p>{t(m, "unavailable")}</p>}</section>
     <section><h3>{t(m, "result")}</h3><p>{result ?? t(m, "none")}</p><h3>{t(m, "settlement")}</h3><p>{settlement ? [t(m, `settlement_${settlement.status}`), settlement.result, settlement.reason].filter(Boolean).join(" · ") : t(m, "none")}</p><h3>{t(m, "delivery")}</h3><p>{t(m, "deliveryNote")}</p></section>
