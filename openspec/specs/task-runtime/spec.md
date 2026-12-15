@@ -266,7 +266,7 @@ TaskLead SHALL 能按同一个运行中 Task 的分工 ID 撤销当前已确认�
 
 新建、恢复及空闲后新调用 SHALL 使用当前适用的角色资源；进行中调用、初始化和已排队续接 SHALL 保留其已接受的配置，结束或停止后再采用更新，MUST NOT 虚报热切换。更新 MUST NOT 改变 Task、Scope、会话身份或清空上下文。系统 SHALL 保留完整 SDK 基础能力、项目指令、正常 extensions 和提示模板；不提供不可信代码隔离或每 Task 的安装／配置快照。
 
-Worker 的 ThinkingLevel SHALL 继续由 TaskLead 按当次委派选择并按模型能力采用。委派 SHALL 使用名称、assignment 和 ThinkingLevel 表达工作，并允许 TaskLead 用可选的 `skillIds` 指定这次分工要显式载入的 Worker Skills，MUST NOT 提供 Worker profile 选择或返回可选预设清单。
+Worker 的 ThinkingLevel SHALL 继续由 TaskLead 按当次委派选择并按模型能力采用。新委派 SHALL 使用名称、objective、assignment 和 ThinkingLevel 表达工作，并允许 TaskLead 用可选的 `skillIds` 指定这次分工要显式载入的 Worker Skills，MUST NOT 提供 Worker profile 选择或返回可选预设清单。
 
 #### Scenario: A paused task resumes with updated configuration
 - **WHEN** 用户保存角色 Skills 或补充 AGENTS.md，再恢复已暂停的 Task
@@ -300,7 +300,11 @@ TaskLead 的 `read_scope` SHALL 返回当前项目 Worker 已启用且有效的 
 - **THEN** Worker 候选包含 A 的 ID、名称和描述，列表中没有 B，也没有 Skill 正文
 
 #### Scenario: Delegate with the original arguments
-- **WHEN** TaskLead 只提交名称、assignment 和 ThinkingLevel，或另传 `skillIds: []`
+- **WHEN** 已接受的历史委派只有名称、assignment 和 ThinkingLevel，未指定 Skill
+- **THEN** 保留原委派和按需读取行为，不回填目标；新请求若仍缺 objective 则拒绝
+
+#### Scenario: Delegate without an explicit Skill selection
+- **WHEN** TaskLead 只提交名称、objective、assignment 和 ThinkingLevel，或另传 `skillIds: []`
 - **THEN** Runtime 按已有流程接受合法委派，Worker 从角色索引按需读取 Skill
 
 #### Scenario: Reject the entire selection before starting work
@@ -1353,3 +1357,19 @@ TaskLead 和 Worker SHALL 能按本角色原有可见范围取得紧凑概览，
 #### Scenario: Do not process historical conversations or Task conversations
 - **WHEN** 打开或继续已有对话历史的 Main，或在 Task 会话发起对话
 - **THEN** 不触发自动命名，允许继续手动编辑名称
+
+### Requirement: Public work descriptions belong to scoped execution identities
+
+单次及批量新委派每项 SHALL 要求非空、有长度限制的名称、独立目标 `objective` 和完整 `assignment`。接受后 SHALL 保留经公开边界处理的原分工、责任路径、依赖、验收标准、预期产物，以 Task、目标版本和分工 ID 定位，再关联真实执行 ID。执行名称创建后稳定。未创建执行的分工 SHALL 呈现已有的等待依赖、排队、初始化或受阻事实，不计入执行人数，不虚构用量、时长或结果。
+
+#### Scenario: Reject incomplete new delegations
+- **WHEN** 单项或批量中的一项缺目标、仅空白或超长
+- **THEN** 在调度前拒绝本次输入，指出出错项与字段，不启动部分 Worker
+
+#### Scenario: Read a long assignment after reconnection
+- **WHEN** 公开分工超过 3000 字，日志已滚出最近事件窗口，或新目标版本复用了分工 ID
+- **THEN** 仍能按实际执行读取对应版本的完整公开分工，不能替代为截断摘要、原始工具 JSON、内部 Prompt、Skill 正文或上下文；历史缺失时不推测或补写
+
+#### Scenario: An execution ends before settlement
+- **WHEN** Worker 已结束但分工尚未结算或 Task 未正式交付
+- **THEN** 执行终态、分工结算与正式交付各按已有事实显示；重试不覆盖原执行的结果
