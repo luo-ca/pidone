@@ -32,7 +32,7 @@ const Context = createContext<{
 } | null>(null);
 export const useModelConfiguration = () => useContext(Context)!;
 
-export function ModelSettingsProvider({ children }: { children: React.ReactNode }) {
+export function ModelSettingsProvider({ children, projectName }: { children: React.ReactNode; projectName: string }) {
   const query = useModelSettings(), globalQuery = useQuery({ queryKey: globalModelSettingsKey, queryFn: ({ signal }) => serviceApi<ModelSettings>("/api/model-settings", undefined, { signal }), enabled: false, retry: false }), client = useQueryClient();
   const [open, setOpen] = useState(false), [initialScope, setInitialScope] = useState<Scope>("project");
   const opener = useRef<HTMLElement | null>(null);
@@ -44,7 +44,7 @@ export function ModelSettingsProvider({ children }: { children: React.ReactNode 
   const openSettings = (anchor?: HTMLElement) => show("global", anchor);
   const openProject = (anchor?: HTMLElement) => show("project", anchor);
   return <Context.Provider value={{ query, open, setOpen, openSettings, opener, openProject }}>{children}
-    <SettingsDialog open={open} onClose={() => setOpen(false)} opener={opener} project initialScope={initialScope} query={globalQuery} onModelSaved={() => { void query.refetch(); }} />
+    <SettingsDialog open={open} onClose={() => setOpen(false)} opener={opener} project projectName={projectName} initialScope={initialScope} query={globalQuery} onModelSaved={() => { void query.refetch(); }} />
   </Context.Provider>;
 }
 export function ModelSettingsButton() {
@@ -57,8 +57,8 @@ export function ModelSetupNotice() {
   return <div className="model-settings-notice" role="status"><Cpu size={15} /><span>{query.error ? t(m, "setupError", { error: presentError(locale, query.error) }) : t(m, "setupNotice")}</span><button type="button" onClick={e => openSettings(e.currentTarget)}>{t(m, "configure")}</button></div>;
 }
 
-export function SettingsDialog({ open, onClose, opener, project = false, initialScope = "global", query, onModelSaved }: {
-  open: boolean; onClose(): void; opener: React.RefObject<HTMLElement | null>; project?: boolean; initialScope?: Scope;
+export function SettingsDialog({ open, onClose, opener, project = false, projectName, initialScope = "global", query, onModelSaved }: {
+  open: boolean; onClose(): void; opener: React.RefObject<HTMLElement | null>; project?: boolean; projectName?: string; initialScope?: Scope;
   query: UseQueryResult<ModelSettings, Error>; onModelSaved?(): void;
 }) {
   const { t, preference, setPreference, storageAvailable } = useI18n();
@@ -76,7 +76,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, initial
   useEffect(() => {
     const capture = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      const nested = document.querySelector<HTMLElement>(".ar-delete-dialog, .ar-selection-dialog, .ar-instruction-dialog");
+      const nested = Array.from(document.querySelectorAll<HTMLElement>(".ar-delete-dialog, .ar-selection-dialog, .ar-instruction-dialog")).at(-1);
       if (!nested) return;
       event.preventDefault(); event.stopImmediatePropagation();
       const preview = matchMedia("(max-width: 700px)").matches ? nested.querySelector<HTMLButtonElement>(".ar-preview [data-preview-dismiss]") : null;
@@ -118,12 +118,12 @@ export function SettingsDialog({ open, onClose, opener, project = false, initial
         }}><category.icon size={15} aria-hidden="true" /><span>{category.id === "language" ? t(commonMessages, "language") : t(s, category.id)}</span></button>)}
       </nav><div className="settings-content">
         <section role="tabpanel" className="settings-panel global-settings-panel" id="settings-panel-models" aria-labelledby="settings-tab-models" hidden={scope !== "global" || active !== "models"}><ModelConfiguration scope="global" query={query} pending={pending} setPending={setPending} onClose={onClose} homeSetup={!project} onFirstSaved={project ? undefined : onClose} />{onModelSaved && <ModelRefresh revision={query.data?.revision} onChange={onModelSaved} />}</section>
-        <section role="tabpanel" className="settings-panel settings-skills" id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings enabled={scope === "global" && active === "skills"} />}</section>
+        <section role="tabpanel" className="settings-panel settings-skills" id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings projectName={projectName} enabled={scope === "global" && active === "skills"} />}</section>
         <section role="tabpanel" className="settings-panel settings-notifications" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" hidden={scope !== "global" || active !== "notifications"}><NotificationSettings /></section>
         <section role="tabpanel" className="settings-panel settings-language" id="settings-panel-language" aria-labelledby="settings-tab-language" hidden={scope !== "global" || active !== "language"}><div className="language-settings"><h3 id="language-settings-title">{t(commonMessages, "language")}</h3><p>{t(s, "languageScope")}</p><Select aria-labelledby="language-settings-title" value={preference} onKeyDown={languageKey} onChange={e => setPreference(e.target.value as LanguagePreference)}>{languageChoices.map(([value, label]) => <option key={value} value={value}>{t(commonMessages, label)}</option>)}</Select>{!storageAvailable && <p role="status" className="language-storage">{t(commonMessages, "storageUnavailable")}</p>}</div></section>
         <section role="tabpanel" className="settings-panel settings-logs" id="settings-panel-logs" aria-labelledby="settings-tab-logs" hidden={scope !== "global" || active !== "logs"}>{scope === "global" && active === "logs" && <LogsSettings />}</section>
         {project && <><section role="tabpanel" className="settings-panel settings-usage" id="settings-panel-usage" aria-labelledby="settings-tab-usage" hidden={scope !== "project" || active !== "usage"}><ModelUsage enabled={scope === "project" && active === "usage"} hidden={false} /></section>
-        <section role="tabpanel" className="settings-panel settings-agent" id="settings-panel-agent" aria-labelledby="settings-tab-agent" hidden={scope !== "project" || active !== "agent"}><AgentSettings enabled={scope === "project" && active === "agent"} /></section>
+        <section role="tabpanel" className="settings-panel settings-agent" id="settings-panel-agent" aria-labelledby="settings-tab-agent" hidden={scope !== "project" || active !== "agent"}><AgentSettings projectName={projectName ?? ""} enabled={scope === "project" && active === "agent"} /></section>
         <section role="tabpanel" className="settings-panel settings-trash" id="settings-panel-trash" aria-labelledby="settings-tab-trash" hidden={scope !== "project" || active !== "trash"}><TrashSettings enabled={scope === "project" && active === "trash"} /></section>
         <section role="tabpanel" className="settings-panel settings-export" id="settings-panel-records" aria-labelledby="settings-tab-records" hidden={scope !== "project" || active !== "records"}><ExportSettings /></section></>}
       </div></div>

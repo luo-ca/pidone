@@ -43,9 +43,14 @@ function rootSkill(dir: string) {
 }
 
 export function roleSkillCatalog(resources: RoleResources) {
+  if (resources.skillCatalog) return resources.skillCatalog.filter(skill => resources.skillIds.includes(skill.id));
+  // Legacy snapshots may lack metadata. Never inspect an external directory to
+  // build candidates: its ownership and selection must be checked by the lease.
   return resources.skillDirs.flatMap((dir, index) => {
+    const id = resources.skillIds[index]!;
+    if (id.startsWith("S-x")) return [];
     const skill = rootSkill(dir);
-    return skill ? [{ id: resources.skillIds[index]!, name: skill.name, description: skill.description }] : [];
+    return skill ? [{ id, name: skill.name, description: skill.description }] : [];
   });
 }
 
@@ -57,11 +62,18 @@ export function skillCandidates(resources: RoleResources, query: string) {
 
 export async function readSkillMaterial(resources: RoleResources, id: string, expectedName?: string) {
   const directory = resources.skillDirs[resources.skillIds.indexOf(id)];
-  const skill = directory && rootSkill(directory);
   const label = expectedName ? `$${expectedName}` : id;
-  if (!directory || !skill || (expectedName !== undefined && skill.name !== expectedName))
+  const metadata = roleSkillCatalog(resources).find(skill => skill.id === id);
+  if (!directory || !metadata || (expectedName !== undefined && metadata.name !== expectedName))
     throw new AppError(400, "INVALID_REFERENCE", `${label}：Skill 已不可用`);
   try {
+    if (id.startsWith("S-x")) {
+      if (!resources.readAcceptedExternalFile) throw new Error("Missing accepted external reader");
+      const content = await resources.readAcceptedExternalFile(id, "SKILL.md");
+      return { id, name: metadata.name, directory, content };
+    }
+    const skill = rootSkill(directory);
+    if (!skill || skill.name !== metadata.name) throw new Error("Skill changed");
     return { id, name: skill.name, directory, content: await readFile(skill.filePath, "utf8") };
   } catch {
     throw new AppError(400, "INVALID_REFERENCE", `${label}：Skill 主说明不可读取`);

@@ -34,6 +34,9 @@ import {
   type SkillImportInput,
 } from "../shared/agent-resources.js";
 import type { Role } from "../shared/contracts.js";
+import { ExternalSkillsDiscovery, externalRoots } from "./external-skills.js";
+import { ExternalSkillCache } from "./external-skill-cache.js";
+import type { DiscoveredSkillsView, GlobalSkillSummary } from "../shared/agent-resources.js";
 
 interface SkillRecord {
   id: string;
@@ -49,6 +52,9 @@ export interface RoleResources {
   skillIds: string[];
   skillDirs: string[];
   skillVersions?: string[];
+  skillCatalog?: { id: string; name: string; description: string }[];
+  readAcceptedExternalFile?: (id: string, relative: string) => Promise<string>;
+  resolveAcceptedExternalFile?: (id: string, relative: string) => Promise<string>;
   instruction: string;
   instructionVersion: string;
 }
@@ -149,11 +155,15 @@ export class AgentResources {
   private tail: Promise<void> = Promise.resolve();
   private get selectionsPath(): string { return join(this.root, "skill-selections.json"); }
   private db?: Database.Database;
-  private selections: Record<string, { roles: Record<Role, boolean>; version: number }> = {};
+  private selections: Record<string, { roles: Record<Role, boolean>; version: number; external?: GlobalSkillSummary }> = {};
   private migrationWarnings: string[] = [];
+  private readonly globalCache: ExternalSkillCache;
+  private readonly projectCache?: ExternalSkillCache;
 
   constructor(readonly config: ServerConfig | { globalSkillsDir: string }) {
     this.projectRoot = "dataDir" in config ? join(config.dataDir, "agent-resources") : undefined;
+    this.globalCache = ("globalSkillCache" in config ? config.globalSkillCache : undefined) ?? new ExternalSkillCache(new ExternalSkillsDiscovery("global", externalRoots({ scope: "global" })));
+    if ("project" in config) this.projectCache = ("projectSkillCache" in config ? config.projectSkillCache : undefined) ?? new ExternalSkillCache(new ExternalSkillsDiscovery("project", externalRoots({ scope: "project", projectRoot: config.project }), config.project));
     const globalRoot = config.globalSkillsDir ?? join(homedir(), ".pidone", "agent-resources");
     this.skillsRoot = join(globalRoot, "skills");
     this.stagingRoot = join(globalRoot, ".staging");
@@ -427,7 +437,7 @@ export class AgentResources {
       0,
     );
   }
-  private async summary(record: SkillRecord, tree?: ResourceFileNode): Promise<ProjectSkillSummary> {
+  private async summary(record: SkillRecord, tree?: ResourceFileNode): Promise<ProjectSkillSummary & { contentVersion: string; fileCount: number }> {
     const root = this.contentRoot(record);
     tree ??= await this.walk(root, "");
     let name = record.name;
@@ -443,6 +453,11 @@ export class AgentResources {
       id: record.id,
       name,
       description,
+      ownership: "managed",
+      scope: "global",
+      sources: ["pidone"],
+      directory: root,
+      available: true,
       sourceDirectory: record.sourceDirectory,
       roles: roleList(record),
       selectionVersion: record.version,
@@ -518,9 +533,146 @@ export class AgentResources {
     return `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${name}\n\n## 使用方法\n\n在此填写该 Skill 的工作方法。\n`;
   }
 
+  private async globalSelection(): Promise<{ revision: number; skills: GlobalSkillSummary[] }> {
+    try {
+      const value = JSON.parse(await readFile(join(dirname(this.skillsRoot), "external-selection.json"), "utf8"));
+      if (!Number.isSafeInteger(value.revision) || value.revision < 0 || !Array.isArray(value.skills)) throw new Error("Invalid external selection");
+      return value;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { revision: 0, skills: [] };
+      throw error;
+    }
+  }
+  private async discoveredLocked(): Promise<DiscoveredSkillsView> {
+    const scan = await this.globalCache.read();
+    const selection = await this.globalSelection();
+    const discovered = new Map(scan.skills.map(skill => [skill.id, skill]));
+    const savedById = new Map(selection.skills.map(skill => [skill.id, skill]));
+    const skills: GlobalSkillSummary[] = scan.skills.map(skill => {
+      const saved = savedById.get(skill.id);
+      return saved && saved.name !== skill.name ? { ...saved, available: false } : this.externalMetadata(skill);
+    });
+    for (const saved of selection.skills) {
+      if (!discovered.has(saved.id)) skills.push({ ...saved, available: false });
+    }
+    return { skills, loadedIds: selection.skills.map(skill => skill.id), revision: selection.revision, scanStatus: scan.scanStatus };
+  }
+  discovered(): Promise<DiscoveredSkillsView> { return this.locked(() => this.discoveredLocked()); }
+  refreshGlobal(): Promise<DiscoveredSkillsView> {
+    return this.locked(async () => { await this.globalCache.refresh(); return this.discoveredLocked(); });
+  }
+  loadGlobal(ids: string[], expectedRevision: number) {
+    return this.locked(async () => {
+      const current = await this.globalSelection();
+      await this.globalCache.read();
+      if (current.revision !== expectedRevision) throw new AppError(409, "RESOURCE_VERSION_CONFLICT", "全局加载选择已更新，请重新读取");
+      const old = new Map(current.skills.map(skill => [skill.id, skill]));
+      const next: GlobalSkillSummary[] = [];
+      for (const id of ids) {
+        const resolved = await this.globalCache.discovery.resolve(id);
+        const saved = old.get(id);
+        if (!resolved && !saved) throw new AppError(409, "SKILL_NOT_FOUND", "Skill 不可用，请重新扫描");
+        next.push(resolved && (!saved || saved.name === resolved.name) ? this.externalMetadata(resolved) : saved!);
+      }
+      await this.atomicWrite(join(dirname(this.skillsRoot), "external-selection.json"), JSON.stringify({ revision: current.revision + 1, skills: next }, null, 2) + "\n");
+      return { ...await this.discoveredLocked(), addedCount: ids.filter(id => !old.has(id)).length };
+    });
+  }
+  private externalMetadata(skill: GlobalSkillSummary): GlobalSkillSummary {
+    const { id, name, description, ownership, scope, sources, directory, sourceDirectory } = skill;
+    return { id, name, description, ownership, scope, sources, directory, sourceDirectory, available: true };
+  }
+  private projectExternal(skill: GlobalSkillSummary): ProjectSkillSummary {
+    const selection = this.selections[skill.id];
+    return { ...skill, roles: agentResourceRoles.filter(role => selection?.roles?.[role]), selectionVersion: selection?.version ?? 0 };
+  }
+  private async externalSummariesLocked(project: boolean): Promise<ProjectSkillSummary[]> {
+    const selection = await this.globalSelection();
+    await this.globalCache.read();
+    const entries: GlobalSkillSummary[] = [];
+    for (const saved of selection.skills) {
+      const live = await this.globalCache.discovery.resolve(saved.id);
+      const projectSelection = project ? this.selections[saved.id] : undefined;
+      const projectSaved = projectSelection && agentResourceRoles.some(role => projectSelection.roles[role]) ? projectSelection.external : undefined;
+      entries.push(live && live.name === saved.name && (!projectSaved || projectSaved.name === live.name) ? this.externalMetadata(live) : { ...(projectSaved ?? saved), available: false });
+    }
+    if (project && this.projectCache) {
+      const scan = await this.projectCache.read();
+      for (const item of scan.skills) {
+        const live = await this.projectCache.discovery.resolve(item.id);
+        if (live) {
+          const selected = this.selections[item.id];
+          const saved = selected && agentResourceRoles.some(role => selected.roles[role]) ? selected.external : undefined;
+          entries.push(saved && saved.name !== live.name ? { ...saved, available: false } : this.externalMetadata(live));
+        }
+      }
+      const ids = new Set(entries.map(item => item.id));
+      for (const [id, selected] of Object.entries(this.selections)) {
+        if (selected.external && agentResourceRoles.some(role => selected.roles[role]) && !ids.has(id)) entries.push({ ...selected.external, available: false });
+      }
+    }
+    return entries.map(item => this.projectExternal(item));
+  }
+  refreshProject(): Promise<AgentResourcesView> {
+    return this.locked(async () => { await this.globalCache.refresh(); await this.projectCache?.refresh(); }).then(() => this.list());
+  }
+  private async resolveExternalLocked(id: string, options?: { accepted?: boolean; expectedName?: string }): Promise<GlobalSkillSummary> {
+    const global = await this.globalCache.read();
+    const project = await this.projectCache?.read();
+    const cache = global.skills.some(item => item.id === id) ? this.globalCache : project?.skills.some(item => item.id === id) ? this.projectCache : undefined;
+    if (!cache) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用，请重新扫描");
+    const selection = this.selections[id];
+    const selectedExternal = selection && agentResourceRoles.some(role => selection.roles[role]) ? selection.external : undefined;
+    const saved = cache === this.globalCache ? (await this.globalSelection()).skills.find(item => item.id === id) : selectedExternal;
+    if (cache === this.globalCache && !options?.accepted && !saved) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 未加载");
+    const live = await cache.discovery.resolve(id);
+    const projectSaved = selectedExternal;
+    if (!live || (!options?.accepted && ((saved && saved.name !== live.name) || (projectSaved && projectSaved.name !== live.name))) || (options?.expectedName && options.expectedName !== live.name)) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用");
+    return this.externalMetadata(live);
+  }
+  resolveExternal(id: string, options?: { accepted?: boolean; expectedName?: string }): Promise<GlobalSkillSummary> {
+    return this.locked(() => this.resolveExternalLocked(id, options));
+  }
+  private async resolveExternalFileLocked(id: string, relative: string, options?: { accepted?: boolean; expectedName?: string }): Promise<string> {
+    resourcePathSchema.parse(relative);
+    const skill = await this.resolveExternalLocked(id, options);
+    const cache = skill.scope === "global" ? this.globalCache : this.projectCache;
+    const target = await cache?.discovery.resolveFile(id, relative);
+    if (!target) throw new AppError(404, "RESOURCE_NOT_FOUND", "找不到该文件");
+    return target;
+  }
+  resolveExternalFile(id: string, relative: string, options?: { accepted?: boolean; expectedName?: string }): Promise<string> {
+    return this.locked(() => this.resolveExternalFileLocked(id, relative, options));
+  }
+  private async externalTree(id: string, root: string, relative: string): Promise<ResourceFileNode> {
+    const current = await this.resolveExternalLocked(id);
+    if (current.directory !== root) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用");
+    const dir = relative ? await this.safeTarget(root, relative) : root;
+    const children: ResourceFileNode[] = [];
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const child = relative ? `${relative}/${entry.name}` : entry.name;
+      if (!resourcePathSchema.safeParse(child).success) continue;
+      if (entry.isSymbolicLink()) {
+        if (child === "SKILL.md") {
+          const target = await this.resolveExternalFileLocked(id, child);
+          const info = await lstat(target);
+          children.push({ name: entry.name, path: child, kind: "file", size: info.size, version: hash(`${info.size}:${info.mtimeMs}`) });
+        }
+        continue;
+      }
+      if (entry.isDirectory()) children.push(await this.externalTree(id, root, child));
+      else if (entry.isFile()) {
+        const info = await lstat(join(dir, entry.name));
+        if (!info.isFile()) continue;
+        children.push({ name: entry.name, path: child, kind: "file", size: info.size, version: hash(`${info.size}:${info.mtimeMs}`) });
+      }
+    }
+    children.sort((a, b) => a.path === "SKILL.md" ? -1 : b.path === "SKILL.md" ? 1 : a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : a.name.localeCompare(b.name));
+    return { name: relative ? basename(relative) : basename(root), path: relative, kind: "directory", version: hash(children.map(child => `${child.name}:${child.version}`).join("\n")), children };
+  }
   library(): Promise<{ skills: Omit<ProjectSkillSummary, "roles" | "selectionVersion">[] }> {
     return this.locked(async () => {
-      const skills = await Promise.all((await this.records()).map(record => this.summary(record)));
+      const skills = [...await Promise.all((await this.records()).map(record => this.summary(record))), ...await this.externalSummariesLocked(false)];
       skills.sort((a, b) => a.name.localeCompare(b.name));
       return { skills: skills.map(({ roles: _roles, selectionVersion: _version, ...skill }) => skill) };
     });
@@ -530,7 +682,7 @@ export class AgentResources {
     return this.locked(async () => {
       await this.ensureRoot();
       const skills = (await this.records()).map((record) => this.summary(record));
-      const summaries = await Promise.all(skills);
+      const summaries = [...await Promise.all(skills), ...await this.externalSummariesLocked(true)];
       summaries.sort((a, b) => a.name.localeCompare(b.name));
       const roles = await Promise.all(
         agentResourceRoles.map(async (role) => {
@@ -553,6 +705,11 @@ export class AgentResources {
   }
   detail(id: string): Promise<ProjectSkillDetail> {
     return this.locked(async () => {
+      if (id.startsWith("S-x")) {
+        const skill = await this.resolveExternalLocked(id);
+        const tree = await this.externalTree(id, skill.directory, "");
+        return { ...this.projectExternal(skill), tree };
+      }
       const record = await this.readRecord(id);
       const tree = await this.walk(this.contentRoot(record), "");
       return { ...(await this.summary(record, tree)), tree };
@@ -560,11 +717,15 @@ export class AgentResources {
   }
   readFile(id: string, path: string): Promise<SkillFileView> {
     return this.locked(async () => {
+      if (id.startsWith("S-x")) {
+        const target = await this.resolveExternalFileLocked(id, path);
+        return this.readTargetFile(target, path);
+      }
       const record = await this.readRecord(id);
       return this.readFileLocked(record, path);
     });
   }
-  createSkill(input: SkillCreateInput): Promise<ProjectSkillSummary> {
+  createSkill(input: SkillCreateInput): Promise<ProjectSkillSummary & { contentVersion: string; fileCount: number }> {
     return this.locked(async () => {
       const name = skillNameSchema.parse(input.name);
       const description = skillDescriptionSchema.parse(input.description);
@@ -597,7 +758,7 @@ export class AgentResources {
       }
     });
   }
-  importSkill(input: SkillImportInput): Promise<ProjectSkillSummary> {
+  importSkill(input: SkillImportInput): Promise<ProjectSkillSummary & { contentVersion: string; fileCount: number }> {
     return this.locked(async () => {
       await this.ensureRoot();
       const decoded = decodeFiles(input);
@@ -674,6 +835,9 @@ export class AgentResources {
   }
   private async readFileLocked(record: SkillRecord, path: string): Promise<SkillFileView> {
     const target = await this.safeTarget(this.contentRoot(record), path);
+    return this.readTargetFile(target, path);
+  }
+  private async readTargetFile(target: string, path: string): Promise<SkillFileView> {
     let info;
     try {
       info = await lstat(target);
@@ -682,6 +846,7 @@ export class AgentResources {
     }
     if (!info.isFile())
       throw new AppError(400, "RESOURCE_NOT_FILE", "该路径不是文件");
+    if (info.size > resourceLimits.fileBytes) throw new AppError(413, "RESOURCE_TOO_LARGE", "文件超过 5 MiB");
     const bytes = await readFile(target);
     const binary = isBinary(bytes);
     return {
@@ -775,21 +940,47 @@ export class AgentResources {
     skillId: string,
     selected: boolean,
     expectedVersion: number,
+    replace?: { skillId: string; expectedVersion: number },
   ): Promise<RoleResourcesView> {
     void this.root;
     return this.locked(async () => {
-      if (!agentResourceRoles.includes(role))
-        throw new AppError(400, "INVALID_ROLE", "角色无效");
-      const record = await this.readRecord(skillId);
-      if (record.version !== expectedVersion)
-        throw new AppError(
-          409,
-          "RESOURCE_VERSION_CONFLICT",
-          "角色选择已被其他操作更新，请重新读取后核对",
-        );
-      record.roles[role] = selected;
-      record.version += 1;
-      this.selections[skillId] = { roles: record.roles, version: record.version };
+      if (!agentResourceRoles.includes(role)) throw new AppError(400, "INVALID_ROLE", "角色无效");
+      const conflict = () => new AppError(409, "RESOURCE_VERSION_CONFLICT", "角色选择已更新或同名 Skill 需要确认替换，请重新读取后核对");
+      const records = await this.records();
+      const external = await this.externalSummariesLocked(true);
+      const managed = records.find(item => item.id === skillId);
+      const existing = this.selections[skillId];
+      if ((existing?.version ?? 0) !== expectedVersion) throw conflict();
+      if (replace && (!selected || replace.skillId === skillId)) throw conflict();
+      let target = external.find(item => item.id === skillId);
+      // Unavailable selections can always be removed, but saved metadata never grants access.
+      if (!managed && !target && !(existing && !selected)) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用");
+      if (selected && !managed) {
+        const live = await this.resolveExternalLocked(skillId);
+        target = this.projectExternal(live);
+      }
+      const name = managed?.name ?? target?.name ?? existing?.external?.name;
+      const same = [
+        ...records.filter(item => item.id !== skillId && item.roles[role] && item.name === name).map(item => item.id),
+        ...external.filter(item => item.id !== skillId && item.roles.includes(role) && item.name === name).map(item => item.id),
+      ];
+      if (selected) {
+        if (replace) {
+          const old = this.selections[replace.skillId];
+          if (same.length !== 1 || same[0] !== replace.skillId || !old?.roles[role] || old.version !== replace.expectedVersion) throw conflict();
+        } else if (same.length) throw conflict();
+      }
+      const next = { ...this.selections };
+      if (replace) {
+        const old = next[replace.skillId]!;
+        next[replace.skillId] = { ...old, roles: { ...old.roles, [role]: false }, version: old.version + 1 };
+      }
+      next[skillId] = {
+        roles: { ...emptyRoles(), ...existing?.roles, [role]: selected },
+        version: (existing?.version ?? 0) + 1,
+        ...(!managed && (target || existing?.external) ? { external: target ? this.externalMetadata(target) : existing!.external } : {}),
+      };
+      this.selections = next;
       await this.saveSelections();
       return this.roleView(role);
     });
@@ -811,10 +1002,10 @@ export class AgentResources {
   }
   private async roleView(role: Role): Promise<RoleResourcesView> {
     const instruction = await this.instruction(role);
-    const selected = (await this.records()).filter((record) => record.roles[role]);
+    const selected = Object.entries(this.selections).filter(([, value]) => value.roles[role]);
     return {
       role,
-      skillIds: selected.map((record) => record.id),
+      skillIds: selected.map(([id]) => id),
       instruction: instruction.content,
       instructionVersion: instruction.version,
     };
@@ -850,18 +1041,39 @@ export class AgentResources {
   private async snapshotLocked(role: Role): Promise<RoleResources> {
     await this.ensureRoot();
     const records = (await this.records()).filter((record) => record.roles[role]);
-    const selected: { id: string; name: string; version: string; dir: string }[] = [];
+    const selected: { id: string; name: string; description: string; version: string; dir: string; external: boolean }[] = [];
     for (const record of records) {
       const dir = this.contentRoot(record);
       try {
         await this.fileVersion(join(dir, "SKILL.md"));
         const version = await this.directoryVersion(dir);
-        selected.push({ id: record.id, name: record.name, version, dir });
+        const meta = await this.skillMeta(record);
+        selected.push({ id: record.id, name: meta.name, description: meta.description, version, dir, external: false });
       } catch {
         // A skill whose content is missing is not loaded for the call.
       }
     }
+    for (const [id, selection] of Object.entries(this.selections)) {
+      if (!selection.roles[role] || !selection.external) continue;
+      try {
+        const skill = await this.resolveExternalLocked(id);
+        const file = await this.resolveExternalFileLocked(id, "SKILL.md");
+        const version = await this.fileVersion(file);
+        selected.push({ id, name: skill.name, description: skill.description, version, dir: skill.directory, external: true });
+      } catch {
+        // Unavailable external selections remain saved but are not enabled.
+      }
+    }
+    const external = new Map(selected.filter(skill => skill.external).map(skill => [skill.id, skill]));
     const instruction = await this.instruction(role);
+    const resolveAcceptedExternalFile = (id: string, relative: string) => this.locked(async () => {
+      const skill = external.get(id);
+      if (!skill) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不属于已受理快照");
+      const options = { accepted: true, expectedName: skill.name };
+      const live = await this.resolveExternalLocked(id, options);
+      if (live.directory !== skill.dir) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用");
+      return this.resolveExternalFileLocked(id, relative, options);
+    });
     return {
       role,
       key: hash(
@@ -874,17 +1086,31 @@ export class AgentResources {
       skillIds: selected.map((skill) => skill.id),
       skillDirs: selected.map((skill) => skill.dir),
       skillVersions: selected.map((skill) => skill.version),
+      skillCatalog: selected.map(({ id, name, description }) => ({ id, name, description })),
+      resolveAcceptedExternalFile,
+      readAcceptedExternalFile: async (id, relative) => readFile(await resolveAcceptedExternalFile(id, relative), "utf8"),
       instruction: instruction.content,
       instructionVersion: instruction.version,
     };
   }
   private async reserve(resources: RoleResources): Promise<() => void> {
-    const tokens: string[] = [];
+    const managedIds: string[] = [];
     for (let index = 0; index < resources.skillIds.length; index++) {
       const id = resources.skillIds[index]!;
+      if (id.startsWith("S-x")) {
+        const name = resources.skillCatalog?.find(skill => skill.id === id)?.name;
+        if (!name) throw new AppError(409, "RESOURCE_VERSION_CONFLICT", "Skill 快照无效");
+        const live = await this.resolveExternalLocked(id, { accepted: true, expectedName: name });
+        if (live.directory !== resources.skillDirs[index]) throw new AppError(409, "RESOURCE_VERSION_CONFLICT", "Skill 已更新，请重新发起调用");
+        continue;
+      }
       const record = await this.readRecord(id);
       if (resources.skillVersions && await this.directoryVersion(this.contentRoot(record)) !== resources.skillVersions[index])
         throw new AppError(409, "RESOURCE_VERSION_CONFLICT", "Skill 已更新，请重新发起调用");
+      managedIds.push(id);
+    }
+    const tokens: string[] = [];
+    for (const id of managedIds) {
       const token = randomUUID();
       this.db!.prepare("INSERT INTO leases VALUES (?, ?, ?)").run(token, process.pid, id);
       tokens.push(token);

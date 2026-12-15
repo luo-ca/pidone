@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, serviceApi, ApiError, useAgentResources, useProjectSkill, useSkillFile } from "../api";
-import { Avatar, Button, DialogCloseButton, DialogHeader, cn } from "./ui";
+import { Avatar, Button, DialogCloseButton, DialogHeader, Select, cn } from "./ui";
 import type { MainSettings, Role, ThinkingLevel } from "../../shared/contracts";
 import type {
   AgentResourcesView, ProjectSkillDetail, ProjectSkillSummary,
@@ -20,8 +20,11 @@ import { agentResourcesMessages as m } from "../i18n/agent-resources.messages";
 import { chatUiMessages as uiMessages } from "../i18n/chat-ui.messages";
 import { getLocale } from "../i18n";
 import { presentError } from "../presentation";
+import { SkillRoleAssignment } from "./skill-role-assignment";
+import { GlobalSkillLoading } from "./global-skill-loading";
 import "./agent-resources.css";
 
+const sourceName = (source: string) => ({ pidone: "PiDone", claude: "Claude", codex: "Codex", shared: "Shared (.agents)", universal: "Universal" } as Record<string, string>)[source] ?? source;
 const roleList: { id: Role; name: string }[] = [
   { id: "main", name: "Main" },
   { id: "taskLead", name: "TaskLead" },
@@ -161,9 +164,9 @@ function SkillInfo({ skill, detail }: { skill: GlobalSkillSummary; detail?: Glob
       <p>{skill.description}</p>
       <dl>
         <dt>{t(m, "source")}</dt>
-        <dd>{skill.sourceDirectory ? t(m, "importSource", { name: skill.sourceDirectory }) : t(m, "createdInThisProject")}</dd>
+        <dd>{skill.sources.map(sourceName).join(" + ")}<br />{skill.directory}</dd>
         <dt>{t(m, "files")}</dt>
-        <dd>{t(m, "fileCount", { count: (detail ? detail.fileCount : skill.fileCount).toLocaleString(locale) })}</dd>
+        <dd>{t(m, "fileCount", { count: (detail?.fileCount ?? skill.fileCount ?? 0).toLocaleString(locale) })}</dd>
       </dl>
     </div>
   </details>;
@@ -198,11 +201,16 @@ function InlineCreate({ folder, onCancel, onCreate }: {
 type GlobalSkillSummary = Omit<ProjectSkillSummary, "roles" | "selectionVersion">;
 type GlobalSkillDetail = Omit<ProjectSkillDetail, "roles" | "selectionVersion">;
 
-function SkillsSettings({ enabled }: { enabled: boolean }) {
+function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectName?: string }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const library = useQuery({ queryKey: ["global-skills"], queryFn: ({ signal }) => serviceApi<{ skills: GlobalSkillSummary[] }>("/api/skills", undefined, { signal }), enabled, retry: false });
+  const projectLibrary = useAgentResources(enabled && !!projectName);
   const [search, setSearch] = useState("");
+  const [source, setSource] = useState("");
+  const [scope, setScope] = useState("");
+  const manageOpener = useRef<HTMLButtonElement>(null);
+  const [managing, setManaging] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [files, setFiles] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -220,27 +228,28 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
   const [name, setName] = useState(""), [description, setDescription] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const menuOrigin = useRef<HTMLButtonElement | null>(null);
-  const skills = library.data?.skills ?? [];
+  const previewOrigin = useRef<{ button: HTMLButtonElement; scrollTop: number } | null>(null);
+  const explorer = useRef<HTMLDivElement>(null);
+  const skills: GlobalSkillSummary[] = projectName ? projectLibrary.data?.skills ?? [] : library.data?.skills ?? [];
   const selected = skills.find((skill) => skill.id === selectedId);
-  const detail = useQuery({ queryKey: ["global-skills", "skill", selected?.id], queryFn: ({ signal }) => serviceApi<GlobalSkillDetail>(`/api/skills/${selected!.id}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
+  const detail = useQuery({ queryKey: ["global-skills", "skill", selected?.id], queryFn: ({ signal }) => (selected!.scope === "project" ? api : serviceApi)<GlobalSkillDetail>(`${selected!.scope === "project" ? "/api/agent-resources/skills" : "/api/skills"}/${selected!.id}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
   const impact = useQuery({ queryKey: ["skill-delete-impact", deleting?.kind === "skill" ? deleting.skillId : null], queryFn: ({ signal }) => api<AgentResourcesView>("/api/agent-resources", undefined, { signal }), enabled: enabled && !!currentProjectId && deleting?.kind === "skill", retry: false, staleTime: 0, refetchOnMount: "always" });
   const treeDetails = useQueries({ queries: skills.map((skill) => ({
     queryKey: ["global-skills", "skill", skill.id],
-    queryFn: ({ signal }: { signal: AbortSignal }) => serviceApi<GlobalSkillDetail>(`/api/skills/${skill.id}`, undefined, { signal }),
+    queryFn: ({ signal }: { signal: AbortSignal }) => (skill.scope === "project" ? api : serviceApi)<GlobalSkillDetail>(`${skill.scope === "project" ? "/api/agent-resources/skills" : "/api/skills"}/${skill.id}`, undefined, { signal }),
     enabled: enabled && !!expandedSkills[skill.id],
     retry: false,
   })) });
   const currentPath = selected ? files[selected.id] ?? "SKILL.md" : "SKILL.md";
-  const file = useQuery({ queryKey: ["global-skills", "file", selected?.id, currentPath], queryFn: ({ signal }) => serviceApi<SkillFileView>(`/api/skills/${selected!.id}/file?path=${encodeURIComponent(currentPath)}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
+  const file = useQuery({ queryKey: ["global-skills", "file", selected?.id, currentPath], queryFn: ({ signal }) => (selected!.scope === "project" ? api : serviceApi)<SkillFileView>(`${selected!.scope === "project" ? "/api/agent-resources/skills" : "/api/skills"}/${selected!.id}/file?path=${encodeURIComponent(currentPath)}`, undefined, { signal }), enabled: enabled && !!selected, retry: false });
   const draft = selected ? drafts[draftKey(selected.id, currentPath)] : undefined;
   const value = draft ?? file.data?.content ?? "";
   const dirty = draft !== undefined && draft !== (file.data?.content ?? "");
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    if (!needle) return skills;
-    return skills.filter((skill) =>
-      (skill.name + " " + skill.description).toLowerCase().includes(needle));
-  }, [search, skills]);
+    return skills.filter((skill) => (!source || skill.sources.includes(source as typeof skill.sources[number])) && (!scope || skill.scope === scope) &&
+      (skill.name + " " + skill.description + " " + skill.directory).toLowerCase().includes(needle));
+  }, [search, source, scope, skills]);
 
   useEffect(() => {
     if (!message) return;
@@ -392,27 +401,34 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
     }
   };
   const backToDirectory = () => {
+    const origin = previewOrigin.current;
+    previewOrigin.current = null;
     setMobileFile(false);
     requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>("#settings-panel-skills .ar-directory-heading.is-selected .ar-directory-name")
-        ?.focus();
+      if (origin?.button.isConnected) {
+        if (explorer.current) explorer.current.scrollTop = origin.scrollTop;
+        origin.button.focus({ preventScroll: true });
+      } else document.querySelector<HTMLButtonElement>("#settings-panel-skills .ar-directory-heading.is-selected .ar-directory-name")?.focus();
     });
   };
-  if (library.error)
+  if (managing) return <GlobalSkillLoading mode="settings" onCancel={() => { setManaging(false); requestAnimationFrame(() => manageOpener.current?.focus()); }} onSaved={(result) => { setManaging(false); void refresh(); setMessage({ raw: t(m, "loadingSaved", { count: result.addedCount }) }); requestAnimationFrame(() => manageOpener.current?.focus()); }} />;
+  if (library.error || (projectName && projectLibrary.error))
     return <div className="ar-state error" role="alert">
-      {t(m, "skillsReadError")}{presentError(getLocale(), library.error)}
+      {t(m, "skillsReadError")}{presentError(getLocale(), library.error ?? projectLibrary.error)}
       <button type="button" onClick={() => void library.refetch()}>{t(m, "retry")}</button>
     </div>;
-  if (!library.data) return <p className="ar-state" role="status">{t(m, "loadingProjectSkills")}</p>;
-  return <div className={cn("ar-project-skills", (mobileFile || adding) && "ar-mobile-file-open")}>
+  if (!library.data || (projectName && !projectLibrary.data)) return <p className="ar-state" role="status">{t(m, "loadingProjectSkills")}</p>;
+  return <div className={cn("ar-project-skills", projectName && "ar-with-matrix", (mobileFile || adding) && "ar-mobile-file-open")}>
     <input ref={picker} type="file" multiple hidden style={{ display: "none" }}
       {...{ webkitdirectory: "", directory: "" }} aria-label={t(m, "skillDirectoryPicker") } onChange={chooseDirectory} />
     <header className="ar-page-header">
       <div className="ar-page-toolbar">
-        <h3>{t(m, "projectSkills")}</h3>
+        <h3>{projectName ? "Skills" : t(m, "projectSkills")}</h3>
         <span>{t(m, "skillCount", { count: skills.length.toLocaleString(locale) })}</span>
+        <button ref={manageOpener} type="button" onClick={() => setManaging(true)}>{t(m, "manageLoading")}</button>
+        <button type="button" onClick={() => void (projectName ? api : serviceApi)(projectName ? "/api/agent-resources/refresh" : "/api/skills/refresh", {}).then(refresh).catch(setError)}>{t(m, "refreshSkills")}</button>
       </div>
-      <p className="ar-page-scope">{t(m, "globalLibraryScope")}</p>
+      <p className="ar-page-scope">{projectName ? t(m, "matrixProject", { project: projectName }) : t(m, "globalLibraryScope")}</p>
     </header>
     <div className="ar-project-library">
       <aside className="ar-explorer">
@@ -420,32 +436,42 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
           <input aria-label={t(m, "searchProjectSkills") } placeholder={t(m, "searchSkills") } value={search}
             onChange={(event) => setSearch(event.target.value)} />
         </label>
-        <div className="ar-explorer-list">
+        <div className="ar-matrix-filters">
+          <Select aria-label={t(m, "source")} value={source} onChange={event => setSource(event.target.value)}><option value="">{t(m, "allSources")}</option>{["pidone", "claude", "codex", "shared", "universal"].map(item => <option key={item} value={item}>{sourceName(item)}</option>)}</Select>
+          {projectName && <Select aria-label={t(m, "allScopes")} value={scope} onChange={event => setScope(event.target.value)}><option value="">{t(m, "allScopes")}</option><option value="global">{t(m, "globalScope")}</option><option value="project">{t(m, "projectScope")}</option></Select>}
+        </div>
+        {projectName && <div className="ar-matrix-head"><span>Skills</span>{roleList.map(item => <span key={item.id}>{item.name}</span>)}</div>}
+        <div className="ar-explorer-list" ref={explorer}>
           {visible.map((skill) => {
             const expanded = !!expandedSkills[skill.id];
             const treeDetail = treeDetails[skills.findIndex((entry) => entry.id === skill.id)]?.data;
             const modified = Object.keys(drafts).some((key) => key.startsWith(`${skill.id}\u0000`));
             return <div className="ar-directory" key={skill.id}>
-              <div className={cn("ar-directory-heading", selected?.id === skill.id && "is-selected")}>
+              <div className={cn("ar-directory-heading", projectName && "ar-matrix-row", selected?.id === skill.id && "is-selected")}>
                 <button type="button" className="ar-directory-name" aria-expanded={expanded}
                   title={skill.description} onClick={() => {
                     setExpandedSkills((current) => ({ ...current, [skill.id]: !expanded }));
                   }}>
                   {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  <Folder size={14} /><span>{skill.name}</span>
+                  <Folder size={14} /><span>{skill.name} <small>{skill.sources.map(sourceName).join(" + ")} · {t(m, skill.scope === "global" ? "globalScope" : "projectScope")} {skill.available ? "" : t(m, "unavailable")}<span className="ar-directory-path">{skill.directory}</span></small></span>
                   {modified && <i className="ar-draft-dot" aria-label={t(m, "unsavedDrafts") } />}
                 </button>
-                <div className="ar-directory-actions">
-                  <button type="button" className="ar-icon" aria-label={t(m, "newInSkill", { name: skill.name })}
+                {projectName && projectLibrary.data && roleList.map(entry => <SkillRoleAssignment key={entry.id} skill={skill as ProjectSkillSummary} role={entry.id} library={projectLibrary.data!} projectName={projectName} />)}
+                {(skill.ownership === "managed" || (projectName && skill.available)) && <div className="ar-directory-actions">
+                  {projectName && skill.available && <button type="button" className="ar-icon" aria-label={t(m, "previewSkill", { name: skill.name })} onClick={(event) => {
+                    previewOrigin.current = { button: event.currentTarget, scrollTop: explorer.current?.scrollTop ?? 0 };
+                    setSelectedId(skill.id); setAdding(false); setFile(skill.id, "SKILL.md"); setMobileFile(true);
+                  }}><ChevronRight size={14} /></button>}
+                  {skill.ownership === "managed" && <><button type="button" className="ar-icon" aria-label={t(m, "newInSkill", { name: skill.name })}
                     title={t(m, "createFileInThisSkill") } onClick={() => {
                       setCreating({ skillId: skill.id, folder: "" });
                     }}><Plus size={13} /></button>
                   <SkillActions label={t(m, "skillActionsFor", { name: skill.name })} onDelete={openMenu} target={{
                     kind: "skill", skillId: skill.id, name: skill.name,
-                    version: treeDetail?.contentVersion ?? skill.contentVersion,
+                    version: treeDetail?.contentVersion ?? skill.contentVersion ?? "",
                     roles: [], sourceDirectory: skill.sourceDirectory,
-                  }} />
-                </div>
+                  }} /></>}
+                </div>}
               </div>
               {creating?.skillId === skill.id && creating.folder === "" &&
                 <InlineCreate folder="" onCancel={() => setCreating(null)}
@@ -457,12 +483,12 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
                   renderCreate={(folder) => <InlineCreate folder={folder}
                     onCancel={() => setCreating(null)}
                     onCreate={async (file) => { await createFile(skill.id, folder, file); }} />}
-                  onSelect={(path) => { setSelectedId(skill.id); setAdding(false); setFile(skill.id, path); setMobileFile(true); }}
-                  onCreate={(folder) => setCreating({ skillId: skill.id, folder })}
-                  onMenu={(target, trigger) => openMenu(
+                  onSelect={(path) => { previewOrigin.current = null; setSelectedId(skill.id); setAdding(false); setFile(skill.id, path); setMobileFile(true); }}
+                  onCreate={skill.ownership === "managed" ? (folder) => setCreating({ skillId: skill.id, folder }) : undefined}
+                  onMenu={skill.ownership === "managed" ? (target, trigger) => openMenu(
                     target.kind === "skill" ? target : { ...target, skillName: skill.name },
                     trigger,
-                  )} />
+                  ) : undefined} />
               </div>}
             </div>;
           })}
@@ -502,7 +528,7 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
             {currentPath}{dirty && <i aria-label={t(m, "unsavedChanges") } />}
           </span>
           <div>
-            {!file.data?.binary && <>
+            {selected.available && selected.ownership === "managed" && !file.data?.binary && <>
               <button type="button" onClick={() => setEditing(!editing)}>{editing ? t(m, "preview") : t(m, "edit")}</button>
               {editing && <Button type="button" variant="primary" size="small" disabled={!dirty}
                 onClick={() => void save()}>{t(m, "save")}</Button>}
@@ -512,12 +538,13 @@ function SkillsSettings({ enabled }: { enabled: boolean }) {
         </header>
         {error != null && error !== "" && <p className="ar-editor-error" role="alert">{t(m, "operationError", { error: presentError(getLocale(), error) })}
           <button type="button" onClick={() => setError("")} aria-label={t(m, "dismissError") }><X size={14} aria-hidden="true" /></button></p>}
-        {file.isPending && <p className="ar-state" role="status">{t(m, "loadingFile")}</p>}
+        {!selected.available && <p className="ar-state" role="status">{t(m, "thisSkillIsUnavailable")}</p>}
+        {selected.available && file.isPending && <p className="ar-state" role="status">{t(m, "loadingFile")}</p>}
         {file.error && <div className="ar-state error" role="alert">
           {t(m, "fileReadError")}{presentError(getLocale(), file.error)}
           <button type="button" onClick={() => void file.refetch()}>{t(m, "retry")}</button>
         </div>}
-        {file.data && (editing && !file.data.binary
+        {selected.available && file.data && (editing && !file.data.binary
           ? <textarea key={draftKey(selected.id, currentPath)} autoFocus className="ar-body-input"
               spellCheck={false} aria-label={t(m, "fileContent", { role: selected.name, name: currentPath })}
               value={value} onChange={(event) => setDraft(selected.id, currentPath, event.target.value)} />
@@ -649,13 +676,14 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
   </div>;
 }
 
-function AgentSettings({ enabled }: { enabled: boolean }) {
+function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName: string }) {
   const { t } = useI18n();
   const library = useAgentResources(enabled), client = useQueryClient();
   const [selection, setSelection] = useState<{ role: Role; opener: HTMLButtonElement; openerSkillId?: string } | null>(null);
   const [instruction, setInstruction] = useState<{ role: Role; opener: HTMLButtonElement } | null>(null);
   const [projectOpener, setProjectOpener] = useState<HTMLButtonElement | null>(null);
   const chooseSkillsButtons = useRef<Partial<Record<Role, HTMLButtonElement | null>>>({});
+  const returnedToSkill = useRef<{ role: Role; id: string; focus: HTMLButtonElement } | null>(null);
   const [message, setMessage] = useState<Notice | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -663,6 +691,16 @@ function AgentSettings({ enabled }: { enabled: boolean }) {
     const timeout = setTimeout(() => setMessage(null), 3200);
     return () => clearTimeout(timeout);
   }, [message]);
+  useEffect(() => {
+    const previous = returnedToSkill.current;
+    if (!enabled || !previous || !library.data || library.data.roles.find(role => role.role === previous.role)?.skillIds.includes(previous.id)) return;
+    returnedToSkill.current = null;
+    // The accepted change can retire the return target after the dialog closes.
+    // Do not reclaim focus if the user has already moved to another control.
+    const active = document.activeElement;
+    if (active === document.body || active === previous.focus)
+      chooseSkillsButtons.current[previous.role]?.focus({ preventScroll: true });
+  }, [enabled, library.data]);
   if (library.error)
     return <div className="ar-state error" role="alert">{t(m, "agentReadError")}{presentError(getLocale(), library.error)}</div>;
   if (!library.data) return <p className="ar-state" role="status">{t(m, "loadingAgentResources")}</p>;
@@ -718,10 +756,12 @@ function AgentSettings({ enabled }: { enabled: boolean }) {
         {entry.id === "worker" && <p className="ar-role-note">{t(m, "allWorkersShareThisColumn")}</p>}
       </section>)}
     </div>
-    {selection && <SkillSelection role={selection.role} openerSkillId={selection.openerSkillId} roles={roles} library={library.data}
+    {selection && <SkillSelection projectName={projectName} role={selection.role} openerSkillId={selection.openerSkillId} roles={roles} library={library.data}
       onClose={() => setSelection(null)}
       onCloseAutoFocus={(event, openerDeselected) => {
         const opener = openerDeselected ? null : selection.opener;
+        returnedToSkill.current = opener && selection.openerSkillId
+          ? { role: selection.role, id: selection.openerSkillId, focus: opener } : null;
         restoreDialogFocus(event, opener, chooseSkillsButtons.current[selection.role]);
       }}
       onSaved={async (text) => {
@@ -741,7 +781,8 @@ function AgentSettings({ enabled }: { enabled: boolean }) {
   </div>;
 }
 
-function SkillSelection({ role, openerSkillId, roles, library, onClose, onCloseAutoFocus, onSaved }: {
+function SkillSelection({ projectName, role, openerSkillId, roles, library, onClose, onCloseAutoFocus, onSaved }: {
+  projectName: string;
   role: Role;
   openerSkillId?: string;
   roles: RoleResourcesView[];
@@ -753,9 +794,6 @@ function SkillSelection({ role, openerSkillId, roles, library, onClose, onCloseA
   const { t, locale } = useI18n();
   const current = roles.find((value) => value.role === role)!;
   const [search, setSearch] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [pending, setPending] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState<unknown>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
   const backButton = useRef<HTMLButtonElement | null>(null);
@@ -769,28 +807,10 @@ function SkillSelection({ role, openerSkillId, roles, library, onClose, onCloseA
     requestAnimationFrame(() => previewOpener.current?.focus({ preventScroll: true }));
   };
   const selected = new Set(current.skillIds);
-  const isSelected = (id: string) => pending[id] ?? selected.has(id);
+  const isSelected = (id: string) => selected.has(id);
   const selectedCount = library.skills.filter((skill) => isSelected(skill.id)).length;
   const filtered = library.skills.filter((skill) =>
     (skill.name + " " + skill.description).toLowerCase().includes(search.toLowerCase()));
-  const toggle = async (skillId: string, checked: boolean, version: number) => {
-    setBusy(skillId); setError("");
-    setPending((value) => ({ ...value, [skillId]: checked }));
-    try {
-      await api(`/api/agent-resources/roles/${role}/skills`, {
-        skillId, selected: checked, expectedVersion: version,
-      });
-      await onSaved();
-    } catch (failure) {
-      setError(failure);
-      setPending((value) => {
-        const next = { ...value };
-        delete next[skillId];
-        return next;
-      });
-      if (failure instanceof ApiError && failure.status === 409) await onSaved();
-    } finally { setBusy(null); }
-  };
   return <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="ar-delete-overlay" />
@@ -811,11 +831,9 @@ function SkillSelection({ role, openerSkillId, roles, library, onClose, onCloseA
         </label>
         <div className="ar-selection-list">
           {filtered.map((skill) => <div key={skill.id}>
-            <input type="checkbox" checked={isSelected(skill.id)} disabled={busy === skill.id}
-              aria-label={t(m, "selectSkill", { role: roleList.find((item) => item.id === role)!.name, name: skill.name })}
-              onChange={(event) => void toggle(skill.id, event.target.checked, skill.selectionVersion)} />
+            <SkillRoleAssignment skill={skill} role={role} library={library} projectName={projectName} />
             <button type="button" className="ar-selection-copy" aria-current={preview === skill.id} onClick={(event) => openPreview(skill.id, event.currentTarget)}>
-              <strong>{skill.name}</strong><small>{skill.description}</small>
+              <strong>{skill.name}</strong><small>{skill.sources.map(sourceName).join(" + ")} · {skill.scope === "global" ? t(m, "globalScope") : t(m, "projectScope")} {skill.available ? "" : t(m, "unavailable")}</small><small>{skill.directory}</small>
             </button>
             <button type="button" className="ar-icon" aria-label={t(m, "previewSkill", { name: skill.name })}
               onClick={(event) => openPreview(skill.id, event.currentTarget)}><ChevronRight size={14} /></button>
@@ -824,7 +842,6 @@ function SkillSelection({ role, openerSkillId, roles, library, onClose, onCloseA
             {library.skills.length ? t(m, "noMatchingSkills") : t(m, "noProjectSkillsYetCreateOneOrImportADirect2")}
           </p>}
         </div>
-        {error != null && error !== "" && <p className="ar-import-error" role="alert">{t(m, "operationError", { error: presentError(getLocale(), error) })}</p>}
         </div>
         <section className="ar-selection-reader" aria-label={t(m, "readingArea")}>
           {preview ? <SkillPreview key={preview} skillId={preview} onClose={closePreview} backButton={backButton} /> : <p className="ar-state">{t(m, "chooseSkillToRead")}</p>}

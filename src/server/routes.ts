@@ -342,6 +342,12 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       .parse(request.body);
     return runtime.purgeTask(id, confirmed);
   });
+  app.post("/agent-resources/refresh", async (request) => {
+    const runtime = projectRuntime(request);
+    const result = await runtime.factory.resources.refreshProject();
+    resourcesChanged(runtime, "Skills 已刷新");
+    return result;
+  });
   app.get("/agent-resources", (request) => {
     const runtime = projectRuntime(request);
     const resources = runtime.factory.resources;
@@ -425,6 +431,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       input.skillId,
       input.selected,
       input.expectedVersion,
+      input.replace,
     );
     resourcesChanged(runtime, "角色 Skill 选择已保存", false);
     return result;

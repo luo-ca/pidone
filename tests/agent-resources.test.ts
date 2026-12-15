@@ -203,7 +203,7 @@ it("commits deletion before cleanup and preserves references and sources", async
     committed: true,
     cleanup: { ok: false, message: "删除已生效，但磁盘清理失败" },
   });
-  const result = await resources.deleteSkill(skill.id, latest.contentVersion);
+  const result = await resources.deleteSkill(skill.id, latest.contentVersion!);
   expect(result).toEqual({
     committed: true,
     cleanup: { ok: false, message: "删除已生效，但磁盘清理失败" },

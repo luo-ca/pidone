@@ -158,12 +158,12 @@ it("isolates shared Skills across project runtimes and protects an active call",
     expect(await b.runtime.chatCandidates(bSession.id, "skill", "shared")).toMatchObject([{ id: skill.id }]);
     await expect(a.runtime.factory.resources.saveFile(skill.id, "SKILL.md", file.content, file.version))
       .rejects.toMatchObject({ code: "SKILL_IN_USE" });
-    await expect(a.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion))
+    await expect(a.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion!))
       .rejects.toMatchObject({ code: "SKILL_IN_USE" });
     release();
     await sending;
     await waitFor(() => b.store.executions().every(execution => execution.status !== "running"));
-    await a.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion);
+    await a.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion!);
     expect(await b.runtime.chatCandidates(bSession.id, "skill", "shared")).toEqual([]);
   } finally {
     release();
@@ -212,11 +212,11 @@ it("releases Worker resource use on completion, abort and failure", async () => 
 
     const running = await delegate("hold");
     await waitFor(() => f.store.currentActiveWorkers().length === 1);
-    await expect(f.runtime.factory.resources.deleteSkill(workerSkill.id, detail.contentVersion))
+    await expect(f.runtime.factory.resources.deleteSkill(workerSkill.id, detail.contentVersion!))
       .rejects.toMatchObject({ code: "SKILL_IN_USE" });
     release();
     await waitFor(() => outcome(running)?.status === "completed");
-    await f.runtime.factory.resources.deleteSkill(workerSkill.id, detail.contentVersion);
+    await f.runtime.factory.resources.deleteSkill(workerSkill.id, detail.contentVersion!);
 
     const second = await f.runtime.factory.resources.createSkill({ name: "abort-skill", description: "Abort release." });
     await f.runtime.factory.resources.setRoleSkill("worker", second.id, true, second.selectionVersion);
@@ -227,7 +227,7 @@ it("releases Worker resource use on completion, abort and failure", async () => 
     await invoke(lead, "cancel_work_item", { assignmentId: aborted, goalRevision: task.goalRevision });
     await waitFor(() => outcome(aborted)?.status === "cancelled");
     release();
-    await f.runtime.factory.resources.deleteSkill(second.id, secondDetail.contentVersion);
+    await f.runtime.factory.resources.deleteSkill(second.id, secondDetail.contentVersion!);
 
     const third = await f.runtime.factory.resources.createSkill({ name: "failed-skill", description: "Failure release." });
     await f.runtime.factory.resources.setRoleSkill("worker", third.id, true, third.selectionVersion);
@@ -235,7 +235,7 @@ it("releases Worker resource use on completion, abort and failure", async () => 
     const failed = await delegate("fail");
     await waitFor(() => outcome(failed)?.status === "failed");
     expect(outcome(failed)?.reason).toMatch(/Fixture failure/);
-    await f.runtime.factory.resources.deleteSkill(third.id, thirdDetail.contentVersion);
+    await f.runtime.factory.resources.deleteSkill(third.id, thirdDetail.contentVersion!);
   } finally {
     release();
     await f.runtime.close();
@@ -270,7 +270,7 @@ it("releases Worker resource use when actor initialization fails", async () => {
     await waitFor(() => f.store.workItemOutcomes(task.id, task.goalRevision).some(item =>
       item.status === "failed" && item.reason === "Controlled initialization failure"));
     expect(f.store.task(task.id)).toMatchObject({implementationStarted: false, phase: "Controlled initialization failure"});
-    await f.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion);
+    await f.runtime.factory.resources.deleteSkill(skill.id, detail.contentVersion!);
   } finally {
     f.controlled.factory.createActor = original;
     await f.runtime.close();

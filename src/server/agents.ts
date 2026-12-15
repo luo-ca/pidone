@@ -144,6 +144,11 @@ class RoleResourceLoader extends DefaultResourceLoader {
     super({ ...options, settingsManager: roleSettings });
   }
 
+  override extendResources(paths: Parameters<DefaultResourceLoader["extendResources"]>[0]) {
+    // Extension resources must not expand the role's explicitly selected Skills.
+    super.extendResources({ ...paths, skillPaths: [] });
+  }
+
   override async reload(...args: Parameters<DefaultResourceLoader["reload"]>) {
     await super.reload(...args);
     // SDK reloads discard in-memory settings overrides.
@@ -330,15 +335,22 @@ export class AgentFactory {
       items
         .filter((item) => item.enabled && item.metadata.origin === "package")
         .map((item) => item.path);
-    const selectedSkills = () =>
-      roleResources.skillDirs.length
-        ? loadSkills({
-            cwd: input.cwd,
-            agentDir: this.config.piDir,
-            skillPaths: roleResources.skillDirs,
-            includeDefaults: false,
-          })
-        : { skills: [], diagnostics: [] };
+    const selectedTargets = await Promise.all(roleResources.skillDirs.map(async (dir, i) => {
+      const main = join(dir, "SKILL.md");
+      const actual = await realpath(main).catch(() => undefined);
+      if (!actual) return undefined;
+      if (roleResources.skillIds[i]?.startsWith("S-x")) {
+        const checked = await roleResources.resolveAcceptedExternalFile?.(roleResources.skillIds[i]!, "SKILL.md").catch(() => undefined);
+        if (!checked || checked !== actual) return undefined;
+      }
+      return actual;
+    }));
+    const selectedSkills = loadSkills({
+      cwd: input.cwd,
+      agentDir: this.config.piDir,
+      skillPaths: roleResources.skillDirs.flatMap((dir, i) => selectedTargets[i] ? [join(dir, "SKILL.md")] : []),
+      includeDefaults: false,
+    });
     const policy = prepared.context ?? defaultContext;
     let summaryReserve: number;
     let compacted = false;
@@ -379,7 +391,8 @@ export class AgentFactory {
       additionalThemePaths: supplemental(resources.themes),
       // Only the role's explicit project selection is discoverable. Normal
       // user, project and package skills no longer bypass that selection.
-      skillsOverride: () => selectedSkills(),
+      noSkills: true,
+      skillsOverride: () => selectedSkills,
       agentsFilesOverride: (base) => {
         if (!roleResources.instruction.trim()) return base;
         const path = join(
@@ -926,11 +939,12 @@ export class AgentFactory {
               if (!session.sessionManager.getEntries().some(entry => entry.type === "message" && entry.message === message)) return;
               const actual = await realpath(resolve(input.cwd, path)).catch(() => undefined);
               if (!actual) return;
-              const loaded = selectedSkills().skills;
               for (let i = 0; i < roleResources.skillDirs.length; i++) {
                 const main = join(roleResources.skillDirs[i]!, "SKILL.md");
-                if (await realpath(main).catch(() => undefined) !== actual) continue;
-                const skill = loaded.find(item => item.filePath === main);
+                if (!selectedTargets[i] || selectedTargets[i] !== actual || await realpath(main).catch(() => undefined) !== actual) continue;
+                const id = roleResources.skillIds[i]!;
+                if (id.startsWith("S-x") && await roleResources.resolveAcceptedExternalFile?.(id, "SKILL.md").catch(() => undefined) !== actual) continue;
+                const skill = selectedSkills.skills.find(item => item.filePath === main);
                 if (skill) this.store.recordSkillUsage(input.taskId!, `read:${input.sessionId}:${message.toolCallId}`, { id: roleResources.skillIds[i]!, name: skill.name }, "read", record);
               }
             })().catch(error => console.error("Skill read recording failed:", error));

@@ -1,13 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { attachmentLimits } from "../shared/contracts.js";
-import { fileCreateSchema, fileSaveSchema, resourcePathSchema, skillCreateSchema, skillDeleteSchema, skillImportSchema, targetDeleteSchema } from "../shared/agent-resources.js";
+import { fileCreateSchema, fileSaveSchema, globalSkillLoadSchema, resourcePathSchema, skillCreateSchema, skillDeleteSchema, skillImportSchema, targetDeleteSchema } from "../shared/agent-resources.js";
 import { AgentResources } from "./agent-resources.js";
 import { serviceSkillsDir, type ServiceConfig } from "./config.js";
 import type { ProjectAccess } from "./project-runtime.js";
 
 export function registerServiceSkillsRoutes(app: FastifyInstance, config: ServiceConfig, projects: ProjectAccess) {
-  const resources = new AgentResources({ globalSkillsDir: serviceSkillsDir(config) });
+  const resources = new AgentResources({ globalSkillsDir: serviceSkillsDir(config), globalSkillCache: config.globalSkillCache });
   const params = z.object({ id: z.string().regex(/^S-[a-z0-9]+$/) });
   const id = (request: { params: unknown }) => params.parse(request.params).id;
   const shared = <T extends { roles: unknown; selectionVersion: unknown }>({ roles: _roles, selectionVersion: _version, ...value }: T) => value;
@@ -15,7 +15,22 @@ export function registerServiceSkillsRoutes(app: FastifyInstance, config: Servic
     try { projects.broadcast("skills"); }
     catch (error) { app.log.error({ err: error }, "Skill change notification failed"); }
   };
+  app.addHook("onReady", async () => { await resources.discovered(); });
   app.addHook("onClose", async () => resources.close());
+  app.get("/api/skills/discovered", async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return resources.discovered();
+  });
+  app.post("/api/skills/discovered", async request => {
+    const input = globalSkillLoadSchema.parse(request.body);
+    const result = await resources.loadGlobal(input.ids, input.expectedRevision);
+    changed();
+    return result;
+  });
+  app.post("/api/skills/refresh", async request => {
+    z.object({}).strict().parse(request.body ?? {});
+    return resources.refreshGlobal();
+  });
   app.get("/api/skills", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
     return resources.library();

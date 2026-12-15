@@ -58,7 +58,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await page.context().route(/^https?:\/\//, route => new URL(route.request().url()).origin === service.url ? route.continue() : route.abort());
   await page.goto("/");
   const home = page.getByRole("dialog", { name: "全局设置", exact: true });
-  await home.getByRole("button", { name: "稍后设置", exact: true }).click();
+  await page.getByRole("dialog", { name: "欢迎使用 PiDone", exact: true }).getByRole("button", { name: "稍后设置", exact: true }).click({ timeout: 15_000 });
   await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await home.getByRole("tab", { name: "服务日志", exact: true }).click();
   await expect(home.locator(".logs-output")).toHaveText("scope journey process output\n");
@@ -129,7 +129,9 @@ test("one service: empty home, shared library, and isolated project settings", a
   await settings.getByRole("tab", { name: "Agent", exact: true }).click();
   await settings.getByRole("button", { name: "为 Worker 选择 Skills" }).click();
   const select = page.getByRole("dialog", { name: /Worker · Skills/ });
-  await select.getByRole("checkbox", { name: "Worker 选择 journey-kit" }).check();
+  const journeyCheckbox = select.getByRole("checkbox", { name: "Worker 选择 journey-kit" });
+  await journeyCheckbox.click();
+  await expect(journeyCheckbox).toBeChecked();
   await select.getByRole("button", { name: "完成" }).click();
   await settings.getByRole("button", { name: "编辑 Worker 角色指令" }).click();
   const instruction = page.getByRole("dialog", { name: /Worker · 角色指令/ });

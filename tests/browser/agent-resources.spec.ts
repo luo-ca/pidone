@@ -181,7 +181,9 @@ test("configures role selections and instructions, then deletes with explicit im
   const chooseWorkerSkills = dialog.getByRole("button", { name: "为 Worker 选择 Skills", exact: true });
   await chooseWorkerSkills.click();
   const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
-  await selection.getByRole("checkbox", { name: "Worker 选择 shared-kit", exact: true }).check();
+  const sharedCheckbox = selection.getByRole("checkbox", { name: "Worker 选择 shared-kit" });
+  await sharedCheckbox.click();
+  await expect(sharedCheckbox).toBeChecked();
   await expect(selection.getByText("已选 1", { exact: false })).toBeVisible();
   await selection.getByRole("button", { name: "完成", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "shared-kit", exact: true })).toBeVisible();
@@ -199,10 +201,13 @@ test("configures role selections and instructions, then deletes with explicit im
   }, { times: 1 });
   const reopened = page.getByRole("dialog", { name: /Worker · Skills/ });
   try {
-    await reopened.getByRole("checkbox", { name: "Worker 选择 shared-kit", exact: true }).uncheck();
-    await expect(reopened.getByText("已选 0", { exact: false })).toBeVisible();
+    const pendingCheckbox = reopened.getByRole("checkbox", { name: "Worker 选择 shared-kit" });
+    await pendingCheckbox.click();
+    // The shared selection is not committed until the server responds.
+    await expect(pendingCheckbox).toBeChecked();
+    await expect(reopened.getByText("已选 1", { exact: false })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(chooseWorkerSkills).toBeFocused();
+    await expect(selectedSkill).toBeFocused();
     await expect(selectedSkill).toBeVisible();
   } finally {
     releaseUpdate();
@@ -212,7 +217,9 @@ test("configures role selections and instructions, then deletes with explicit im
   expect((await (await request.get("/api/projects/P-000000000001/agent-resources")).json()).skills).toHaveLength(2);
   await dialog.getByRole("button", { name: "为 Worker 选择 Skills", exact: true }).click();
   const reselected = page.getByRole("dialog", { name: /Worker · Skills/ });
-  await reselected.getByRole("checkbox", { name: "Worker 选择 shared-kit", exact: true }).check();
+  const reselectedCheckbox = reselected.getByRole("checkbox", { name: "Worker 选择 shared-kit" });
+  await reselectedCheckbox.click();
+  await expect(reselectedCheckbox).toBeChecked();
   await reselected.getByRole("button", { name: "完成", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "shared-kit", exact: true })).toBeVisible();
 
@@ -275,7 +282,7 @@ test("keeps Skills usable at 360px with directory return and keyboard menus", as
   const dialog = await openSettings(page);
   await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
-  const directory = dialog.getByRole("button", { name: "narrow-kit", exact: true });
+  const directory = dialog.locator(".ar-directory-name").filter({ hasText: "narrow-kit" });
   await expect(directory).toHaveAttribute("aria-expanded", "false");
   await directory.click();
   await dialog.getByRole("button", { name: "references", exact: true }).click();
@@ -384,7 +391,8 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await dialog.getByRole("button", { name: "Global settings", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
-  await expect(dialog.getByRole("heading", { name: "Global Skills" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Skills", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Manage global loading", exact: true })).toBeVisible();
   await dialog.locator(".ar-directory-name").filter({ hasText: "english-kit" }).click();
   await dialog.getByRole("button", { name: "Open SKILL.md", exact: true }).click();
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
@@ -394,7 +402,9 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
   await dialog.getByRole("button", { name: "Select Skills for Worker" }).click();
   const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
-  await selection.getByRole("checkbox", { name: "Worker select english-kit" }).check();
+  const englishCheckbox = selection.getByRole("checkbox", { name: "Worker select english-kit" });
+  await englishCheckbox.click();
+  await expect(englishCheckbox).toBeChecked();
   await expect(selection.getByText("Selected: 1")).toBeVisible();
   await selection.getByRole("button", { name: "View english-kit" }).click();
   await expect(selection.getByRole("region", { name: "File reading area" })).toBeVisible();
@@ -463,7 +473,8 @@ for (const width of [1280, 360]) {
     const search = selection.getByRole("textbox", { name: "搜索可选 Skills" });
     await search.fill("read-kit");
     const checkbox = selection.getByRole("checkbox", { name: "Worker 选择 read-kit" });
-    await checkbox.check();
+    await checkbox.click();
+    await expect(checkbox).toBeChecked();
     const view = selection.getByRole("button", { name: "查看 read-kit" });
     const reader = selection.getByRole("region", { name: "文件阅读区" });
     if (width > 700) await expect(reader.getByText("选择一个 Skill 查看文件。" )).toBeVisible();

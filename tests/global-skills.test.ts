@@ -37,7 +37,7 @@ it("shares complete imports but keeps role state project-local across restart an
   expect((await restarted.snapshot("worker")).skillIds).toEqual([skill.id]);
   expect((await restarted.snapshot("main")).skillIds).toEqual([]);
   expect((await restarted.list()).roles.find(r => r.role === "worker")!.instruction).toBe("B only");
-  await A.deleteSkill(skill.id, (await A.detail(skill.id)).contentVersion);
+  await A.deleteSkill(skill.id, (await A.detail(skill.id)).contentVersion!);
   expect((await restarted.list()).skills).toEqual([]);
   expect((await restarted.snapshot("worker")).skillIds).toEqual([]);
   const replacement = await new AgentResources(a).createSkill({ name: "shared-kit", description: "Again." });
@@ -105,10 +105,10 @@ it("rejects edits and deletion while another Node process holds a project lease"
     expect(ready).toContain("ready");
     const detail = await B.detail(skill.id), file = await B.readFile(skill.id, "SKILL.md");
     await expect(B.saveFile(skill.id, "SKILL.md", md("Changed."), file.version)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
-    await expect(B.deleteSkill(skill.id, detail.contentVersion)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
+    await expect(B.deleteSkill(skill.id, detail.contentVersion!)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
     child.stdin.write("release\n");
     await once(child, "exit");
-    await B.deleteSkill(skill.id, detail.contentVersion);
+    await B.deleteSkill(skill.id, detail.contentVersion!);
   } finally { child.kill(); }
 });
 
@@ -144,8 +144,12 @@ it("serves a shared library without starting or migrating projects and protects 
     expect((await get("/api/projects")).json()).toEqual([]);
     expect((await app.inject({ url: "/api/skills", headers: { host: "evil.example" } })).statusCode).toBe(403);
     expect((await app.inject({ method: "POST", url: "/api/skills", headers: { ...headers, origin: "http://evil.example" }, payload: {} })).statusCode).toBe(403);
-    const a = (await post("/api/projects", { path: await gitProject() })).json().id;
-    const b = (await post("/api/projects", { path: await gitProject() })).json().id;
+    const aResponse = await post("/api/projects", { path: await gitProject() });
+    const bResponse = await post("/api/projects", { path: await gitProject() });
+    expect(aResponse.statusCode, aResponse.body).toBe(201);
+    expect(bResponse.statusCode, bResponse.body).toBe(201);
+    const a = aResponse.json().id;
+    const b = bResponse.json().id;
     await legacy(join(config.root, "projects", a), "S-aaaa", "Legacy distinct.");
     const privatePath = join(config.root, "projects", a, "agent-resources");
     const legacyFile = join(privatePath, "skills/S-aaaa/content/shared-kit/SKILL.md");

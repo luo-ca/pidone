@@ -222,7 +222,7 @@ it("preloads only the delegated main files in parallel Workers' first SDK reques
       expect(worker.assignment).toBe(worker.name === "Review both" ? "Deliver both" : "Deliver one");
       const usage = store.skillUsage(task.id).records.filter(r => r.memberId === worker.id);
       expect(usage.every(r => r.source === "delegation")).toBe(true);
-      expect(usage.map(r => r.skillId).sort()).toEqual(expected);
+      expect(usage.map(r => r.skillId).sort()).toEqual(expected.sort());
     }
     expect(JSON.stringify([workers, store.eventList(task.id)])).not.toContain("BODY_");
   } finally { await close(); }
@@ -794,6 +794,8 @@ it.skipIf(process.getuid?.() === 0)(
     const f = await fixture();
     try {
       const before = await readFile(f.config.settingsFile, "utf8");
+      // Complete lazy resource initialization before denying writes to the settings directory.
+      await f.runtime.factory.resources.list();
       await chmod(f.config.dataDir, 0o500);
       const response = await f.request("POST", "/api/projects/P-000000000001/main/settings", {
         thinkingLevel: "high",

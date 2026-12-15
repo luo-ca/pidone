@@ -862,7 +862,7 @@ function RunningProject({ project }: { project: ProjectSummary }) {
     client.clear();
     useUI.getState().set({ streams: {}, replyActivities: {}, pendingReplyMessages: {}, activeWorkers: null, chatErrors: {} });
   }, [client]);
-  return <QueryClientProvider client={client}>{isProjectPreview ? <PreviewWindow /> : <ModelSettingsProvider><App project={project}/></ModelSettingsProvider>}</QueryClientProvider>;
+  return <QueryClientProvider client={client}>{isProjectPreview ? <PreviewWindow /> : <ModelSettingsProvider projectName={project.name}><App project={project}/></ModelSettingsProvider>}</QueryClientProvider>;
 }
 function ProjectDocument() {
   const id = currentProjectId!;

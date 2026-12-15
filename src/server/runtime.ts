@@ -2536,6 +2536,19 @@ export class Runtime {
       if (!preload) resources = await this.factory.resources.acquire("worker");
       signal.throwIfAborted();
       const materials = preload?.materials ?? [];
+      // Admission pins the content and role selection, but a queued item's
+      // external path may have been redirected before its invocation begins.
+      // Revalidate through the accepted lease without replacing pinned content.
+      if (preload) for (const material of materials) {
+        if (material.id.startsWith("S-x")) {
+          try {
+            if (!preload.resources.resolveAcceptedExternalFile) throw new Error("Missing accepted external resolver");
+            await preload.resources.resolveAcceptedExternalFile(material.id, "SKILL.md");
+          } catch {
+            throw new AppError(400, "INVALID_REFERENCE", `${material.id}：Skill 已不可用`);
+          }
+        }
+      }
       const selected = materials.map(({ id, name }) => ({ id, name }));
       const model = await this.factory.resolveModel("worker", "worker");
       // Keep the admitted package and projection together even when this item
