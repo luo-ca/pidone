@@ -8,14 +8,16 @@ import React, {
 } from "react";
 import {
   ArrowDownToLine,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   History,
   Filter,
 } from "lucide-react";
 import { useTaskTeam } from "../task-team-query";
-import { MemberObservation } from "./team-member";
+import { MemberDuration, MemberStatus, useTeamRosterHint } from "./team-member";
 import { useEvolutionActivitySession } from "../evolution-activity";
 import type { Execution, TaskEvent, TaskView } from "../../shared/contracts";
 import {
@@ -202,6 +204,7 @@ export function TaskTeam({
   const readerOpen = readingActive && selectedKey !== null;
   const reviewing = readerOpen || !bottom;
   const sourceVisible = !readerOpen || (!narrow && !sourceHidden);
+  const rosterHint = useTeamRosterHint(active && sourceVisible, root);
   // The body and, when the list is visible away from its tail, the record
   // under the fold both need to survive the next committed window. A stale
   // closed-reader selection is never an anchor. Records merge streamed
@@ -329,9 +332,8 @@ export function TaskTeam({
       origin.focus({ preventScroll: true });
     const observer = new ResizeObserver(updateRange);
     observer.observe(roster.current);
-    // Summary data and live activity can change individual card heights without
-    // changing the capped roster's own size.
-    for (const row of roster.current.children) observer.observe(row);
+    // Rows share one fixed height; resize and execution order/count changes
+    // cover all range changes not already reported by the scroll handler.
     return () => observer.disconnect();
   }, [active, memberOrder]);
   // The prompt lives beside the list when it is visible and in the reader when
@@ -532,6 +534,13 @@ export function TaskTeam({
       else if (rect.bottom > bounds.bottom) node.scrollTop += rect.bottom - bounds.bottom;
     }
   };
+  const pageMembers = (direction: -1 | 1) => {
+    const node = roster.current;
+    if (!node) return;
+    const rowHeight = (node.firstElementChild as HTMLElement | null)?.offsetHeight || node.clientHeight;
+    const page = Math.max(rowHeight, Math.floor(node.clientHeight / rowHeight) * rowHeight);
+    node.scrollBy({ top: direction * page, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
   const jumpToLatest = () => {
     const latest = buildLogRecords(task, {
       filter,
@@ -634,9 +643,12 @@ export function TaskTeam({
   return <div className="task-team" data-active={active} data-reading={open ? "true" : "false"} data-source-hidden={sourceHidden ? "true" : undefined} data-old-window={activeWindow ? "true" : undefined} ref={root}>
     <div className="task-team-layout">
       <div className="task-team-source">
-        <div className="task-team-toolbar">
+        <div className="task-team-toolbar" {...rosterHint.handlers}>
           <div className="task-team-heading"><h2>{t(m, "members")} <span>{range.overflow ? `${range.first + 1}–${range.last + 1} / ` : ""}{task.executions.length}</span></h2>
-            {range.overflow && <div className="task-team-arrows"><button type="button" aria-label={t(m, "previous")} title={t(m, "previous")} disabled={range.start} onClick={() => roster.current?.scrollBy({ top: -roster.current.clientHeight, behavior: "smooth" })}><ChevronLeft size={16} /></button><button type="button" aria-label={t(m, "next")} title={t(m, "next")} disabled={range.end} onClick={() => roster.current?.scrollBy({ top: roster.current.clientHeight, behavior: "smooth" })}><ChevronRight size={16} /></button></div>}
+            {range.overflow && <div className="task-team-arrows">
+              <button type="button" aria-label={t(m, "previous")} data-team-hint={t(m, "previous")} disabled={range.start} onClick={() => pageMembers(-1)}><ChevronUp size={16} aria-hidden="true" /></button>
+              <button type="button" aria-label={t(m, "next")} data-team-hint={t(m, "next")} disabled={range.end} onClick={() => pageMembers(1)}><ChevronDown size={16} aria-hidden="true" /></button>
+            </div>}
           </div>
           {active && !connected && <p className="task-team-empty" role="status">{t(m, "disconnected")}</p>}
           {team.isLoading && <p className="task-team-empty" role="status">{t(m, "loadingTeam")}</p>}
@@ -645,16 +657,27 @@ export function TaskTeam({
             {members.map((execution) => {
               const member = summaries.get(execution.id);
               const last = latestMemberLogs.get(execution.id);
-              const label = [execution.name, t(m, execution.status), last && logSummary(last, locale)].filter(Boolean).join(" · ");
-              return <div className="task-team-member-row" key={execution.id} data-selected={filter === execution.id || undefined}>
-                <button data-execution-id={execution.id} ref={(node) => { if (node) cards.current.set(execution.id, node); else cards.current.delete(execution.id); }} type="button" className="task-team-member" title={label} onClick={(event) => onOpenExecution?.(execution.id, event.currentTarget)} disabled={!onOpenExecution} aria-haspopup="dialog">
-                  <span className="task-team-avatar"><Avatar seed={execution.id} small /><i className={`task-team-status ${execution.status}`} /></span>
-                  <span className="task-team-member-text">
-                    <span className="task-team-member-line"><strong>{execution.name}</strong>{execution.thinkingLevel && <small>{execution.thinkingLevel}</small>}<span className="task-team-member-status">{t(m, execution.status)}</span></span>
-                    <MemberObservation member={member} connected={connected} visible={active && sourceVisible} />
-                  </span>
+              const summary = last && logSummary(last, locale);
+              const excerpt = summary && `${summary.slice(0, 160).replace(/\s+/g, " ").trim()}${summary.length > 160 ? "…" : ""}`;
+              const recent = Date.parse(member?.lastActivityAt ?? "");
+              const activity = [
+                Number.isFinite(recent) && `${t(m, "lastActivity")}: ${new Date(recent).toLocaleString(locale)}`,
+                excerpt && `${t(m, "latestMemberLog")}: ${excerpt}`,
+              ].filter(Boolean).join(" · ");
+              const identity = [execution.name, execution.thinkingLevel, t(m, execution.status)].filter(Boolean).join(" · ");
+              const selected = filter === execution.id;
+              const filterAction = t(m, selected ? "clearMemberFilter" : "filterLog");
+              return <div className="task-team-member-row" key={execution.id} data-selected={selected || undefined}>
+                <button data-execution-id={execution.id} ref={(node) => { if (node) cards.current.set(execution.id, node); else cards.current.delete(execution.id); }} type="button" className="task-team-member"
+                  aria-label={`${identity} · ${t(m, "openExecution")} · ${execution.id}`} aria-description={activity || undefined} data-team-hint={activity ? `${identity} · ${activity}` : identity}
+                  onClick={(event) => onOpenExecution?.(execution.id, event.currentTarget)} disabled={!onOpenExecution} aria-haspopup="dialog">
+                  <span className="task-team-avatar" aria-hidden="true"><Avatar seed={execution.id} small /></span>
+                  <span className="task-team-member-text"><span className="task-team-member-line"><strong>{execution.name}</strong>{execution.thinkingLevel != null && <small>{execution.thinkingLevel}</small>}</span></span>
+                  <MemberDuration member={member} status={execution.status} visible={active && sourceVisible} />
+                  <MemberStatus status={execution.status} />
+                  <ChevronRight className="task-team-member-chevron" size={15} aria-hidden="true" />
                 </button>
-                <button type="button" className="task-team-icon" aria-label={`${t(m, "filterLog")} · ${execution.name} · ${execution.id}`} aria-pressed={filter === execution.id} onClick={() => select(filter === execution.id ? "all" : execution.id)}><Filter size={16} /></button>
+                <button type="button" className="task-team-icon" aria-label={`${filterAction} · ${execution.name} · ${execution.id}`} data-team-hint={filterAction} aria-pressed={selected} onClick={() => select(selected ? "all" : execution.id)}><Filter size={16} aria-hidden="true" /></button>
               </div>;
             })}
           </div> : !team.isLoading && <p className="task-team-empty">{t(m, "noMembers")}</p>}
@@ -678,6 +701,7 @@ export function TaskTeam({
           )}
         </div>
         <TaskLog task={viewTask} liveTask={task} filter={filter} setFilter={setFilter} visible={active} team jump={jump} onBottomChange={setBottom} onViewportAnchor={trackViewportAnchor} selectedSeq={selectedSeq} onOpen={openRecord} focusRequest={focusRequest} />
+        {rosterHint.hint}
       </div>
       {open && selected && identity && selectedEvent && (
         <section className="task-team-reader" role="region" aria-label={t(m, "logDetails")} data-form={selected.form} data-settled={selected.settled} data-pending={selected.pending ? "true" : undefined}>
