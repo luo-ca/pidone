@@ -41,6 +41,72 @@ async function fixture() {
   };
 }
 
+describe("team observability endpoints", () => {
+  it("uses durable activity, guards terminal and filters private event fields", async () => {
+    const f = await fixture();
+    try {
+      const task = f.store.insertTask(taskFixture(f.store));
+      const session = f.store.createSession(task.title, task.id);
+      const id = newId('W');
+      const execution = { id, taskId: task.id, sessionId: session.id, role: 'worker' as const, name: 'Worker', model: 'test/model', thinkingLevel: 'low' as const, status: 'running' as const, assignment: 'private prompt', result: null, createdAt: now(), updatedAt: now() };
+      f.store.putExecution(execution);
+      const base = `/api/projects/P-000000000001/tasks/${task.id}/monitor`;
+      f.store.event({ taskId: task.id, actorId: id, kind: 'tool', summary: 'old start', data: { phase: 'start', activityId: 'legacy', toolName: 'bash' } });
+      expect((await f.get(`${base}/team`)).json().members[0].current).toBeNull();
+      const at = now();
+      f.store.saveWorkerActivity(task.id, id, { current: { kind: 'command', startedAt: at }, lastActivityAt: at });
+      f.store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: 'worker', kind: 'tool', summary: 'bash SECRET-PARAM', data: { phase: 'start', toolName: 'bash', args: 'SECRET-PARAM', output: 'SECRET-SKILL' } });
+      f.store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: 'worker', kind: 'message', summary: 'public message', data: { activityId: 'body', phase: 'update', output: 'public output', reasoning: 'SECRET-REASONING' } });
+      f.store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: 'worker', kind: 'message', summary: 'message settled', data: { activityId: 'body', phase: 'settled', messageSettled: 'public', hideFromLog: true, raw: 'SECRET-FACT' } });
+      f.store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: 'worker', kind: 'message', summary: 'assistant message', data: { message: { role: 'assistant', content: 'public assistant text', private: 'SECRET-ASSISTANT' } } });
+      expect((await f.get(`${base}/team`)).json().members[0].current).toEqual({ kind: 'command', startedAt: at });
+      const detail = await f.get(`${base}/executions/${id}`);
+      expect(detail.statusCode).toBe(200);
+      expect(detail.body).toContain('public output');
+      expect(detail.body).toContain('public assistant text');
+      expect(detail.json().events.find((e: { data: { phase: string } }) => e.data.phase === 'settled').data)
+        .toEqual({ activityId: 'body', phase: 'settled', messageSettled: 'public', hideFromLog: true });
+      expect(detail.body).not.toContain('SECRET-');
+      expect(detail.json().events.find((e: { kind: string }) => e.kind === 'tool').summary).toBe('bash');
+      f.store.putExecution({ ...execution, status: 'completed', updatedAt: now() });
+      expect((await f.get(`${base}/team`)).json().members[0].current).toBeNull();
+      expect((await f.get(`${base}/executions/${id}`)).json().activity.current).toBeNull();
+    } finally { await f.close(); }
+  });
+  it("returns scoped lightweight members and full public work by execution id", async () => {
+    const f = await fixture();
+    try {
+      const task = f.store.insertTask(taskFixture(f.store));
+      const other = f.store.insertTask(taskFixture(f.store));
+      const session = f.store.createSession(task.title, task.id);
+      const ids = [newId('W'), newId('W')];
+      const long = 'public assignment '.repeat(1000);
+      const criterion = 'full public criterion '.repeat(200);
+      for (const [i, id] of ids.entries()) {
+        f.store.putExecution({ id, taskId: task.id, sessionId: session.id, role: 'worker', name: 'Same name', model: 'test/model', thinkingLevel: 'low', status: 'completed', assignment: 'PRIVATE PROMPT', result: `result ${i}`, createdAt: now(), updatedAt: now() });
+        f.store.saveWorkerAssignments([{ taskId: task.id, goalRevision: task.goalRevision + i, workItemId: 'same-item', name: 'Same name', objective: `objective ${i}`, assignment: long, ownedPaths: ['src/a'], dependencies: [], acceptanceCriteria: [criterion], expectedArtifacts: ['artifact'] }]);
+        f.store.bindWorkerAssignment(task.id, task.goalRevision + i, 'same-item', id);
+      }
+      f.store.monitorData = () => { throw new Error('full monitor must not be read'); };
+      const base = `/api/projects/P-000000000001/tasks/${task.id}/monitor`;
+      const response = await f.get(`${base}/team`);
+      expect(response.statusCode).toBe(200);
+      expect(response.json().members.map((m: { objective: string }) => m.objective)).toEqual(['objective 0', 'objective 1']);
+      expect(response.body).not.toContain(long);
+      expect(response.body).not.toContain('PRIVATE PROMPT');
+      const detail = await f.get(`${base}/executions/${ids[1]}`);
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().work).toMatchObject({ goalRevision: task.goalRevision + 1, workItemId: 'same-item', assignment: long, acceptanceCriteria: [criterion] });
+      expect((await f.get(`${base}/executions/${ids[0]}`)).json().work).toMatchObject({ goalRevision: task.goalRevision, objective: 'objective 0' });
+      expect(detail.json().result).toBe('result 1');
+      expect(detail.body).not.toContain('PRIVATE PROMPT');
+      expect((await f.get(`/api/projects/P-000000000001/tasks/${other.id}/monitor/executions/${ids[1]}`)).statusCode).toBe(404);
+      expect((await f.get(`/api/projects/P-000000000002/tasks/${task.id}/monitor/executions/${ids[1]}`)).statusCode).toBe(404);
+      expect((await f.get(`${base}/team`, { host: 'example.com' })).statusCode).toBe(403);
+    } finally { await f.close(); }
+  });
+});
+
 describe("GET /api/projects/P-000000000001/tasks/:id/monitor", () => {
   it("returns an unrecorded state without inventing zero usage", async () => {
     const f = await fixture();

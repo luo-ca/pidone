@@ -437,6 +437,11 @@ describe("recycle bin", () => {
       updatedAt: now(),
     });
     store.saveMonitorSnapshot(monitorFixture(purged.id, "W-purged"));
+    store.saveWorkerAssignments([purged, surviving].map(task => ({ taskId: task.id, goalRevision: 1,
+      workItemId: "same-item", name: "Coder", objective: "Keep only the surviving assignment.",
+      assignment: "Full public assignment", ownedPaths: [], dependencies: [], acceptanceCriteria: [], expectedArtifacts: [] })));
+    store.bindWorkerAssignment(purged.id, 1, "same-item", "W-purged");
+    store.saveWorkerActivity(purged.id, "W-purged", { current: null, lastActivityAt: now() });
     store.check({
       id: "check-purged",
       taskId: purged.id,
@@ -458,6 +463,9 @@ describe("recycle bin", () => {
     expect(() => store.task(purged.id)).toThrow("找不到这个 Task");
     expect(store.executions(purged.id)).toEqual([]);
     expect(store.monitorSnapshot("W-purged")).toBeUndefined();
+    expect(store.workerAssignmentSummaries(purged.id)).toEqual([]);
+    expect(store.workerAssignmentSummaries(surviving.id)).toHaveLength(1);
+    expect(store.raw.prepare("SELECT COUNT(*) AS count FROM worker_activity_projection WHERE taskId = ?").get(purged.id)).toEqual({ count: 0 });
     expect(store.checks(purged.id)).toEqual([]);
     expect(store.eventList(purged.id)).toMatchObject([
       { kind: "task", summary: "Task 已永久删除", data: { purged: true, taskId: purged.id } },
@@ -901,7 +909,6 @@ it("opens legacy preview bodies and ordinary tasks without creating prototype di
   } finally { db.close(); }
 });
 
-
 it("migrates and persists manual session names without changing activity", async () => {
   const path = join(await tempDir(), "legacy.sqlite");
   let store = new Store(path);
@@ -929,4 +936,48 @@ it("migrates and persists manual session names without changing activity", async
     expect(store.createSession("unused", task.id)).toMatchObject({ name: "task renamed", updatedAt: taskSession.updatedAt });
     expect(store.setAutomaticSessionName(main.id, "late")).toBe(false);
   } finally { store.close(); }
+});
+
+it("keeps role memory evidence per execution and purges it with the task", async () => {
+  const dir = await tempDir(),
+    file = join(dir, "pidone.sqlite");
+  const { MemoryService } = await import("../src/server/memory.js");
+  const memory = new MemoryService(join(dir, "p.sqlite"), join(dir, "g.sqlite"));
+  let store = new Store(file);
+  try {
+    const taskId = store.insertTask(taskFixture(store)).id;
+    const sessionId = store.createSession("Task", taskId).id;
+    const actor = { sessionId, taskId, id: "W-1", name: "Worker", role: "worker" as const };
+    const entry = memory.create({ role: "worker", scope: "global", type: "preference", title: "test", content: "old" });
+    const load = () =>
+      store.memoryHistory.record(actor, { status: "loaded", selection: memory.selectForRequest(actor.role) });
+    load();
+    load();
+    store.memoryHistory.record(
+      { ...actor, id: "W-2" },
+      { status: "loaded", selection: memory.selectForRequest(actor.role) },
+    );
+    memory.update(entry.id, { title: "changed", content: "new", type: "preference", expectedVersion: 1 });
+    load();
+    for (const sdkEntryId of ["a", "b", "b"]) {
+      store.memoryHistory.record(actor, { status: "read", sdkEntryId, callId: "reused", entry });
+    }
+    store.setTaskDeleted(taskId, now());
+    store.close();
+    store = new Store(file);
+    store.setTaskDeleted(taskId, null);
+    const { records, collections } = store.memoryHistory.query({ taskId }, memory);
+    expect(records).toHaveLength(5);
+    expect(records.filter(r => r.source === "read")).toMatchObject([{ callId: "reused" }, { callId: "reused" }]);
+    expect(collections).toHaveLength(3);
+    expect(records.filter((r) => r.executionId === "W-2")).toHaveLength(1);
+    expect(records.filter((r) => r.entry.version === 2)).toHaveLength(1);
+    store.setTaskDeleted(taskId, now());
+    store.purgeTaskRecords(taskId);
+    load();
+    expect(store.memoryHistory.query({ taskId }, memory)).toEqual({ records: [], collections: [] });
+  } finally {
+    memory.close();
+    store.close();
+  }
 });

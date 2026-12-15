@@ -452,6 +452,7 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
   const [tab, setTab] = useState<"task" | "team">("task");
   const [reading, setReading] = useState<"goal" | "change" | PrototypeReference | null>(null);
   const [logReading, setLogReading] = useState(false);
+  const [selectedExecution, setSelectedExecution] = useState<{ id: string; origin: HTMLElement } | null>(null);
   const changeReader = useRef<ChangeReaderHandle>(null);
   const readingOrigin = useRef<HTMLElement>(null);
   const readingHeading = useRef<HTMLHeadingElement>(null);
@@ -470,6 +471,7 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
     setTab("task");
     setReading(null);
     setLogReading(false);
+    setSelectedExecution(null);
     setPending(null);
     setConfirmPurge(false);
     setActionError("");
@@ -614,7 +616,7 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
               {task.deletedAt && <span className="badge trashed">{t(boardMessages, "trash")}</span>}
               <div className="task-detail-timing">
                 <TaskElapsed taskId={task.id} elapsed={task.elapsed} variant="detail" />
-                <TaskMonitor key={task.id} task={task} onOpenMemory={onOpenMemory} />
+                <TaskMonitor key={task.id} task={task} onOpenMemory={onOpenMemory} selectedExecution={selectedExecution} onCloseExecution={() => setSelectedExecution(null)} />
               </div>
             </div>
             <TaskTagList tags={task.tags} className="detail-tags" />
@@ -794,9 +796,9 @@ function TaskDetails({ onOpenMemory }: { onOpenMemory: (id: string) => void }) {
                 </div>}
             </section>}
             </div>
-            <div className="task-team-panel" id="task-detail-panel-team" role="tabpanel" aria-labelledby="task-detail-tab-team" hidden={tab !== "team"}>
+            <div className="task-team-panel" id="task-detail-panel-team" role="tabpanel" aria-labelledby="task-detail-tab-team" data-active={tab === "team"} aria-hidden={tab !== "team"} inert={tab !== "team"}>
               <TaskTeam key={task.id} task={task} active={tab === "team"} reading={logReading}
-                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)} />
+                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)} onOpenExecution={(id, origin) => setSelectedExecution({ id, origin })} />
             </div>
           </div>
           </div>

@@ -205,7 +205,7 @@ it("releases Worker resource use on completion, abort and failure", async () => 
     const lead = f.controlled.inputs.find(input => input.role === "taskLead")!;
     const delegate = async (assignment: string) => {
       const receipt = toolData<{ assignmentIds: string[] }>(await invoke(lead, "delegate_worker",
-        { name: "Held Worker", assignment, thinkingLevel: "low" }));
+        { name: "Held Worker", objective: "Complete the assigned work", assignment, thinkingLevel: "low" }));
       return receipt.assignmentIds[0]!;
     };
     const outcome = (id: string) => f.store.workItemOutcomes(task.id, task.goalRevision).find(item => item.id === id);
@@ -266,7 +266,7 @@ it("releases Worker resource use when actor initialization fails", async () => {
     await f.runtime.send(session.id, "Inspect the team");
     await waitFor(() => f.controlled.runs.some(run => run.input.role === "taskLead"));
     const lead = f.controlled.inputs.find(input => input.role === "taskLead")!;
-    await invoke(lead, "delegate_worker", { name: "Failing Worker", assignment: "initialization", thinkingLevel: "low" });
+    await invoke(lead, "delegate_worker", { name: "Failing Worker", objective: "Initialize the worker", assignment: "initialization", thinkingLevel: "low" });
     await waitFor(() => f.store.workItemOutcomes(task.id, task.goalRevision).some(item =>
       item.status === "failed" && item.reason === "Controlled initialization failure"));
     expect(f.store.task(task.id)).toMatchObject({implementationStarted: false, phase: "Controlled initialization failure"});

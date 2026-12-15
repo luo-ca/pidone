@@ -18,6 +18,7 @@ function workItem(id: string, ownedPaths: string[], dependencies: string[] = [])
   return {
     id,
     name: id,
+    objective: `Deliver ${id}`,
     assignment: `Complete ${id}`,
     thinkingLevel: "low" as const,
     dependencies,
@@ -113,7 +114,7 @@ it("lists Worker candidates for TaskLead and rejects incomplete Skill delegation
     await resources.setRoleSkill("taskLead", leadSkill.id, true, leadSkill.selectionVersion);
     expect((await scope()).workerSkills).toEqual([{ id: workerSkill.id, name: workerSkill.name, description: workerSkill.description }]);
     const delegate = (skillIds?: string[]) => invoke(input, "delegate_worker", {
-      name: "Worker", assignment: "Read the summary", thinkingLevel: "low", skillIds,
+      name: "Worker", objective: "Complete the assigned work", assignment: "Read the summary", thinkingLevel: "low", skillIds,
     });
     await expect(delegate([workerSkill.id, leadSkill.id])).rejects.toThrow(leadSkill.id);
     await expect(invoke(input, "delegate_worker", { workItems: [
@@ -446,7 +447,7 @@ it.each(["decision", "worker"])("continues the waiting Task after a %s handoff",
         await invoke(input, "run_check", { name: "验证已选行为", command: "exit 0" }, signal);
       }
       else await invoke(input, "delegate_worker", {
-        name: "Review", assignment: "核对已获授权的兼容实现", thinkingLevel: "low",
+        name: "Review", objective: "Complete the assigned work", assignment: "核对已获授权的兼容实现", thinkingLevel: "low",
       }, signal);
     } else {
       if (starts < 2) throw new Error("Unexpected continuation before resume");
@@ -488,7 +489,7 @@ it("drains a Worker already doing authorized work before settling a Main decisio
     if (input.role === "worker") { await gate; return "已核对现有状态，仍需授权"; }
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic retry");
     void invoke(input, "delegate_worker", {
-      name: "Review", assignment: "在已授权范围内核对当前文件", thinkingLevel: "low",
+      name: "Review", objective: "Complete the assigned work", assignment: "在已授权范围内核对当前文件", thinkingLevel: "low",
     }, signal).catch(() => {});
     await waitFor(() => f.controlled.runs.some(run => run.input.role === "worker"));
     await invoke(input, "ask_main", { message: "请确认后续的替换授权" }, signal);
@@ -910,7 +911,7 @@ it("rejects automatic delivery if a Worker writes and settles during evidence re
       return "Updated the worktree";
     }
     if (text === "Assign the late change") {
-      await invoke(input, "delegate_worker", { name: "Late", assignment: "Modify one file", thinkingLevel: "low" }, signal);
+      await invoke(input, "delegate_worker", { name: "Late", objective: "Complete the assigned work", assignment: "Modify one file", thinkingLevel: "low" }, signal);
       return "Worker accepted";
     }
     if (text.includes('"event":"task_continue"')) await waitFor(() => signal.aborted);
@@ -1102,7 +1103,7 @@ it("dispatches independent WorkItems concurrently, waits for overlapping writes 
       await batch;
     }
     await waitFor(() => outcomes().some(item => item.id === "overlap" && item.status === "completed"));
-    await invoke(lead, "delegate_worker", { name: "Single", assignment: "Review", thinkingLevel: "low" });
+    await invoke(lead, "delegate_worker", { name: "Single", objective: "Complete the assigned work", assignment: "Review", thinkingLevel: "low" });
     await waitFor(() => runtime.readScope(task.id).results.some(result => result.result === "Single result"));
   } finally {
     writable.resolve();
@@ -1135,7 +1136,7 @@ it.each(["single", "batch"] as const)("acknowledges a %s delegation before initi
     await waitFor(() => controlled.runs.some(run => run.input.role === "taskLead"));
     const lead = controlled.inputs.find(input => input.role === "taskLead")!;
     const args = kind === "batch" ? { workItems: [workItem("A", ["a.ts"])] }
-      : { name: "A", assignment: "Review", thinkingLevel: "low" };
+      : { name: "A", objective: "Complete the assigned work", assignment: "Review", thinkingLevel: "low" };
     await expect(invoke(lead, "delegate_worker", args)).rejects.toMatchObject({ code: "PLAN_NOT_READY" });
     expect(store.workItemOutcomes(task.id, task.goalRevision)).toEqual([]);
     const receipt = toolData<{ assignmentIds: string[] }>(await invoke(lead, "delegate_worker", args));
@@ -1306,7 +1307,7 @@ it("keeps formal worktree operations exclusive with Worker admission in either o
     const lead = f.controlled.inputs.find(input => input.role === "taskLead")!;
     const check = f.runtime.runCheck(f.task.id, "Formal", "exit 0").catch(error => error);
     await waitFor(() => checkpoint.mock.calls.length === 1);
-    const args = { name: "Writer", assignment: "Write", thinkingLevel: "low" };
+    const args = { name: "Writer", objective: "Complete the assigned work", assignment: "Write", thinkingLevel: "low" };
     await expect(invoke(lead, "delegate_worker", args)).rejects.toMatchObject({ code: "WORKTREE_BUSY" });
     expect(f.store.workItemOutcomes(f.task.id, f.task.goalRevision)).toEqual([]);
     formal.resolve();
@@ -1513,7 +1514,7 @@ it("does not finish a verified goal while a Worker is still initializing", async
     if (input.role === "worker") return "Worker finished";
     if (_text.includes("task_start")) {
       void invoke(input, "delegate_worker", {
-        name: "Initializing Worker", assignment: "Read the current result", thinkingLevel: "low",
+        name: "Initializing Worker", objective: "Complete the assigned work", assignment: "Read the current result", thinkingLevel: "low",
       }, signal).catch(() => {});
       await waitFor(() => initializing);
     }
@@ -1639,7 +1640,7 @@ it("confirms once, delegates actual scope work and pauses all workers without co
           "delegate_worker",
           {
             name: "Coder",
-            assignment: "Wait for task cancellation",
+            objective: "Complete the assigned work", assignment: "Wait for task cancellation",
             thinkingLevel: "medium",
           },
           signal,
@@ -1733,7 +1734,7 @@ it("binds ask_user to the calling Main or TaskLead and keeps it away from Worker
         void invoke(
           input,
           "delegate_worker",
-          { name: "Reader", assignment: "Read", thinkingLevel: "low" },
+          { name: "Reader", objective: "Complete the assigned work", assignment: "Read", thinkingLevel: "low" },
           signal,
         ).catch(() => {});
         await invoke(
@@ -1876,7 +1877,7 @@ it("waits a running TaskLead for exactly one answer while Workers finish", async
         void invoke(
           input,
           "delegate_worker",
-          { name: "Waiting Worker", assignment: "Work", thinkingLevel: "low" },
+          { name: "Waiting Worker", objective: "Complete the assigned work", assignment: "Work", thinkingLevel: "low" },
           signal,
         ).catch(() => {});
         await invoke(
@@ -1972,7 +1973,7 @@ it.each(["answer first", "worker first", "together"] as const)(
       mostLiveTurns = Math.max(mostLiveTurns, liveTurns);
       try {
         if (text.includes('"event":"task_start"')) {
-          await invoke(input, "delegate_worker", { name: "A", assignment: "Review", thinkingLevel: "low" }, signal);
+          await invoke(input, "delegate_worker", { name: "A", objective: "Complete the assigned work", assignment: "Review", thinkingLevel: "low" }, signal);
           return "Worker dispatched";
         }
         if (text === "Ask a question during the work") {
@@ -2848,7 +2849,7 @@ it("exposes tag metadata maintenance only to Main and preserves task execution f
         await invoke(
           input,
           "delegate_worker",
-          { name: "Coder", assignment: "Wait", thinkingLevel: "low" },
+          { name: "Coder", objective: "Complete the assigned work", assignment: "Wait", thinkingLevel: "low" },
           signal,
         );
         return "";
@@ -3178,7 +3179,7 @@ it("allows complete workers to collaborate and share results without write modes
       await invoke(
         input,
         "delegate_worker",
-        { name: "B", assignment: "Review result A", thinkingLevel: "high" },
+        { name: "B", objective: "Complete the assigned work", assignment: "Review result A", thinkingLevel: "high" },
         signal,
       );
       await new Promise<void>((_resolve, reject) =>
@@ -3212,14 +3213,14 @@ it("allows complete workers to collaborate and share results without write modes
   await expect(
     invoke(lead, "delegate_worker", {
       name: "Old profile",
-      assignment: "Use the removed profile selection",
+      objective: "Complete the assigned work", assignment: "Use the removed profile selection",
       thinkingLevel: "low",
       profile: "worker",
     }),
   ).rejects.toThrow();
   const queued = invoke(lead, "delegate_worker", {
     name: "Concurrent",
-    assignment: "Also write",
+    objective: "Complete the assigned work", assignment: "Also write",
     thinkingLevel: "medium",
   });
   expect(controlled.inputs.find((input) => input.name === "Concurrent")).toBeUndefined();
@@ -3228,6 +3229,7 @@ it("allows complete workers to collaborate and share results without write modes
     await expect(
       invoke(lead, "delegate_worker", {
         name: "Invalid level",
+      objective: "Complete the assigned work",
         assignment: "Read the code",
         thinkingLevel,
       }),
@@ -3274,7 +3276,7 @@ it("ignores former execution allowances and still stops all work on user pause",
         await invoke(
           input,
           "delegate_worker",
-          { name: "Coder", assignment: "Work", thinkingLevel: "medium" },
+          { name: "Coder", objective: "Complete the assigned work", assignment: "Work", thinkingLevel: "medium" },
           signal,
         );
       await new Promise<void>((_resolve, reject) =>
@@ -3321,7 +3323,7 @@ it("moves a running task to the recycle bin only after its worker and task conve
       await invoke(
         input,
         "delegate_worker",
-        { name: "Coder", assignment: "Wait", thinkingLevel: "low" },
+        { name: "Coder", objective: "Complete the assigned work", assignment: "Wait", thinkingLevel: "low" },
         signal,
       );
       return "";
@@ -3752,7 +3754,7 @@ it("hands the lead a reviewed plan and still blocks delegation if the tracking f
     if (input.role !== "taskLead") return "done";
     const task = store.task(input.taskId!);
     const delegate = () => invoke(input, "delegate_worker", {
-      name:"Builder", assignment:"Implement the first TODO", thinkingLevel:"low",
+      name:"Builder", objective: "Complete the assigned work", assignment:"Implement the first TODO", thinkingLevel:"low",
     },signal);
     expect(JSON.parse(text).scope.todos).toMatchObject([{text:"Verify the implementation", done:false}]);
     await rm(join(task.changeRoot!, "tasks.md"));
@@ -3807,7 +3809,7 @@ it.each(["pause", "goal change"] as const)("cancels delegation during the plan c
     await waitFor(() => controlled.runs.some(run => run.input.role === "taskLead"));
     const lead = controlled.inputs.find(input => input.role === "taskLead")!;
     const before = store.sessions().length;
-    const result = invoke(lead, "delegate_worker", {name:"Coder", assignment:"Implement", thinkingLevel:"low"})
+    const result = invoke(lead, "delegate_worker", {name:"Coder", objective: "Complete the assigned work", assignment:"Implement", thinkingLevel:"low"})
       .then(() => undefined, error => error);
     await entered;
     const stopping = reason === "pause" ? runtime.pause(task.id, "Stop planning") : undefined;

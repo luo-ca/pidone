@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { AgentFactory, tool } from "../src/server/agents.js";
+import { MemoryService } from "../src/server/memory.js";
 import { Runtime } from "../src/server/runtime.js";
 import { WorkItemSubmission } from "../src/server/work-item-result.js";
 import { z } from "zod";
@@ -80,7 +81,7 @@ it.each([
   const root = await tempDir(), config = serverConfig(root, await tempDir(), 4310);
   const store = new Store(":memory:");
   const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
-  const workItems = replay.workItems.map(item => ({ ...item, name: item.id, assignment: item.id,
+  const workItems = replay.workItems.map(item => ({ ...item, name: item.id, objective: `Deliver ${item.id}`, assignment: item.id,
     acceptanceCriteria: ["Verified"], expectedArtifacts: ["Result"], thinkingLevel: "low" }));
   const leadRequests: string[] = [];
   const foregroundMarker = "Foreground during the Worker gate";
@@ -279,7 +280,7 @@ it.each([
         leadRequested = true;
         await delegation;
         reply = anthropicToolResponse("delegate_worker", {
-          name: "Slow", assignment: "Produce actual evidence", thinkingLevel: "low",
+          name: "Slow", objective: "Deliver evidence", assignment: "Produce actual evidence", thinkingLevel: "low",
         });
       } else {
         if ((slowInput || afterQueueCheck) && !content.includes("progress-marker")) {
@@ -1373,6 +1374,8 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
   const factory = new AgentFactory(config, store, createAgentSession, {
     models, provider: "lazy-fixture", model: "fixture",
   });
+  const memory = factory.memory = new MemoryService(join(config.dataDir, "memory.sqlite"), config.globalMemoryFile);
+  const preference = memory.create({ role: "main", scope: "project", type: "preference", title: "Context", content: "MAIN_PREF" });
   const b64 = (value: string) => Buffer.from(value).toString("base64");
   const mainSkill = await factory.resources.importSkill({ files: [
     { path: "main-method/SKILL.md", data: b64(
@@ -1416,6 +1419,7 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
     expect(JSON.stringify(read)).toContain("REFERENCE_SENTINEL");
     for (const input of ["First turn", "Second turn"]) {
       await main.run(input);
+      expect(JSON.stringify(requests.at(-1))).toContain("MAIN_PREF");
       expect(JSON.stringify(requests.at(-1)!.system)).toContain("MAIN_ROLE_SENTINEL");
       expect(JSON.stringify(requests.at(-1)!.system).match(/MAIN_ROLE_SENTINEL/g))
         .toHaveLength(1);
@@ -1441,6 +1445,7 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
       );
       expect(JSON.stringify(read)).toContain("REFERENCE_SENTINEL");
       await worker.run("Worker turn");
+      expect(JSON.stringify(requests.at(-1))).not.toContain("MAIN_PREF");
       const workerSystem = JSON.stringify(requests.at(-1)!.system);
       expect(workerSystem).toContain("WORKER_ROLE_SENTINEL");
       expect(workerSystem).not.toContain("MAIN_ROLE_SENTINEL");
@@ -1448,6 +1453,8 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
     } finally {
       worker.dispose();
     }
+    main.sdk.sessionManager.appendCompaction("SUMMARY_BEFORE_RESTORE", null, 500);
+    memory.update(preference.id, { title: "Context", content: "UPDATED_PREF", expectedVersion: 1, type: "preference" });
     store.patchSession(mainSession.id, { sdkSessionFile: main.sdk.sessionManager.getSessionFile()! });
   } finally {
     main.dispose();
@@ -1458,6 +1465,9 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
   });
   try {
     await restored.run("Restored turn");
+    expect(JSON.stringify(requests.at(-1))).toContain("SUMMARY_BEFORE_RESTORE");
+    expect(JSON.stringify(requests.at(-1))).toContain("UPDATED_PREF");
+    expect(JSON.stringify(requests.at(-1))).not.toContain("MAIN_PREF");
     const system = JSON.stringify(requests.at(-1)!.system);
     expect(system).toContain("MAIN_ROLE_SENTINEL");
     expect(system).not.toContain("WORKER_ROLE_SENTINEL");
@@ -1479,6 +1489,7 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
     }
   } finally {
     restored.dispose();
+    memory.close();
     store.close();
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

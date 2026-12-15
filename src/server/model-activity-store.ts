@@ -27,6 +27,8 @@ export class ModelActivityStore {
   private readonly upsert;
   private readonly findExecutions;
   private readonly findRecords;
+  private readonly findLatest;
+  private readonly findOne;
   private readonly active = new Map<string, Set<string>>();
 
   constructor(db: Database.Database) {
@@ -70,6 +72,9 @@ export class ModelActivityStore {
     `);
     this.findExecutions = db.prepare("SELECT executionId FROM model_activity_executions WHERE taskId = ?");
     this.findRecords = db.prepare("SELECT * FROM model_activity_intervals WHERE taskId = ? ORDER BY executionId, id");
+    this.findLatest = db.prepare(`SELECT * FROM model_activity_intervals WHERE taskId = ? AND executionId = ?
+      ORDER BY max(startedAt, coalesce(lastProgressAt, startedAt), coalesce(endedAt, startedAt)) DESC, id DESC LIMIT 1`);
+    this.findOne = db.prepare("SELECT * FROM model_activity_intervals WHERE taskId = ? AND executionId = ? AND id = ?");
   }
 
   register(owner: Owner) {
@@ -86,6 +91,19 @@ export class ModelActivityStore {
     } else if (active?.delete(key) && !active.size) {
       this.active.delete(owner.taskId);
     }
+  }
+
+  /** Bounded projection: latest interval plus currently live intervals, never full monitor history. */
+  recent(owner: Owner): { latest: ModelActivityRecord | null; active: ModelActivityRecord[] } {
+    const latest = (this.findLatest.get(owner.taskId, owner.executionId) as RawRecord | undefined) ?? null;
+    const prefix = `${owner.executionId}:`;
+    const active: ModelActivityRecord[] = [];
+    for (const key of this.active.get(owner.taskId) ?? []) {
+      if (!key.startsWith(prefix)) continue;
+      const row = this.findOne.get(owner.taskId, owner.executionId, Number(key.slice(prefix.length))) as RawRecord | undefined;
+      if (row && !row.endedAt) active.push(row);
+    }
+    return { latest, active };
   }
 
   forget(taskId: string) {

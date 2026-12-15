@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { MemoryRecords } from "../../src/shared/memory";
 
 for (const narrow of [false, true]) test(`memory editing and filters (${narrow ? "narrow" : "desktop"})`, async ({ page }) => {
   if (narrow) await page.setViewportSize({ width: 390, height: 800 });
@@ -68,6 +69,8 @@ for (const narrow of [false, true]) for (const en of [false, true]) test(`propos
   await page.getByRole("button", { name: en ? "Run details" : "运行详情" }).click();
   const detail = page.getByRole("dialog", { name: en ? "Run details" : "运行详情" });
   await detail.getByRole("tab", { name: en ? "Resources used" : "使用的资料" }).click();
+  await expect(detail).toContainText(en ? "Some older snapshots" : "部分历史快照只记录了主动读取");
+  await expect(detail.locator("summary").filter({ hasText: "已加载偏好" })).toBeVisible();
   await detail.locator("summary").filter({ hasText: setup.entry.title }).click();
   await expect(detail.getByText("读取时的历史正文")).toBeVisible();
   await expect(detail.getByText("确认后的当前正文")).toHaveCount(0);
@@ -152,4 +155,166 @@ test("saving locks the draft until the request completes", async ({ page }) => {
   await expect(page.locator(".memory-editor-head [role=status]")).toHaveText("已保存");
   await expect(title).toBeEnabled();
   await expect(body).toHaveText("original draft");
+});
+
+for (const en of [true, false])
+  test(`session memory is scoped, read-only and keyboard accessible (${en ? "320px dock" : "360px"})`, async ({
+    page,
+    request,
+  }) => {
+    const api = "/api/projects/P-000000000001";
+    const session = await (await request.post(api + "/sessions", { data: { name: "Main " + Date.now() } })).json();
+    const other = await (await request.post(api + "/sessions", { data: { name: "Other Main" } })).json();
+    await request.post("/__test/memory/setup", { data: { sessionId: session.id } });
+    const path = api + "/sessions/" + session.id + "/memory";
+    let requests = 0;
+    page.on("request", (r) => {
+      if (r.url().endsWith(path)) requests++;
+    });
+    if (!en) await page.setViewportSize({ width: 360, height: 740 });
+    await page.addInitScript(
+      ({ en, id }) => {
+        if (en) localStorage.setItem("pidone.language", "en");
+        localStorage.setItem(
+          "pidone-ui:P-000000000001",
+          JSON.stringify({
+            version: 0,
+            state: {
+              sessionId: id,
+              sidebarWidth: 320,
+              splitWork: en ? "board" : null,
+              standaloneChat: !en,
+            },
+          }),
+        );
+      },
+      { en, id: session.id },
+    );
+    await page.goto("/projects/P-000000000001");
+    const title = en ? "Session memory" : "会话记忆";
+    const entry = page.getByRole("button", { name: title, exact: true });
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    const editor = page.locator("#chat-draft");
+    await editor.fill("保留我的草稿");
+    await entry.focus();
+    expect(requests).toBe(0);
+    expect(await page.locator(".deck-head").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await entry.press("Enter");
+    await expect(dialog.getByText(en ? "Index visible" : "索引可见", { exact: true })).toBeVisible();
+    await expect(dialog).not.toContainText(en ? "Some older snapshots" : "部分历史快照");
+    await expect(dialog.locator("summary").filter({ hasText: session.name })).toContainText(
+      en ? "Loaded automatically" : "自动加载",
+    );
+    await expect(dialog.locator("summary").filter({ hasText: en ? "Read on demand" : "主动读取" })).toHaveCount(1);
+    await dialog.locator("summary").filter({ hasText: session.name }).click();
+    await expect(dialog.getByText("偏好历史正文")).toBeVisible();
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(entry).toBeFocused();
+    await expect(editor).toHaveText("保留我的草稿");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**" + path, async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    const pending = page.waitForRequest((r) => r.url().endsWith(path));
+    await entry.click();
+    await pending;
+    await page.keyboard.press("Escape");
+    await page.locator(".session-list-toggle").click();
+    await page.locator(`button[data-session-id="${other.id}"]`).click();
+    release();
+    await entry.click();
+    await expect(dialog).toContainText(en ? "No automatic load records" : "没有自动加载记录");
+    await expect(dialog).not.toContainText(session.name);
+    await expect(dialog).not.toContainText("偏好历史正文");
+  });
+
+for (const target of ["Main", "Task"] as const) {
+  test(`${target} preserves the open snapshot across a failed memory refresh and recovery`, async ({ page, request }) => {
+    const main = target === "Main";
+    const api = "/api/projects/P-000000000001";
+    const session = await (await request.post(api + "/sessions", { data: { name: "Refresh test" } })).json();
+    const { task } = await (await request.post("/__test/memory/setup", { data: { sessionId: session.id } })).json();
+    const path = main ? api + "/sessions/" + session.id + "/memory" : api + "/tasks/" + task.id + "/memory?view=records";
+    const data: MemoryRecords = await (await request.get(path)).json();
+    const snapshot = data.records.find(row => row.source === "automatic");
+    if (snapshot?.source !== "automatic") throw new Error("Missing automatic snapshot");
+    snapshot.entry.content = "Reading position\n".repeat(60);
+    let requests = 0;
+    await page.route(url => url.pathname + url.search === path, route => {
+      if (++requests === 2) return route.fulfill({ status: 500, body: "refresh failed" });
+      return route.fulfill({ json: data });
+    });
+    if (main) {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.addInitScript(id => {
+        localStorage.setItem("pidone.language", "en");
+        localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ version: 0, state: { sessionId: id, standaloneChat: true } }));
+      }, session.id);
+    }
+    await page.goto("/projects/P-000000000001");
+    const name = main ? "Session memory" : "运行详情";
+    if (!main) {
+      await page.locator(`.task-card[data-task-id="${task.id}"]`).click();
+      await page.getByRole("tab", { name: "团队" }).click();
+    }
+    await page.getByRole("button", { name, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name, exact: true });
+    if (!main) await dialog.getByRole("tab", { name: "使用的资料" }).click();
+    const row = dialog.locator("details").filter({ hasText: "Reading position" });
+    await row.locator("summary").click();
+    const body = row.locator("pre");
+    await expect(body).toBeVisible();
+    const scroll = dialog.locator(".task-monitor-scroll");
+    await scroll.evaluate((el, offset) => { el.scrollTop = offset; }, main ? 300 : 25);
+    const start = await body.evaluate(el => el.getBoundingClientRect().top);
+    const alert = dialog.getByRole("alert");
+    await expect(alert).toBeVisible();
+    expect(await body.isVisible()).toBe(true);
+    await expect(alert).toContainText(main ? "Refresh failed" : "刷新失败");
+    expect(await body.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(start, 0);
+    const retry = alert.getByRole("button", { name: main ? "Retry" : "重试" });
+    await expect(retry).toBeEnabled();
+    // Main recovers on the next poll. Task exercises an explicit retry.
+    if (!main) await retry.click();
+    await expect(alert).toHaveCount(0);
+    await expect(body).toBeVisible();
+    expect(await body.evaluate(el => el.getBoundingClientRect().top)).toBeCloseTo(start, 0);
+    expect(requests).toBeGreaterThanOrEqual(3);
+  });
+}
+
+test("a late memory request cannot cross projects with identical Main session IDs", async ({ page, request }) => {
+  const session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "Memory project A" } })).json();
+  await request.post("/__test/memory/setup", { data: { sessionId: session.id } });
+  const { paths } = await (await request.post("/__test/multi-project/repositories")).json();
+  const { id } = await (await request.post("/api/projects", { data: { path: paths[0] } })).json();
+  await request.post("/__test/multi-project/session", { data: { projectId: id, sessionId: session.id } });
+  await page.addInitScript(({ id, sessionId }) => {
+    for (const project of ["P-000000000001", id])
+      localStorage.setItem("pidone-ui:" + project, JSON.stringify({ version: 0, state: { sessionId, standaloneChat: true } }));
+  }, { id, sessionId: session.id });
+  const path = "/api/projects/P-000000000001/sessions/" + session.id + "/memory";
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**" + path, async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response }).catch(() => {});
+  });
+  await page.goto("/projects/P-000000000001");
+  const pending = page.waitForRequest(r => r.url().endsWith(path));
+  const entry = page.getByRole("button", { name: "会话记忆", exact: true });
+  await entry.click();
+  await pending;
+  await page.goto("/projects/" + id);
+  release();
+  await entry.click();
+  const dialog = page.getByRole("dialog", { name: "会话记忆" });
+  await expect(dialog).toContainText("没有自动加载记录");
+  await expect(dialog).not.toContainText("偏好历史正文");
 });

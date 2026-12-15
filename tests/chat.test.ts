@@ -191,7 +191,7 @@ it("preloads only the delegated main files in parallel Workers' first SDK reques
       sessionId: session.id, tools: runtime["leadTools"](session.id, task.id) };
     vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
     const item = (id: string, assignment: string, skillIds: string[]) => ({
-      id, name: assignment, assignment, thinkingLevel: "low", skillIds,
+      id, name: assignment, objective: `Deliver ${id}`, assignment, thinkingLevel: "low", skillIds,
       ownedPaths: [`${id}.txt`], dependencies: [], acceptanceCriteria: ["Confirm receipt"], expectedArtifacts: ["Receipt"],
     });
     const receipt = await invoke(lead, "delegate_worker", {
@@ -219,8 +219,7 @@ it("preloads only the delegated main files in parallel Workers' first SDK reques
     expect(workers).toHaveLength(2);
     for (const worker of workers) {
       const expected = worker.name === "Review both" ? [first.id, second.id] : [first.id];
-      expect(worker.assignment).toContain(worker.name);
-      expect(JSON.parse(worker.assignment).skills.map((s: { id: string }) => s.id).sort()).toEqual(expected.sort());
+      expect(worker.assignment).toBe(worker.name === "Review both" ? "Deliver both" : "Deliver one");
       const usage = store.skillUsage(task.id).records.filter(r => r.memberId === worker.id);
       expect(usage.every(r => r.source === "delegation")).toBe(true);
       expect(usage.map(r => r.skillId).sort()).toEqual(expected);
@@ -254,7 +253,7 @@ it("keeps echoed Skill text out of the TaskLead tool result and public delegatio
       event("content_block_start", { index: 0, content_block: { type: "tool_use", id: toolUseId, name: "delegate_worker", input: {} } }),
       event("content_block_delta", { index: 0, delta: {
         type: "input_json_delta",
-        partial_json: JSON.stringify({ name: "Worker", assignment: "Review", thinkingLevel: "low", skillIds: [skillId] }),
+        partial_json: JSON.stringify({ name: "Worker", objective: "Verify the work", assignment: "Review", thinkingLevel: "low", skillIds: [skillId] }),
       } }),
       event("content_block_stop", { index: 0 }),
       event("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } }),
@@ -825,6 +824,7 @@ it("preserves attachment-only names and confirmation inputs, and makes selected 
         "delegate_worker",
         {
           name: "Reader",
+          objective: "Review the reference",
           assignment: "Read the reference",
           thinkingLevel: "low",
         },

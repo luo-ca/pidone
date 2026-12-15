@@ -4,6 +4,7 @@ import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
 import type { PrototypeReference } from "../shared/prototype.js";
 import Database from "better-sqlite3";
+import { MemoryHistory } from "./memory-history.js";
 import { ModelActivityStore } from "./model-activity-store.js";
 import { recoverLegacyChatOrder } from "./legacy-chat-order.js";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -195,6 +196,7 @@ export interface ExecutionMonitorSnapshot {
   contextTokens: number | null;
   contextWindow: number | null;
   contextSampledAt: string | null;
+  cacheHitRate?: number | null;
   incomplete: boolean;
 }
 const checks = sqliteTable("checks", {
@@ -274,11 +276,13 @@ function monitorFacts(value: ExecutionMonitorSnapshot) {
     value.compactions,
     value.contextTokens,
     value.contextWindow,
+    value.cacheHitRate ?? null,
     value.incomplete,
   ]);
 }
 
 export class Store {
+  readonly memoryHistory: MemoryHistory;
   readonly modelActivity: ModelActivityStore;
   readonly raw: Database.Database;
   readonly db: ReturnType<typeof drizzle>;
@@ -304,12 +308,14 @@ export class Store {
     try {
       this.raw.pragma("journal_mode = WAL");
       this.raw.pragma("foreign_keys = ON");
+      this.memoryHistory = new MemoryHistory(this.raw);
       this.raw.exec(`
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, confirmedGoal TEXT NOT NULL, criteria TEXT NOT NULL, attachmentIds TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', originMainSessionId TEXT NOT NULL, relatedTaskId TEXT, goalRevision INTEGER NOT NULL, status TEXT NOT NULL, phase TEXT NOT NULL, pauseReason TEXT, worktree TEXT, changeName TEXT NOT NULL, changeRoot TEXT, baseSha TEXT, baseBranch TEXT, commitSha TEXT, mergeSha TEXT, artifacts TEXT NOT NULL, result TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT, implementationStarted INTEGER, elapsed TEXT);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL, taskId TEXT, sdkSessionFile TEXT, pendingProposal TEXT, pendingQuestionId TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS task_session ON sessions(taskId) WHERE target = 'task';
         CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL, role TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'normal', content TEXT NOT NULL, proposal TEXT, question TEXT, replyToQuestionId TEXT, delivery TEXT, taskId TEXT, createdAt TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS executions (id TEXT PRIMARY KEY, taskId TEXT, sessionId TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, model TEXT NOT NULL, thinkingLevel TEXT, status TEXT NOT NULL, assignment TEXT NOT NULL, result TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS worker_assignments (taskId TEXT NOT NULL, goalRevision INTEGER NOT NULL, workItemId TEXT NOT NULL, executionId TEXT UNIQUE, name TEXT NOT NULL, objective TEXT NOT NULL, assignment TEXT NOT NULL, ownedPaths TEXT NOT NULL, dependencies TEXT NOT NULL, acceptanceCriteria TEXT NOT NULL, expectedArtifacts TEXT NOT NULL, PRIMARY KEY(taskId, goalRevision, workItemId));
         CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, taskId TEXT, sessionId TEXT, actorId TEXT, role TEXT, kind TEXT NOT NULL, summary TEXT NOT NULL, model TEXT, data TEXT NOT NULL, createdAt TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS task_events ON events(taskId, seq);
         CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, codeSha TEXT NOT NULL, goalRevision INTEGER NOT NULL, exitCode INTEGER NOT NULL, output TEXT NOT NULL, createdAt TEXT NOT NULL);
@@ -321,6 +327,10 @@ export class Store {
         CREATE TABLE IF NOT EXISTS skill_usage (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, eventKey TEXT NOT NULL, skillId TEXT NOT NULL, skillName TEXT NOT NULL, source TEXT NOT NULL, memberId TEXT NOT NULL, memberName TEXT NOT NULL, role TEXT NOT NULL, usedAt TEXT NOT NULL, UNIQUE(taskId,eventKey,skillId));
         CREATE INDEX IF NOT EXISTS skill_usage_task ON skill_usage(taskId, usedAt);
       `);
+      const monitorColumns = this.raw.pragma("table_info(execution_monitor_snapshots)") as { name: string }[];
+      if (!monitorColumns.some(column => column.name === "cacheHitRate"))
+        this.raw.exec("ALTER TABLE execution_monitor_snapshots ADD COLUMN cacheHitRate REAL");
+      this.raw.exec("CREATE TABLE IF NOT EXISTS worker_activity_projection (executionId TEXT PRIMARY KEY, taskId TEXT NOT NULL, current TEXT, lastActivityAt TEXT)");
       const messageColumns = this.raw
         .prepare("PRAGMA table_info(messages)")
         .all() as { name: string }[];
@@ -577,6 +587,41 @@ export class Store {
       actorId: string; id: string; status: string; goalRevision: number | null; createdAt: string;
     }[];
     return new Map(rows.map(row => [row.actorId, row]));
+  }
+  saveWorkerAssignments(items: import('../shared/worker-observability.js').PublicWorkerAssignment[]) {
+    const insert = this.raw.prepare(`INSERT INTO worker_assignments
+      (taskId, goalRevision, workItemId, name, objective, assignment, ownedPaths, dependencies, acceptanceCriteria, expectedArtifacts)
+      VALUES (@taskId, @goalRevision, @workItemId, @name, @objective, @assignment, @ownedPaths, @dependencies, @acceptanceCriteria, @expectedArtifacts)`);
+    this.raw.transaction(() => { for (const item of items) insert.run({ ...item,
+      ownedPaths: JSON.stringify(item.ownedPaths), dependencies: JSON.stringify(item.dependencies),
+      acceptanceCriteria: JSON.stringify(item.acceptanceCriteria), expectedArtifacts: JSON.stringify(item.expectedArtifacts) }); })();
+  }
+  bindWorkerAssignment(taskId: string, goalRevision: number, workItemId: string, executionId: string) {
+    this.raw.prepare('UPDATE worker_assignments SET executionId = ? WHERE taskId = ? AND goalRevision = ? AND workItemId = ?')
+      .run(executionId, taskId, goalRevision, workItemId);
+  }
+  workerAssignment(taskId: string, executionId: string): import('../shared/worker-observability.js').PublicWorkerAssignment | null {
+    const row = this.raw.prepare('SELECT taskId, goalRevision, workItemId, name, objective, assignment, ownedPaths, dependencies, acceptanceCriteria, expectedArtifacts FROM worker_assignments WHERE taskId = ? AND executionId = ?').get(taskId, executionId) as Record<string, any> | undefined;
+    if (!row) return null;
+    return { ...row, ownedPaths: JSON.parse(row.ownedPaths), dependencies: JSON.parse(row.dependencies), acceptanceCriteria: JSON.parse(row.acceptanceCriteria), expectedArtifacts: JSON.parse(row.expectedArtifacts) } as import('../shared/worker-observability.js').PublicWorkerAssignment;
+  }
+  teamExecutions(taskId: string) {
+    return this.db.select({
+      id: executions.id, taskId: executions.taskId, sessionId: executions.sessionId,
+      role: executions.role, name: executions.name, model: executions.model,
+      thinkingLevel: executions.thinkingLevel, status: executions.status,
+      createdAt: executions.createdAt, updatedAt: executions.updatedAt,
+    }).from(executions).where(eq(executions.taskId, taskId)).orderBy(asc(executions.createdAt)).all();
+  }
+  workerAssignmentSummaries(taskId: string) {
+    return this.raw.prepare('SELECT goalRevision, workItemId, executionId, name, objective, dependencies FROM worker_assignments WHERE taskId = ?').all(taskId) as { goalRevision: number; workItemId: string; executionId: string | null; name: string; objective: string; dependencies: string }[];
+  }
+  workerSettlement(taskId: string, executionId: string): import('../shared/worker-observability.js').WorkerSettlement | null {
+    const row = this.raw.prepare(`SELECT json_extract(data, '$.workItemStatus') AS status, createdAt AS at,
+      json_extract(data, '$.result') AS result, json_extract(data, '$.reason') AS reason
+      FROM events WHERE taskId = ? AND actorId = ? AND kind = 'task'
+      AND json_extract(data, '$.workItemStatus') IN ('completed', 'failed', 'blocked', 'cancelled') ORDER BY seq DESC LIMIT 1`).get(taskId, executionId) as import('../shared/worker-observability.js').WorkerSettlement | undefined;
+    return row ?? null;
   }
   workItemOutcomes(taskId: string, goalRevision: number) {
     return this.raw.prepare(`
@@ -915,6 +960,8 @@ export class Store {
     let event: TaskEvent;
     this.db.transaction(() => {
       this.db.delete(events).where(eq(events.taskId, id)).run();
+      this.raw.prepare("DELETE FROM worker_activity_projection WHERE taskId = ?").run(id);
+      this.raw.prepare("DELETE FROM worker_assignments WHERE taskId = ?").run(id);
       this.latestWorkerOutputs.delete(id);
       this.db.delete(checks).where(eq(checks.taskId, id)).run();
       this.db.delete(executions).where(eq(executions.taskId, id)).run();
@@ -924,6 +971,7 @@ export class Store {
       this.raw.prepare("DELETE FROM project_model_usage WHERE taskId = ?").run(id);
       this.raw.prepare("DELETE FROM skill_usage WHERE taskId = ?").run(id);
       this.raw.prepare("DELETE FROM skill_usage_collection WHERE taskId = ?").run(id);
+      this.memoryHistory.purge(id);
       this.elapsedAnchors.delete(id);
       this.db.delete(tasks).where(eq(tasks.id, id)).run();
       event = this.insertEvent({
@@ -1779,6 +1827,27 @@ export class Store {
       .get(executionId) as RawMonitorSnapshot | undefined;
     return row ? parseMonitorSnapshot(row) : undefined;
   }
+  saveWorkerActivity(taskId: string, executionId: string, activity: import("../shared/worker-observability.js").WorkerActivity) {
+    const changed = this.raw.prepare(`INSERT INTO worker_activity_projection (taskId, executionId, current, lastActivityAt)
+      VALUES (?, ?, ?, ?) ON CONFLICT(executionId) DO UPDATE SET current=excluded.current, lastActivityAt=excluded.lastActivityAt
+      WHERE current IS NOT excluded.current OR lastActivityAt IS NOT excluded.lastActivityAt`)
+      .run(taskId, executionId, activity.current ? JSON.stringify(activity.current) : null, activity.lastActivityAt);
+    if (changed.changes) this.event({ taskId, actorId: executionId, kind: "agent", summary: "执行活动已更新",
+      data: { teamChanged: true, hideFromLog: true, executionId } });
+  }
+  workerActivity(executionId: string): import("../shared/worker-observability.js").WorkerActivity | null {
+    const row = this.raw.prepare(`SELECT p.current, p.lastActivityAt, e.status FROM worker_activity_projection p
+      JOIN executions e ON e.id = p.executionId WHERE p.executionId = ?`)
+      .get(executionId) as { current: string | null; lastActivityAt: string | null; status: string } | undefined;
+    return row ? { current: row.status === "running" && row.current ? JSON.parse(row.current) : null, lastActivityAt: row.lastActivityAt } : null;
+  }
+  workerActivities(taskId: string) {
+    const rows = this.raw.prepare(`SELECT executionId, current, lastActivityAt FROM worker_activity_projection WHERE taskId = ?`)
+      .all(taskId) as { executionId: string; current: string | null; lastActivityAt: string | null }[];
+    return new Map(rows.map(row => [row.executionId, {
+      current: row.current ? JSON.parse(row.current) : null, lastActivityAt: row.lastActivityAt,
+    }] as [string, import("../shared/worker-observability.js").WorkerActivity]));
+  }
   // The caller supplies an absolute checkpoint. Replacing the row therefore
   // never accumulates twice, and lifecycle timestamps stay on `executions`.
   saveMonitorSnapshot(value: ExecutionMonitorSnapshot) {
@@ -1791,12 +1860,12 @@ export class Store {
           executionId, taskId, sessionId, baselineEntryId, latestEntryId,
           startedAt, sampledAt, finishedAt, input, output, cacheRead, cacheWrite,
           reasoning, sources, compactions, contextTokens, contextWindow,
-          contextSampledAt, incomplete
+          contextSampledAt, cacheHitRate, incomplete
         ) VALUES (
           @executionId, @taskId, @sessionId, @baselineEntryId, @latestEntryId,
           @startedAt, @sampledAt, @finishedAt, @input, @output, @cacheRead,
           @cacheWrite, @reasoning, @sources, @compactions, @contextTokens,
-          @contextWindow, @contextSampledAt, @incomplete
+          @contextWindow, @contextSampledAt, @cacheHitRate, @incomplete
         ) ON CONFLICT(executionId) DO UPDATE SET
           taskId = excluded.taskId, sessionId = excluded.sessionId,
           baselineEntryId = excluded.baselineEntryId,
@@ -1809,10 +1878,12 @@ export class Store {
           contextTokens = excluded.contextTokens,
           contextWindow = excluded.contextWindow,
           contextSampledAt = excluded.contextSampledAt,
+          cacheHitRate = excluded.cacheHitRate,
           incomplete = excluded.incomplete`,
       )
       .run({
         ...value,
+        cacheHitRate: value.cacheHitRate ?? null,
         incomplete: value.incomplete ? 1 : 0,
       });
     // A collection boundary with no reported usage is not a usage event.

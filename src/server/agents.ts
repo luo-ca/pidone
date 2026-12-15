@@ -39,9 +39,11 @@ import { AgentResources, type RoleResources } from "./agent-resources.js";
 import { bundledOpenSpecBashPrefix, bundledOpenSpecPowerShellPrefix } from "./openspec-runtime.js";
 import { gitDiagnostic } from "./git-executor.js";
 import type { MemoryService } from "./memory.js";
+import { MemoryContext, observeMemory } from "./memory-context.js";
 import { memoryCreateSchema } from "../shared/memory.js";
 import { modelRetryFetch, type ModelAvailability, type ModelTransportProgress } from "./model-retry.js";
 import { ModelActivityCollector } from "./model-activity.js";
+import { WorkerActivityCollector } from "./worker-activity.js";
 import { configureCompaction, hasCompactableHistory, localOverflow, preservePendingInput, requestBudget } from "./context-budget.js";
 import { localModelError, blockedModelStream, observeModelStream, type ModelStreamFailure } from "./model-stream.js";
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
@@ -361,6 +363,7 @@ export class AgentFactory {
     const recoveryExhausted = () => consecutiveTruncations >= 2;
     let compressionFailed = false;
     let budgetError: string | undefined;
+    const memoryContext = this.memory && new MemoryContext(this.memory, input.role);
     const loader = new RoleResourceLoader(settingsManager, {
       cwd: input.cwd,
       agentDir: this.config.piDir,
@@ -376,6 +379,7 @@ export class AgentFactory {
             if (budgetError && !preservePendingInput(event)) return { cancel: true };
           }
         });
+        if (memoryContext) pi.on("context", (event, ctx) => memoryContext.prepare(event, ctx.signal));
         pi.on("tool_call", (event) => {
           if (event.toolName === "powershell" && typeof event.input.command === "string") {
             event.input.command = `${bundledOpenSpecPowerShellPrefix()}\n${event.input.command}`;
@@ -526,6 +530,7 @@ export class AgentFactory {
     let callPurpose: ModelAttemptPurpose = "unknown";
     let failedStream: ModelStreamFailure | undefined;
     let modelActivity: ModelActivityCollector | undefined;
+    let monitor: ExecutionMonitorCollector | undefined;
     session.agent.streamFunction = (model, context, options) => {
       input.submission?.checkGeneration();
       const controller = transportAbort;
@@ -560,11 +565,23 @@ export class AgentFactory {
         diagnostic.key = options?.apiKey;
       }
       const protectRequest = diagnostic && !modelRuntime.isUsingOAuth(model.provider) ? protectLegacyRequest : undefined;
+      const requestMemory = turn && options?.signal && memoryContext?.take(options.signal);
+      const delivery = requestMemory && observeMemory(requestMemory, evidence => this.store.memoryHistory.record(record, evidence));
       const run = (requestSignal: AbortSignal, progress?: (state: ModelTransportProgress) => void,
         providerEvent?: (data: unknown) => void) => streamFunction(model, context, {
         ...options,
-        onProviderStreamEvent: providerEvent ? (data, currentModel) => {
-          providerEvent(data);
+        onPayload: delivery ? async (payload, currentModel) => {
+          const result = await options?.onPayload?.(payload, currentModel);
+          return delivery.prepare(result === undefined ? payload : result);
+        } : options?.onPayload,
+        onResponse: delivery ? (response, currentModel) => {
+          if (response.status >= 200 && response.status < 300) delivery.confirm();
+          return options?.onResponse?.(response, currentModel);
+        } : options?.onResponse,
+        onProviderStreamEvent: providerEvent || delivery || monitor ? (data, currentModel) => {
+          if (delivery) delivery.confirm();
+          monitor?.observeProviderEvent(model.api, data);
+          providerEvent?.(data);
           return options?.onProviderStreamEvent?.(data, currentModel);
         } : options?.onProviderStreamEvent,
         signal: requestSignal,
@@ -677,8 +694,13 @@ export class AgentFactory {
       updatedAt: now(),
     };
     this.store.putExecution(record);
+    let workerActivity: WorkerActivityCollector | undefined;
     if (input.taskId && input.role !== "main") {
-      modelActivity = new ModelActivityCollector(this.store.modelActivity, { taskId: input.taskId, executionId: record.id });
+      const owner = { taskId: input.taskId, executionId: record.id };
+      workerActivity = new WorkerActivityCollector(this.store.modelActivity, owner,
+        () => this.store.saveWorkerActivity(owner.taskId, owner.executionId, workerActivity!.read()));
+      modelActivity = new ModelActivityCollector(this.store.modelActivity, owner,
+        () => this.store.saveWorkerActivity(owner.taskId, owner.executionId, workerActivity!.read()));
     }
     // Main is not part of any task ledger. TaskLead/Worker usage is captured
     // from the entries appended after the saved-session baseline.
@@ -686,7 +708,7 @@ export class AgentFactory {
     const projectUsage = new ProjectUsageCollector(this.store, record.id, input.taskId,
       { provider: usageModel.provider, modelId: usageModel.id, api: usageModel.api, baseUrl: usageModel.baseUrl },
       { getEntries: () => session.sessionManager.getEntries(), getSessionId: () => session.sessionManager.getSessionId() });
-    const monitor = input.taskId
+    monitor = input.taskId
       ? new ExecutionMonitorCollector(this.store, record, {
           getEntries: () => session.sessionManager.getEntries(),
           getSessionId: () => session.sessionManager.getSessionId(),
@@ -810,7 +832,7 @@ export class AgentFactory {
     const settledActivityIds = new Set<string>();
     const outputs = new Map<string, ActivityOutput>();
     const writeCalls = new Map<string, string>();
-    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks"]);
+    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory"]);
     const startMessage = () => {
       messageOutput?.flush();
       messageActivityId = input.taskId ? newId("msg") : undefined;
@@ -943,18 +965,21 @@ export class AgentFactory {
           monitor?.schedule();
           queueMicrotask(sampleProjectUsage);
         }
-      if (event.type === "message_end" && event.message.role === "toolResult" && event.message.toolName === "read_memory" && !event.message.isError && input.taskId && input.role !== "main") {
+      if (event.type === "message_end" && event.message.role === "toolResult" && event.message.toolName === "read_memory" && !event.message.isError && this.memory) {
         const message = event.message;
         queueMicrotask(() => {
           try {
-            const accepted = session.sessionManager.getEntries().some(entry => entry.type === "message" && entry.message === message);
+            const accepted = session.sessionManager.getEntries().find(entry => entry.type === "message" && entry.message === message);
             if (!accepted) return;
             const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
             const raw = JSON.parse(text);
             const fields = memoryCreateSchema.parse({ role: raw.role, scope: raw.scope, type: raw.type, title: raw.title, content: raw.content });
-            if (fields.role !== input.role || typeof raw.id !== "string" || !Number.isInteger(raw.version) || typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") return;
-            this.memory?.recordRead(input.taskId!, input.sessionId, message.toolCallId, { ...fields, id: raw.id, version: raw.version, createdAt: raw.createdAt, updatedAt: raw.updatedAt });
-          } catch (error) { console.error("Memory snapshot failed:", error); }
+            if ((input.role !== "main" && fields.role !== input.role) || typeof raw.id !== "string" || !Number.isInteger(raw.version) || typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") return;
+            this.store.memoryHistory.record(record, {
+              status: "read", sdkEntryId: accepted.id, callId: message.toolCallId,
+              entry: { ...fields, id: raw.id, version: raw.version, createdAt: raw.createdAt, updatedAt: raw.updatedAt },
+            });
+          } catch { console.error("Could not save memory read evidence"); }
         });
       }
       if (event.type === "message_start" && event.message.role === "assistant")
@@ -973,6 +998,7 @@ export class AgentFactory {
         chatDelta(event.assistantMessageEvent.delta);
       }
       if (event.type === "tool_execution_start") {
+        workerActivity?.toolStart(event.toolCallId, event.toolName);
         if (input.onWorkerWrite && (event.toolName === "edit" || event.toolName === "write") &&
             session.getAllTools().some(t => t.name === event.toolName && t.sourceInfo.source === "builtin")) {
           const path = sdkToolPath(input.cwd, event.args.path ?? event.args.file_path);
@@ -980,7 +1006,7 @@ export class AgentFactory {
         }
         addReplyEvent("tool_start", toolCategory(event.toolName));
         messageOutput?.flush();
-        const action = toolAction(event.toolName, event.args);
+        const action = event.toolName === "propose_memory" ? event.toolName : toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
         if (!prototypeRead && !hiddenTools.has(event.toolName))
@@ -1008,6 +1034,7 @@ export class AgentFactory {
       if (event.type === "tool_execution_update")
         outputs.get(event.toolCallId)?.snapshot(toolText(event.partialResult));
       if (event.type === "tool_execution_end") {
+        workerActivity?.toolEnd(event.toolCallId);
         const written = writeCalls.get(event.toolCallId);
         writeCalls.delete(event.toolCallId);
         if (written && !event.isError) input.onWorkerWrite?.(written);
@@ -1145,6 +1172,7 @@ export class AgentFactory {
       record.updatedAt = now();
       record.thinkingLevel = session.thinkingLevel;
       monitor?.startRun();
+      workerActivity?.start();
       segment = undefined;
       anchorUserMessageId = undefined;
       runInputIds = [];
@@ -1162,6 +1190,7 @@ export class AgentFactory {
       if (reply) finishReply(record.status === "running" ? "failed" : record.status);
       flushOutputs();
       monitor?.finishRun();
+      workerActivity?.finish();
       sampleProjectUsage();
       saveSession();
       record.updatedAt = now();
@@ -1382,6 +1411,7 @@ export class AgentFactory {
         if (record.status === "running") monitor?.finishRun();
         sampleProjectUsage();
         monitor?.stop();
+        workerActivity?.finish();
         unsubscribe();
         session.dispose();
         if (record.status === "running") {

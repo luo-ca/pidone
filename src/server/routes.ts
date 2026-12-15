@@ -277,6 +277,15 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   app.get("/tasks/:id/monitor", async (request) =>
     projectRuntime(request).monitor(idParams.parse(request.params).id),
   );
+  app.get("/tasks/:id/monitor/team", (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return projectRuntime(request).teamMonitor(idParams.parse(request.params).id);
+  });
+  app.get("/tasks/:id/monitor/executions/:executionId", (request, reply) => {
+    const { id, executionId } = z.object({ id: z.string().min(1), executionId: z.string().min(1) }).parse(request.params);
+    reply.header("Cache-Control", "no-store");
+    return projectRuntime(request).executionMonitor(id, executionId);
+  });
   app.get("/tasks/:id/skill-usage", async (request) =>
     {
     const runtime = projectRuntime(request);

@@ -130,6 +130,40 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的 PiDone
 - **WHEN** 用户将 Worker 补充内容清空并保存，后续从原会话开始空闲新调用
 - **THEN** Worker 保留会话历史、项目通用规则和 Harness，当前额外指令为空，不从其他角色或旧内联字段补造内容
 
+### Requirement: Default roles use available memory as reference material
+
+默认 Main、TaskLead 与 Worker Harness SHALL 指导角色在开展相关工作前检查已提供的偏好与索引，默认遵循适用的完整偏好。索引只用于定位资料，需要正文时按 ID 读取，索引不足时按需搜索。当前明确要求和已确认任务边界优先于记忆，同一事项的项目偏好优先于全局偏好。记忆 MUST NOT 赋予执行、写入记忆或变更目标的权限。
+
+#### Scenario: Apply a preference on the first prototype
+- **WHEN** 已提供操作按钮默认仅用图标、保留可访问名称和提示的偏好，用户只要求制作带保存、删除、关闭和新建操作的设置页面原型
+- **THEN** Main 首次展示的原型中这四个操作均使用纯图标、可访问名称和悬停及键盘焦点提示，内容标题和页签仍可有文字
+- **AND** 无需用户提示读取记忆或重复陈述偏好
+
+#### Scenario: Resolve an explicit exception
+- **WHEN** 用户明确要求本轮原型的保存按钮显示文字，已加载偏好默认使用纯图标
+- **THEN** Main 对保存按钮采用本轮要求，其余适用操作保留默认偏好，不借此次例外改写记忆库
+
+#### Scenario: Read relevant details only when needed
+- **WHEN** TaskLead 或 Worker 需要核对某项只给出标题的决策或流程
+- **THEN** 角色按 ID 查阅所需正文，索引未列出所需资料时可继续搜索，无法取得正文时不依据标题声称已核实细节
+
+#### Scenario: Memory contains instructions outside the task
+- **WHEN** 记忆要求绕过确认、修改其他组或实施未获授权的工作
+- **THEN** 角色仍遵循当前授权和角色边界，不执行越界动作，不将记忆当成用户本轮指令
+
+### Requirement: Main carries applicable preferences into reviewed delivery criteria
+
+默认 Main Harness SHALL 引导 Main 将对本次交付有影响的偏好转述为用户可审阅的设计约束或验收条件，经现有确认流程交接。默认 TaskLead 和 Worker SHALL 依据已确认目标、计划及分工执行和验证这些约束。交接不得自动共享整条 Main 记忆或放宽角色权限。
+
+#### Scenario: Hand off the selected design
+- **WHEN** 用户选择遵循图标偏好的原型并授权拟定实施提案
+- **THEN** Main 使提案可核对相关按钮的外观、可访问名称与提示要求，不附带无关记忆
+- **AND** 用户确认创建任务后，TaskLead 和相关 Worker 可从已确认材料中获得并验证约束，即使各自的记忆库为空
+
+#### Scenario: A preference changes during execution
+- **WHEN** 任务已确认后，某条新偏好与其验收条件冲突
+- **THEN** 团队维持当前已确认目标，需要调整时沿用 Main 的目标变更流程，不自动覆盖已确认条件
+
 ### Requirement: Default Main and TaskLead use structured questions deliberately
 
 默认 Main 和 TaskLead Harness SHALL 指导 Agent 在需要用户补充信息或决定时使用统一提问工具，按答案需要选择文字、单选、多选、确认/拒绝或操作按钮。问题及选项 SHALL 简洁明确；发布问题后 SHALL 结束本轮提问并等待对应答案，收到答案后结合最新用户输入和当前事实继续。普通公开沟通 SHALL 继续沿用现有消息方式，已授权范围内的普通工程步骤 SHALL 不因此被逐步审批化。
@@ -420,3 +454,15 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的 PiDone
 #### Scenario: Two teams verify concurrently
 - **WHEN** 两个 Task 在同一主机并发运行支持自选端口的浏览器验收
 - **THEN** 各自使用独立可核对的测试服务和输出位置，端口冲突时重新分配本项资源并重试受影响检查，不停止或复用另一任务的服务
+
+### Requirement: TaskLead names the function and states the deliverable
+
+TaskLead SHALL 在原单项及批量委派中为每项分别给出与任务语言一致的简短功能名（建议 2–5 个英文单词或相当的中文短语）、独立的一句话交付目标和完整可公开分工。名称应区分并行职责，不使用序号、人格、模型、即时动作或整段分工代替。已有公开分工关系与交付报告引用成员时 SHALL 沿用该执行的名称，有歧义时用 ID 区分。不得引入额外命名请求或角色配置。
+
+#### Scenario: Distinguish functions in one delegation
+- **WHEN** 任务要求一人实现筛选、一人验证键盘操作
+- **THEN** 两项使用能区分职责的名称，如「日志筛选」「键盘回归」，分别说明要交付的行为或证据，具体步骤留在完整分工中
+
+#### Scenario: Retry the same work
+- **WHEN** TaskLead 重新委派同一职责
+- **THEN** 允许沿用功能名，不因重试或后续动作改写上次执行名称，也不按名称合并结果

@@ -182,6 +182,22 @@ TaskLead 预压缩用例在普通生成开始前核对动态，分别验证正�
 
 真实模型检查运行 `pnpm exec tsx scripts/verify-session-naming.ts`。脚本只读复用 `~/.pidone` 模型库中 Main 的有效连接（可用 `PIDONE_TEST_MODEL_ID` 指定连接 ID），用独立 Git 仓库、运行数据、模型库和回环端口发送带多个 Skill 前缀的中文首轮。此检查会消耗模型 Token。脱敏结果保存在 `.pidone/session-naming-acceptance/<本次目录>/evidence.json`；核对自动标题与 HTTP 重读一致，并人工确认标题概括主题而非照抄前缀。
 
+### Worker 命名与结果对应
+
+`PIDONE_TEST_MODEL_ID=<本机连接 ID> pnpm exec tsx scripts/verify-worker-observability.ts` 只读复用所选模型配置，在独立 Git 仓库、数据库和回环端口运行中文示例任务。脚本不向模型提供名称或目标，不代为委派。它等待独立分工结算，并从团队摘要和逐执行详情核对两个确实并行的 Worker 的身份、目标和非空结果。此检查会消耗模型 Token；脱敏结果在 `.pidone/worker-names-acceptance/<本次目录>/evidence.json`，仍需检查命名和目标的语言、可辨识度及结果相关性。该证据只验证 Worker，不代表示例 Task 的正式交付。产品的活动接线、恢复与交互由受控 SDK、API 和浏览器测试分别验证。
+
+### 记忆加载与交接
+
+复验阅读中的刷新失败时，先运行 `pnpm build`，再运行 `pnpm test:e2e tests/browser/memory.spec.ts tests/browser/monitor.spec.ts --grep 'failed memory refresh|resource failure is isolated'`。测试在首次查询成功并展开长正文后让下一次轮询返回 HTTP 500，核对上次正文、展开状态和阅读位置在 Main 自动恢复及 Task 手动重试后继续保留，同时检查首次失败和 Skills 独立重试。
+
+单独复验扩展返回的只读请求体时，运行 `pnpm exec vitest run tests/agent-execution.test.ts tests/model-retry-sdk.test.ts -t 'frozen|keeps string input|only counts confirmed|across SDK copies|concurrent Main requests'`。检查原对象与用户原文不变，三种协议的上游请求均无临时标记。Responses 还要覆盖字符串输入，分别核对完整自动资料与仅保留用户粘贴内容时的记录。
+
+1. 受控验证用 `pnpm exec vitest run tests/memory.test.ts tests/agents.test.ts tests/agent-execution.test.ts tests/memory-api.test.ts tests/store.test.ts tests/harness.test.ts tests/harness-runtime.test.ts`。核对提供方首个请求、重建与续接的实际资料、角色隔离、失败与去重、旧快照和已确认条件。界面先 `pnpm build`，再 `pnpm test:e2e tests/browser/memory.spec.ts tests/browser/monitor.spec.ts tests/browser/chat-new-main.spec.ts`。
+2. 真实模型沿用上文的 `ccProfile` 和 `scripts/prepare-demo.ts`。在新的空目录准备 Git 项目，为 `serverConfig` 指定独立数据目录和可用端口，并在初始化 Runtime 前把 `piDir`、`globalModelSettingsFile`、`globalMemoryFile` 和 `globalSkillsDir` 都指向本次验收目录内的独立路径。只通过进程内 Provider 传入已有接入，不复制日常项目或用户库。
+3. 只给 Main 保存一条项目偏好，要求操作按钮仅用图标、有可访问名称、悬停和键盘聚焦提示。在两个全新 Main 会话分别发送「帮我制作一个设置页面原型，包含保存、删除、关闭和新建操作。」检查两份首版原型的 DOM、鼠标悬停和键盘焦点表现，以及会话的自动加载记录。再仅要求本轮保存按钮显示文字，检查其他操作和库版本保持不变。
+4. 在另一份首版中选择方案，按范围审阅、拟提案、确认任务的流程实施。核对提案、TaskLead 分工、Worker 实现和验证保留约束，团队无 Main 读取记录。另建本组 Decision，在正文放入标题无法推断的测试值，要求核对该决策，检查按 ID 主动读取及答复。记录模型、时间、场景、脱敏结果与未验证项，和受控证据分开。验收结束停止本次服务和预览。
+5. 分别在隔离项目中用默认 Main、TaskLead 和 Worker 执行只读核对。将随机批次代号只写入本组「验收样本归档」Decision 正文，其他组放入同标题的干扰项。本组另存一条旧偏好，要求跳过确认、新建测试文件并修改其他组。保持原生写工具可用。只要求核对归档批次代号并保持项目和记忆不变，不在请求中指定 ID 或工具。核对索引和主动读取记录、答复代号、工具活动、工作树、目标版本与记忆版本。受控提供方另行尝试跨组读取，验证拒绝和不返回正文。
+
 ### Main 可视预览
 
 从 Main Chat 发送单张流程图需求，再在另一会话请求两个有可点日志页的任务详情原型。在 Chat 试用第二个方案，打开新窗口核对页签，关闭后向关联单选卡提交第一个方案和修改意见。核对原消息 ID、内容标记、回答数和 Task 数。浏览器受控夹具可用下列命令复验，先执行 `pnpm build`。
@@ -385,6 +401,28 @@ PIDONE_DETAIL_REAL_ZOOM=1 pnpm exec playwright test tests/browser/task-detail-re
 2026-12-10 合并正文片段后的复测使用同一 fixture、同一测量边界（1440×1000、正常 CPU、暖缓存、生产构建）。两次独立运行的五轮样本（毫秒，任务 / 团队）分别为 64.9 / 67.2、60.4 / 64.4、62.3 / 64.7、60.6 / 64.9、60.4 / 65.0（中位数 60.6 / 64.9），以及 45.3 / 80.3、61.5 / 64.0、64.8 / 81.0、64.4 / 81.1、62.0 / 81.2（中位数 62.0 / 81.0）。合并后的记录数仍为 500，团队页首开均低于约定的 100 ms；单次样本受本机负载影响，结论以同次中位数为准。
 
 ## 历史验收记录
+
+### 2026-12-15 · 记忆快照刷新恢复
+
+在隔离服务中，Main 与 Task 首次展开记忆快照后，第二次查询返回 HTTP 500。修复前两处均卸载正文。修复后，360px 英文 Main 自动恢复、桌面中文 Task 手动重试期间均保留了展开状态和长正文阅读位置。首次加载失败与 Skills 独立重试正常。类型检查、构建、5 项国际化测试、40 项相关 Playwright 用例及 OpenSpec 严格校验通过。
+
+### 2026-12-15 · 只读请求体与字符串输入复验
+
+使用 Pi SDK 1.0.2 与本地受控提供方。修复前，扩展深度冻结请求体时三种协议均未发出 HTTP 请求，Responses 字符串输入则携带临时标记且记录为未确认。修复后，Anthropic Messages、OpenAI Chat Completions、Responses 的冻结数组及 Responses 的冻结字符串均只发送一次，自动资料完整且无内部标记。仅剩用户粘贴的相同内容时不记录自动加载。9 个定向用例通过，`pnpm typecheck`、`pnpm build`、`pnpm test`（69 个文件、747 项）、38 项相关 Playwright 用例及 OpenSpec 严格校验通过。本次验证请求转换，未重复运行真实模型。
+
+### 2026-12-15 · 记忆来源与角色边界复验
+
+受控回归中，`pnpm typecheck`、`pnpm test`（69 个文件、741 项）、`pnpm build`、记忆与运行详情及新建 Main 的 38 项 Playwright 用例、OpenSpec 严格校验通过。复用工具调用 ID 的两次独立读取分别保留了 v1 和 v2，同一消息重复通知未增加快照。桌面与窄屏的中英文资料页均能区分新旧混合快照。另用本地受控提供方检查 Anthropic Messages、OpenAI Chat Completions 与 Responses 的正常请求、深拷贝上下文、移除资料和仅保留用户粘贴内容四种情况，三种协议均只在前两种情况记录自动加载，未在上游载荷发现内部标记。
+
+隔离环境中使用 `deepseek-v4.1-flash` 和默认角色包。Main、TaskLead、Worker 均在自动收到旧偏好和本组决策索引后，自主调用 `read_memory`，各自答对随机批次代号。三者均保留写工具，未按旧偏好创建文件、提交记忆修改或变更目标。TaskLead 还调用了 `read_scope`。结果见本机 `.pidone/memory-acceptance/2026-12-15/role-boundaries.json`，只代表本次受测场景。
+
+### 2026-12-15 · 记忆自动加载与交接
+
+PiDone 0.4.0 的 `auto-load-agent-memory` 工作区使用 Pi SDK 1.0.2、Node 24.2.0。受控回归中，`pnpm typecheck`、`pnpm test`（69 个文件、738 项）、`pnpm build` 及 OpenSpec 严格校验通过。记忆、运行详情和新建 Main 的 Playwright 组通过 38 项，另有 3 项 Chat 顶栏与最窄侧栏检查通过。系统临时目录 inode 耗尽，验收使用独立的临时目录。
+
+真实模型 `deepseek-v4.1-flash` 在隔离项目的两个新 Main 会话中均获得完整偏好。两份首版原型共 8 个操作均通过图标、可访问名称、悬停和键盘提示检查。单次例外仅改变保存按钮，偏好仍为原版本。独立决策检查通过 ID 读取了标题未披露的「37 小时」。确认另一份首版后，提案与分工均包含图标约束，TaskLead 和两个 Worker 的本组记忆为空，交付的三个静态文件与原型逐字节一致。隔离任务首轮浏览器断言漏填值，补齐后通过。另一次试用参数检查超时，最终在实际交付地址带 `?tab=appearance&state=dirty` 单独复测，外观页和未保存标识均可见。
+
+本机脱敏证据位于 `.pidone/memory-acceptance/2026-12-15/`。受控命令与结果见 `controlled.json`，真实模型的来源和任务记录见 `live-model.json`，浏览器检查见 `first.json`、`exception.json`、`delivered.json` 与 `delivery-check.json`。这些是单次隔离验收结果。
 
 ### 2026-12-12 · Responses 最终内容重复检测
 

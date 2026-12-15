@@ -79,7 +79,7 @@ test("opens the grouped ledger only from the final detail entry and keeps the or
     if (request.method() === "GET" && /\/api\/projects\/P-000000000001\/tasks\/[^/]+\/(memory|skill-usage)$/.test(new URL(request.url()).pathname)) resourceRequests.push(request.url());
     if (
       request.method() === "GET" &&
-      request.url().includes(`/api/projects/P-000000000001/tasks/${task.id}/monitor`)
+      new URL(request.url()).pathname === `/api/projects/P-000000000001/tasks/${task.id}/monitor`
     )
       monitorPageRequests++;
   });
@@ -546,7 +546,7 @@ for (const width of [1280, 360]) test(`keyboard tabs keep a fixed dialog width a
 for (const failed of ["memory", "skill-usage"]) test(`resource failure is isolated: ${failed}`, async ({ page, request }) => {
   const session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: `isolation ${Date.now()}` } })).json();
   const fixture = await (await request.post("/__test/memory/setup", { data: { sessionId: session.id } })).json();
-  await page.route(`**/api/projects/P-000000000001/tasks/${fixture.task.id}/${failed}`, route => route.fulfill({ status: 500, body: "failure" }));
+  await page.route(`**/api/projects/P-000000000001/tasks/${fixture.task.id}/${failed}*`, route => route.fulfill({ status: 500, body: "failure" }), { times:1 });
   await page.goto("/projects/P-000000000001");
   await openTask(page, fixture.task.id);
   const monitor = await openMonitor(page);
@@ -559,6 +559,17 @@ for (const failed of ["memory", "skill-usage"]) test(`resource failure is isolat
   } else {
     await expect(monitor.getByText("暂无 Skill 使用记录。")).toBeVisible();
     await expect(monitor.getByText("尚无读取快照")).toHaveCount(0);
+    await monitor.getByRole("button", { name:"重试" }).click();
+    await expect(monitor.getByText(/自动加载失败/)).toBeVisible();
+    await expect(monitor.getByText(/部分条目超出预算/)).toBeVisible();
+    await expect(monitor.getByText("索引可见", {exact:true})).toBeVisible();
+    await expect(monitor.locator("summary").filter({hasText:"仅标题"})).toHaveCount(0);
+    const auto = monitor.locator("summary").filter({hasText:"已加载偏好"});
+    await expect(auto).toContainText("自动加载");
+    await auto.click();
+    await expect(monitor.getByText("偏好历史正文")).toBeVisible();
+    await page.waitForResponse(r => r.url().endsWith("/memory?view=records"));
+    await expect(monitor.getByText("偏好历史正文")).toBeVisible();
   }
 });
 

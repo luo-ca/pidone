@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, Clock3, FileCode2 } from "lucide-react";
@@ -9,7 +9,7 @@ import type {
   TaskSkillUsage,
   TokenUsage,
 } from "../../shared/contracts";
-import type { MemorySnapshot } from "../../shared/memory";
+import { MemoryEvidence } from "./memory-records";
 import { api, useTaskMonitor } from "../api";
 import { TaskLog } from "./task-log";
 import { memoryMessages } from "./memory";
@@ -19,6 +19,7 @@ import { monitorMessages as m } from "../i18n/monitor.messages";
 import { presentError } from "../presentation";
 import { Avatar, DialogCloseButton, DialogHeader, DisclosureIcon } from "./ui";
 import "./task-monitor.css";
+import { WorkerExecutionDetail } from "./worker-execution-detail";
 
 function TokenValue({ value }: { value: number }) {
   const { locale } = useI18n();
@@ -472,7 +473,6 @@ function DialogBody({ data }: { data: TaskMonitorView }) {
 
 function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: string) => void }) {
   const { t, locale } = useI18n();
-  const memories = useQuery({ queryKey: ["task-memory", task.id], queryFn: ({ signal }) => api<MemorySnapshot[]>(`/api/tasks/${task.id}/memory`, undefined, { signal }), retry: false });
   const skills = useQuery({ queryKey: ["task-skill-usage", task.id], queryFn: ({ signal }) => api<TaskSkillUsage>(`/api/tasks/${task.id}/skill-usage`, undefined, { signal }), retry: false });
   const groups = new Map<string, TaskSkillUsage["records"]>();
   for (const record of [...(skills.data?.records ?? [])].sort((a, b) => b.usedAt.localeCompare(a.usedAt))) groups.set(record.skillId, [...(groups.get(record.skillId) ?? []), record]);
@@ -480,12 +480,7 @@ function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: 
   const source = (value: TaskSkillUsage["records"][number]["source"]) => t(m, sourceLabels[value]);
   return <div className="task-monitor-resources">
     <p>{t(m, "resourceIntro")}</p>
-    <section><h3>{t(memoryMessages, "used")}</h3>
-      {memories.isPending ? <p>{t(memoryMessages, "loading")}</p> : memories.isError ? <p role="alert">{t(memoryMessages, "failure")} <button onClick={() => void memories.refetch()}>{t(m, "retry")}</button></p> : !memories.data.length ? <p>{t(memoryMessages, "none")}</p> : [...memories.data].sort((a, b) => b.readAt.localeCompare(a.readAt)).map(s => <details className="monitor-record" key={s.id}>
-        <summary><DisclosureIcon /><span><strong>{s.entry.title}</strong><small>{task.executions.find(e => e.sessionId === s.sessionId)?.name ?? (s.entry.role === "taskLead" ? "TaskLead" : s.entry.role === "worker" ? "Worker" : "Main")} · {t(m, s.entry.scope)} · {t(m, s.entry.type)} · {new Date(s.readAt).toLocaleString(locale)}</small></span></summary>
-        <div className="monitor-record-body"><b>{t(m, "snapshot")}</b><pre>{s.entry.content}</pre>{s.available ? <button onClick={() => onOpenMemory(s.entry.id)}>{t(memoryMessages, "open")}</button> : <small>{t(memoryMessages, "deleted")}</small>}</div>
-      </details>)}
-    </section>
+    <MemoryEvidence taskId={task.id} onOpenMemory={onOpenMemory} />
     <section><h3>{t(m, "usedSkills")}</h3><p>{t(m, "skillNote")}</p>
       {skills.isPending ? <p>{t(memoryMessages, "loading")}</p> : skills.isError ? <p role="alert">{t(memoryMessages, "failure")} <button onClick={() => void skills.refetch()}>{t(m, "retry")}</button></p> : !skills.data.collected ? <p>{t(m, "skillHistory")}</p> : !groups.size ? <p>{t(m, "skillEmpty")}</p> : [...groups.values()].map(records => <details className="monitor-record" key={records[0]!.skillId}>
         <summary><DisclosureIcon /><span><strong>{records[0]!.skillName}</strong><small>{[...new Set(records.map(r => source(r.source)))].join(" · ")} · {t(m, "memberCount", { count: new Set(records.map(r => r.memberId)).size.toLocaleString(locale) })} · {t(m, "latest")} {new Date(records[0]!.usedAt).toLocaleString(locale)}</small></span></summary>
@@ -495,12 +490,21 @@ function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: 
   </div>;
 }
 
-export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: string) => void }) {
+export function TaskMonitor({ task, onOpenMemory, selectedExecution, onCloseExecution }: { task: TaskView; onOpenMemory: (id: string) => void; selectedExecution?: { id: string; origin: HTMLElement } | null; onCloseExecution?: () => void }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"usage" | "execution" | "resources">("usage");
   const [filter, setFilter] = useState("all");
-  const query = useTaskMonitor(task.id, open);
+  const executionOrigin = useRef<HTMLElement | null>(null);
+  const executionId = selectedExecution?.id ?? null;
+  useLayoutEffect(() => {
+    if (!selectedExecution) return;
+    executionOrigin.current = selectedExecution.origin;
+    setTab("execution");
+    setOpen(true);
+  }, [selectedExecution]);
+  const close = () => { setOpen(false); onCloseExecution?.(); };
+  const query = useTaskMonitor(task.id, open && (!executionId || tab === "usage"));
   useLayoutEffect(() => {
     if (!open) return;
     // Radix updates the active dismissable layer after this dialog mounts.
@@ -508,14 +512,14 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
+      close();
     };
     window.addEventListener("keydown", dismissOnEscape, true);
     return () => window.removeEventListener("keydown", dismissOnEscape, true);
   }, [open]);
   return (
     <span className="task-monitor-entry">
-      <Dialog.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setTab("usage"); }}>
+      <Dialog.Root open={open} onOpenChange={(next) => { if (!next) close(); else { setOpen(true); setTab("usage"); } }}>
         <Dialog.Trigger asChild>
           <button
             type="button"
@@ -530,6 +534,7 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
             <Dialog.Content
               className="task-monitor-dialog"
               aria-describedby="task-monitor-description"
+              onCloseAutoFocus={event => { if (executionOrigin.current) { event.preventDefault(); const origin = executionOrigin.current; executionOrigin.current = null; requestAnimationFrame(() => origin.isConnected && origin.focus({ preventScroll: true })); } }}
             >
               <DialogHeader className="task-monitor-dialog-header" title={<Dialog.Title>{t(m, "title")}</Dialog.Title>}>
                 <Dialog.Close asChild>
@@ -552,7 +557,7 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
               </div>
               <div className="task-monitor-scroll">
                 <section role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`} tabIndex={0}>
-                  {tab === "resources" ? <Resources task={task} onOpenMemory={onOpenMemory} /> : query.isPending ? (
+                  {tab === "resources" ? <Resources task={task} onOpenMemory={onOpenMemory} /> : tab === "execution" && executionId ? <WorkerExecutionDetail key={executionId} task={task} id={executionId} /> : query.isPending ? (
                     <p className="task-monitor-loading">{t(m, "loading")}</p>
                   ) : query.error ? (
                     <p className="task-monitor-error">{t(m, "loadFailed")} {presentError(locale, query.error)}</p>
