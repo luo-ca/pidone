@@ -28,9 +28,11 @@
 
 合入后失败分支（`W-88454ce23c92`）Chromium 1/1：人工批准后真实 Git 指向原候选；同 SHA 的候选检查退出 0、独立正式检查退出 1，精确区分「已合并但复验未通过」和完成；保持进行中且无再次批准或正式入口。证据 `test-results/7efd07a5-d949-40c6-983d-9a1c06cb00a8/1/results/delivery-review-a-failed-p-9183a-y-in-progress-not-completed/T-10e9f9419bb0-post-merge-failure.json`。
 
-## 真实上游模型：自动路径通过
+## 真实上游模型：自动与人工路径
 
 修复验收脚本的卡片定位后，`pnpm exec tsx scripts/verify-delivery-review.ts --scenario=auto --minutes-per-scenario=20` 通过。隔离项目中，真实 Main 给出评审提案，用户按默认自动模式创建；真实 TaskLead 与 Worker 完成开发、选择证据并无人值守交付，全程未进入待审核。目标 reflog 只有一次推进，正式提交 `3557e68a55efc424cc9931ce9a88cba721a84dd5` 为实际候选；来源 `check-e5578ba0d7b8`，候选 `check-6b7b31afb045` / `browser-0839f59fc18e`，合入后 `check-fca58408d9bc` / `browser-534a1f3cab64`。最终从工作台打开正式成果，实际计数 `0 → 1 → 0`。脱敏记录与截图：`.pidone/delivery-review-acceptance/run-tDPgoo/auto/{evidence.json,formal-app.png}`。该场景不替代重启、并发故障、原生系统通知、窄屏或人工路径验收。
+
+`pnpm exec tsx scripts/verify-delivery-review.ts --scenario=human --minutes-per-scenario=30` 最终通过（`.pidone/delivery-review-acceptance/run-GF9D5C/human/`）。真实 Main 送评审，真实原 TaskLead 自主选择材料；v1 待审无自主调用、停表并保留同一会话。项目 Runtime 重建后原候选可查看，按需启动新实例，在实装工作台打开并验证 `0 → 1 → 0`。普通追问不复工、不授权；同一候选证据由 3 条追加为 4 条。验收页明确退改后原 Task 重送 v2；旧版可读不可批准。v2 在待审页独立试用，当且仅当该版显式批准后，目标 reflog 一次推进至 `1936aa4cad6136933ef2e5ed9c926767ecb72d5f`。候选 `check-7c36c4c76587` / `browser-346d5d5ca358`，正式复验 `check-3fcb0bb802ee` / `browser-1580da42f887`；完成后从工作台打开正式成果并实际试用。保留脱敏 `evidence.json` 及 `candidate-v1.png`、`candidate-revised.png`、`formal-app.png`。没有将本场的 Runtime 重建等同于独立服务进程重启。
 
 ## 正式候选仍须补证
 
@@ -47,9 +49,9 @@
 | AC02 | `delivery-confirm-api`、`delivery-board`、真实人工浏览器：创建策略与失败重试；送审、试用、补证前后目标不变。 |
 | AC03 | `delivery-evidence`、`delivery-verification`、`delivery-api-boundaries`：非空、绑定与完整性，受管 HTTP 读件。 |
 | AC04 | 实装浏览器：截图、文档、CSV、命令、测试、实际应用、真实 WebM 播放和双版本对照。 |
-| AC05 | 实装浏览器停启候选；进程重启后实际 CLI，原 Lead 与临时 Worker。真实模型新实例路径重测中。 |
+| AC05 | 实装浏览器停启候选；进程重启后实际 CLI，原 Lead 与临时 Worker。真实模型同一原会话重启新实例并更新工作台证据。 |
 | AC06 | `runtime-delivery`、`delivery-verification`：同版追加、最新失败与真实复测；受控浏览器和独立进程检查同版。 |
-| AC07 | `runtime-delivery`、`delivery-store`、实装浏览器：追问与已读均不授权；真实模型对应回合待最终结果。 |
+| AC07 | `runtime-delivery`、`delivery-store`、实装浏览器：追问与已读均不授权；真实模型追问仍待审、未改变 Git 目标。 |
 | AC08 | `runtime-delivery` 原会话明确退改；实装浏览器退改，观察原 Task 和原会话。 |
 | AC09 | 实装浏览器与独立进程：新候选、新版本、新提醒，旧版证据与意见只读。 |
 | AC10 | `delivery-confirm-api`、`delivery-api-boundaries`、`delivery-engineering-apply`：策略不变、决定凭据与锁内复核，旧工具不能批准。 |
@@ -65,5 +67,5 @@
 | AC20 | 旧版真 Git 续接，工程保护、独立进程、分阶段 Web/非应用验证、双语和 Harness；最终门禁见下。 |
 
 ### 待最后确认
-- `scripts/verify-delivery-review.ts --dry-run --scenario=both` 已核对环境隔离（不调用模型）；实际使用步骤见 [验证指南](../../../docs/validation.md#交付证据与人工验收)。真实上游首次自动路径已实际完成，观察到 `source`、`candidate`（测试与行为）、`integrated`（测试与行为）五条正式检查；验收驱动随后因卡片选择器匹配两个元素而退出，未取得浏览器正式入口证据，暂不计整条通过。首次人工路径同样实际进入待审核并生成独立提醒，但在打开候选验收时触发同一选择器错误，未进入决定环节。首跑记录 `.pidone/delivery-review-acceptance/run-Z0QURU/`；修正定位后自动全链通过；人工重跑 `.pidone/delivery-review-acceptance/run-5cZGQf/` 验证了送审、待审停止、同 Runtime 重开和原材料静态可读。恢复后真实 Lead 启动并确认页面可达，但只在聊天贴链接，没有对新实例执行浏览器行为或提交同版运行证据；工作台没有报在线，试用等待超时。补充 Harness 明确新实例需用实际行为结果更新同版入口后，第三次实测 `.pidone/delivery-review-acceptance/run-NP7SPg/` 在 Main 写提案时上游响应流中断，没有到达 Task 创建。重试 `.pidone/delivery-review-acceptance/run-GF9D5C/`，尚未计通过。
-- 工程故障回归续接（`W-e44fec108a73`）：完整 `pnpm exec vitest run tests/engineering.test.ts` 71/71，真实 Git 的索引锁、本地碰撞、取消和同步重试不重复推目标。中途 `pnpm test --maxWorkers=4 --reporter=dot` 为 952 通过、1 跳过、5 失败；均是已定位的重复成功唤醒或阻塞重试回归（`tests/runtime.test.ts`），不是最终门禁。修正后 `pnpm exec vitest run tests/runtime.test.ts tests/harness-runtime.test.ts tests/runtime-delivery.test.ts --maxWorkers=3` 146/146（`W-be345a729807`）。Node 24.20.0 全量并发一轮 960 通过、1 跳过、2 失败，均是未改动的 `model-retry-sdk.test.ts` 定时用例；回到仓库 Node 24.2.0 串行该文件 68/68，再跑全量。串行实装相邻浏览器初跑 70/75，新增主链及正式失败分支均过，五项旧夹具仍断言两页签/三列，正在按已确认结构修正。对最终整合版本复跑代码、构建、实装浏览器和 OpenSpec；本记录中的定向结果不替代 `run_check` 或正式交付门禁。
+- `scripts/verify-delivery-review.ts --dry-run --scenario=both` 已核对环境隔离（不调用模型）；实际使用步骤见 [验证指南](../../../docs/validation.md#交付证据与人工验收)。真实上游首次自动路径已实际完成，观察到 `source`、`candidate`（测试与行为）、`integrated`（测试与行为）五条正式检查；验收驱动随后因卡片选择器匹配两个元素而退出，未取得浏览器正式入口证据，暂不计整条通过。首次人工路径同样实际进入待审核并生成独立提醒，但在打开候选验收时触发同一选择器错误，未进入决定环节。首跑记录 `.pidone/delivery-review-acceptance/run-Z0QURU/`；修正定位后自动全链通过；人工重跑 `.pidone/delivery-review-acceptance/run-5cZGQf/` 验证了送审、待审停止、同 Runtime 重开和原材料静态可读。恢复后真实 Lead 启动并确认页面可达，但只在聊天贴链接，没有对新实例执行浏览器行为或提交同版运行证据；工作台没有报在线，试用等待超时。补充 Harness 明确新实例需用实际行为结果更新同版入口后，第三次实测 `.pidone/delivery-review-acceptance/run-NP7SPg/` 在 Main 写提案时上游响应流中断，没有到达 Task 创建。随后重试 `.pidone/delivery-review-acceptance/run-GF9D5C/` 已通过，见上方独立取证；保留此前失败而不覆盖。
+- 工程故障回归续接（`W-e44fec108a73`）：完整 `pnpm exec vitest run tests/engineering.test.ts` 71/71，真实 Git 的索引锁、本地碰撞、取消和同步重试不重复推目标。中途 `pnpm test --maxWorkers=4 --reporter=dot` 为 952 通过、1 跳过、5 失败；均是已定位的重复成功唤醒或阻塞重试回归（`tests/runtime.test.ts`），不是最终门禁。修正后 `pnpm exec vitest run tests/runtime.test.ts tests/harness-runtime.test.ts tests/runtime-delivery.test.ts --maxWorkers=3` 146/146（`W-be345a729807`）。Node 24.20.0 全量并发一轮 960 通过、1 跳过、2 失败，均是未改动的 `model-retry-sdk.test.ts` 定时用例；回到仓库 Node 24.2.0 串行该文件 68/68，再跑全量。串行实装相邻浏览器初跑 70/75，新增主链及正式失败分支均过，五项旧夹具适配四列、三页签后定向 5/5（`W-d6e68a91acfa`），再跑完整相邻 Chromium 75/75：`test-results/88b44ac5-8f76-47f3-a8b0-c4f4e8418db1/1/`。对最终整合版本复跑代码、构建、实装浏览器和 OpenSpec；本记录中的定向结果不替代 `run_check` 或正式交付门禁。

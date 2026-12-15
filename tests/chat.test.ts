@@ -349,7 +349,7 @@ it.each(["main", "taskLead"] as const)("delivers references during an active %s 
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const f = await fixture(async (_input, value) => { if (value === "hold") await gate; return "ok"; });
   try {
-    const task = role === "taskLead" ? f.store.insertTask(taskFixture(f.store, { worktree: f.config.project })) : null;
+    const task = role === "taskLead" ? f.store.insertTask(taskFixture(f.store, { status: "paused", phase: "已暂停", worktree: f.config.project })) : null;
     const session = task ? f.store.createSession(task.title, task.id) : f.store.sessions()[0]!;
     const skill = await f.runtime.factory.resources.createSkill({ name: "queued-skill", description: "queued skill instructions" });
     await f.runtime.factory.resources.setRoleSkill(role, skill.id, true, skill.selectionVersion);
@@ -367,6 +367,8 @@ it.each(["main", "taskLead"] as const)("delivers references during an active %s 
     release();
     await waitFor(() => f.controlled.runs.length === 2);
     expect(f.controlled.runs[1]!.input.sessionId).toBe(session.id);
+    expect(f.controlled.runs[1]!.input.role).toBe(role);
+    expect(f.controlled.runs[1]!.text).toContain(content);
     expect(f.controlled.runs[1]!.text).toContain("queued skill instructions");
     expect(f.controlled.runs[1]!.text).toContain("queued-attachment.txt");
     expect(f.controlled.runs[1]!.text).toContain(join(f.config.project, "queued.txt"));
