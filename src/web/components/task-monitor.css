@@ -742,10 +742,31 @@
 .task-monitor-resources > p, .task-monitor-resources section > p { color:var(--aw-muted); margin:4px 0 10px; }
 .task-monitor-resources section + section { border-top:1px solid var(--aw-line); margin-top:12px; padding-top:12px; }
 .task-monitor-resources h3 { font-size:13px; }
+.memory-record-heading { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+.memory-record-heading [role="alert"] { font-size: 12px; color: var(--aw-danger); }
 .monitor-record { border-top:1px solid var(--aw-line); }
 .monitor-record summary { display:flex; align-items:flex-start; gap:8px; padding:8px 2px; cursor:pointer; list-style:none; }
 .monitor-record summary small { display:block; color:var(--aw-muted); }
 .monitor-record-body { padding:0 3px 10px 24px; }
 .monitor-record-body pre { white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.55 var(--aw-mono); }
 .task-monitor-resources button { color:var(--aw-accent); text-decoration:underline; }
+.task-monitor-dialog.session-memory-dialog { width: 620px; }
+.memory-index-item { border-top: 1px solid var(--aw-line); padding: 8px 2px; }
+.memory-index-item small, .monitor-record.memory-body small { display: block; font-size: 12px; color: var(--aw-muted); }
+.session-memory-dialog h3 { font-weight: 600; color: var(--aw-ink); }
+.monitor-record summary > span { min-width: 0; }
+.session-memory-button { position: relative; }
+.session-memory-button:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 100%;
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: var(--aw-radius-sm);
+  background: var(--aw-ink);
+  color: var(--aw-canvas);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 @media (max-width:700px) { .task-monitor-tabs { gap:12px; } .task-monitor-tabs button { flex:1; padding-inline:0; } }

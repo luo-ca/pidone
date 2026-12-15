@@ -1,6 +1,7 @@
 import { expect, it, vi, type TestContext } from "vitest";
 import { createServer, type ServerResponse } from "node:http";
 import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as realDelay } from "node:timers/promises";
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { loadSettings } from "../src/server/config.js";
 import { Store } from "../src/server/store.js";
 import { Runtime } from "../src/server/runtime.js";
+import { MemoryService, renderMemory } from "../src/server/memory.js";
 import { invoke } from "./fakes.js";
 import { tempDir, testConfig, taskFixture } from "./helpers.js";
 import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
@@ -212,7 +214,7 @@ it("protects the original connection on a stream failure after a key change", as
   }
 });
 
-async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" = "anthropic-messages") {
+async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" | "openai-completions" = "anthropic-messages") {
   const requests: { body: { messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
   const server = createServer(async (req, res) => {
     let body = "";
@@ -282,6 +284,56 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
 
 const reply = (response: ServerResponse, text = anthropicTextResponse()) =>
   response.writeHead(200, { "content-type": "text/event-stream" }).end(text);
+
+it.for([
+  ["anthropic-messages", "array"],
+  ["openai-completions", "array"],
+  ["openai-responses", "array"],
+  ["openai-responses", "string"],
+] as const)("sends a frozen %s extension payload with %s input without internal markers", async ([api, shape], test) => {
+  const f = await streamFixture(test, api);
+  const memory = new MemoryService(join(f.config.dataDir, "memory.sqlite"), f.config.globalMemoryFile);
+  f.factory.memory = memory;
+  test.onTestFinished(() => memory.close());
+  const entry = memory.create({
+    role: "worker", scope: "project", type: "preference", title: "Style", content: "PREFERENCE_ON_WIRE",
+  });
+  const extensions = join(f.config.piDir, "extensions");
+  await mkdir(extensions, { recursive: true });
+  await writeFile(join(extensions, "readonly.ts"), `
+    function freeze(value) {
+      if (value && typeof value === "object") {
+        for (const child of Object.values(value)) freeze(child);
+        Object.freeze(value);
+      }
+      return value;
+    }
+    export default function(pi) {
+      pi.on("before_provider_request", ({payload}) => {
+        const next = structuredClone(payload);
+        if ("${shape}" === "string") {
+          next.input = next.input.filter(m => m.role === "user")
+            .flatMap(m => typeof m.content === "string" ? m.content : m.content.map(p => p.text)).join("\\n");
+        }
+        return freeze(next);
+      });
+    }`);
+  const worker = await f.makeActor("worker");
+  const prompt = "Keep my original text.";
+  const result = worker.run(true, prompt);
+  reply(await f.request(0), response(api));
+  expect(await result).toBe("OK");
+  expect(f.requests).toHaveLength(1);
+  const body = f.requests[0]!.body;
+  const wire = JSON.stringify(body);
+  expect(wire).not.toContain("pidone-memory:");
+  expect(wire).toContain(prompt);
+  expect(wire.match(/PREFERENCE_ON_WIRE/g)).toHaveLength(1);
+  if (shape === "string") expect(body).toMatchObject({ input: renderMemory(memory.selectForRequest("worker")) + "\n" + prompt });
+  expect(f.store.memoryHistory.query({ taskId: f.task.id }, memory).records)
+    .toMatchObject([{ source: "automatic", entry }]);
+});
+
 const contentDelta = (delta: unknown) => event("content_block_delta", { type: "content_block_delta", index: 0, delta });
 function begin(response: ServerResponse, block: unknown, input = 0) {
   response.writeHead(200, { "content-type": "text/event-stream" });

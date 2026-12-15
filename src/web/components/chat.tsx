@@ -38,6 +38,7 @@ import { MessagePreview } from "./visual-preview";
 import { UserQuestion } from "./user-question";
 import { ProposalReviewCard } from "./proposal-review";
 import { MemoryProposals } from "./memory-proposals";
+import { SessionMemory } from "./memory-records";
 import { isModelConfigurationError, useModelConfiguration } from "./model-settings";
 import {
   api,
@@ -1127,6 +1128,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
           </div>
         </div>
         <div className="deck-controls">
+          {session.target === "main" && <SessionMemory key={session.id} sessionId={session.id} name={session.name} />}
           {viewport.width >= 970 && viewport.height >= 360 && (() => {
             const label = t(workspaceMessages, ui.view === "chat" ? (ui.lastWork === "memory" ? "splitMemory" : ui.lastWork === "files" ? "splitFiles" : ui.lastWork === "evolution" ? "splitEvolution" : "splitBoard") : "exitSplit");
             return <Button className="split-toggle" aria-label={label} title={label} onClick={() => ui.view === "chat" ? ui.set({ view: ui.lastWork, split: true }) : ui.set({ split: false })}>

@@ -13,5 +13,30 @@ export type MemoryUpdate = z.infer<typeof memoryUpdateSchema>;
 export type MemorySearch = z.infer<typeof memorySearchSchema>;
 export type MemoryEntry = MemoryCreate & { id: string; version: number; createdAt: string; updatedAt: string };
 export type MemorySummary = Omit<MemoryEntry, "content">;
+export interface MemorySelection {
+  preferences: (MemoryEntry & { type: "preference" })[];
+  index: MemorySummary[];
+  omitted: boolean;
+}
+export type MemoryCollection = "loaded" | "empty" | "failed" | "unconfirmed";
 export type MemorySnapshot = { id: string; taskId: string; sessionId: string; callId: string; entry: MemoryEntry; readAt: string; available: boolean };
 export type MemoryProposal = { id: string; sessionId: string; operation: "create" | "update" | "delete"; before: MemoryEntry | null; after: MemoryCreate | null; expiresAt: string; status: "pending" | "accepted" | "rejected" };
+
+interface MemoryRecipient {
+  id: string;
+  sessionId: string;
+  executionId: string | null;
+  name: string;
+  role: MemoryEntry["role"];
+  firstAt: string;
+  readAt: string;
+}
+export type MemoryRecord = MemoryRecipient & (
+  | { source: "automatic" | "read"; entry: MemoryEntry; available: boolean; callId: string }
+  | { source: "index"; entry: MemorySummary }
+);
+export interface MemoryRecords {
+  records: MemoryRecord[];
+  // No collection information exists for executions recorded before this feature.
+  collections: (MemoryRecipient & { status: MemoryCollection; omitted: boolean })[];
+}

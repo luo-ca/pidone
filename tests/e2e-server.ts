@@ -1267,6 +1267,17 @@ app.post<{ Body: { sessionId: string } }>("/__test/memory/setup", async ({ body 
   const task = store.insertTask(taskFixture(store, { title: `记忆快照任务 ${Date.now()}`, status: "paused" }));
   const taskSession = store.createSession(task.title, task.id);
   runtime.memory.recordRead(task.id, taskSession.id, "fixture-read", entry);
+  const pref = { ...entry, id:entry.id + "-pref", title:"已加载偏好", type:"preference" as const, content:"偏好历史正文" };
+  const index = { id:entry.id+"-index", role:entry.role, title:"仅标题", version:1, type:entry.type, scope:entry.scope,
+    createdAt:entry.createdAt, updatedAt:entry.updatedAt };
+  const worker = { id:"W-"+task.id, name:"Fixture worker", role:"worker", sessionId:taskSession.id, taskId:task.id } as const;
+  store.memoryHistory.record(worker, { status:"failed" });
+  store.memoryHistory.record(worker, { status:"loaded", selection:{ preferences:[pref], index:[index], omitted:true } });
+  const main = { id:"M-"+session.id, name:"Main", role:"main", sessionId:session.id, taskId:null } as const;
+  store.memoryHistory.record(main, { status:"loaded", selection:{
+    preferences:[{ ...pref,role:"main",title:session.name }], index:[{ ...index,role:"main" }], omitted:false,
+  } });
+  store.memoryHistory.record(main, { status:"read", sdkEntryId:"fixture-maintenance", callId:"maintain", entry });
   const after = { role: entry.role, scope: entry.scope, type: entry.type, title: entry.title, content: "提案修改后的正文" };
   const proposal = runtime.memory.propose(session.id, "update", entry, after, new Date(Date.now() + 60000).toISOString());
   return { entry, task, proposal };

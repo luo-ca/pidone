@@ -3,6 +3,7 @@ import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
 import type { PrototypeReference } from "../shared/prototype.js";
 import Database from "better-sqlite3";
+import { MemoryHistory } from "./memory-history.js";
 import { ModelActivityStore } from "./model-activity-store.js";
 import { recoverLegacyChatOrder } from "./legacy-chat-order.js";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -278,6 +279,7 @@ function monitorFacts(value: ExecutionMonitorSnapshot) {
 }
 
 export class Store {
+  readonly memoryHistory: MemoryHistory;
   readonly modelActivity: ModelActivityStore;
   readonly raw: Database.Database;
   readonly db: ReturnType<typeof drizzle>;
@@ -303,6 +305,7 @@ export class Store {
     try {
       this.raw.pragma("journal_mode = WAL");
       this.raw.pragma("foreign_keys = ON");
+      this.memoryHistory = new MemoryHistory(this.raw);
       this.raw.exec(`
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, confirmedGoal TEXT NOT NULL, criteria TEXT NOT NULL, attachmentIds TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', originMainSessionId TEXT NOT NULL, relatedTaskId TEXT, goalRevision INTEGER NOT NULL, status TEXT NOT NULL, phase TEXT NOT NULL, pauseReason TEXT, worktree TEXT, changeName TEXT NOT NULL, changeRoot TEXT, baseSha TEXT, baseBranch TEXT, commitSha TEXT, mergeSha TEXT, artifacts TEXT NOT NULL, result TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT, implementationStarted INTEGER, elapsed TEXT);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL, taskId TEXT, sdkSessionFile TEXT, pendingProposal TEXT, pendingQuestionId TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
@@ -921,6 +924,7 @@ export class Store {
       this.raw.prepare("DELETE FROM project_model_usage WHERE taskId = ?").run(id);
       this.raw.prepare("DELETE FROM skill_usage WHERE taskId = ?").run(id);
       this.raw.prepare("DELETE FROM skill_usage_collection WHERE taskId = ?").run(id);
+      this.memoryHistory.purge(id);
       this.elapsedAnchors.delete(id);
       this.db.delete(tasks).where(eq(tasks.id, id)).run();
       event = this.insertEvent({

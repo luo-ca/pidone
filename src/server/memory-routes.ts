@@ -9,8 +9,16 @@ const params = z.object({ projectId: projectIdSchema, id: z.string().regex(/^[A-
 /** Register with the same instance used by Runtime; caller owns its lifecycle. */
 export function registerMemoryRoutes(app: FastifyInstance) {
   const mainSession = (store: Store, id: string) => {
-    if (store.session(id).target !== "main") throw new AppError(403, "MEMORY_FORBIDDEN", "仅 Main 会话可确认记忆提案");
+    if (store.session(id).target !== "main") throw new AppError(403, "MEMORY_FORBIDDEN", "此操作仅适用于 Main 会话");
   };
+  app.get("/sessions/:id/memory", (request, reply) => {
+    const { memory, store } = projectRuntime(request);
+    const { id } = params.parse(request.params);
+    z.object({}).strict().parse(request.query);
+    mainSession(store, id);
+    reply.header("Cache-Control", "no-store");
+    return store.memoryHistory.query({ sessionId: id }, memory);
+  });
   app.get("/sessions/:id/memory-proposals", (request, reply) => {
     const runtime = projectRuntime(request);
     const memory = runtime.memory;
@@ -66,6 +74,7 @@ export function registerMemoryRoutes(app: FastifyInstance) {
     const { id } = params.parse(request.params);
     store.task(id);
     reply.header("Cache-Control", "no-store");
-    return memory.snapshots(id);
+    const { view } = z.object({ view: z.literal("records").optional() }).strict().parse(request.query);
+    return view ? store.memoryHistory.query({ taskId: id }, memory) : store.memoryHistory.snapshots(id, memory);
   });
 }

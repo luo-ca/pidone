@@ -19,6 +19,8 @@
 .memory-tabs button { padding: 7px 10px; border: 0; background: transparent; color: var(--aw-secondary); cursor: pointer; }
 .memory-tabs button[aria-selected="true"] { color: var(--aw-accent); border-bottom: 2px solid var(--aw-accent); font-weight: 650; }
 .memory-note { margin: 8px 16px; color: var(--aw-muted); font-size: 12px; }
+.memory-editor .memory-note { display: none; }
+@container memory (max-width: 600px) { .memory-editor .memory-note { display: block; } }
 .memory-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; }
 .memory-filters input { grid-column: span 2; }
 .memory-library :is(input, select) { min-width: 0; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--aw-line); border-radius: 5px; background: var(--aw-canvas); color: inherit; }
