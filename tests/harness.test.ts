@@ -166,7 +166,7 @@ it.each([
 ])("uses the WorkItem status from a $label SDK reply to schedule its dependent", async ({ reply, status, reason }) => {
   const toolId = "toolu_worker_dispatch";
   const workItems = ["A", "B", "C"].map(id => ({
-    id, name: id, assignment: `Implement ${id}`, thinkingLevel: "off",
+    id, name: id, objective: `Deliver ${id}`, assignment: `Implement ${id}`, thinkingLevel: "off",
     dependencies: id === "C" ? ["A"] : [], ownedPaths: [`${id}.ts`],
     acceptanceCriteria: ["Record a check"], expectedArtifacts: [`${id}.ts`],
   }));

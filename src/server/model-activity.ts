@@ -49,16 +49,18 @@ export class ModelActivityCollector {
   private lastSummary?: number;
 
   constructor(private readonly store: ModelActivityStore,
-    private readonly owner: { taskId: string; executionId: string }) {
+    private readonly owner: { taskId: string; executionId: string },
+    private readonly changed: () => void = () => {}) {
     store.register(owner);
   }
 
   private open(kind: ModelActivityRecord["kind"], purpose: ModelAttemptPurpose | null, parentId: number | null, retryOf: number | null = null) {
     return new ActivityInterval({ id: ++this.sequence, kind, purpose, parentId, retryOf },
-      row => this.store.write(this.owner, row));
+      row => { this.store.write(this.owner, row); this.changed(); });
   }
 
   startCompaction() {
+    if (this.compaction) return;
     this.compaction = this.open("compaction", null, null);
     this.lastSummary = undefined;
   }
@@ -71,6 +73,7 @@ export class ModelActivityCollector {
   }
 
   scheduleRetry(summary: boolean) {
+    if (summary ? this.summaryRetry : this.retry) return;
     const parent = summary ? this.lastSummary : this.lastTurn;
     const phase = this.open("sdk_retry", null, parent ?? null);
     if (summary) this.summaryRetry = phase;
@@ -106,6 +109,7 @@ export class ModelActivityCollector {
     return {
       retryOf: interval.record.retryOf,
       transport: (event: ModelTransportProgress) => {
+        if (interval.record.endedAt) return;
         if (event === "request") {
           interval.record.requests = (interval.record.requests ?? 0) + 1;
           waiting?.finish("completed");
@@ -115,10 +119,11 @@ export class ModelActivityCollector {
           interval.record.responseHeadersAt ??= new Date().toISOString();
           interval.sample(true);
         } else {
-          waiting = this.open("http_503", null, interval.record.id);
+          waiting ??= this.open("http_503", null, interval.record.id);
         }
       },
       progress: (kind: ModelProgressKind) => {
+        if (interval.record.endedAt) return;
         const first = interval.record.firstProgressAt === null;
         const at = new Date().toISOString();
         interval.record.firstProgressAt ??= at;

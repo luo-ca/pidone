@@ -10,7 +10,7 @@ import rejectedReports from "./fixtures/worker-result-replay.json";
 import replay from "./fixtures/worker-review-replay.json";
 
 function item(id: string, dependencies: string[] = [], ownedPaths = [`src/${id}.ts`]) {
-  return { id, name: id, assignment: `Implement ${id}`, thinkingLevel: "medium",
+  return { id, name: id, objective: `Deliver ${id}`, assignment: `Implement ${id}`, thinkingLevel: "medium",
     dependencies, ownedPaths, acceptanceCriteria: [`Verify ${id}`], expectedArtifacts: [`${id} output`] };
 }
 function gate() {
@@ -241,7 +241,7 @@ it("shares slots across calls and grants a legacy assignment exclusive access", 
   await f.running("A","B");
   const second = f.group([item("C"),item("D")]);
   await f.running("C");
-  const old = f.call({ name: "legacy", assignment: "review", thinkingLevel: "low" });
+  const old = f.call({ name: "legacy", objective: "Review changes", assignment: "review", thinkingLevel: "low" });
   f.finish("C");
   await f.running("A","B","D");
   expect(f.trace).not.toContain("+legacy");
@@ -331,6 +331,24 @@ it("E: records failure and transitive blockers while independent work continues"
     { actorId: results[0]?.workerId, data: { workItemId: "A", reason: "A failed" } },
   ]);
   expect(f.store.currentActiveWorkers()).toEqual([]);
+  const unstarted = f.runtime.scope(f.task.id).workerJobs.unstarted(f.task, f.store);
+  expect(unstarted).toEqual(expect.arrayContaining([expect.objectContaining({ workItemId: 'C', state: 'blocked', reason: expect.stringContaining('A') })]));
+});
+
+it("persists complete public work by execution and keeps the execution projection short", async () => {
+  const f = await fixture();
+  const assignment = 'Long assignment '.repeat(1500);
+  const receipt = await f.group([{ ...item('long'), assignment }]);
+  await f.running('long');
+  const worker = f.store.currentActiveWorkers().find(w => w.name === 'long')!;
+  expect(f.store.workerAssignment(f.task.id, worker.id)).toMatchObject({ workItemId: receipt.assignmentIds[0], assignment, objective: 'Deliver long' });
+  const reopened = new Store(join(f.dataDir, 'test.sqlite'));
+  try { expect(reopened.workerAssignment(f.task.id, worker.id)?.assignment).toBe(assignment); }
+  finally { reopened.close(); }
+  f.finish('long');
+  await f.outcomes(receipt);
+  expect(f.store.workerSettlement(f.task.id, worker.id)).toMatchObject({ status: 'completed' });
+  expect(JSON.stringify(f.store.taskExportEvents(f.task.id))).not.toContain(assignment);
 });
 
 it("rejects malformed input and bad graphs before consuming IDs, and rejects duplicate claims during and after execution", async () => {
@@ -338,6 +356,16 @@ it("rejects malformed input and bad graphs before consuming IDs, and rejects dup
   const A = item("A");
   await expect(f.call({ workItems:[A], assignment:"mixed" })).rejects.toThrow();
   await expect(f.call({ workItems:[{ ...A, ownedPaths:undefined }] })).rejects.toThrow();
+  for (const invalid of [
+    { objective: "  " }, { name: "  " }, { assignment: "  " }, { objective: undefined },
+    { objective: "one\ntwo" }, { objective: "目".repeat(501) }, { name: "名".repeat(81) }, { assignment: "任".repeat(30_001) },
+  ]) {
+    const bad = { ...item("invalid"), ...invalid };
+    const { id: _id, dependencies: _deps, ownedPaths: _paths, acceptanceCriteria: _criteria, expectedArtifacts: _artifacts, ...single } = bad;
+    await expect(f.call(single)).rejects.toThrow();
+    await expect(f.call({ workItems: [A, bad] })).rejects.toThrow();
+  }
+  expect(f.store.workerAssignmentSummaries(f.task.id)).toEqual([]);
   for (const [items, reason] of [
     [[A, A], /重复.*A/], [[item("A", ["absent"])], /A.*absent/],
     [[item("A", ["A"])], /成环.*A/], [[item("A", ["B"]),item("B", ["A"])], /成环.*A.*B/],
@@ -354,6 +382,23 @@ it("rejects malformed input and bad graphs before consuming IDs, and rejects dup
   try { expect(reopened.workItemOutcomes(f.task.id, 1)).toMatchObject([{ id: "A", status: "completed" }]); }
   finally { reopened.close(); }
   expect(f.trace).toEqual(["+A","-A"]);
+});
+
+it("distinguishes same-name retries by execution and preserves each objective and assignment", async () => {
+  const f = await fixture();
+  const first = await f.group([{ ...item("first"), name: "Review", objective: "Verify first", assignment: "First details" }]);
+  await f.running("Review");
+  const firstId = f.store.currentActiveWorkers()[0]!.id;
+  f.finish("Review");
+  await f.outcomes(first);
+  const second = await f.group([{ ...item("second"), name: "Review", objective: "Verify retry", assignment: "Retry details" }]);
+  await f.running("Review");
+  const secondId = f.store.currentActiveWorkers()[0]!.id;
+  expect(secondId).not.toBe(firstId);
+  expect(f.store.workerAssignment(f.task.id, firstId)).toMatchObject({ workItemId: "first", objective: "Verify first", assignment: "First details" });
+  expect(f.store.workerAssignment(f.task.id, secondId)).toMatchObject({ workItemId: "second", objective: "Verify retry", assignment: "Retry details" });
+  f.finish("Review");
+  await f.outcomes(second);
 });
 
 it("returns initialization errors without leaving a Worker or a reserved slot", async () => {
@@ -434,6 +479,9 @@ it("attributes reviews to the owning Worker, matching path components and curren
   expect(pool.pendingWriteReviews()).toEqual([]);
   observe("A")(join(f.root, "src-other", "a"));
   observe("A")(join(f.root, "src", "a"));
+  expect(f.runtime.teamMonitor(f.task.id).unstarted).toMatchObject([
+    { workItemId: "wait", state: "dependencies", dependencies: ["A"] },
+  ]);
   expect(pool.pendingWriteReviews()).toMatchObject([
     { workItemId: "A", path: "src-other/a", range: "outside", waitingForThisItem: ["wait"] },
     { workItemId: "A", path: "src/a", range: "inside", waitingForThisItem: ["wait"] },
@@ -493,6 +541,12 @@ it.each(["pause", "goal update", "close"])("drains initializing and running Work
   const job = f.group(["A","B","C","D"].map(name => item(name)));
   await entered.wait;
   await f.running("B","C");
+  const waiting = f.runtime.teamMonitor(f.task.id);
+  expect(waiting.members.filter(member => member.role === "worker").map(member => member.name).sort()).toEqual(["B", "C"]);
+  expect(waiting.unstarted).toEqual(expect.arrayContaining([
+    expect.objectContaining({ workItemId: "A", state: "starting" }),
+    expect.objectContaining({ workItemId: "D", state: "queued" }),
+  ]));
   await expect(f.runtime.finish(f.task.id, "early")).rejects.toMatchObject({code:"WORKERS_ACTIVE"});
   const stopping = operation === "close" ? f.close() : operation === "pause" ? f.runtime.pause(f.task.id) :
     f.runtime.changeGoal(f.task.originMainSessionId, f.task.id, 1, {title:"New", goal:"New scope", criteria:["New evidence"]}).catch(() => {});
@@ -513,7 +567,7 @@ it("binds the result tool to a single active structured Worker and rejects selec
   await f.runtime.send(f.task.originMainSessionId, "hello");
   await waitFor(() => f.controlled.inputs.some(input => input.role === "main"));
   expect(hasTool(f.controlled.inputs.find(input => input.role === "main")!)).toBe(false);
-  const single = await f.call({ name: "solo", assignment: "test", thinkingLevel: "low" });
+  const single = await f.call({ name: "solo", objective: "Test changes", assignment: "test", thinkingLevel: "low" });
   await f.running("solo");
   expect(hasTool(f.controlled.inputs.find(input => input.name === "solo")!)).toBe(false);
   f.finish("solo");

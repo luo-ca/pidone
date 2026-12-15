@@ -5,6 +5,7 @@ import {
   extractMonitorTotals,
   type MonitorSession,
 } from "../src/server/monitor.js";
+import { executionCacheHitRate, providerCacheEvidence } from "../src/server/worker-cache-coverage.js";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
@@ -131,6 +132,29 @@ const toolResult = (id: string, usage: Usage) =>
       isError: false,
     },
   });
+
+describe("cache evidence", () => {
+  it("requires explicit provider fields and computes a deduplicated weighted rate", () => {
+    const event = (id: string, input: number, read: number, write: number) => ({
+      type: "message_start", message: { id, usage: { input_tokens: input, cache_read_input_tokens: read, cache_creation_input_tokens: write } },
+    });
+    const first = providerCacheEvidence("anthropic-messages", event("r1", 100, 300, 0))!;
+    const second = providerCacheEvidence("anthropic-messages", event("r2", 600, 0, 0))!;
+    const evidence = new Map([[first.responseId, first.usage], [second.responseId, second.usage]]);
+    const make = (id: string, responseId: string, input: number, cacheRead: number) => entry(id, "message", {
+      message: { role: "assistant", responseId, usage: usageValue({ input, cacheRead, cacheWrite: 0 }) },
+    });
+    const a = make("a", "r1", 100, 300), b = make("b", "r2", 600, 0);
+    expect(executionCacheHitRate([a, a, b], new Set(), evidence)).toBe(30);
+    expect(executionCacheHitRate([b], new Set(), evidence)).toBe(0);
+    expect(executionCacheHitRate([a, b], new Set(), evidence, true)).toBeNull();
+    expect(executionCacheHitRate([a, b], new Set(), new Map([["r1", first.usage]]))).toBeNull();
+    expect(executionCacheHitRate([a, make("c", "r1", 100, 300)], new Set(), evidence)).toBeNull();
+    expect(providerCacheEvidence("anthropic-messages", { type: "message_start", message: { id: "r", usage: { input_tokens: 100, cache_read_input_tokens: 0 } } })).toBeNull();
+    expect(providerCacheEvidence("openai-completions", { id: "r", usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 0 } } })).toBeNull();
+    expect(providerCacheEvidence("openai-completions", { id: "r", usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 20, cache_write_tokens: 10 } } })?.usage).toEqual({ input: 70, cacheRead: 20, cacheWrite: 10 });
+  });
+});
 
 describe("monitor usage extraction", () => {
   it("counts formal assistant, tool-result, usage, compaction and branch-summary records once", () => {
@@ -319,7 +343,8 @@ describe("execution monitor collector", () => {
         tokensBefore: 1000,
       }),
     );
-    session.context = { tokens: null, contextWindow: 32000, percent: null };
+    // SDK can still return its old snapshot immediately after compaction.
+    session.context = { tokens: 1200, contextWindow: 32000, percent: 3.75 };
     collector.schedule();
     await flush();
     expect(store.monitorSnapshot(run.id)).toMatchObject({
@@ -329,6 +354,7 @@ describe("execution monitor collector", () => {
     });
     expect(store.monitorSnapshot(run.id)?.contextSampledAt).not.toBeNull();
     session.context = { tokens: 800, contextWindow: 32000, percent: 2.5 };
+    session.entries.push(assistant("after", usageValue()));
     collector.schedule();
     await flush();
     expect(store.monitorSnapshot(run.id)).toMatchObject({
@@ -422,7 +448,7 @@ describe("task monitor projection", () => {
     });
     expect(view.usage?.reasoning).toBe(40);
     expect(view.usage?.total).toBe(2_482_000);
-    expect(view.usage?.hitRate?.toFixed(1)).toBe("82.4");
+    expect(view.usage?.hitRate).toBeCloseTo(82.38636363636364); // Task aggregate retains existing semantics
     expect(view.executions).toHaveLength(4);
     expect(
       view.executions.filter((row) => row.name === "Coder").map((row) => row.id),
@@ -522,7 +548,7 @@ describe("task monitor projection", () => {
       { usage: null, usageStatus: "waiting" },
     );
     expect(view.executions.find((row) => row.name === "Recorded")?.usage)
-      .toMatchObject({ cacheRead: 0, hitRate: 0 });
+      .toMatchObject({ cacheRead: 0, hitRate: null });
     store.close();
   });
 

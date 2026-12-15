@@ -4,7 +4,7 @@ import { mkdir, writeFile, rm, rename } from "node:fs/promises";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory } from "../src/server/agents.js";
 import { controlledFactory, invoke } from "./fakes.js";
-import { Store, now } from "../src/server/store.js";
+import { Store, newId, now } from "../src/server/store.js";
 import { loadSettings, serviceConfig } from "../src/server/config.js";
 import { prepareServiceRoot, ProjectRegistry } from "../src/server/project-registry.js";
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
@@ -371,7 +371,8 @@ const fixture = controlledFactory(
         "delegate_worker",
         {
           name: "Fixture Coder",
-          assignment: "Wait for cancellation",
+          objective: "Verify that a running Worker can be cancelled.",
+          assignment: "Run the controlled fixture process and wait for cancellation.",
           thinkingLevel: "medium",
         },
         signal,
@@ -1213,7 +1214,7 @@ const multiProjects = new ProjectRuntimeManager(multiConfig, multiRegistry, (cfg
     if (input.role === "main") return cfg.project;
     if (input.role === "taskLead") {
       await writeFixturePlan(projectStore.task(input.taskId!).changeRoot!);
-      await invoke(input, "delegate_worker", { name: "Coder", assignment: "Wait for cancellation", thinkingLevel: "low" }, signal);
+      await invoke(input, "delegate_worker", { name: "Coder", objective: "Verify cancellation of the preview Worker.", assignment: "Run the controlled fixture process and wait for cancellation.", thinkingLevel: "low" }, signal);
       return "stopped";
     }
     await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
@@ -1740,6 +1741,7 @@ app.post<{ Body: { state?: "full" | "zero" | "partial" | "incomplete" | "empty" 
         output: number;
         cacheRead: number;
         cacheWrite?: number;
+        cacheHitRate?: number;
         reasoning?: number | null;
         contextTokens?: number | null;
         compactions?: number;
@@ -1759,6 +1761,7 @@ app.post<{ Body: { state?: "full" | "zero" | "partial" | "incomplete" | "empty" 
         output: values.output,
         cacheRead: values.cacheRead,
         cacheWrite: values.cacheWrite ?? 0,
+        cacheHitRate: values.cacheHitRate ?? null,
         reasoning:
           values.reasoning === undefined ? 0 : values.reasoning,
         sources: 1,
@@ -1794,6 +1797,7 @@ app.post<{ Body: { state?: "full" | "zero" | "partial" | "incomplete" | "empty" 
           input: 100,
           output: 50,
           cacheRead: 0,
+          cacheHitRate: 0,
           reasoning: 0,
         });
       else if (state !== "waiting" && state !== "empty")
@@ -1802,6 +1806,7 @@ app.post<{ Body: { state?: "full" | "zero" | "partial" | "incomplete" | "empty" 
           output: 50_000,
           cacheRead: 300_000,
           cacheWrite: 10_000,
+          cacheHitRate: 300_000 / 410_000 * 100,
           reasoning: 5_000,
           compactions: 1,
         });
@@ -1817,6 +1822,7 @@ app.post<{ Body: { state?: "full" | "zero" | "partial" | "incomplete" | "empty" 
             input: 50_000,
             output: 30_000,
             cacheRead: 200_000,
+            cacheHitRate: 80,
             contextTokens: 8000,
           });
       }
@@ -2206,6 +2212,37 @@ app.post("/__test/live/setup", async () => {
     { taskId: task.id },
   );
   return { task, other };
+});
+// Seed only persisted public facts: tests still read production scoped HTTP
+// endpoints and drive the existing Team and Run Details UI, without a model.
+app.post("/__test/live/team-observability", async () => {
+  const task = store.insertTask(taskFixture(store, { title: "团队观测端到端", status: "running" }));
+  const session = store.createSession(task.title, task.id);
+  const assignment = `${"从公开记录核对分工、约束与执行结果。\n".repeat(280)}完整分工的末行`;
+  const ids = [newId("W"), newId("W")];
+  const startedAt = new Date(Date.now() - 1500).toISOString();
+  const finishedAt = now();
+  for (const [index, id] of ids.entries()) {
+    const workItemId = `verify-${index}`;
+    const name = "日志校验";
+    const objective = index === 0 ? "验证旧执行的结果。" : "核对新执行的独立日志。";
+    const result = index === 0 ? "旧执行的真实公开结果" : null;
+    store.saveWorkerAssignments([{ taskId: task.id, goalRevision: task.goalRevision, workItemId, name, objective, assignment,
+      ownedPaths: ["README.md"], dependencies: [], acceptanceCriteria: ["按执行 ID 核对"], expectedArtifacts: ["浏览器验收记录"] }]);
+    store.putExecution({ id, taskId: task.id, sessionId: session.id, role: "worker", name, model: "fixture/observability",
+      status: index === 0 ? "completed" : "running", thinkingLevel: "medium", assignment: objective,
+      result, createdAt: startedAt, updatedAt: finishedAt });
+    store.bindWorkerAssignment(task.id, task.goalRevision, workItemId, id);
+    store.saveMonitorSnapshot({ executionId: id, taskId: task.id, sessionId: session.id, baselineEntryId: null, latestEntryId: id,
+      startedAt, sampledAt: finishedAt, finishedAt: index === 0 ? finishedAt : null, input: 3000, output: 250,
+      cacheRead: index === 0 ? 0 : 1000, cacheWrite: 0, reasoning: null, sources: 1, compactions: 0, contextTokens: index === 0 ? 6000 : 8500,
+      contextWindow: 10000, contextSampledAt: finishedAt, cacheHitRate: index === 0 ? 0 : 25, incomplete: false });
+    store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: "worker", kind: "message",
+      summary: "执行者公开日志", data: { logOnly: true, output: index === 0 ? "历史执行公开内容" : "活跃执行公开内容" } });
+    if (result) store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: "worker", kind: "task", summary: "分工已结算",
+      data: { workItemId, workItemName: name, workItemStatus: "completed", goalRevision: task.goalRevision, result } });
+  }
+  return { taskId: task.id, historyId: ids[0], activeId: ids[1] };
 });
 // A bounded live window whose public events are dominated by one large task.
 // The window keeps the newest 500 events, so the 500 log events inserted after

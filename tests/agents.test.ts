@@ -37,7 +37,7 @@ it.each([
   const root = await tempDir(), config = serverConfig(root, await tempDir(), 4310);
   const store = new Store(":memory:");
   const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
-  const workItems = replay.workItems.map(item => ({ ...item, name: item.id, assignment: item.id,
+  const workItems = replay.workItems.map(item => ({ ...item, name: item.id, objective: `Deliver ${item.id}`, assignment: item.id,
     acceptanceCriteria: ["Verified"], expectedArtifacts: ["Result"], thinkingLevel: "low" }));
   const leadRequests: string[] = [];
   const foregroundMarker = "Foreground during the Worker gate";
@@ -236,7 +236,7 @@ it.each([
         leadRequested = true;
         await delegation;
         reply = anthropicToolResponse("delegate_worker", {
-          name: "Slow", assignment: "Produce actual evidence", thinkingLevel: "low",
+          name: "Slow", objective: "Deliver evidence", assignment: "Produce actual evidence", thinkingLevel: "low",
         });
       } else {
         if ((slowInput || afterQueueCheck) && !content.includes("progress-marker")) {

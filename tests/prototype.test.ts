@@ -232,7 +232,7 @@ it("moves only log on successful confirmation, rolls back failed writes and deli
       await invoke(
         actor,
         "delegate_worker",
-        { name: "Coder", assignment: "Read the input", thinkingLevel: "low" },
+        { name: "Coder", objective: "Review the input", assignment: "Read the input", thinkingLevel: "low" },
         signal,
       );
     } else if (actor.role === "worker") {

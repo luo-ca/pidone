@@ -21,7 +21,7 @@ async function fixture() {
       if (input.role === "main") return cfg.project;
       if (input.role === "taskLead") {
         await writeFixturePlan(store.task(input.taskId!).changeRoot!);
-        await invoke(input,"delegate_worker",{name:"Worker",assignment:"Wait",thinkingLevel:"low"},signal);
+        await invoke(input,"delegate_worker",{name:"Worker",objective:"Await completion",assignment:"Wait",thinkingLevel:"low"},signal);
         return "done";
       }
       await new Promise<void>(resolve=>signal.addEventListener("abort",()=>resolve(),{once:true}));

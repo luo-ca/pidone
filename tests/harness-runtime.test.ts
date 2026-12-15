@@ -884,7 +884,7 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
     }
     if (prompt.event === "task_start") {
       await invoke(input, "delegate_worker", { workItems: ["fix", "verify"].map(id => ({
-        id, name: id, assignment: "own-" + id, thinkingLevel: "medium",
+        id, name: id, objective: `Deliver ${id}`, assignment: "own-" + id, thinkingLevel: "medium",
         dependencies: id === "fix" ? [] : ["fix"], ownedPaths: [id], acceptanceCriteria: ["test"], expectedArtifacts: [id],
       })) }, signal);
     } else await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
@@ -948,7 +948,7 @@ it("hands off only after an in-scope repair and keeps missing or cross-scope pre
     await waitFor(() => controlled.inputs.length > 0);
     const assignments = [["missing"], ["outside"], ["fix"], ["verify", "fix"], ["wait", "missing", "outside"]];
     await invoke(controlled.inputs[0]!, "delegate_worker", {
-      workItems: assignments.map(([id, ...dependencies]) => ({ id, name: id, assignment: id, dependencies,
+      workItems: assignments.map(([id, ...dependencies]) => ({ id, name: id, objective: `Deliver ${id}`, assignment: id, dependencies,
         ownedPaths: [id], thinkingLevel: "low", acceptanceCriteria: ["verify"], expectedArtifacts: ["check"] })),
     });
     await runtime.scope(task.id).workerJobs.drain();

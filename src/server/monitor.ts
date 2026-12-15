@@ -13,6 +13,7 @@ import type {
 import type { CommandRunner } from "./engineering.js";
 import { now, Store, type ExecutionMonitorSnapshot } from "./store.js";
 import type { ServerConfig } from "./config.js";
+import { executionCacheHitRate, providerCacheEvidence, type CacheEvidence } from "./worker-cache-coverage.js";
 
 export interface MonitorTotals {
   input: number;
@@ -101,6 +102,9 @@ export class ExecutionMonitorCollector {
   private contextTokens: number | null = null;
   private contextWindow: number | null = null;
   private contextSampledAt: string | null = null;
+  private awaitingPostCompaction = false;
+  private seenCompactions = new Set<string>();
+  private cacheEvidence = new Map<string, CacheEvidence>();
   constructor(
     private store: Store,
     private execution: Execution,
@@ -121,6 +125,20 @@ export class ExecutionMonitorCollector {
       return true;
     } catch {
       return false;
+    }
+  }
+  // Wire the existing per-stream provider callback here; never retain raw events.
+  observeProviderEvent(api: string, data: unknown) {
+    if (this.stopped) return;
+    const evidence = providerCacheEvidence(api, data);
+    if (evidence) this.cacheEvidence.set(evidence.responseId, evidence.usage);
+  }
+  cacheHitRate(): number | null {
+    if (this.stopped) return null;
+    try {
+      return executionCacheHitRate(this.session.getEntries(), this.baseline, this.cacheEvidence);
+    } catch {
+      return null;
     }
   }
   startRun() {
@@ -153,7 +171,23 @@ export class ExecutionMonitorCollector {
     let totals: MonitorTotals;
     let incomplete = false;
     try {
-      totals = extractMonitorTotals(this.session.getEntries(), this.baseline);
+      const entries = this.session.getEntries();
+      const current = entries.filter((entry) => !this.baseline.has(entry.id));
+      const lastCompaction = current.findLastIndex((entry) => entry.type === "compaction");
+      if (lastCompaction >= 0) {
+        const compacted = current[lastCompaction]!;
+        if (!this.seenCompactions.has(compacted.id)) {
+          this.seenCompactions.add(compacted.id);
+          this.awaitingPostCompaction = true;
+        }
+        if (this.awaitingPostCompaction && current.slice(lastCompaction + 1).some(
+          (entry) => entry.type === "message" && entry.message.role === "assistant" && reported(entry.message.usage),
+        )) {
+          if (this.contextSnapshot() && this.contextTokens != null) this.awaitingPostCompaction = false;
+        }
+      }
+      if (this.awaitingPostCompaction) this.contextTokens = null;
+      totals = extractMonitorTotals(entries, this.baseline);
     } catch {
       incomplete = true;
       totals = previous
@@ -188,12 +222,14 @@ export class ExecutionMonitorCollector {
       contextTokens: this.contextTokens,
       contextWindow: this.contextWindow,
       contextSampledAt: this.contextSampledAt,
+      cacheHitRate: incomplete ? null : this.cacheHitRate(),
       incomplete,
     });
   }
 }
 
-function tokenUsage(snapshot: ExecutionMonitorSnapshot): TokenUsage | null {
+// Optional persisted evidence-derived rate. Older snapshots lack it and remain unknown.
+export function executionMonitorUsage(snapshot: ExecutionMonitorSnapshot): TokenUsage | null {
   if (!snapshot.sources) return null;
   const inputTotal =
     snapshot.input + snapshot.cacheRead + snapshot.cacheWrite;
@@ -204,7 +240,7 @@ function tokenUsage(snapshot: ExecutionMonitorSnapshot): TokenUsage | null {
     cacheWrite: snapshot.cacheWrite,
     inputTotal,
     total: inputTotal + snapshot.output,
-    hitRate: inputTotal > 0 ? (snapshot.cacheRead / inputTotal) * 100 : null,
+    hitRate: snapshot.incomplete ? null : snapshot.cacheHitRate ?? null,
     reasoning: snapshot.reasoning,
   };
 }
@@ -247,7 +283,7 @@ export function buildMonitorView(
   for (const execution of executions) {
     if (execution.role === "main") continue;
     const snapshot = snapshotByExecution.get(execution.id);
-    const usage = snapshot ? tokenUsage(snapshot) : null;
+    const usage = snapshot ? executionMonitorUsage(snapshot) : null;
     const end = snapshot?.finishedAt
       ? snapshot.finishedAt
       : execution.status === "running"
