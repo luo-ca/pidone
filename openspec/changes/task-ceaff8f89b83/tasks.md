@@ -13,5 +13,5 @@
 
 ## 3. 整体验收
 
-- [ ] 3.1 在项目隔离环境运行 `pnpm typecheck`、`pnpm exec vitest run tests/i18n.test.ts`、`pnpm build`，再运行 `pnpm test:e2e tests/browser/task-team.spec.ts tests/browser/team-observability.spec.ts tests/browser/team-sse-reconnect.spec.ts tests/browser/worker-execution-detail.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/monitor.spec.ts --workers=1`，记录结果。核对任务顶部仍默认打开 Token 用量，其余分区、任务头及抽屉宽度不变。
+- [x] 3.1 在项目隔离环境运行 `pnpm typecheck`、`pnpm exec vitest run tests/i18n.test.ts`、`pnpm build`，再运行 `pnpm test:e2e tests/browser/task-team.spec.ts tests/browser/team-observability.spec.ts tests/browser/team-sse-reconnect.spec.ts tests/browser/worker-execution-detail.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/monitor.spec.ts --workers=1`，记录结果。核对任务顶部仍默认打开 Token 用量，其余分区、任务头及抽屉宽度不变。
 - [x] 3.2 用生产构建的 42 条执行场景保留桌面抽屉和 360px 窄屏的成员列表、筛选及详情截图，对照原截图和 `team-roster-dialog-v1` 核对一屏可见完整行数、状态与操作对齐及日志可读性，复核中英和现有浅深色测试样式；确认未引入原型示例或其他方案，运行 `openspec validate task-ceaff8f89b83 --type change --strict --no-interactive` 并报告结果。
