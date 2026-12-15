@@ -638,7 +638,9 @@ for (const phase of ["preparation", "initialization", "writing", "validation", "
       if (input.role === "taskLead") {
         await hold("writing");
         await writeFile(join(input.cwd, "openspec/changes/existing/proposal.md"), "Updated goal");
-        expect(input.tools.some(tool => tool.name === "delegate_worker")).toBe(false);
+        const toolNames = input.tools.map(tool => tool.name);
+        for (const unavailable of ["delegate_worker", "prepare_delivery", "submit_delivery", "finish_task"])
+          expect(toolNames).not.toContain(unavailable);
         await invoke(input, "complete_plan_update", { summary: "Updated" }, signal);
       }
       return "";
@@ -847,12 +849,15 @@ it("compares schema outputs and live tracking files for replanning and both TODO
 
     const goal = { title: "Keyboard", goal: "Verify keyboard support", criteria: ["Controls work"] };
     const update = () => runtime.changeGoal(task.originMainSessionId, task.id, 1, goal);
+    schedule.mockClear(); // Foreground inspection also runs a scheduler pass.
     await expect(update()).rejects.toMatchObject({ code: "PLAN_UNCHANGED" });
     expect(store.task(task.id)).toMatchObject({ status: "paused", goalRevision: 1 });
     expect(schedule).not.toHaveBeenCalled();
     updateFile = "plans/alias.txt";
     await expect(update()).rejects.toMatchObject({ code: "PLAN_UNCHANGED" });
+    expect(schedule).not.toHaveBeenCalled();
     await observe(["Verify the initial view"], ["a.txt"]);
+    schedule.mockClear();
     const aliased = JSON.parse(await runtime.engineering.cli(task.id, config.project,
       ["instructions", "apply", "--change", task.changeName, "--json"]));
     expect(aliased.progress).toMatchObject({ complete: 1, total: 1 });

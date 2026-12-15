@@ -196,11 +196,16 @@ it("pins the independent naming request to the first run's original connection",
 
 it("does not name a Task conversation", async () => {
   const f = await fixture();
-  const task = f.store.insertTask(taskFixture(f.store, { worktree: f.config.project }));
+  // Leave the Task paused so this exercises a first chat turn, not background scheduling.
+  const task = f.store.insertTask(taskFixture(f.store, { status: "paused", phase: "已暂停", worktree: await tempDir() }));
   const session = f.store.createSession(task.title, task.id);
   await f.runtime.send(session.id, "Task 首条问题");
   reply(await f.request(0), "Task 公开回答");
   await f.idle(session.id);
+  expect(f.store.messages(session.id)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "assistant", content: "Task 公开回答" }),
+  ]));
+  expect(f.store.task(task.id).status).toBe("paused");
   expect(f.requests).toHaveLength(1);
   expect(f.store.session(session.id).name).toBe(task.title);
 });

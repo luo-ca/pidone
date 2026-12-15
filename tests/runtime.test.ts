@@ -44,9 +44,10 @@ function stubTaskPreparation(runtime: Runtime) {
   );
 }
 
+// Lightweight fixture for scheduling and gates, not for successful delivery.
 async function completionFixture(behavior: Behavior = async () => "没有后续工作") {
-  const root = await tempDir(), store = new Store(":memory:"),
-    config = testConfig(root, await tempDir(), 4310);
+  const root = await tempDir(), data = await tempDir(), store = new Store(":memory:"),
+    config = testConfig(root, data, 4310);
   await loadSettings(config);
   const controlled = controlledFactory(config, store, async (input, text, signal, images) => {
     if (input.role !== "main") return behavior(input, text, signal, images);
@@ -58,7 +59,7 @@ async function completionFixture(behavior: Behavior = async () => "没有后续�
   const runtime = new Runtime(config, store, controlled.factory);
   const task = store.insertTask(taskFixture(store, {
     status: "paused", worktree: root, changeRoot: join(root, "change"),
-    commitSha: "current", mergeSha: "current",
+    commitSha: "current", mergeSha: null,
   }));
   const git = vi.spyOn(runtime.engineering, "git").mockImplementation(
     async (_id, _cwd, args) => args[0] === "rev-parse" ? "current" : "",
@@ -70,15 +71,10 @@ async function completionFixture(behavior: Behavior = async () => "没有后续�
     store.patchTask(task.id, { commitSha: sha });
     return sha;
   });
-  vi.spyOn(runtime.engineering, "taskTip").mockImplementation((task, signal) =>
-    runtime.engineering.git(task.id, task.worktree!, ["rev-parse", "HEAD"], signal));
   const todos = vi.spyOn(runtime.engineering, "todos").mockResolvedValue([
     { id: "1", text: "The page works", done: true },
   ]);
-  const preview = {
-    ready: true, codeSha: "current", goalRevision: 1, url: "http://127.0.0.1:9999",
-  };
-  const previewGet = vi.spyOn(runtime.previews, "get").mockReturnValue(preview as never);
+  // Historical, deliberately unphased checks for scheduling and scope reads.
   for (const kind of ["test", "browser"] as const)
     store.check({
       id: newId("check"), taskId: task.id, name: kind, kind,
@@ -86,8 +82,12 @@ async function completionFixture(behavior: Behavior = async () => "没有后续�
       exitCode: 0, output: "pass", createdAt: now(),
     });
   return {
-    runtime, store, controlled, config, task, git, todos, preview, previewGet,
-    close: async () => { await runtime.close(); store.close(); },
+    runtime, store, controlled, config, task, git, todos,
+    close: async () => {
+      await runtime.close();
+      store.close();
+      await Promise.all([root, data].map(path => rm(path, { recursive: true, force: true })));
+    },
   };
 }
 
@@ -180,6 +180,99 @@ it("keeps accepted Skill materials for a queued WorkItem until it settles", asyn
   } finally { prerequisite.resolve(); await runtime.close(); store.close(); }
 });
 
+const deliveryArtifact = "delivery-artifact.txt";
+const artifactTest = `node -e "const text=require('node:fs').readFileSync('${deliveryArtifact}','utf8');if(!text.startsWith('Verified artifact'))process.exit(1);console.log(text.trim())"`;
+const previewCommand = "node fixture-server.cjs";
+const previewSource = `const http = require("node:http");
+http.createServer((_request, response) => {
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.end('<button onclick="this.textContent=1">0</button>');
+}).listen(Number(process.env.PORT), process.env.HOST);
+`;
+
+type ControlledInput = Parameters<Behavior>[0];
+function taskTools(input: ControlledInput, signal?: AbortSignal) {
+  const call = async <T = unknown>(name: string, params: unknown = {}) => toolData<T>(await invoke(input, name, params, signal));
+  const check = (phase: "source" | "candidate" | "integrated", command = artifactTest) =>
+    call<{ phase: string; exitCode: number; id: string }>("run_check", { phase, name: `${phase} test`, command });
+  const browser = (count = "1") => call<{ phase: string; exitCode: number; id: string }>("browser_check", {
+    name: "Use the actual counter", steps: [{ action: "click", selector: "button" }, { action: "text", selector: "button", value: count }],
+  });
+  return { call, check, browser };
+}
+
+async function gitHead(cwd: string) { return (await exec("git", ["rev-parse", "HEAD"], { cwd })).stdout.trim(); }
+
+async function realDeliveryFixture(behavior: Behavior, verification: Task["verification"] = "non_application") {
+  const project = await gitProject(), data = await tempDir(), config = testConfig(project, data, 4310);
+  const store = new Store(":memory:");
+  await loadSettings(config);
+  const controlled = controlledFactory(config, store, (input, text, signal, images) => {
+    if (input.role === "main" && text.startsWith('{"event":"task_delivered"'))
+      return invoke(input, "publish_delivery", { taskId: JSON.parse(text).scope.task.id }).then(() => "已汇报实际结果");
+    return behavior(input, text, signal, images);
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  const close = async () => {
+    await runtime.close();
+    store.close();
+    await Promise.all([project, data].map(path => rm(path, { recursive: true, force: true })));
+  };
+  try {
+    const base = await gitHead(project);
+    const task = await runtime.engineering.prepare(store.insertTask(taskFixture(store, {
+      status: "paused", implementationStarted: true, verification,
+      confirmedGoal: verification === "web" ? "Run the counter page" : "Deliver a readable verified file, not an application",
+      criteria: [verification === "web" ? "Clicking the counter displays 1" : "The artifact contains the verified text"],
+    })), new AbortController().signal);
+    await writeFixturePlan(task.changeRoot!);
+    await writeFile(join(task.changeRoot!, ".openspec.yaml"), "schema: spec-driven\n");
+    const spec = join(task.changeRoot!, "specs", "artifact");
+    await mkdir(spec, { recursive: true });
+    await writeFile(join(spec, "spec.md"), "## ADDED Requirements\n\n### Requirement: Verified artifact\nThe artifact SHALL be usable.\n\n#### Scenario: Open the artifact\n- **WHEN** the user opens it\n- **THEN** its content is available\n");
+    await writeFile(join(task.changeRoot!, "tasks.md"), "# Tasks\n\n- [x] Verify the artifact\n");
+    await writeFile(join(task.worktree!, deliveryArtifact), "Verified artifact\n");
+    if (verification === "web") await writeFile(join(task.worktree!, "fixture-server.cjs"), previewSource);
+    await runtime.engineering.refresh(task.id);
+    const runs = () => controlled.runs.filter(run => run.input.role === "taskLead" && run.input.taskId === task.id);
+    const events = () => runs().map(run => JSON.parse(run.text).event);
+    const waitStatus = async (status: Task["status"]) => waitFor(() => {
+      const current = store.task(task.id);
+      if (current.status === "failed" && status !== "failed") throw new Error(current.pauseReason ?? current.phase);
+      return current.status === status && !runtime.scope(task.id).job;
+    }, 20_000);
+    return { runtime, config, store, controlled, project, base, task, runs, events, waitStatus, close };
+  } catch (error) { await close(); throw error; }
+}
+
+async function verifyPhase(input: ControlledInput, signal: AbortSignal, phase: "candidate" | "integrated", web = false) {
+  const { call, check, browser } = taskTools(input, signal);
+  const result = await check(phase);
+  expect(result).toMatchObject({ phase, exitCode: 0 });
+  if (web) {
+    expect(await call("start_preview", { command: previewCommand })).toMatchObject({ phase, url: expect.stringMatching(/^http:/) });
+    expect(await browser()).toMatchObject({ phase, exitCode: 0 });
+  }
+  const evidence = [{ kind: "test", checkRef: result.id, title: "Artifact check", description: `Actual verification of the ${phase} artifact` }];
+  return evidence;
+}
+
+async function submitCandidate(input: ControlledInput, signal: AbortSignal, web = false) {
+  const { call, check } = taskTools(input, signal);
+  expect(await check("source")).toMatchObject({ phase: "source", exitCode: 0 });
+  expect(await call("prepare_delivery", integrationInput)).toMatchObject({ phase: "candidate", revision: expect.any(Number) });
+  const draft = { summary: "Verified artifact", usage: `Open ${deliveryArtifact}`, limitations: [], unverified: [] };
+  const evidence = await verifyPhase(input, signal, "candidate", web);
+  await call("submit_delivery", { ...draft, evidence });
+}
+
+async function finishIntegrated(input: ControlledInput, signal: AbortSignal, web = false, explicit = false) {
+  const { call } = taskTools(input, signal);
+  const evidence = await verifyPhase(input, signal, "integrated", web);
+  await call("submit_delivery", { evidence });
+  if (explicit) await call("finish_task", { summary: "Verified by the team" });
+}
+
 function localFileBlock() {
   return new IntegrationBlocked(
     "INTEGRATION_APPLY_BLOCKED", "交付会触及用户正在编辑的文件",
@@ -189,41 +282,50 @@ function localFileBlock() {
 
 it("rejects malformed merge messages before stopping the preview and lets the lead correct them", async () => {
   const accepted = { message: `feat!: add ${"𠮷".repeat(46)}` };
-  const f = await completionFixture(async (input, _text, signal) => {
+  const f = await realDeliveryFixture(async (input, _text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    expect(input.tools.map(tool => tool.name)).not.toContain("integrate");
+    const { call, check } = taskTools(input, signal);
+    await expect(call("finish_task", { summary: "Not yet verified" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
     for (const [params, error] of [
-      [{}, "请提供合并提交消息"],
+      [{}, "message"],
       [{ message: "Merge task branch" }, "首行须为"],
       [{ message: "fix(storage): " }, "首行须为"],
       [{ message: accepted.message + "𠮷" }, "最多 50 个字符"],
       [{ message: "fix(storage): prevent deadlock。" }, "末尾不得加句号"],
       [{ message: "fix(storage): prevent deadlock\nMissing blank line" }, "需要一个空行"],
     ] as const) {
-      await expect(invoke(input, "integrate", params, signal)).rejects.toThrow(error);
+      await expect(call("prepare_delivery", params)).rejects.toThrow(error);
     }
     expect(stop).not.toHaveBeenCalled();
-    expect(integrate).not.toHaveBeenCalled();
-    await invoke(input, "integrate", accepted, signal);
-    return "已整合";
+    expect(prepare).not.toHaveBeenCalled();
+    expect(await check("source")).toMatchObject({ exitCode: 0 });
+    expect(await call("prepare_delivery", accepted)).toMatchObject({ phase: "candidate" });
+    expect(await gitHead(f.project)).toBe(f.base);
+    await expect(call("submit_delivery", { summary: "Empty", usage: "Open the artifact", limitations: [], unverified: [], evidence: [] })).rejects.toThrow();
+    expect(f.store.currentDelivery(f.task.id)?.version).toBeNull();
+    await expect(call("finish_task", { summary: "Candidate only" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+    reached.resolve();
+    await waitFor(() => signal.aborted);
+    return "候选已准备";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
+  const reached = gate();
   const stop = vi.spyOn(f.runtime.previews, "stop");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate")
-    .mockImplementation(async id => f.store.patchTask(id, { mergeSha: "current" }));
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
   try {
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(integrate).toHaveBeenCalledExactlyOnceWith(
-      f.task.id, expect.any(AbortSignal), accepted.message, expect.any(AbortSignal),
-    );
-    expect(f.store.task(f.task.id).status).toBe("completed");
+    await Promise.race([reached.promise, f.runtime.scope(f.task.id).job?.then(() => { throw new Error(f.store.task(f.task.id).pauseReason ?? "No candidate"); })]);
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(f.task.id, expect.any(AbortSignal), accepted.message);
+    expect(f.store.task(f.task.id)).toMatchObject({ status: "running", mergeSha: null, result: null });
+    await f.runtime.pause(f.task.id);
   } finally { await f.close(); }
 });
 
-it("settles a rejected Task source check even when the lead never calls integrate", async () => {
+it("settles a rejected Task source check even when the lead never prepares delivery", async () => {
   const f = await completionFixture(async (input, text, signal) => {
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected continuation on the foreign branch");
-    await expect(invoke(input, "run_check", { name: "Sources", command: "exit 0" }, signal))
-      .rejects.toMatchObject({ code: "TASK_SOURCE_CHANGED" });
+    expect(toolData(await invoke(input, "run_check", { name: "Sources", command: "exit 0" }, signal)))
+      .toMatchObject({ blocked: true, code: "TASK_SOURCE_CHANGED" });
     await invoke(input, "report_progress", { summary: "等待核对任务的来源分支" }, signal);
     return "等待分支核对";
   });
@@ -258,7 +360,7 @@ it.each(["resume", "decision"])("settles a Main decision request without integra
     return "等待 Main 决定";
   });
   f.store.patchTask(f.task.id, { mergeSha: null });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate");
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
   const mainEvents = () => f.controlled.runs.filter(run => run.input.role === "main")
     .map(run => JSON.parse(run.text)).filter(event => event.scope.task.id === f.task.id);
   const leadEvents = () => f.controlled.runs.filter(run => run.input.role === "taskLead" && run.input.taskId === f.task.id)
@@ -288,50 +390,55 @@ it.each(["resume", "decision"])("settles a Main decision request without integra
     expect(leadEvents()).toEqual(["task_start", "task_start"]);
     expect(mainEvents().map(event => event.event)).toEqual(["lead_request"]);
     expect(f.store.task(f.task.id).pauseReason).toContain(request);
-    expect(integrate).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
   } finally { await f.close(); }
 });
 
-it("settles a resumed sync blocker after a read-only recheck while another lead keeps running", async () => {
-  let starts = 0, peerId = "";
-  let resumedFacts = "";
-  const f = await completionFixture(async (input, text, signal) => {
-    if (input.taskId === peerId) {
-      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-      return "";
-    }
-    if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic retry of the same blocker");
-    if (++starts === 1) await invoke(input, "integrate", integrationInput, signal);
-    else {
-      const scope = await invoke(input, "read_scope", {}, signal);
-      resumedFacts = text + JSON.stringify(scope.content);
-    }
-    await invoke(input, "report_progress", { summary: "仍在等待 Git 索引锁释放" }, signal);
-    return "等待外部操作";
+it("resumes only synchronization after a real apply when the Task index is locked, without disturbing another lead", async () => {
+  let peerId = "", lock = "";
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    if (input.taskId === peerId) { await waitFor(() => signal.aborted); return ""; }
+    if (JSON.parse(text).delivery?.event === "delivery_synchronized") await finishIntegrated(input, signal);
+    else await submitCandidate(input, signal);
+    return "已记录实际结果";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockRejectedValue(
-    new IntegrationBlocked("INTEGRATION_SYNC_BLOCKED", "项目已更新，Task 的 Git 索引锁仍在使用", "等待锁释放后续接"),
-  );
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+  const sync = f.runtime.engineering.syncPreparedDelivery.bind(f.runtime.engineering);
+  const syncSpy = vi.spyOn(f.runtime.engineering, "syncPreparedDelivery").mockImplementation(async (...args) => {
+    if (!lock) {
+      lock = (await exec("git", ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"], { cwd: f.task.worktree! })).stdout.trim();
+      await writeFile(lock, "external lock\n", { flag: "wx" });
+    }
+    return sync(...args);
+  });
   try {
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
+    await f.waitStatus("failed");
     const before = f.store.task(f.task.id);
-    expect(before).toMatchObject({ status: "failed", pauseReason: expect.stringContaining("索引锁") });
-
-    const next = taskFixture(f.store, { status: "paused", worktree: f.config.project, changeRoot: join(f.config.project, "next") });
-    peerId = next.id;
-    f.store.insertTask(next);
+    const applied = await gitHead(f.project);
+    expect(before).toMatchObject({ phase: "已合并，交付受阻", mergeSha: applied, result: null, pauseReason: expect.stringMatching(/索引锁|index\.lock/) });
+    expect(applied).not.toBe(f.base);
+    expect(f.store.currentDelivery(f.task.id)?.version).toMatchObject({ phase: "blocked", application: { status: "applied" } });
+    expect(f.store.checks(f.task.id).some(check => check.phase === "integrated")).toBe(false);
+    expect(f.events()).toEqual(["task_start"]);
+    const peer = f.store.insertTask(taskFixture(f.store, { status: "paused", worktree: f.project, changeRoot: join(f.project, "peer") }));
+    peerId = peer.id;
     await f.runtime.resume(peerId);
     await waitFor(() => f.controlled.runs.some(run => run.input.taskId === peerId));
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
+    await f.waitStatus("failed");
+    expect(f.store.task(f.task.id)).toMatchObject({ phase: before.phase, pauseReason: before.pauseReason, result: null });
+    expect(f.events()).toEqual(["task_start"]);
+    expect(apply).toHaveBeenCalledTimes(1);
+    await rm(lock);
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("completed");
     expect(f.store.task(peerId).status).toBe("running");
-    const leadEvents = f.controlled.runs.filter(run => run.input.role === "taskLead" && run.input.taskId === f.task.id);
-    expect(leadEvents.map(run => JSON.parse(run.text).event)).toEqual(["task_start", "task_start"]);
-    expect(resumedFacts).toContain("索引锁");
-    expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: before.phase, pauseReason: expect.stringContaining("索引锁") });
-    expect(integrate).toHaveBeenCalledTimes(1);
+    expect(syncSpy).toHaveBeenCalledTimes(3);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(await gitHead(f.project)).toBe(applied);
+    expect(f.store.task(f.task.id).result).toMatchObject({ mergeSha: applied, deliveryRevision: 1 });
   } finally { await f.close(); }
 });
 
@@ -348,7 +455,7 @@ it("keeps a Main wait after explicitly repeating the same successful check on th
   await exec("git", ["init", "--quiet"], { cwd: f.config.project });
   f.store.patchTask(f.task.id, { mergeSha: null });
   vi.spyOn(f.runtime.engineering, "checkpoint").mockResolvedValue("current");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate");
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
   try {
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
@@ -357,12 +464,12 @@ it("keeps a Main wait after explicitly repeating the same successful check on th
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
     const checks = f.store.checks(f.task.id).filter(check => check.command === command);
-    expect(checks.map(({ goalRevision, codeSha, exitCode }) => [goalRevision, codeSha, exitCode]))
-      .toEqual([[1, "current", 0], [1, "current", 0]]);
+    expect(checks.map(({ phase, goalRevision, codeSha, exitCode }) => [phase, goalRevision, codeSha, exitCode]))
+      .toEqual([["source", 1, "current", 0], ["source", 1, "current", 0]]);
     expect(f.controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
       .toEqual(["task_start", "task_start"]);
     expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", pauseReason: request });
-    expect(integrate).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
   } finally { await f.close(); }
 });
 
@@ -392,7 +499,7 @@ it("gives a resumed Main wait one follow-up for new evidence and stops after a p
   } finally { await f.close(); }
 });
 
-it("recovers a saved integration wait when a fresh runtime only reads its status on resume", async () => {
+it("preserves a saved legacy integration wait without reapplying an unmerged Task", async () => {
   const reason = "项目已合入，Task 的索引锁占用中\n下一步：待 Git 释放锁后同步";
   const f = await completionFixture(async (input, text, signal) => {
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected retry of the saved blocker");
@@ -400,36 +507,53 @@ it("recovers a saved integration wait when a fresh runtime only reads its status
     expect(text + JSON.stringify(scope.content)).toContain("索引锁占用中");
     return "仍在等待";
   });
-  f.store.patchTask(f.task.id, { status: "failed", phase: "交付受阻", pauseReason: reason, mergeSha: null });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate");
+  f.store.patchTask(f.task.id, { status: "failed", phase: "交付受阻", pauseReason: reason });
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
   try {
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
     expect(f.controlled.runs.map(run => run.input.role)).toEqual(["taskLead"]);
     expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "交付受阻", pauseReason: reason });
-    expect(integrate).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(f.store.currentDelivery(f.task.id)).toBeUndefined();
+    expect(f.store.task(f.task.id).result).toBeNull();
+  } finally { await f.close(); }
+});
+
+it("recognizes an applied pre-versioning Task on resume without merging again or inventing approval", async () => {
+  const f = await realDeliveryFixture(async () => "Notified");
+  try {
+    const applied = await gitHead(f.project);
+    f.store.patchTask(f.task.id, { status: "failed", phase: "交付受阻", pauseReason: "旧版复验未完成", commitSha: applied, mergeSha: applied });
+    const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
+    const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+    await expect(f.runtime.resume(f.task.id)).resolves.toMatchObject({ accepted: true });
+    await f.waitStatus("failed");
+    expect(f.store.task(f.task.id)).toMatchObject({ mergeSha: applied, result: null, pauseReason: expect.stringContaining("旧版") });
+    expect(await gitHead(f.project)).toBe(applied);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(apply).not.toHaveBeenCalled();
+    expect(f.store.deliveryList(f.task.id).versions).toEqual([]);
   } finally { await f.close(); }
 });
 
 it("continues authorized work after an informational Main request", async () => {
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event === "task_start") {
-      await invoke(input, "ask_main", { message: "建议后续另开 Task 支持导出", waitForDecision: false }, signal);
-    } else {
-      await invoke(input, "integrate", integrationInput, signal);
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    switch (JSON.parse(text).event) {
+      case "task_start": await invoke(input, "ask_main", { message: "建议后续另开 Task 支持导出", waitForDecision: false }, signal); break;
+      case "task_continue": await submitCandidate(input, signal); break;
+      case "delivery_synchronized": await finishIntegrated(input, signal); break;
+      default: throw new Error(`Unexpected Task event: ${text}`);
     }
     return "已完成当前可推进的工作";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockImplementation(async id =>
-    f.store.patchTask(id, { mergeSha: "current" }));
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
   try {
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(f.store.task(f.task.id).status).toBe("completed");
-    expect(integrate).toHaveBeenCalledTimes(1);
-    expect(f.controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
-      .toEqual(["task_start", "task_continue"]);
+    await f.waitStatus("completed");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(f.events()).toEqual(["task_start", "task_continue", "delivery_synchronized"]);
   } finally { await f.close(); }
 });
 
@@ -437,30 +561,28 @@ it.each(["decision", "worker"])("continues the waiting Task after a %s handoff",
   const request = "请决定如何处理现有文件";
   const decision = "保留现有文件并采用兼容实现";
   let starts = 0;
-  const f = await completionFixture(async (input, text, signal) => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
     if (input.role === "worker") return "已完成授权的兼容性核对";
+    if (input.role !== "taskLead") return "Notified";
     const event = JSON.parse(text);
     if (event.event === "task_start") {
       if (++starts === 1) await invoke(input, "ask_main", { message: request }, signal);
       else if (handoff === "decision") {
         expect(event.mainDecision).toMatchObject({ request, decision });
-        await invoke(input, "run_check", { name: "验证已选行为", command: "exit 0" }, signal);
+        expect(await taskTools(input, signal).check("source")).toMatchObject({ exitCode: 0 });
       }
       else await invoke(input, "delegate_worker", {
         name: "Review", objective: "Complete the assigned work", assignment: "核对已获授权的兼容实现", thinkingLevel: "low",
       }, signal);
-    } else {
+    } else if (event.event === "task_continue") {
       if (starts < 2) throw new Error("Unexpected continuation before resume");
       expect(event.mainDecision).toBeUndefined();
-      await invoke(input, "integrate", integrationInput, signal);
-    }
+      await submitCandidate(input, signal);
+    } else if (event.event === "delivery_synchronized") await finishIntegrated(input, signal);
+    else throw new Error(`Unexpected Task event: ${event.event}`);
     return "已记录实际进度";
   });
-  vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
-  vi.spyOn(f.runtime.engineering, "checkpoint").mockResolvedValue("current");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockImplementation(async id =>
-    f.store.patchTask(id, { mergeSha: "current" }));
-  f.store.patchTask(f.task.id, { mergeSha: null });
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
   try {
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
@@ -474,11 +596,9 @@ it.each(["decision", "worker"])("continues the waiting Task after a %s handoff",
       f.store.message(f.task.originMainSessionId, "user", decision);
       await invoke(main, "resume_task", reply);
     } else await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(f.store.task(f.task.id).status).toBe("completed");
-    expect(integrate).toHaveBeenCalledTimes(1);
-    expect(f.controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
-      .toEqual(["task_start", "task_start", "task_continue"]);
+    await f.waitStatus("completed");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(f.events()).toEqual(["task_start", "task_start", "task_continue", "delivery_synchronized"]);
   } finally { await f.close(); }
 });
 
@@ -514,8 +634,8 @@ it("drains a Worker already doing authorized work before settling a Main decisio
 
 it.each([false, true])("reports a block once and settles without another attempt (lead forwarded: %s)", async forwarded => {
   const f = await completionFixture(async (input, _text, signal) => {
-    const first = await invoke(input, "integrate", integrationInput, signal);
-    const repeated = await invoke(input, "integrate", integrationInput, signal);
+    const first = await invoke(input, "prepare_delivery", integrationInput, signal);
+    const repeated = await invoke(input, "prepare_delivery", integrationInput, signal);
     expect(first).toEqual(repeated);
     expect(first.content[0]).toMatchObject({ text: expect.stringContaining("INTEGRATION_APPLY_BLOCKED") });
     await invoke(input, "report_progress", { summary: "我会在任务工作区验证兼容版本" }, signal);
@@ -526,12 +646,12 @@ it.each([false, true])("reports a block once and settles without another attempt
     return "交付受阻";
   });
   f.store.patchTask(f.task.id, { mergeSha: null });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockRejectedValue(localFileBlock());
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery").mockRejectedValue(localFileBlock());
   try {
     await f.runtime.resume(f.task.id);
     await waitFor(() => f.store.task(f.task.id).status === "failed");
     await f.runtime.scope(f.task.id).job;
-    expect(integrate).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(1);
     expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
     expect(f.store.task(f.task.id)).toMatchObject({
       phase: forwarded ? "等待 Main 决定" : "交付受阻", pauseReason: expect.stringContaining("我会在任务工作区验证兼容版本"),
@@ -545,66 +665,60 @@ it.each([false, true])("reports a block once and settles without another attempt
 });
 
 it("reports a project binding blocker in the origin Main once and ends the TaskLead turn", async () => {
+  const reason = "请确认项目路径";
   const f = await completionFixture(async (input, _text, signal) => {
-    const result = await invoke(input, "integrate", integrationInput, signal);
-    expect(result.content[0]).toMatchObject({ text: expect.stringContaining("PROJECT_ROOT") });
-    expect(await invoke(input, "integrate", integrationInput, signal)).toEqual(result);
+    const result = await taskTools(input, signal).call("prepare_delivery", integrationInput);
+    expect(result).toMatchObject({ blocked: true, code: "PROJECT_ROOT", reason });
     return "等待核对项目路径";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  const reason = "请确认项目路径";
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate")
-    .mockRejectedValue(new AppError(400, "PROJECT_ROOT", reason));
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery")
+    .mockRejectedValue(new IntegrationBlocked("PROJECT_ROOT", reason, "核对项目绑定"));
   try {
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
-    expect(integrate).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(1);
     expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", pauseReason: expect.stringContaining(reason) });
-    const messages = f.store.messages(f.task.originMainSessionId)
-      .filter(message => message.role === "system" && message.taskId === f.task.id);
-    expect(messages).toEqual([expect.objectContaining({ content: expect.stringContaining(reason) })]);
-    expect(f.controlled.runs.map(run => run.input.role)).toEqual(["taskLead"]);
+    await waitFor(() => f.controlled.runs.some(run => run.input.role === "main"));
+    const notifications = f.controlled.runs.filter(run => run.input.role === "main");
+    expect(notifications.map(run => [run.input.sessionId, JSON.parse(run.text).event, JSON.parse(run.text).error]))
+      .toEqual([[f.task.originMainSessionId, "task_failed", reason]]);
+    expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
   } finally { await f.close(); }
 });
 
-it.each(["preview", "integrate"])("settles an unexpected %s failure once while another lead keeps running", async stage => {
+it.each(["preview stop", "protected apply"])("settles an unexpected %s failure once while another lead keeps running", async stage => {
   let peerId = "";
-  const replies: unknown[] = [];
-  const f = await completionFixture(async (input, text, signal) => {
-    if (input.taskId === peerId) {
-      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-      return "";
-    }
-    if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
-    // The SDK also lets the lead finish its turn after a tool throws.
-    const attempt = () => invoke(input, "integrate", integrationInput, signal).then(
-      reply => reply.content[0], (error: Error) => ({ error: error.message }));
-    replies.push(await attempt(), await attempt());
+  const web = stage === "preview stop";
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    if (input.taskId === peerId) { await waitFor(() => signal.aborted); return ""; }
+    expect(JSON.parse(text).event).toBe("task_start");
+    await submitCandidate(input, signal, web);
     return "交付结果待核对";
-  });
-  f.store.patchTask(f.task.id, { mergeSha: null });
+  }, web ? "web" : "non_application");
   const stop = vi.spyOn(f.runtime.previews, "stop");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate");
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
   const error = new Error("unrecognized failure");
-  if (stage === "preview") stop.mockRejectedValue(error);
-  else integrate.mockRejectedValue(error);
+  if (web) stop.mockRejectedValueOnce(error);
+  else apply.mockRejectedValueOnce(error);
   try {
-    const next = taskFixture(f.store, { status: "paused", worktree: f.config.project, changeRoot: join(f.config.project, "next") });
-    peerId = next.id;
-    f.store.insertTask(next);
+    const peer = f.store.insertTask(taskFixture(f.store, { status: "paused", worktree: f.project, changeRoot: join(f.project, "peer") }));
+    peerId = peer.id;
     await f.runtime.resume(peerId);
     await waitFor(() => f.controlled.runs.some(run => run.input.taskId === peerId));
     await f.runtime.resume(f.task.id);
+    await f.waitStatus("failed");
     await waitFor(() => f.controlled.runs.some(run => run.input.role === "main"));
-    expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "交付受阻", result: null });
+    expect(f.store.task(f.task.id)).toMatchObject({ mergeSha: null, result: null });
     expect(f.store.task(peerId).status).toBe("running");
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(integrate).toHaveBeenCalledTimes(stage === "preview" ? 0 : 1);
-    expect(replies[0]).toMatchObject({ text: expect.stringContaining("INTEGRATION_UNCONFIRMED") });
-    expect(replies[0]).toMatchObject({ text: expect.stringContaining("unrecognized failure") });
-    expect(replies[1]).toEqual(replies[0]);
-    expect(f.controlled.runs.filter(run => run.input.taskId === f.task.id && run.input.role === "taskLead")
-      .map(run => JSON.parse(run.text).event)).toEqual(["task_start"]);
+    expect(await gitHead(f.project)).toBe(f.base);
+    expect(stop).toHaveBeenCalledTimes(web ? 1 : 0);
+    expect(apply).toHaveBeenCalledTimes(1);
+    const record = f.store.currentDelivery(f.task.id)!;
+    expect(record.version?.synchronization).toBeNull();
+    if (web) expect(record.version).toMatchObject({ phase: "blocked", blockedReason: expect.any(String) });
+    else expect(record.applicationIntent?.state).toBe("pending");
+    expect(f.events()).toEqual(["task_start"]);
     expect(f.controlled.runs.filter(run => run.input.role === "main").map(run => JSON.parse(run.text).event)).toEqual(["task_failed"]);
   } finally { stop.mockRestore(); await f.close(); }
 });
@@ -612,99 +726,97 @@ it.each(["preview", "integrate"])("settles an unexpected %s failure once while a
 it.each(["sync", "unknown"])("keeps the %s block after unrelated code passes a check", async cause => {
   const f = await completionFixture(async (input, text, signal) => {
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
-    const block = await invoke(input, "integrate", integrationInput, signal);
+    const block = await invoke(input, "prepare_delivery", integrationInput, signal);
     await invoke(input, "run_check", { name: "Unrelated change", command: "exit 0" }, signal);
-    expect(await invoke(input, "integrate", integrationInput, signal)).toEqual(block);
+    expect(await invoke(input, "prepare_delivery", integrationInput, signal)).toEqual(block);
     return "已报告交付阻塞";
   });
   f.store.patchTask(f.task.id, { mergeSha: null });
   vi.spyOn(f.runtime.engineering, "checkpoint").mockResolvedValue("unrelated");
   f.git.mockImplementation(async (_id, _cwd, args) => args[0] === "rev-parse" ? "unrelated" : "");
-  const failure = cause === "sync" ? new IntegrationBlocked("INTEGRATION_SYNC_BLOCKED", "项目已更新", "等待同步") : new Error("unexpected");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockRejectedValue(failure);
+  const failure = cause === "sync" ? new IntegrationBlocked("INTEGRATION_SYNC_BLOCKED", "项目已更新", "等待同步") :
+    new IntegrationBlocked("INTEGRATION_UNCONFIRMED", "无法确认实际状态", "核对工程状态");
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery").mockRejectedValue(failure);
   try {
     await f.runtime.resume(f.task.id);
     await f.runtime.scope(f.task.id).job;
-    expect(f.store.checks(f.task.id)).toContainEqual(expect.objectContaining({ codeSha: "unrelated", exitCode: 0 }));
-    expect(integrate).toHaveBeenCalledTimes(1);
+    expect(f.store.checks(f.task.id)).toContainEqual(expect.objectContaining({ phase: "source", codeSha: "unrelated", exitCode: 0 }));
+    expect(prepare).toHaveBeenCalledTimes(1);
     expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "交付受阻" });
   } finally { await f.close(); }
 });
 
-it("accepts missing test evidence for the same SHA only after a successful check", async () => {
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
-    const blocked = await invoke(input, "integrate", integrationInput, signal);
-    expect(blocked.content[0]).toMatchObject({ text: expect.stringContaining("CHECK_REQUIRED") });
-    await invoke(input, "run_check", { name: "Failing check", command: "exit 1" }, signal);
-    expect(await invoke(input, "integrate", integrationInput, signal)).toEqual(blocked);
-    await invoke(input, "run_check", { name: "Passing check", command: "exit 0" }, signal);
-    await invoke(input, "integrate", integrationInput, signal);
+it("accepts missing source evidence for the same SHA only after a successful check", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    if (JSON.parse(text).event === "delivery_synchronized") {
+      await finishIntegrated(input, signal);
+      return "已复验";
+    }
+    expect(JSON.parse(text).event).toBe("task_start");
+    const { call, check } = taskTools(input, signal);
+    expect(await check("source", "exit 1")).toMatchObject({ exitCode: 1 });
+    const blocked = await call("prepare_delivery", integrationInput);
+    expect(blocked).toMatchObject({ blocked: true, code: "CHECK_REQUIRED" });
+    expect(await call("prepare_delivery", integrationInput)).toEqual(blocked);
+    expect(f.store.currentDelivery(f.task.id)).toBeUndefined();
+    await submitCandidate(input, signal);
     return "已补齐验证";
   });
-  f.store.patchTask(f.task.id, { commitSha: "needs-test", mergeSha: null });
-  f.git.mockImplementation(async (_id, _cwd, args) => args[0] === "rev-parse" ? "needs-test" : "");
-  vi.spyOn(f.runtime.engineering, "checkpoint").mockResolvedValue("needs-test");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate")
-    .mockRejectedValueOnce(new AppError(409, "CHECK_REQUIRED", "缺少测试证据"))
-    .mockImplementation(async id => {
-      expect(f.store.checks(id).filter(check => check.codeSha === "needs-test").map(check => check.exitCode)).toEqual([1, 0]);
-      return f.store.patchTask(id, { status: "paused", phase: "已续接" });
-    });
   try {
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(integrate).toHaveBeenCalledTimes(2);
-    expect(f.store.task(f.task.id).phase).toBe("已续接");
+    await f.waitStatus("completed");
+    const source = f.store.checks(f.task.id).filter(check => check.phase === "source");
+    expect(source.map(check => check.exitCode)).toEqual([1, 0]);
+    expect(new Set(source.map(check => check.codeSha)).size).toBe(1);
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized"]);
   } finally { await f.close(); }
 });
 
-it("keeps a TODO block until the full integration plan passes after a successful check", async () => {
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
-    const blocked = await invoke(input, "integrate", integrationInput, signal);
-    await invoke(input, "run_check", { name: "Tests pass while tracking is incomplete", command: "exit 0" }, signal);
-    expect(await invoke(input, "integrate", integrationInput, signal)).toEqual(blocked);
-    await invoke(input, "run_check", { name: "Verify corrected plan", command: "exit 0" }, signal);
-    await invoke(input, "integrate", integrationInput, signal);
+it("keeps a TODO block until the real OpenSpec checklist is completed and the source is rechecked", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    if (JSON.parse(text).event === "delivery_synchronized") {
+      await finishIntegrated(input, signal);
+      return "已复验";
+    }
+    expect(JSON.parse(text).event).toBe("task_start");
+    const { call, check } = taskTools(input, signal);
+    const file = join(f.task.changeRoot!, "tasks.md");
+    for (const tasks of ["# Tasks\n", "# Tasks\n\n- [x] Read the artifact\n- [ ]\n"]) {
+      await writeFile(file, tasks);
+      expect(await check("source")).toMatchObject({ exitCode: 0 });
+      await expect(call("prepare_delivery", integrationInput)).rejects.toThrow();
+      expect(await gitHead(f.project)).toBe(f.base);
+      expect(f.store.currentDelivery(f.task.id)).toBeUndefined();
+    }
+    await writeFile(file, "# Tasks\n\n- [x] Read the artifact\n");
+    await submitCandidate(input, signal);
     return "已补齐计划";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  vi.spyOn(f.runtime.engineering, "checkpoint").mockResolvedValue("current");
-  const unfinished = new AppError(409, "TODOS_UNFINISHED", "追踪文件仍有未完成的检查项");
-  // The visible TODO list already looks complete; OpenSpec also counts
-  // checkboxes without descriptions in its full tracking result.
-  const plan = vi.spyOn(f.runtime.engineering, "checkIntegrationPlan")
-    .mockRejectedValueOnce(unfinished)
-    .mockImplementation(async task => ({ task, shouldArchive: true }));
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate")
-    .mockRejectedValueOnce(unfinished)
-    .mockImplementation(async id => f.store.patchTask(id, { status: "paused", phase: "已续接" }));
   try {
     await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(plan).toHaveBeenCalledTimes(2);
-    expect(integrate).toHaveBeenCalledTimes(2);
-    expect(f.store.task(f.task.id).phase).toBe("已续接");
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized"]);
   } finally { await f.close(); }
 });
 
-it.each(["tool", "task"])("distinguishes %s cancellation during active integration", async source => {
+it.each(["tool", "task"])("distinguishes %s cancellation during active candidate preparation", async source => {
   const toolController = new AbortController();
   const f = await completionFixture(async (input, text) => {
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
-    await invoke(input, "integrate", integrationInput, toolController.signal);
+    await invoke(input, "prepare_delivery", integrationInput, toolController.signal);
     return "工具调用已结束";
   });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockImplementation(async (_id, signal) =>
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery").mockImplementation(async (_id, signal) =>
     new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })));
   try {
     await f.runtime.resume(f.task.id);
-    await waitFor(() => integrate.mock.calls.length === 1);
+    await waitFor(() => prepare.mock.calls.length === 1);
     if (source === "tool") toolController.abort();
     else await f.runtime.pause(f.task.id);
     await f.runtime.scope(f.task.id).job;
-    if (source === "tool") expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "交付受阻" });
+    if (source === "tool") expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", result: null });
     else {
       expect(f.store.task(f.task.id).status).toBe("paused");
       expect(f.runtime.readScope(f.task.id).integrationBlock).toBeUndefined();
@@ -713,7 +825,7 @@ it.each(["tool", "task"])("distinguishes %s cancellation during active integrati
   } finally { await f.close(); }
 });
 
-it("keeps a paused integration's late cancellation out of a resumed Task", async () => {
+it("keeps a paused preparation's late cancellation out of a resumed Task", async () => {
   let release!: () => void, resolveCancelled!: (error: unknown) => void;
   const finishCancelled = new Promise<void>(resolve => { release = resolve; });
   const cancelledResult = new Promise<unknown>(resolve => { resolveCancelled = resolve; });
@@ -721,17 +833,17 @@ it("keeps a paused integration's late cancellation out of a resumed Task", async
   const f = await completionFixture(async (input, text, signal) => {
     if (JSON.parse(text).event !== "task_start") throw new Error("Unexpected automatic delivery retry");
     if (++starts === 1) {
-      resolveCancelled(await invoke(input, "integrate", integrationInput, signal).then(() => undefined, error => error));
+      resolveCancelled(await invoke(input, "prepare_delivery", integrationInput, signal).then(() => undefined, error => error));
     } else {
       release();
       await cancelledResult;
-      await invoke(input, "integrate", integrationInput, signal);
+      await invoke(input, "prepare_delivery", integrationInput, signal);
     }
     return "已核对本轮交付";
   });
   f.store.patchTask(f.task.id, { mergeSha: null });
   const confirmedBlock = new IntegrationBlocked("INTEGRATION_SYNC_BLOCKED", "项目已更新，任务工作区仍有本地改动", "核对保留的文件");
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate")
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery")
     .mockImplementationOnce(async (_id, signal) => {
       await finishCancelled;
       signal.throwIfAborted();
@@ -740,106 +852,107 @@ it("keeps a paused integration's late cancellation out of a resumed Task", async
     .mockRejectedValue(confirmedBlock);
   try {
     await f.runtime.resume(f.task.id);
-    await waitFor(() => integrate.mock.calls.length === 1);
-    await f.runtime.pause(f.task.id);
+    await waitFor(() => prepare.mock.calls.length === 1);
+    const paused = f.runtime.pause(f.task.id);
+    await waitFor(() => f.store.task(f.task.id).status === "pausing");
+    release();
+    await paused;
     expect(f.store.task(f.task.id).status).toBe("paused");
     await f.runtime.resume(f.task.id);
     await waitFor(() => f.store.task(f.task.id).status === "failed");
     expect(await cancelledResult).toMatchObject({ name: "AbortError" });
-    expect(integrate).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenCalledTimes(2);
     expect(f.store.task(f.task.id).pauseReason).toContain(confirmedBlock.message);
   } finally { release(); await f.close(); }
 });
 
-it.each(["conflict", "workspace-conflict", "lock"])("hands a product decision to the same Task once during a %s block", async cause => {
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event === "task_start") {
-      await invoke(input, "integrate", integrationInput, signal);
-      await invoke(input, "ask_user", {
+it.each(["conflict", "workspace-conflict", "lock"])("hands a product decision to the same Task once during a %s preparation block", async cause => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    const event = JSON.parse(text);
+    const { call, check } = taskTools(input, signal);
+    if (event.event === "task_start") {
+      expect(await check("source")).toMatchObject({ exitCode: 0 });
+      expect(await call("prepare_delivery", integrationInput)).toMatchObject({ blocked: true, code: error.code });
+      await call("ask_user", {
         question: "输入框为空时，要灰显还是隐藏发送按钮？",
         kind: "single",
         options: [{ id: "disabled", label: "灰显", recommended: true }, { id: "hidden", label: "隐藏" }],
-      }, signal);
-    } else {
-      expect(JSON.parse(text)).toMatchObject({ event: "question_answer", answer: { content: "灰显" } });
-      await invoke(input, "integrate", integrationInput, signal);
-    }
+      });
+    } else if (event.event === "question_answer") {
+      expect(event.answer.content).toBe("灰显");
+      if (cause !== "lock") {
+        await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — compatible\n");
+        await submitCandidate(input, signal);
+      }
+    } else if (event.event === "delivery_synchronized") await finishIntegrated(input, signal);
+    else throw new Error(`Unexpected Task event: ${event.event}`);
     return "已说明方案";
   });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  const error = cause === "conflict" ? localFileBlock() :
-    new IntegrationBlocked("INTEGRATION_SYNC_BLOCKED", "项目已更新，Task 工作区尚未同步", "等待同步",
-      undefined, cause === "workspace-conflict" ? "workspace-conflict" : undefined);
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockRejectedValueOnce(error)
-    .mockImplementation(async id => f.store.patchTask(id, { mergeSha: "current" }));
+  const error = cause === "conflict" ? localFileBlock() : cause === "workspace-conflict" ?
+    new IntegrationBlocked("TASK_SOURCE_CHANGED", "任务工作区发生冲突", "核对任务工作区", undefined, "workspace-conflict") :
+    new IntegrationBlocked("INTEGRATION_UNCONFIRMED", "索引仍被占用", "等待解锁");
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery").mockRejectedValueOnce(error);
   const session = f.store.createSession(f.task.title, f.task.id);
   try {
     await f.runtime.resume(f.task.id);
     await waitFor(() => !!f.store.session(session.id).pendingQuestionId);
     await waitFor(() => f.store.executions(f.task.id).some(e => e.role === "taskLead" && e.status === "completed"));
     expect(f.store.task(f.task.id).status).toBe("running");
-    expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
+    expect(f.events()).toEqual(["task_start"]);
+    expect(await gitHead(f.project)).toBe(f.base);
     const questionId = f.store.session(session.id).pendingQuestionId!;
     await f.runtime.answer(session.id, { questionId, optionIds: ["disabled"], text: "" });
-    await waitFor(() => ["completed", "failed"].includes(f.store.task(f.task.id).status));
-    expect(f.store.task(f.task.id).status).toBe(cause === "lock" ? "failed" : "completed");
-    if (cause === "lock") expect(f.store.task(f.task.id).phase).toBe("交付受阻");
-    expect(integrate).toHaveBeenCalledTimes(cause === "lock" ? 1 : 2);
-    const leadRuns = f.controlled.runs.filter(run => run.input.role === "taskLead");
-    expect(leadRuns.map(run => [run.input.taskId, JSON.parse(run.text).event])).toEqual([
-      [f.task.id, "task_start"], [f.task.id, "question_answer"],
-    ]);
-  } finally { await f.close(); }
-});
-
-it("allows integration after a new compatible task revision passes verification", async () => {
-  let head = "current";
-  const f = await completionFixture(async (input, _text, signal) => {
-    const block = await invoke(input, "integrate", integrationInput, signal);
-    expect(block.content[0]).toMatchObject({ text: expect.stringContaining("INTEGRATION_APPLY_BLOCKED") });
-    head = "repaired";
-    await invoke(input, "run_check", { name: "兼容行为回归", command: "exit 0" }, signal);
-    await invoke(input, "integrate", integrationInput, signal);
-    return "已验证兼容方案";
-  });
-  f.store.patchTask(f.task.id, { mergeSha: null });
-  f.git.mockImplementation(async (_id, _cwd, args) => args[0] === "rev-parse" ? head : "");
-  vi.spyOn(f.runtime.engineering, "checkpoint").mockImplementation(async task => {
-    f.store.patchTask(task.id, { commitSha: head });
-    return head;
-  });
-  const integrate = vi.spyOn(f.runtime.engineering, "integrate").mockRejectedValueOnce(localFileBlock())
-    .mockImplementation(async id => {
-      expect(f.store.checks(id)).toContainEqual(expect.objectContaining({ codeSha: "repaired", exitCode: 0 }));
-      return f.store.patchTask(id, { status: "paused", phase: "Fixture complete" });
-    });
-  try {
-    await f.runtime.resume(f.task.id);
-    await f.runtime.scope(f.task.id).job;
-    expect(integrate).toHaveBeenCalledTimes(2);
-  } finally { await f.close(); }
-});
-
-it.each(["empty plan", "unfinished plan", "old checks", "old preview", "dirty workspace", "changed code"] as const)(
-  "does not complete a goal with %s",
-  async (missing) => {
-    const f = await completionFixture();
-    f.store.patchTask(f.task.id, { status: "running" });
-    if (missing === "empty plan") f.todos.mockResolvedValue([]);
-    if (missing === "unfinished plan") f.todos.mockResolvedValue([{ id: "1", text: "Not done", done: false }]);
-    if (missing === "old checks") {
-      f.store.patchTask(f.task.id, { goalRevision: 2 });
-      f.preview.goalRevision = 2;
+    if (cause === "lock") {
+      await f.waitStatus("failed");
+      expect(f.store.task(f.task.id)).toMatchObject({ phase: "交付受阻", mergeSha: null, result: null });
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(f.events()).toEqual(["task_start", "question_answer"]);
+    } else {
+      await f.waitStatus("completed");
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(f.events()).toEqual(["task_start", "question_answer", "delivery_synchronized"]);
+      const source = f.store.checks(f.task.id).filter(check => check.phase === "source");
+      expect(source.map(check => check.exitCode)).toEqual([0, 0]);
+      expect(source[0]?.codeSha).not.toBe(source[1]?.codeSha);
+      expect(await readFile(join(f.project, deliveryArtifact), "utf8")).toBe("Verified artifact — compatible\n");
     }
-    if (missing === "old preview") f.preview.goalRevision = 0;
-    if (missing === "dirty workspace")
-      f.git.mockImplementation(async (_id, _cwd, args) => args[0] === "rev-parse" ? "current" : " M README.md");
-    if (missing === "changed code")
-      f.git.mockImplementation(async (_id, _cwd, args) => args[0] === "rev-parse" ? "changed" : "");
+    expect(f.runs().every(run => run.input.sessionId === session.id)).toBe(true);
+  } finally { await f.close(); }
+});
+
+it.each(["empty plan", "unfinished plan", "candidate checks only", "stopped preview", "dirty workspace", "changed code"] as const)(
+  "does not complete a synchronized delivery with %s", async missing => {
+    const reached = gate();
+    const web = missing === "stopped preview";
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role !== "taskLead") return "Notified";
+      if (JSON.parse(text).event === "task_start") await submitCandidate(input, signal, web);
+      else {
+        const task = f.store.task(f.task.id);
+        expect(JSON.parse(text).event).toBe("delivery_synchronized");
+        const { call } = taskTools(input, signal);
+        if (missing !== "candidate checks only") await finishIntegrated(input, signal, web);
+        if (missing === "empty plan") vi.spyOn(f.runtime.engineering, "todos").mockResolvedValueOnce([]);
+        if (missing === "unfinished plan") vi.spyOn(f.runtime.engineering, "todos").mockResolvedValueOnce([{ id: "1", text: "Not done", done: false }]);
+        if (web) await f.runtime.previews.stop(task.id);
+        if (missing === "dirty workspace" || missing === "changed code")
+          await writeFile(join(task.worktree!, deliveryArtifact), "Unverified different content\n");
+        if (missing === "changed code") await f.runtime.engineering.checkpoint(task, "Unverified change", signal);
+        await expect(call("finish_task", { summary: "Nothing left" })).rejects.toMatchObject({
+          code: ["dirty workspace", "changed code"].includes(missing) ? "DELIVERY_CHANGED" : "DELIVERY_NOT_READY",
+        });
+        reached.resolve();
+        await waitFor(() => signal.aborted, 20_000);
+      }
+      return "已验证当前阶段";
+    }, web ? "web" : "non_application");
     try {
-      await expect(f.runtime.finish(f.task.id, "Nothing left")).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      await f.runtime.resume(f.task.id);
+      await Promise.race([reached.promise, f.runtime.scope(f.task.id).job?.then(() => { throw new Error(f.store.task(f.task.id).pauseReason ?? "No finish gate"); })]);
       expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
       expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
+      await f.runtime.pause(f.task.id);
     } finally { await f.close(); }
   },
 );
@@ -847,166 +960,129 @@ it.each(["empty plan", "unfinished plan", "old checks", "old preview", "dirty wo
 it.each(["test", "browser"] as const)(
   "uses the latest current %s result for both completion paths and can finish after a successful recheck",
   async (kind) => {
-    let calls = 0, release!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const f = await completionFixture(async () => {
-      if (++calls === 2) await gate;
+    let previous = "", failed = "", rechecked = "";
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role !== "taskLead") return "Notified";
+      const { call, check, browser } = taskTools(input, signal);
+      const event = JSON.parse(text).event;
+      if (event === "task_start" && !previous) await submitCandidate(input, signal, true);
+      else if (event === "delivery_synchronized") {
+        await finishIntegrated(input, signal, true);
+        previous = f.store.checks(f.task.id).findLast(item => item.phase === "integrated" && item.kind === kind)!.id;
+        const result = kind === "test" ? await check("integrated", "exit 1") : await browser("wrong value");
+        expect(result).toMatchObject({ phase: "integrated", exitCode: 1 });
+        failed = result.id;
+        await expect(call("finish_task", { summary: "Too early" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      } else if (event === "task_start" && failed) {
+        if (kind === "browser") await call("start_preview", { command: previewCommand });
+        const result = kind === "test" ? await check("integrated") : await browser();
+        expect(result).toMatchObject({ phase: "integrated", exitCode: 0 });
+        rechecked = result.id;
+        if (kind === "test") {
+          await call("start_preview", { command: previewCommand });
+          expect(await browser()).toMatchObject({ phase: "integrated", exitCode: 0 });
+        }
+        // Unphased historical failures never participate in this delivery.
+        for (const scope of [{ goalRevision: 0 }, { codeSha: "earlier" }]) {
+          const old = f.store.deliveryCheck(f.task.id, failed)!;
+          f.store.check({ ...old, ...scope, id: newId("check"), phase: undefined, candidateId: undefined, deliveryRevision: undefined, createdAt: now() });
+        }
+      } else throw new Error(`Unexpected Task event: ${event}`);
       return "没有后续工作";
-    });
-    const previous = f.store.checks(f.task.id).find(check => check.kind === kind)!;
-    const timestamp = Date.parse(previous.createdAt);
-    const failed = f.store.check({
-      ...previous, id: newId("check"), exitCode: 1, output: "Latest verification failed",
-      createdAt: new Date(timestamp + 1000).toISOString(),
-    });
+    }, "web");
     try {
       await f.runtime.resume(f.task.id);
-      await waitFor(() => calls === 2 || f.store.task(f.task.id).status === "completed");
-      expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
+      await f.waitStatus("failed");
+      expect(f.store.task(f.task.id)).toMatchObject({ phase: "已合并，交付受阻", result: null });
       expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
-      await expect(f.runtime.finish(f.task.id, "Too early")).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
-
-      const rechecked = f.store.check({
-        ...failed, id: newId("check"), exitCode: 0, output: "Verified again",
-        createdAt: new Date(timestamp + 2000).toISOString(),
-      });
-      // Newer failures outside the current scope must not override this result.
-      f.store.check({ ...failed, id: newId("check"), goalRevision: 2, createdAt: new Date(timestamp + 3000).toISOString() });
-      f.store.check({ ...failed, id: newId("check"), codeSha: "other-version", createdAt: new Date(timestamp + 4000).toISOString() });
-      release();
-      await waitFor(() => f.store.task(f.task.id).status === "completed");
-      await f.runtime.scope(f.task.id).job;
+      expect(failed).not.toBe("");
+      await f.runtime.resume(f.task.id);
+      await f.waitStatus("completed");
       const result = f.store.task(f.task.id).result!;
       expect(result.checks).toHaveLength(2);
-      expect(result.checks).toContain(rechecked.id);
-      expect(result.checks).not.toContain(previous.id);
-      expect(result.checks).not.toContain(failed.id);
-      expect(f.store.checks(f.task.id)).toEqual(expect.arrayContaining([previous, failed, rechecked]));
-      expect(calls).toBe(2);
-    } finally { release(); await f.close(); }
+      expect(result.checks).toContain(rechecked);
+      expect(result.checks).not.toContain(previous);
+      expect(result.checks).not.toContain(failed);
+      expect(f.store.checks(f.task.id).filter(check => check.phase === "integrated" && check.kind === kind).map(check => check.exitCode)).toEqual([0, 1, 0]);
+      expect(f.events()).toEqual(["task_start", "delivery_synchronized", "task_start"]);
+    } finally { await f.close(); }
   },
 );
 
-it("does not complete when a newer check fails during evidence reads", async () => {
-  const f = await completionFixture();
-  f.store.patchTask(f.task.id, { status: "running" });
-  f.todos.mockImplementation(async () => {
-    await f.runtime.runCheck(f.task.id, "test", 'node -e "process.exit(1)"');
-    return [{ id: "1", text: "Works", done: true }];
-  });
-  try {
-    await expect(f.runtime.finish(f.task.id, "Verified earlier")).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
-    expect(f.store.checks(f.task.id).at(-1)?.exitCode).toBe(1);
-    expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
-  } finally { await f.close(); }
-});
-
-it("rejects automatic delivery if a Worker writes and settles during evidence reads", async () => {
-  const evidenceRead = gate(), releaseEvidence = gate();
-  const worktree = await gitProject();
-  const sha = (await exec("git", ["rev-parse", "HEAD"], { cwd: worktree })).stdout.trim();
-  const f = await completionFixture(async (input, text, signal) => {
-    if (input.role === "worker") {
-      await writeFile(join(worktree, "late-change.ts"), "export const lateChange = true;\n");
-      return "Updated the worktree";
-    }
-    if (text === "Assign the late change") {
-      await invoke(input, "delegate_worker", { name: "Late", objective: "Complete the assigned work", assignment: "Modify one file", thinkingLevel: "low" }, signal);
-      return "Worker accepted";
-    }
-    if (text.includes('"event":"task_continue"')) await waitFor(() => signal.aborted);
-    return "Check the existing evidence";
-  });
-  f.git.mockRestore();
-  f.preview.codeSha = sha;
-  f.store.patchTask(f.task.id, { worktree, commitSha: sha, mergeSha: sha });
-  vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
-  f.todos.mockImplementationOnce(async () => {
-    evidenceRead.resolve();
-    await releaseEvidence.promise;
-    return [{ id: "1", text: "Works", done: true }];
-  });
-  for (const check of f.store.checks(f.task.id)) {
-    f.store.check({ ...check, id: newId("check"), codeSha: sha });
-  }
-  const session = f.store.createSession(f.task.title, f.task.id);
-  try {
-    await f.runtime.resume(f.task.id);
-    await evidenceRead.promise;
-    await f.runtime.send(session.id, "Assign the late change");
-    await waitFor(() => f.store.workItemOutcomes(f.task.id, f.task.goalRevision).some(item => item.status === "completed"));
-    expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(0);
-    expect((await exec("git", ["status", "--porcelain"], { cwd: worktree })).stdout).toContain("?? late-change.ts");
-    releaseEvidence.resolve();
-    await waitFor(() => f.store.task(f.task.id).status === "completed" ||
-      f.controlled.runs.some(run => run.input.role === "taskLead" && run.text.includes('"event":"task_continue"')));
-    expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
-    expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
-  } finally { releaseEvidence.resolve(); await f.close(); }
-});
-
-it("does not commit completion when the user pauses during evidence reads", async () => {
-  const f = await completionFixture();
-  f.store.patchTask(f.task.id, { status: "running" });
-  let reading = false, release!: () => void;
-  f.todos.mockImplementation(async () => {
-    reading = true;
-    await new Promise<void>(resolve => { release = resolve; });
-    return [{ id: "1", text: "Works", done: true }];
-  });
-  const completion = f.runtime.finish(f.task.id, "Verified").catch(error => error);
-  try {
-    await waitFor(() => reading);
-    await f.runtime.pause(f.task.id);
-    release();
-    await expect(completion).resolves.toMatchObject({ code: "TASK_NOT_RUNNING" });
-    expect(f.store.task(f.task.id)).toMatchObject({ status: "paused", result: null });
-  } finally { release?.(); await completion; await f.close(); }
-});
-
-it("does not commit completion when the task is deleted during evidence reads", async () => {
-  const f = await completionFixture();
-  f.store.patchTask(f.task.id, { status: "running" });
-  let reading = false, release!: () => void;
-  f.todos.mockImplementation(async () => {
-    reading = true;
-    await new Promise<void>(resolve => { release = resolve; });
-    return [{ id: "1", text: "Works", done: true }];
-  });
-  const completion = f.runtime.finish(f.task.id, "Verified").catch(error => error);
-  try {
-    await waitFor(() => reading);
-    await f.runtime.deleteTask(f.task.id);
-    release();
-    await expect(completion).resolves.toMatchObject({ code: "TASK_DELETED" });
-    expect(f.store.task(f.task.id)).toMatchObject({
-      status: "paused", deletedAt: expect.any(String), result: null,
+it.each(["pause", "delete", "new failed check", "worker admission"] as const)(
+  "revalidates completion during final evidence reads: %s", async change => {
+    const evidenceRead = gate(), release = gate(), finishSettled = gate();
+    let reached = false, finishError: unknown;
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role !== "taskLead") return "Notified";
+      if (JSON.parse(text).event === "task_start") await submitCandidate(input, signal);
+      else if (JSON.parse(text).event === "delivery_synchronized") {
+        await finishIntegrated(input, signal);
+        const todos = f.runtime.engineering.todos.bind(f.runtime.engineering);
+        vi.spyOn(f.runtime.engineering, "todos").mockImplementationOnce(async (...args) => {
+          reached = true;
+          evidenceRead.resolve();
+          await release.promise;
+          return todos(...args);
+        });
+        if (change !== "worker admission") {
+          finishError = await taskTools(input, signal).call("finish_task", { summary: "Verified earlier" }).catch(error => error);
+          finishSettled.resolve();
+          if (change === "new failed check") expect(finishError).toMatchObject({ code: "DELIVERY_NOT_READY" });
+        }
+      } else if (change === "new failed check") await waitFor(() => signal.aborted, 20_000);
+      else throw new Error(`Unexpected Task event: ${text}`);
+      return "Reviewed";
     });
-    expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
-  } finally { release?.(); await completion; await f.close(); }
-});
+    try {
+      await f.runtime.resume(f.task.id);
+      await Promise.race([evidenceRead.promise, f.runtime.scope(f.task.id).job?.then(() => { throw new Error(f.store.task(f.task.id).pauseReason ?? "No final evidence read"); })]);
+      expect(reached).toBe(true);
+      expect(f.store.task(f.task.id).result).toBeNull();
+      if (change === "worker admission") {
+        const lead = f.runs().at(-1)!.input;
+        await expect(invoke(lead, "delegate_worker", { name: "Late", objective: "Update the result", assignment: "Modify a file", thinkingLevel: "low" }))
+          .rejects.toMatchObject({ code: "WORKTREE_BUSY" });
+        expect(f.store.workItemOutcomes(f.task.id, 1)).toEqual([]);
+        release.resolve();
+        await f.waitStatus("completed");
+      } else if (change === "new failed check") {
+        // Inject a newly settled check at the persistence boundary. Tool-level
+        // checks are intentionally excluded by the active finalization gate.
+        const latest = f.store.checks(f.task.id).findLast(item => item.phase === "integrated")!;
+        f.store.check({ ...latest, id: newId("check"), exitCode: 1, output: "Concurrent failure" });
+        release.resolve();
+        await waitFor(() => f.events().includes("task_continue") || f.store.task(f.task.id).status === "failed");
+        expect(finishError).toMatchObject({ code: "DELIVERY_NOT_READY" });
+        expect(f.store.task(f.task.id).result).toBeNull();
+        expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
+      } else {
+        const stopping = change === "pause" ? f.runtime.pause(f.task.id) : f.runtime.deleteTask(f.task.id);
+        await waitFor(() => f.runtime.scope(f.task.id).controller.signal.aborted);
+        release.resolve();
+        await stopping;
+        await finishSettled.promise;
+        expect(finishError).toBeInstanceOf(Error);
+        expect(f.store.task(f.task.id)).toMatchObject({ status: "paused", result: null, deletedAt: change === "delete" ? expect.any(String) : null });
+        expect(f.store.eventList(f.task.id).some(event => event.kind === "delivery")).toBe(false);
+      }
+    } finally { release.resolve(); await f.close(); }
+  },
+);
 
 it.each(["explicit", "automatic"] as const)(
   "closes a verified goal through %s completion, keeps its preview and lets another lead keep running",
   async (mode) => {
     let peerId = "";
-    const f = await completionFixture(async (input, _text, signal) => {
-      if (input.taskId === peerId) {
-        await new Promise<void>((_resolve, reject) =>
-          signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true }));
-      } else if (mode === "explicit") {
-        await invoke(input, "finish_task", { summary: "Verified by the team" }, signal);
-      }
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role !== "taskLead") return "Notified";
+      if (input.taskId === peerId) await waitFor(() => signal.aborted, 20_000);
+      else if (JSON.parse(text).event === "task_start") await submitCandidate(input, signal, true);
+      else if (JSON.parse(text).event === "delivery_synchronized") await finishIntegrated(input, signal, true, mode === "explicit");
+      else throw new Error(`Unexpected Task event: ${text}`);
       return "没有后续工作";
-    });
+    }, "web");
     try {
-      f.previewGet.mockRestore();
-      const preview = await f.runtime.previews.start(
-        f.task,
-        "node -e 'require(\"node:http\").createServer((_q,r)=>r.end(\"ready\")).listen(Number(process.env.PORT),process.env.HOST)'",
-        "current",
-        new AbortController().signal,
-      );
       const stop = vi.spyOn(f.runtime.previews, "stop");
       const next = taskFixture(f.store, {
         worktree: f.config.project, changeRoot: join(f.config.project, "next-change"),
@@ -1016,23 +1092,23 @@ it.each(["explicit", "automatic"] as const)(
       await f.runtime.resume(peerId);
       await waitFor(() => f.controlled.runs.some(run => run.input.taskId === peerId));
       await f.runtime.resume(f.task.id);
-      await waitFor(() => f.store.task(f.task.id).status === "completed");
-      await f.runtime.scope(f.task.id).job;
+      await f.waitStatus("completed");
       await waitFor(() => f.store.task(next.id).status === "running" &&
         f.store.messages(f.task.originMainSessionId).some(message => message.type === "completion"));
-      const calls = f.controlled.runs.filter(run => run.input.role === "taskLead" && run.input.taskId === f.task.id);
-      expect(calls).toHaveLength(1);
-      expect(JSON.parse(calls[0]!.text).event).toBe("task_start");
+      expect(f.events()).toEqual(["task_start", "delivery_synchronized"]);
+      const preview = f.runtime.previews.get(f.task.id)!;
+      const sha = await gitHead(f.project);
       expect(f.store.task(f.task.id).result).toMatchObject({
-        url: preview.url, commitSha: "current", mergeSha: "current", previewStatus: "running",
-        checks: f.store.checks(f.task.id).map(check => check.id),
+        kind: "web", url: preview.url, commitSha: sha, mergeSha: sha, previewStatus: "running", deliveryRevision: 1,
+        checks: f.store.checks(f.task.id).filter(check => check.phase === "integrated").map(check => check.id),
       });
       if (mode === "automatic") expect(f.store.task(f.task.id).result?.summary).not.toBe("没有后续工作");
       expect(f.store.eventList(f.task.id).filter(event => event.kind === "delivery")).toHaveLength(1);
       expect(f.store.messages(f.task.originMainSessionId).filter(message => message.type === "completion")).toHaveLength(1);
       await expect(f.runtime.finish(f.task.id, "Late completion")).rejects.toMatchObject({ code: "TASK_NOT_RUNNING" });
-      expect(stop).not.toHaveBeenCalled();
-      expect(await (await fetch(preview.url)).text()).toBe("ready");
+      expect(stop).toHaveBeenCalledTimes(1); // Only the candidate preview was stopped.
+      expect(stop.mock.calls[0]![1]).not.toBe(preview.instanceId);
+      expect(await (await fetch(preview.url)).text()).toContain("<button");
       expect(f.runtime.previews.get(f.task.id)?.ready).toBe(true);
       expect(f.store.task(f.task.id).status).toBe("completed");
     } finally { await f.close(); }
@@ -1040,7 +1116,7 @@ it.each(["explicit", "automatic"] as const)(
 );
 
 it.each(["empty plan", "unfinished plan", "old checks"] as const)(
-  "continues real work instead of automatically completing a goal with %s",
+  "continues planning or verification rather than completing a task without a submitted version (%s)",
   async (missing) => {
     let calls = 0;
     const f = await completionFixture(async (_input, _text, signal) => {
@@ -1051,10 +1127,7 @@ it.each(["empty plan", "unfinished plan", "old checks"] as const)(
     });
     if (missing === "empty plan") f.todos.mockResolvedValue([]);
     if (missing === "unfinished plan") f.todos.mockResolvedValue([{ id: "1", text: "Not done", done: false }]);
-    if (missing === "old checks") {
-      f.store.patchTask(f.task.id, { goalRevision: 2 });
-      f.preview.goalRevision = 2;
-    }
+    if (missing === "old checks") f.store.patchTask(f.task.id, { goalRevision: 2 });
     try {
       await f.runtime.resume(f.task.id);
       await waitFor(() => calls === 2);
@@ -1315,17 +1388,18 @@ it("keeps formal worktree operations exclusive with Worker admission in either o
     await invoke(lead, "delegate_worker", args);
     await waitFor(() => f.store.currentActiveWorkers().length === 1);
     await expect(f.runtime.runCheck(f.task.id, "Formal", "exit 0")).rejects.toMatchObject({ code: "WORKERS_ACTIVE" });
-    await expect(invoke(lead, "integrate", integrationInput)).rejects.toMatchObject({ code: "WORKERS_ACTIVE" });
+    expect(toolData(await invoke(lead, "prepare_delivery", integrationInput)))
+      .toMatchObject({ ok: false, code: "WORKERS_ACTIVE", action: "wait_for_events" });
     expect(checkpoint.mock.calls).toHaveLength(1);
   } finally { formal.resolve(); worker.resolve(); await f.close(); }
 });
 
 it("replays formal gate outcomes and reports the occupied stage before any engineering side effect", async () => {
   const work = gate(), admit = gate(), init = gate(), stopping = gate();
-  const f = await completionFixture(async input => {
+  const f = await realDeliveryFixture(async input => {
     if (input.role === "worker") await work.promise;
     return "Ready";
-  });
+  }, "web");
   vi.spyOn(f.runtime.engineering, "requirePlan").mockImplementation(async () => { await admit.promise; });
   const create = f.controlled.factory.createActor.bind(f.controlled.factory);
   f.controlled.factory.createActor = async input => {
@@ -1337,9 +1411,9 @@ it("replays formal gate outcomes and reports the occupied stage before any engin
     }
     return actor;
   };
-  const preview = vi.spyOn(f.runtime.previews, "start").mockResolvedValue(f.preview as never);
+  const preview = vi.spyOn(f.runtime.previews, "start");
   const command = vi.spyOn(f.runtime.runner, "run");
-  const checkpoint = vi.mocked(f.runtime.engineering.checkpoint);
+  const checkpoint = vi.spyOn(f.runtime.engineering, "checkpoint");
   f.store.patchTask(f.task.id, { status: "running", mergeSha: null });
   const sessionId = f.store.createSession(f.task.title, f.task.id).id;
   try {
@@ -1347,7 +1421,7 @@ it("replays formal gate outcomes and reports the occupied stage before any engin
     await waitFor(() => !!f.runtime.scope(f.task.id).lead);
     const lead = f.controlled.inputs.find(i => i.role === "taskLead")!;
     const call = async (tool: string) => toolData<{code?: string; blockedBy?: unknown[]; action?: string; url?: string}>(
-      await invoke(lead, tool, tool === "run_check" ? { name: "Check", command: "fixture-check" } : { command: "preview" }));
+      await invoke(lead, tool, tool === "run_check" ? { name: "Check", command: "fixture-check" } : { command: previewCommand }));
     const dispatch = invoke(lead, "delegate_worker", {workItems: [
       workItem("writer", ["a"]), workItem("next", ["b"], ["writer"]),
     ]});
@@ -1373,14 +1447,21 @@ it("replays formal gate outcomes and reports the occupied stage before any engin
     expect((await call("run_check")).blockedBy).toMatchObject([{ status: "cancelling" }, { status: "queued" }]);
     stopping.resolve();
     await f.runtime.scope(f.task.id).workerJobs.drain();
-    const missing = replay.gates.find(g => g.outcome === "INTEGRATION_REQUIRED")!;
-    expect(await call(missing.tool)).toMatchObject({ ok: false, code: missing.outcome, action: "integrate" });
+    // The archived trace records the old gate. The live replacement directs
+    // the lead to prepare a candidate, not to update the target branch.
+    await expect(call("start_preview")).rejects.toMatchObject({ code: "DELIVERY_NOT_READY", message: expect.stringContaining("准备交付候选") });
     expect(checkpoint).not.toHaveBeenCalled();
     expect(preview).not.toHaveBeenCalled();
     expect(command.mock.calls.some(args => args[2] === "fixture-check")).toBe(false);
-    expect(f.store.checks(f.task.id)).toHaveLength(2); // Only completionFixture's original evidence.
-    f.store.patchTask(f.task.id, { mergeSha: "current" });
-    expect(await call(replay.gates.at(-1)!.tool)).toHaveProperty("url", f.preview.url);
+    expect(f.store.checks(f.task.id)).toEqual([]);
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(sessionId));
+    expect(await taskTools(lead).check("source")).toMatchObject({ exitCode: 0 });
+    const candidate = await taskTools(lead).call<{ worktree: string }>("prepare_delivery", integrationInput);
+    const ready = await call("start_preview");
+    expect(ready).toMatchObject({ phase: "candidate", url: expect.stringMatching(/^http:/) });
+    expect(candidate.worktree).not.toBe(f.task.worktree);
+    expect(await gitHead(f.project)).toBe(f.base);
+    expect(await (await fetch(ready.url!)).text()).toContain("<button");
     expect(preview).toHaveBeenCalledTimes(1);
   } finally {
     admit.resolve(); init.resolve(); stopping.resolve(); work.resolve(); await f.close();
@@ -1392,11 +1473,13 @@ it.each(["early", "question", "main", "cancel", "settle", "pause", "goal update"
     const first = gate(), work = gate();
     const reviews: { range: string }[][] = [];
     let peakLead = 0, activeLead = 0;
-    const f = await completionFixture(async (input, text, signal) => {
+    const fixture = timing === "settle" ? realDeliveryFixture : completionFixture;
+    const f = await fixture(async (input, text, signal) => {
       if (input.role === "worker") {
         if (input.name === "source") await work.promise;
         return '{"status":"completed","summary":"done"}';
       }
+      if (input.role !== "taskLead") return "Notified";
       peakLead = Math.max(peakLead, ++activeLead);
       try {
         const prompt = JSON.parse(text);
@@ -1412,6 +1495,8 @@ it.each(["early", "question", "main", "cancel", "settle", "pause", "goal update"
           }
           await first.promise;
         }
+        if (timing === "settle" && prompt.event === "task_continue") await submitCandidate(input, signal);
+        if (timing === "settle" && prompt.event === "delivery_synchronized") await finishIntegrated(input, signal);
         if (prompt.workerReviews) {
           reviews.push(prompt.workerReviews);
           if (timing === "cancel")
@@ -1423,12 +1508,12 @@ it.each(["early", "question", "main", "cancel", "settle", "pause", "goal update"
     vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
     const scope = f.runtime.scope(f.task.id);
     try {
-      for (const path of ["source.md", "probe.md"]) await writeFile(join(f.config.project, path), "output");
+      for (const path of ["source.md", "probe.md"]) await writeFile(join(f.task.worktree!, path), "output");
       await f.runtime.resume(f.task.id);
       await waitFor(() => f.store.currentActiveWorkers().length === 1);
       const observe = f.controlled.inputs.find(i => i.name === "source")!.onWorkerWrite!;
-      observe(join(f.config.project, "source.md"));
-      if (timing !== "cancel") observe(join(f.config.project, "probe.md"));
+      observe(join(f.task.worktree!, "source.md"));
+      if (timing !== "cancel") observe(join(f.task.worktree!, "probe.md"));
       expect(scope.workerJobs.pendingWriteReviews().length).toBe(timing === "cancel" ? 1 : 2);
       expect(reviews).toEqual([]);
       if (timing === "pause" || timing === "goal update") {
@@ -1438,7 +1523,7 @@ it.each(["early", "question", "main", "cancel", "settle", "pause", "goal update"
           }).catch(() => {});
         await waitFor(() => scope.controller.signal.aborted);
         first.resolve(); work.resolve(); await stop;
-        observe(join(f.config.project, "source.md"));
+        observe(join(f.task.worktree!, "source.md"));
         expect(scope.workerJobs.pendingWriteReviews()).toEqual([]);
         expect(reviews).toEqual([]);
         return;
@@ -1464,7 +1549,7 @@ it.each(["early", "question", "main", "cancel", "settle", "pause", "goal update"
         await waitFor(() => reviews.length > 0);
         if (timing === "cancel") {
           await scope.workerJobs.drain();
-          observe(join(f.config.project, "probe.md"));
+          observe(join(f.task.worktree!, "probe.md"));
         }
         expect(reviews.map(r => r.map(fact => fact.range))).toEqual([timing === "cancel" ? ["inside"] : ["inside","outside"]]);
         expect(scope.workerJobs.pendingWriteReviews()).toEqual([]);
@@ -1510,14 +1595,16 @@ it("counts only executing implementation Workers through initialization and comp
 it("does not finish a verified goal while a Worker is still initializing", async () => {
   let initializing = false, release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const f = await completionFixture(async (input, _text, signal) => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
     if (input.role === "worker") return "Worker finished";
-    if (_text.includes("task_start")) {
+    if (input.role !== "taskLead") return "Notified";
+    if (JSON.parse(text).event === "task_start") {
       void invoke(input, "delegate_worker", {
         name: "Initializing Worker", objective: "Complete the assigned work", assignment: "Read the current result", thinkingLevel: "low",
       }, signal).catch(() => {});
       await waitFor(() => initializing);
-    }
+    } else if (JSON.parse(text).event === "task_continue") await submitCandidate(input, signal);
+    else if (JSON.parse(text).event === "delivery_synchronized") await finishIntegrated(input, signal);
     return "Reviewing";
   });
   const create = f.controlled.factory.createActor.bind(f.controlled.factory);
@@ -1533,18 +1620,25 @@ it("does not finish a verified goal while a Worker is still initializing", async
     expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
     expect(f.runtime.scope(f.task.id).workers.size).toBe(0);
     expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(1);
-    await expect(f.runtime.finish(f.task.id, "Too early")).rejects.toMatchObject({ code: "WORKERS_ACTIVE" });
+    const input = f.runs()[0]!.input;
+    expect(await taskTools(input).call("finish_task", { summary: "Too early" }))
+      .toMatchObject({ code: "WORKERS_ACTIVE", action: "wait_for_events" });
     expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
     release();
-    await waitFor(() => f.store.task(f.task.id).status === "completed");
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "task_continue", "delivery_synchronized"]);
   } finally { release(); await f.close(); }
 });
 
 it.each(["early", "late"] as const)("delivers a %s answer before automatically completing an otherwise verified goal", async (timing) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event === "task_start") {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    const event = JSON.parse(text).event;
+    if (event === "task_start") await submitCandidate(input, signal);
+    else if (event === "delivery_synchronized") {
+      await finishIntegrated(input, signal);
       await invoke(input, "ask_user", { question: "补充交付说明？", kind: "text" }, signal);
       await gate;
     }
@@ -1557,20 +1651,18 @@ it.each(["early", "late"] as const)("delivers a %s answer before automatically c
     await waitFor(() => !!f.store.session(lead.sessionId).pendingQuestionId);
     if (timing === "late") {
       release();
-      await waitFor(() => f.store.executions(f.task.id).some(execution => execution.role === "taskLead" && execution.status === "completed"));
+      await waitFor(() => !f.runtime.scope(f.task.id).leadTurn);
     }
     expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
-    expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized"]);
     const answer = { questionId: f.store.session(lead.sessionId).pendingQuestionId!, optionIds: [], text: "沿用已验证成果即可" };
     await f.runtime.answer(lead.sessionId, answer);
     expect(f.store.session(lead.sessionId).pendingQuestionId).toBeNull();
     await expect(f.runtime.answer(lead.sessionId, answer)).rejects.toMatchObject({ code: "QUESTION_ANSWERED" });
     release();
-    await waitFor(() => f.store.task(f.task.id).status === "completed");
-    await f.runtime.scope(f.task.id).job;
-    const calls = f.controlled.runs.filter(run => run.input.role === "taskLead");
-    expect(calls).toHaveLength(2);
-    expect(JSON.parse(calls[1]!.text)).toMatchObject({ event: "question_answer", answer: { content: "沿用已验证成果即可" } });
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized", "question_answer"]);
+    expect(JSON.parse(f.runs().at(-1)!.text)).toMatchObject({ event: "question_answer", answer: { content: "沿用已验证成果即可" } });
   } finally { release(); await f.close(); }
 });
 
@@ -1578,8 +1670,12 @@ it("retains an accepted answer when another question is published before the tur
   let releaseFirst!: () => void, releaseSecond!: () => void;
   const first = new Promise<void>(resolve => { releaseFirst = resolve; });
   const second = new Promise<void>(resolve => { releaseSecond = resolve; });
-  const f = await completionFixture(async (input, text, signal) => {
-    if (JSON.parse(text).event === "task_start") {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    const event = JSON.parse(text).event;
+    if (event === "task_start") await submitCandidate(input, signal);
+    else if (event === "delivery_synchronized") {
+      await finishIntegrated(input, signal);
       await invoke(input, "ask_user", { question: "第一项说明？", kind: "text" }, signal);
       await first;
       await invoke(input, "ask_user", { question: "第二项说明？", kind: "text" }, signal);
@@ -1600,26 +1696,34 @@ it("retains an accepted answer when another question is published before the tur
     await f.runtime.answer(lead.sessionId, { questionId: secondId, optionIds: [], text: "说明二" });
     await expect(f.runtime.finish(f.task.id, "Too early")).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
     releaseSecond();
-    await waitFor(() => f.store.task(f.task.id).status === "completed");
-    await f.runtime.scope(f.task.id).job;
-    const calls = f.controlled.runs.filter(run => run.input.role === "taskLead");
-    expect(calls.map(run => JSON.parse(run.text).event)).toEqual(["task_start", "question_answer", "question_answer"]);
-    expect(calls.slice(1).map(run => JSON.parse(run.text))).toMatchObject([
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized", "question_answer", "question_answer"]);
+    expect(f.runs().slice(2).map(run => JSON.parse(run.text))).toMatchObject([
       { question: { id: firstId }, answer: { content: "说明一" } },
       { question: { id: secondId }, answer: { content: "说明二" } },
     ]);
   } finally { releaseFirst(); releaseSecond(); await f.close(); }
 });
 
-it("reports a real evidence read error without automatically retrying the TaskLead", async () => {
-  const f = await completionFixture();
-  f.git.mockRejectedValue(new Error("Cannot read repository"));
+it("reports a repository read error after synchronization without automatically retrying the TaskLead", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Notified";
+    if (JSON.parse(text).event === "task_start") await submitCandidate(input, signal);
+    else if (JSON.parse(text).event === "delivery_synchronized") {
+      await finishIntegrated(input, signal);
+      const git = f.runtime.engineering.git.bind(f.runtime.engineering);
+      vi.spyOn(f.runtime.engineering, "git").mockImplementation(async (...args) => {
+        if (args[1] === f.task.worktree && args[2].includes("--show-toplevel")) throw new Error("Cannot read repository");
+        return git(...args);
+      });
+    } else throw new Error(`Unexpected Task event: ${text}`);
+    return "Reviewed";
+  });
   try {
     await f.runtime.resume(f.task.id);
-    await waitFor(() => f.store.task(f.task.id).status === "failed");
-    await f.runtime.scope(f.task.id).job;
-    expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
-    expect(f.store.task(f.task.id).pauseReason).toBe("Cannot read repository");
+    await f.waitStatus("failed");
+    expect(f.events()).toEqual(["task_start", "delivery_synchronized"]);
+    expect(f.store.task(f.task.id)).toMatchObject({ pauseReason: "Cannot read repository", result: null });
   } finally { await f.close(); }
 });
 
@@ -1964,11 +2068,12 @@ it.each(["answer first", "worker first", "together"] as const)(
   async timing => {
     const work = gate();
     let liveTurns = 0, mostLiveTurns = 0;
-    const f = await completionFixture(async (input, text, signal) => {
+    const f = await realDeliveryFixture(async (input, text, signal) => {
       if (input.role === "worker") {
         await work.promise;
         return "Worker settled";
       }
+      if (input.role !== "taskLead") return "Notified";
       ++liveTurns;
       mostLiveTurns = Math.max(mostLiveTurns, liveTurns);
       try {
@@ -1981,6 +2086,8 @@ it.each(["answer first", "worker first", "together"] as const)(
           return "Waiting for your choice";
         }
         if (text.includes('"event":"question_answer"')) return "Answer received";
+        if (JSON.parse(text).event === "task_continue") await submitCandidate(input, signal);
+        else if (JSON.parse(text).event === "delivery_synchronized") await finishIntegrated(input, signal);
         return "Reviewing";
       } finally { --liveTurns; }
     });
@@ -2007,7 +2114,7 @@ it.each(["answer first", "worker first", "together"] as const)(
       await waitFor(() => f.store.messages(session.id).some(message => message.content === "Answer received"));
       if (timing === "answer first") expect(f.store.currentActiveWorkers()).toHaveLength(1);
       work.resolve();
-      await waitFor(() => f.store.task(f.task.id).status === "completed");
+      await f.waitStatus("completed");
       expect(answered()).toHaveLength(1);
       expect(answered()[0]!.input.sessionId).toBe(session.id);
       expect(mostLiveTurns).toBe(1);
@@ -3014,131 +3121,52 @@ it("does not record passing evidence when a real command changes its verificatio
   } finally { await runtime.close(); store.close(); }
 });
 
-it("does not accept self-reports or stale evidence and retains completed deliveries on feedback", async () => {
-  const root = await gitProject(),
-    store = new Store(":memory:"),
-    config = serverConfig(root, await tempDir(), 4310);
-  await loadSettings(config);
-  const controlled = controlledFactory(
-      config,
-      store,
-      async () => "Delivery summary",
-    ),
-    runtime = new Runtime(config, store, controlled.factory);
-  const task = store.insertTask(
-    taskFixture(store, {
-      status: "running",
-      worktree: root,
-      commitSha: "current",
-      mergeSha: "current",
-    }),
-  );
-  vi.spyOn(runtime.engineering, "git").mockImplementation(
-    async (_id, _cwd, args) => (args[0] === "rev-parse" ? "current" : ""),
-  );
-  vi.spyOn(runtime.engineering, "todos").mockResolvedValue([
-    { id: "1", text: "Works", done: true },
-  ]);
-  vi.spyOn(runtime.previews, "get").mockReturnValue({
-    ready: true,
-    codeSha: "current",
-    goalRevision: 1,
-    url: "http://127.0.0.1:9999",
-  } as never);
-  await expect(runtime.finish(task.id, "Worker says done")).rejects.toThrow(
-    "缺少真实测试",
-  );
-  for (const kind of ["test", "browser"] as const)
-    store.check({
-      id: newId("check"),
-      taskId: task.id,
-      name: kind,
-      kind,
-      command: "fixture",
-      codeSha: "stale",
-      goalRevision: 1,
-      exitCode: 0,
-      output: "pass",
-      createdAt: now(),
-    });
-  await expect(runtime.finish(task.id, "Old checks")).rejects.toThrow(
-    "缺少真实测试",
-  );
-  for (const kind of ["test", "browser"] as const)
-    store.check({
-      id: newId("check"),
-      taskId: task.id,
-      name: kind,
-      kind,
-      command: "fixture",
-      codeSha: "current",
-      goalRevision: 1,
-      exitCode: 0,
-      output: "pass",
-      createdAt: now(),
-    });
-  await runtime.finish(task.id, "Verified result");
-  expect(store.task(task.id).status).toBe("completed");
-  expect(
-    store
-      .messages(task.originMainSessionId)
-      .some((m) => m.delivery?.url === "http://127.0.0.1:9999"),
-  ).toBe(true);
-  const unfinished = store.insertTask(
-    taskFixture(store, { status: "running", originMainSessionId: task.originMainSessionId }),
-  );
-  await runtime.send(task.originMainSessionId, "publish the delivery");
-  const otherMain = store.createSession("Other Main");
-  await runtime.send(otherMain.id, "unrelated discussion");
-  await waitFor(
-    () =>
-      controlled.inputs.filter((input) => input.role === "main").length === 2,
-  );
-  const [deliveryMain, unrelatedMain] = controlled.inputs.filter(
-    (input) => input.role === "main",
-  );
-  await expect(
-    invoke(deliveryMain!, "publish_delivery", { taskId: unfinished.id }),
-  ).rejects.toThrow("没有该任务的已验证交付结果");
-  await expect(
-    invoke(unrelatedMain!, "publish_delivery", { taskId: task.id }),
-  ).rejects.toThrow("没有该任务的已验证交付结果");
-  await invoke(deliveryMain!, "publish_delivery", { taskId: task.id });
-  await invoke(deliveryMain!, "publish_delivery", { taskId: task.id });
-  const completions = store
-    .messages(task.originMainSessionId)
-    .filter((message) => message.type === "completion");
-  expect(completions).toHaveLength(1);
-  expect(completions[0]?.delivery?.url).toBe("http://127.0.0.1:9999");
-  expect(
-    store
-      .eventList()
-      .find(
-        (event) =>
-          (event.data.message as Message | undefined)?.id === completions[0]?.id,
-      )?.role,
-  ).toBe("main");
-  await expect(runtime.resume(task.id)).rejects.toThrow("完成后的修改");
-  vi.mocked(runtime.engineering.git).mockRestore();
-  await reviewedProposalFixture(runtime, task.originMainSessionId, {
-    title: "Iteration",
-    goal: "Improve the delivery",
-    criteria: ["Improved"],
-    relatedTaskId: task.id,
+it("rejects self-reports and candidate-only checks, and retains a completed delivery when Main starts a linked iteration", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead") return "Delivery summary";
+    const { call } = taskTools(input, signal);
+    if (JSON.parse(text).event === "task_start") {
+      await expect(call("finish_task", { summary: "Worker says done" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      await submitCandidate(input, signal);
+    } else {
+      expect(JSON.parse(text).event).toBe("delivery_synchronized");
+      await expect(call("finish_task", { summary: "Only the candidate passed" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      await finishIntegrated(input, signal, false, true);
+    }
+    return "Verified";
   });
-  stubTaskPreparation(runtime).mockRejectedValue(
-    new Error("Controlled iteration setup"),
-  );
-  await runtime.confirm(
-    task.originMainSessionId,
-    store.session(task.originMainSessionId).pendingProposal!.id,
-  );
-  const iteration = store.listTasks().find((t) => t.relatedTaskId === task.id)!;
-  expect(iteration.id).not.toBe(task.id);
-  expect(iteration.changeName).not.toBe(task.changeName);
-  expect(store.task(task.id).result?.summary).toBe("Verified result");
-  await runtime.close();
-  store.close();
+  const { runtime, store, task, controlled } = f;
+  try {
+    await runtime.resume(task.id);
+    await f.waitStatus("completed");
+    const delivery = store.task(task.id).result!;
+    expect(delivery).toMatchObject({ summary: "Verified by the team", deliveryRevision: 1, kind: "materials" });
+    const unfinished = store.insertTask(taskFixture(store, { status: "running", originMainSessionId: task.originMainSessionId }));
+    const otherMain = store.createSession("Other Main");
+    await runtime.send(otherMain.id, "unrelated discussion");
+    await waitFor(() => [task.originMainSessionId, otherMain.id].every(sessionId =>
+      controlled.inputs.some(input => input.role === "main" && input.sessionId === sessionId)));
+    const deliveryMain = controlled.inputs.find(input => input.role === "main" && input.sessionId === task.originMainSessionId)!;
+    const unrelatedMain = controlled.inputs.find(input => input.role === "main" && input.sessionId === otherMain.id)!;
+    await expect(invoke(deliveryMain, "publish_delivery", { taskId: unfinished.id })).rejects.toThrow("没有该任务的已验证交付结果");
+    await expect(invoke(unrelatedMain, "publish_delivery", { taskId: task.id })).rejects.toThrow("没有该任务的已验证交付结果");
+    await invoke(deliveryMain, "publish_delivery", { taskId: task.id });
+    await invoke(deliveryMain, "publish_delivery", { taskId: task.id });
+    const completions = store.messages(task.originMainSessionId).filter(message => message.type === "completion");
+    expect(completions).toHaveLength(1);
+    expect(completions[0]?.delivery).toEqual(delivery);
+    expect(store.eventList().find(event => (event.data.message as Message | undefined)?.id === completions[0]?.id)?.role).toBe("main");
+    await expect(runtime.resume(task.id)).rejects.toThrow("完成后的修改");
+    await reviewedProposalFixture(runtime, task.originMainSessionId, {
+      title: "Iteration", goal: "Improve the delivery", criteria: ["Improved"], relatedTaskId: task.id,
+    });
+    stubTaskPreparation(runtime).mockRejectedValue(new Error("Controlled iteration setup"));
+    await runtime.confirm(task.originMainSessionId, store.session(task.originMainSessionId).pendingProposal!.id);
+    const iteration = store.listTasks().find(t => t.relatedTaskId === task.id)!;
+    expect(iteration.id).not.toBe(task.id);
+    expect(iteration.changeName).not.toBe(task.changeName);
+    expect(store.task(task.id).result).toEqual(delivery);
+  } finally { await f.close(); }
 });
 
 it("allows complete workers to collaborate and share results without write modes", async () => {

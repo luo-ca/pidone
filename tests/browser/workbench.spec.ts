@@ -1772,14 +1772,21 @@ test("cached details stay responsive while refreshes are slow and missing reads 
   await close.click();
 });
 
+const boardColumnNames = ["待开始", "进行中", "待审核", "已完成"] as const;
+
 test("compact header keeps search contextual and reminder details passive", async ({ page, request }, info) => {
   await installAlertFixture(page);
   const { task } = await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json();
   await page.goto("/projects/P-000000000001");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("任务看板");
   await expect(page.locator(".title-row, .eyebrow")).toHaveCount(0);
-  const statusIcons = page.locator(".column-head svg.status-dot");
-  await expect(statusIcons).toHaveCount(3);
+  const columns = page.getByRole("region", { name: "任务看板", exact: true }).getByRole("region");
+  await expect(columns).toHaveCount(boardColumnNames.length);
+  for (const [index, name] of boardColumnNames.entries()) {
+    await expect(columns.nth(index)).toHaveAccessibleName(name);
+    await expect(columns.nth(index).locator(".column-head svg.status-dot")).toHaveCount(1);
+  }
+  const statusIcons = columns.locator(".column-head svg.status-dot");
   expect(await statusIcons.evaluateAll(icons => icons.every(icon => {
     const { width, height } = icon.getBoundingClientRect();
     return width > 0 && width === height;
@@ -2035,7 +2042,12 @@ test("tag filtering composes with text search and clears independently", async (
   await expect(page.locator(".task-filter-count")).toContainText(
     "没有符合条件的任务",
   );
-  await expect(page.getByText("当前筛选下没有任务。")).toHaveCount(3);
+  const board = page.getByRole("region", { name: "任务看板", exact: true });
+  for (const name of boardColumnNames) {
+    await expect(board.getByRole("region", { name, exact: true })
+      .getByText("当前筛选下没有任务。", { exact: true })).toBeVisible();
+  }
+  await expect(board.getByText("当前筛选下没有任务。", { exact: true })).toHaveCount(boardColumnNames.length);
   await page.getByRole("button", { name: "清除全部" }).click();
   await expect(page.locator(".task-card")).toHaveCount(setup.total);
   await expect(search).toBeFocused();

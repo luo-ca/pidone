@@ -1,0 +1,31 @@
+import { defineMessages } from "./index";
+
+export const deliveryReviewShellMessages = defineMessages({
+  tab: "验收",
+  conversation: "原 TaskLead 对话",
+  back: "返回成果",
+  conversationUnavailable: "暂时找不到原 TaskLead 对话。你仍可查看成果。",
+  open: "查看验收 v{version}",
+  openFromChat: "进入验收",
+  unavailable: "找不到此任务的交付版本。未打开其他版本。",
+  evidenceCount: "{count} 份证据",
+  messageForVersion: "向 TaskLead 询问 v{version}",
+  messageHint: "在这里可以追问或请 TaskLead 补充证据。对话不会批准合并。",
+  requestUnavailable: "此版本暂时不能发送新消息，草稿会保留。",
+  readOnly: "此版本的对话只供阅读。",
+  attachedDraft: "原草稿有附件或引用。验收对话仅发送文本，原草稿不会被改动。",
+}, {
+  tab: "Review",
+  conversation: "Original TaskLead conversation",
+  back: "Back to evidence",
+  conversationUnavailable: "The original TaskLead conversation is unavailable. You can still review the evidence.",
+  open: "Review v{version}",
+  openFromChat: "Open review",
+  unavailable: "This task’s delivery version could not be found. No other version was opened.",
+  evidenceCount: "{count} evidence items",
+  messageForVersion: "Ask TaskLead about v{version}",
+  messageHint: "Ask a question or request more evidence here. Chat never approves a merge.",
+  requestUnavailable: "You can’t send a message to this version right now. Your draft is kept.",
+  readOnly: "This version’s conversation is read-only.",
+  attachedDraft: "Your original draft has attachments or references. Review chat sends text only. Your draft won’t change.",
+});

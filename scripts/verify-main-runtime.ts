@@ -230,12 +230,18 @@ try {
   assert.equal(await health(appUrl), null, "Stop left the service running");
 
   const managed = await workbench.runtime.previews.start(completed, "npm start", sha, new AbortController().signal);
-  store.patchTask(completed.id, { result: { ...completed.result!, url: managed.url, previewStatus: "running" } });
+  const historicalResult = completed.result;
+  assert(historicalResult && historicalResult.kind !== "materials");
+  store.patchTask(completed.id, { result: { ...historicalResult, url: managed.url, previewStatus: "running" } });
   baseline.tasks = taskState();
   const stopped = await say("stop-managed-historical-result", `停止 ${managed.url} 的历史成果服务。`);
   await wait(() => store.task(completed.id).result?.previewStatus === "stopped", "Managed result availability", 5000);
   assert.equal(await health(managed.url), null);
   assert.equal(store.task(completed.id).status, "completed");
+  // This fixture predates versioned delivery. Availability updates must not
+  // fabricate an approval or candidate for the historical result.
+  assert.equal(store.task(completed.id).result?.deliveryRevision, undefined);
+  assert.deepEqual(store.deliveryList(completed.id).versions, []);
   stopped.record.previewStatus = "stopped";
 
   const mainId = main.id;

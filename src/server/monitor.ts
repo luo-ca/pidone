@@ -1,6 +1,7 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { Usage } from "@earendil-works/pi-ai";
 import type {
+  Check,
   Execution,
   MonitorDelivery,
   MonitorDeliveryFile,
@@ -10,6 +11,7 @@ import type {
   TaskMonitorView,
   TokenUsage,
 } from "../shared/contracts.js";
+import type { DeliveryPhase, DeliveryVersion } from "../shared/delivery.js";
 import type { CommandRunner } from "./engineering.js";
 import { now, Store, type ExecutionMonitorSnapshot } from "./store.js";
 import type { ServerConfig } from "./config.js";
@@ -270,11 +272,11 @@ function sumUsage(rows: MonitorExecution[]): TokenUsage | null {
   };
 }
 
-export function buildMonitorView(
+export function buildMonitorView<T extends MonitorDelivery>(
   store: Store,
   task: Task,
-  delivery: MonitorDelivery,
-): TaskMonitorView {
+  delivery: T,
+): TaskMonitorView & { delivery: T } {
   const { executions, snapshots, events, modelActivity } = store.monitorData(task.id);
   const snapshotByExecution = new Map(
     snapshots.map((snapshot) => [snapshot.executionId, snapshot]),
@@ -364,14 +366,51 @@ export function buildMonitorView(
   };
 }
 
-// File projection only reads trusted boundaries: the task's base branch point
-// before integration, and each integration merge's first-parent diff after it.
+interface MonitorDeliveryProjection extends MonitorDelivery {
+  candidate: {
+    revision: number;
+    sha: string;
+    phase: DeliveryPhase | "preparing";
+    evidenceCount: number;
+    decision: DeliveryVersion["decision"];
+    application: DeliveryVersion["application"];
+    synchronization: DeliveryVersion["synchronization"];
+    completedAt: string | null;
+    blockedReason: string | null;
+    /** Only this exact candidate's latest results, including failures. */
+    latestChecks: Record<"candidate" | "integrated", Partial<Record<Check["kind"], string>>>;
+  } | null;
+}
+
+const fullSha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+// Project only pinned candidate/merge diffs and the existing trusted workspace
+// boundary. This never uses a review operation, validation command or model.
 export async function deliveryEvidence(
   store: Store,
   runner: CommandRunner,
   config: ServerConfig,
   task: Task,
-): Promise<MonitorDelivery> {
+): Promise<MonitorDeliveryProjection> {
+  const active = store.currentDelivery(task.id);
+  const record = active && active.prepared.integration.goalRevision === task.goalRevision &&
+    active.prepared.sourceWorktree === task.worktree && active.prepared.baseBranch === task.baseBranch ? active : undefined;
+  const candidateSha = record?.prepared.integration.candidate.mergeSha;
+  const targetSha = record?.prepared.integration.candidate.targetSha;
+  const version = record?.version;
+  const checks = store.checks(task.id);
+  const latestChecks: NonNullable<MonitorDeliveryProjection["candidate"]>["latestChecks"] = { candidate: {}, integrated: {} };
+  if (record) {
+    for (const check of checks) {
+      if (check.goalRevision !== task.goalRevision || check.candidateId !== record.candidateId || check.deliveryRevision !== record.revision)
+        continue;
+      if (check.phase === "candidate" && check.codeSha === candidateSha)
+        latestChecks.candidate[check.kind] = check.id;
+      if (check.phase === "integrated" && version?.synchronization && version.application?.status === "applied" &&
+          check.codeSha === version.application.mergeSha)
+        latestChecks.integrated[check.kind] = check.id;
+    }
+  }
   const files: MonitorDeliveryFile[] = [];
   const notes: string[] = [];
   const seen = new Set<string>();
@@ -386,7 +425,7 @@ export async function deliveryEvidence(
       cwd,
       "git",
       ["--no-optional-locks", ...args],
-      { silent: true },
+      { silent: true, env: { GIT_NO_REPLACE_OBJECTS: "1" } },
     );
     if (result.exitCode)
       throw new Error(result.output || "Git 读取失败");
@@ -434,6 +473,19 @@ export async function deliveryEvidence(
         notes.push(`无法确认整合 ${sha.slice(0, 10)} 的文件边界`);
       }
     }
+  }
+  if (record && version?.application?.status !== "applied") {
+    // Compare to the recorded target tip, not the task base: the candidate
+    // may incorporate other tasks that advanced the target in the meantime.
+    try {
+      if (!candidateSha || !targetSha || !fullSha.test(candidateSha) || !fullSha.test(targetSha)) throw new Error("Invalid candidate SHA");
+      const diff = await git(config.project, ["diff", "--name-only", "-z", targetSha, candidateSha, "--"]);
+      for (const path of names(diff)) add(path, `candidate:${candidateSha}`);
+    } catch {
+      complete = false;
+      notes.push("无法确认候选版本的文件边界");
+    }
+  } else if (boundary) {
     if (task.worktree) {
       try {
         const diff = await git(task.worktree, [
@@ -490,10 +542,18 @@ export async function deliveryEvidence(
     files,
     filesComplete: complete,
     filesNote: notes.length ? notes.join("；") : null,
-    checks: store.checks(task.id),
-    currentSha: task.commitSha ?? task.mergeSha,
+    checks,
+    // Legacy consumers compare only SHA + goal. For formal versions that
+    // comparison cannot distinguish candidate from post-apply verification.
+    currentSha: record ? null : task.commitSha ?? task.mergeSha,
     goalRevision: task.goalRevision,
     result: task.result,
     status: task.status,
+    candidate: record && candidateSha ? {
+      revision: record.revision, sha: candidateSha, phase: version?.phase ?? "preparing",
+      evidenceCount: version?.evidenceCount ?? 0, decision: version?.decision ?? null,
+      application: version?.application ?? null, synchronization: version?.synchronization ?? null,
+      completedAt: version?.completedAt ?? null, blockedReason: version?.blockedReason ?? null, latestChecks,
+    } : null,
   };
 }

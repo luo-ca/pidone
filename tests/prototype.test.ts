@@ -411,68 +411,32 @@ it("preserves an adopted version until the revised goal and its planning artifac
   }
 });
 
-it("completes an unrelated confirmed goal with its original engineering gates and no prototype input", async () => {
+it("keeps an unrelated prototype out of the Task input and does not treat it as delivery evidence", async () => {
+  let finishRefused = false;
   const f = await fixture(async (actor, _text, signal) => {
-    if (actor.role === "taskLead")
-      await invoke(
-        actor,
-        "finish_task",
-        { summary: "Verified ordinary goal" },
-        signal,
-      );
+    if (actor.role === "taskLead" && !finishRefused) {
+      await expect(invoke(actor, "finish_task", { summary: "No delivery submitted" }, signal))
+        .rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      finishRefused = true;
+    }
     return "";
   });
   try {
     const ref = await f.draft("log");
     await f.publish([ref]);
-    const insert = f.store.insertConfirmedTask.bind(f.store);
-    const prepare = vi.spyOn(f.runtime.engineering, "prepare");
-    vi.spyOn(f.store, "insertConfirmedTask").mockImplementation((task, proposal, beforeWrite) => {
-        insert(task, proposal, beforeWrite);
-        for (const kind of ["test", "browser"] as const)
-          f.store.check({
-            id: "check-" + kind,
-            taskId: task.id,
-            name: kind,
-            kind,
-            command: "controlled",
-            codeSha: "current",
-            goalRevision: 1,
-            exitCode: 0,
-            output: "passed",
-            createdAt: new Date().toISOString(),
-          });
-        return f.store.patchTask(task.id, {
-          commitSha: "current",
-          mergeSha: "current",
-        });
-      });
-    const { proposalId } = await reviewedProposalFixture(f.runtime, f.session, goal);
-    vi.spyOn(f.runtime.engineering, "git").mockImplementation(
-      async (_id, _cwd, args) => (args[0] === "rev-parse" ? "current" : ""),
-    );
-    vi.spyOn(f.runtime.engineering, "todos").mockResolvedValue([
-      { id: "1", text: "Original requirement", done: true },
-    ]);
-    vi.spyOn(f.runtime.previews, "get").mockReturnValue({
-      ready: true,
-      goalRevision: 1,
-      codeSha: "current",
-      url: "http://127.0.0.1:9999",
-    } as never);
     const read = vi.spyOn(f.runtime.prototypeFiles, "read");
+    const { proposalId } = await reviewedProposalFixture(f.runtime, f.session, goal);
     await f.runtime.confirm(f.session, proposalId);
     const id = "T-" + proposalId.slice(2);
-    await waitFor(() => f.store.task(id).status === "completed");
-    expect(prepare).not.toHaveBeenCalled();
+    await waitFor(() => finishRefused);
+    await f.runtime.pause(id, "Fixture inspection finished");
     expect(read).not.toHaveBeenCalled();
-    expect(existsSync(join(f.config.dataDir, "tasks", id, "attachments"))).toBe(
-      false,
-    );
+    expect(existsSync(join(f.config.dataDir, "tasks", id, "attachments"))).toBe(false);
     const leads = f.controlled.runs.filter((r) => r.input.role === "taskLead");
-    expect(leads).toHaveLength(1);
-    expect(leads[0]!.text).not.toContain("prototypes");
-    expect(f.store.task(id).result?.checks).toHaveLength(2);
+    expect(leads.filter(run => JSON.parse(run.text).event === "task_start")).toHaveLength(1);
+    expect(leads.every(run => !run.text.includes("prototypes"))).toBe(true);
+    expect(f.store.task(id)).toMatchObject({ result: null, mergeSha: null, verification: "web" });
+    expect(f.store.deliveryList(id)).toEqual({ currentRevision: null, versions: [] });
   } finally {
     await f.close();
   }

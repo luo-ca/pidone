@@ -1,0 +1,43 @@
+/* A v1: evidence has the larger column; the original conversation gets its own scroll. */
+.task-details-sheet.task-details-review { width: min(800px, 100vw); }
+.task-details-sheet.task-details-review:has(.task-review-panel[data-side-chat="true"]) { width: min(1120px, 100vw); }
+.task-review-panel { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.task-review-panel[data-side-chat="true"] { gap: 16px; }
+.task-review-panel[data-side-chat="true"] > .delivery-review { flex: 1.6 1 0; }
+.task-review-panel[data-side-chat="true"] > .task-review-chat { border-inline-start: 1px solid var(--aw-line); min-width: 320px; }
+.task-review-chat { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; min-width: 0; }
+.task-review-chat:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
+.task-review-chat-back { padding-block: 5px; border-bottom: 1px solid var(--aw-line); }
+.task-review-chat-back .btn { width: var(--aw-field-height); height: var(--aw-field-height); }
+.task-review-chat .review-chat-deck {
+  position: relative; inset: auto; width: 100%; flex: 1; min-height: 0; max-height: none;
+  z-index: auto; border: 0; border-radius: 0; box-shadow: none; transform: none;
+}
+.task-review-chat .messages { overflow-wrap: anywhere; }
+.task-review-chat .messages:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
+.task-review-chat .review-chat-composer { flex: 0 1 auto; overflow: auto; }
+.review-chat-version { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.review-chat-version textarea {
+  width: 100%; min-width: 0; min-height: 45px; resize: vertical; max-height: min(24dvh, 150px); overflow: auto;
+  padding: 5px 7px; border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md);
+  font-size: var(--aw-text-body); font-weight: 400; line-height: 1.55; color: var(--aw-ink);
+}
+.review-chat-version textarea:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -1px; }
+.review-chat-send, .review-attention-actions { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.task-review-chat-status { margin: 0; color: var(--aw-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-review-chat-status[role="alert"] { color: var(--aw-danger); }
+.task-review-chat > .task-review-chat-status, .review-chat-readonly { padding: 10px 12px; }
+.review-chat-readonly { border-top: 1px solid var(--aw-line); }
+.review-chat-entry { padding: 8px 12px; }
+
+.review-attention {
+  display: grid; gap: 8px; padding: 12px; border: 1px solid var(--aw-line); border-inline-start: 2px solid var(--aw-attention);
+  border-radius: var(--aw-radius-md); overflow-wrap: anywhere;
+}
+.review-attention-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.review-attention-head svg { color: var(--aw-attention); }
+.review-attention-head span, .review-attention-actions > span { color: var(--aw-muted); font-size: 12px; }
+.review-attention p, .review-attention ul { margin: 0; }
+.review-attention ul { padding-inline-start: 20px; list-style: disc; color: var(--aw-secondary); }
+.review-attention-actions { flex-wrap: wrap; }
+.review-attention-actions .btn { margin-inline-start: auto; }

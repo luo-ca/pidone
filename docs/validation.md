@@ -150,6 +150,16 @@ PIDONE_TEST_HARNESS_ROOT="$PWD/dist/harness" pnpm exec vitest run tests/harness.
 
 第一条检查加载、请求中的实际指令、包替换与恢复及完整工具；最后一条验证三个构建包的真实 SDK 加载。包结构与生效方法见 [Harness 维护指南](harness.md#修改生效和恢复)。
 
+## 交付证据与人工验收
+
+使用独立 Git 仓库、磁盘 SQLite 和受管服务。不要拿开发仓库的合并、原型或旧交付记录当新流程证据。单元、受控 SDK、实装浏览器和真实模型的结果分别记录；受控 SDK 通过只证明接线，不能证明角色会自行选证或正确区分追问和退改。
+
+- **Git 与工程恢复**：记录最初的目标分支、任务来源和实际候选。用 `git rev-parse <目标分支>` 核对送审、试用、补证时目标不变；用 `git show -s --format=%P <候选>` 核对目标和已归档来源两亲。确认后用 `git merge-base --is-ancestor <候选> <目标分支>` 验证是否实际写入。让另一 Task 推进目标，确认旧候选不能自动换底重用授权。分别在写入前及写入后、Task 工作树同步前中断；先读真实引用、合入候选和实施工作树，再续接。比对用户本地修改与暂存状态是否保留。已应用且目标已前移的场景，不以目标 HEAD 与候选不等判断未应用。
+  定向复现：`pnpm exec vitest run tests/delivery-engineering-apply.test.ts tests/delivery-engineering-prepare.test.ts tests/delivery-workspace.test.ts`。应用测试会在隔离仓库的引用事务准备阶段暂停授权；只有解除阻塞后目标引用仍未变、原改动和暂存内容不丢失才算通过。若真实写入后响应丢失，再结合同一命名引用的 `git reflog show refs/heads/<分支>` 和祖先关系核对；不把进程退出码当作引用未写的证据。`pnpm exec vitest run tests/delivery-legacy-recovery.test.ts` 验证升级前实际已合入的未完成任务，须明确续接、只补同步与正式复验；检查目标与 reflog 未再写，也未生成历史审批。
+- **SQLite 与受控 SDK**：让两个任务同时待审，正常停止并重开同一数据库后核对版本、原会话、同版静态材料和停表；另一自动任务无需审核仍可结束。验证历史提醒、重试与批准/退改并发不会改投新版。逐条区分 `source`、`candidate`、`integrated`，即使 SHA 相同也不得代用，记录最新失败、实际写入后阻塞及补做的步骤。定向运行 `pnpm exec vitest run tests/delivery-restart-race.test.ts`；以 `PIDONE_TEST_DELIVERY_TRACE=1` 额外输出隔离任务、提交和检查阶段的取证摘要。
+- **实装浏览器**：先 `pnpm build`，共享重置夹具用 `--workers=1`。在简中／英文、宽屏／停靠 Chat 和 360px／390px 核对四列内横滚、验收材料、同版原会话、键盘往返回焦和审核提醒；断网或确认响应丢失时只重读原版。存截图时注明 viewport、语言、Task 和交付版，批准和完成各用独立断言；材料取件和在线入口从实际服务读取。
+- **真实模型**：按[本机接入与隔离](#本机接入与隔离)准备并构建，运行 `PIDONE_TEST_MODEL_ID=<已保存连接ID> pnpm exec tsx scripts/verify-delivery-review.ts --scenario=both`。自动和人工可分别用 `--scenario=auto`、`--scenario=human` 执行；默认每条路径最多 35 分钟，会消耗真实模型 Token。自正常提案确认起记录 Lead 的证据选择、待审停止、按需试用与补证、原会话退改和新版重送；人工只从当前验收页批准。脱敏结果、阶段检查、Git 前后与成品索引保存在 `.pidone/delivery-review-acceptance/run-*/{auto,human}/`。`--dry-run` 只核对 Git、SQLite 和回环服务的环境隔离，不算真实模型或界面验收。上游或本地依赖不可用时保留阻塞证据，不用受控 SDK 替代。
+
 ## 上下文预算与恢复
 
 用 `pnpm exec vitest run tests/model-activity.test.ts tests/monitor.test.ts tests/model-usage.test.ts tests/model-retry-sdk.test.ts` 复验。用例采用独立临时目录、合成消息和本地回环服务，不读取日常会话。先检查 256K 窗口的 204799 和 204800 边界及 1M 窗口的普通、分段摘要预算。再对照 128K 窗口下 72382 和 126027 两种占用估算，并用旧 usage 加上下文编辑触发同类分歧。

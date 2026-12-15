@@ -13,6 +13,17 @@ export interface SkillUsageRecord {
 export interface TaskSkillUsage { collected: boolean; records: SkillUsageRecord[] }
 
 import { attachmentLimits } from "./chat.js";
+import {
+  deliveryApprovalSchema,
+  deliveryVerificationSchema,
+  type Delivery,
+  type DeliveryCheckPhase,
+  type DeliveryPolicy,
+  type DeliverySummary,
+  type DeliveryVerification,
+  type ReviewAttention,
+} from "./delivery.js";
+export * from "./delivery.js";
 import type { PreviewSummary } from "./visual-preview.js";
 import { prototypeReference, type PrototypeReference } from "./prototype.js";
 import { tagListSchema } from "./tags.js";
@@ -70,6 +81,7 @@ export type Role = z.infer<typeof roleSchema>;
 export const taskStatusSchema = z.enum([
   "queued",
   "running",
+  "pending_review",
   "pausing",
   "paused",
   "failed",
@@ -139,7 +151,7 @@ export const mainQuestionInputSchema = questionInputSchema.safeExtend({
   previewMessageId: z.string().regex(/^msg-[a-f0-9]+$/).optional(),
 });
 export type QuestionInput = z.infer<typeof mainQuestionInputSchema>;
-export const goalSchema = z.object({
+export const goalSchema = z.strictObject({
   title: z.string().min(1).max(120),
   goal: z.string().min(1).max(30_000),
   criteria: z.array(z.string().min(1).max(1000)).min(1).max(30),
@@ -150,8 +162,11 @@ export const goalSchema = z.object({
     .max(50)
     .optional(),
   tags: tagListSchema.optional(),
+  // Optional in the agent tool's JSON Schema; runtime parsing still supplies the Web default.
+  verification: deliveryVerificationSchema.optional(),
 });
-export type Goal = z.infer<typeof goalSchema>;
+// Persisted legacy goals and callers can omit verification.
+export type Goal = z.input<typeof goalSchema>;
 export interface ProposalReviewFile {
   path: string;
   digest: string;
@@ -193,15 +208,6 @@ export interface Proposal extends Goal {
   retryPlanDigest?: string;
   attachments?: Attachment[];
 }
-export interface Delivery {
-  summary: string;
-  url: string;
-  commitSha: string;
-  mergeSha: string;
-  checks: string[];
-  deliveredAt: string;
-  previewStatus: "running" | "stopped";
-}
 export type TaskElapsed =
   | { state: "not-started"; revision: number }
   | {
@@ -228,6 +234,10 @@ export interface Task {
   originMainSessionId: string;
   relatedTaskId: string | null;
   goalRevision: number;
+  /** Omitted only by legacy readers/records; the legacy defaults are auto and Web. */
+  deliveryPolicy?: DeliveryPolicy;
+  verification?: DeliveryVerification;
+  deliverySummary?: DeliverySummary | null;
   status: TaskStatus;
   phase: string;
   pauseReason: string | null;
@@ -295,6 +305,8 @@ export interface Message {
   question: Question | null;
   replyToQuestionId: string | null;
   delivery: Delivery | null;
+  /** Version-specific Main attention, not a completion result or a decision credential. */
+  reviewAttention?: ReviewAttention | null;
   taskId: string | null;
   createdAt: string;
 }
@@ -366,6 +378,11 @@ export interface Check {
   command: string;
   codeSha: string;
   goalRevision: number;
+  /** Missing for legacy checks; they cannot substitute for a new phase-specific result. */
+  phase?: DeliveryCheckPhase;
+  candidateId?: string;
+  deliveryRevision?: number;
+  instanceId?: string;
   exitCode: number;
   output: string;
   createdAt: string;
@@ -395,6 +412,7 @@ export interface MessageCenterItem {
   kind: MessageCenterKind;
   summary: string;
   pending: boolean;
+  reviewAttention?: ReviewAttention | null;
 }
 export interface MessageCenterPage {
   pending: MessageCenterItem[];
@@ -576,9 +594,14 @@ export const createSessionInput = z.object({
   name: z.string().max(100).optional(),
   taskId: z.string().optional(),
 });
-export const confirmInput = z.object({
+export const confirmInput = z.strictObject({
   proposalId: z.string().min(1),
   action: z.enum(["confirm", "reject"]).default("confirm"),
+  // Keep omission observable so Runtime can reject explicit selection on goal changes.
+  approval: deliveryApprovalSchema.optional(),
+}).refine(({ action, approval }) => action !== "reject" || approval === undefined, {
+  path: ["approval"],
+  message: "Approval is only accepted when confirming a new task",
 });
 export const answerInput = z.object({
   questionId: z.string().min(1).max(100),

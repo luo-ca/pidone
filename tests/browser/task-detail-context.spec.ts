@@ -4,14 +4,14 @@ const project = "/projects/P-000000000001";
 const copy = {
   "zh-CN": {
     board: "任务看板", evolution: "任务演进", detail: "Task 详情",
-    goal: "查看全文", team: "团队", run: "运行详情", usage: "Token 用量",
+    goal: "查看全文", task: "任务", team: "团队", review: "验收", run: "运行详情", usage: "Token 用量",
     closeRun: "关闭运行详情", close: "关闭详情", filter: "筛选执行成员",
     log: "Task 执行日志", reader: "日志详情", next: "下一条日志", back: "返回团队日志",
     chat: "与 TaskLead 对话", trash: "删除任务，移入回收站", unrecorded: "未记录",
   },
   en: {
     board: "Task board", evolution: "Task evolution", detail: "Task details",
-    goal: "View full goal", team: "Team", run: "Run details", usage: "Token usage",
+    goal: "View full goal", task: "Task", team: "Team", review: "Review", run: "Run details", usage: "Token usage",
     closeRun: "Close run details", close: "Close details", filter: "Filter execution members",
     log: "Task execution log", reader: "Log details", next: "Next log", back: "Back to team log",
     chat: "Chat with TaskLead", trash: "Move task to trash", unrecorded: "Not recorded",
@@ -85,7 +85,10 @@ for (const { width, height, boardLanguage } of [
         await expect(duration).toHaveAttribute("data-elapsed-state", "recorded");
         await expect(timing.getByRole("button", { name: text.run, exact: true })).toHaveCount(1);
         await expect(run).toHaveCount(1);
-        await expect(detail.getByRole("tab")).toHaveCount(2);
+        const tabs = detail.getByRole("tablist").getByRole("tab");
+        await expect(tabs).toHaveText([text.task, text.team, text.review]);
+        await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+        await expectReachable(tabs.nth(2));
         const readout = (await duration.boundingBox())!;
         const trigger = (await run.boundingBox())!;
         expect(readout.x + readout.width).toBeLessThanOrEqual(trigger.x);

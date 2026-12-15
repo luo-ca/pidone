@@ -6,7 +6,7 @@ import { workspaceMessages } from "./i18n/workspace.messages";
 export const evolutionStatus = (task: Task, locale: Locale = "zh-CN") =>
   task.status === "completed" && task.result ? translate(locale, workspaceMessages, "delivered") : taskCardStatusText(task, locale);
 export const evolutionColor = (task: Task) => ({
-  queued: "var(--aw-muted)", running: "var(--aw-active)", pausing: "var(--aw-muted)", paused: "var(--aw-attention)", failed: "var(--aw-danger)", completed: "var(--aw-success)",
+  queued: "var(--aw-muted)", running: "var(--aw-active)", pending_review: "var(--aw-attention)", pausing: "var(--aw-muted)", paused: "var(--aw-attention)", failed: "var(--aw-danger)", completed: "var(--aw-success)",
 })[task.status];
 export interface PlacedUpdate extends EvolutionUpdate { x: number; y: number; color: string }
 export interface PlacedTask {

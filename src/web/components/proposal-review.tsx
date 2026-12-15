@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye } from "lucide-react";
 import type { Proposal } from "../../shared/contracts";
@@ -21,6 +21,9 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const client = useQueryClient();
   const models = useModelConfiguration();
   const [open, setOpen] = useState(false);
+  const [humanReview, setHumanReview] = useState(false);
+  const policyHintId = useId();
+  const canSelectPolicy = pending && !proposal.taskId;
   const [selection, setSelection] = useState<number>();
   const card = useRef<HTMLDivElement>(null);
   const reader = useRef<ChangeReaderHandle>(null);
@@ -30,7 +33,9 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
     client.invalidateQueries({ queryKey: ["messages", sessionId] }),
   ]);
   const create = useMutation({
-    mutationFn: () => api(`/api/sessions/${sessionId}/confirm`, { proposalId: proposal.id, action: "confirm" }),
+    mutationFn: (approval: "auto" | "human" | undefined) => api(`/api/sessions/${sessionId}/confirm`, {
+      proposalId: proposal.id, action: "confirm", ...(approval && { approval }),
+    }),
     onSuccess: async () => { await refresh(); setOpen(false); },
     onError: refresh,
   });
@@ -78,7 +83,8 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
           directoryUrl={`${base}/change`} fileUrl={`${base}/file`}
           onSelectFile={() => setSelection(undefined)}
           back={prototype ? returnFromPrototype : undefined}
-          notice={!pending && <><div className="proposal-history">{t(m, "proposalPastReadOnly")}</div>{createError}</>}
+          notice={!pending && <><div className="proposal-history">{t(m, "proposalPastReadOnly")}</div>
+            <p className="proposal-history">{t(chatUiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb")}</p>{createError}</>}
           directoryExtra={prototypes.length > 0 && <div className="proposal-prototypes">
             <h3>{t(m, "proposalPrototype")}</h3>
             {prototypes.map((item, index) => {
@@ -112,12 +118,22 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
       {pending && <footer className="proposal-footer">
         {createError}
         <div className="proposal-actions">
-          <p>{t(m, "proposalExecute")}</p>
-          <div>
+          <div className="proposal-policy">
+            {canSelectPolicy && <label className="proposal-policy-option">
+              <input type="checkbox" checked={humanReview} disabled={create.isPending}
+                aria-describedby={policyHintId} onChange={event => setHumanReview(event.currentTarget.checked)} />
+              {t(chatUiMessages, "proposalHumanReview")}
+            </label>}
+            <p id={policyHintId}>{t(chatUiMessages, proposal.taskId ? "proposalPolicyUnchanged" : humanReview ? "proposalHumanMerge" : "proposalAutoMerge")}</p>
+            <p>{t(chatUiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb")}</p>
+          </div>
+          <div className="proposal-action-buttons">
             <Button type="button" size="default" onClick={() => setOpen(false)}>{t(m, "proposalBack")}</Button>
             <Button type="button" size="default" variant="primary"
               disabled={create.isPending}
-              onClick={() => create.mutate()}>{t(m, create.isPending ? "proposalCreating" : "proposalCreate")}</Button>
+              onClick={() => create.mutate(canSelectPolicy ? (humanReview ? "human" : "auto") : undefined)}>
+              {proposal.taskId ? (create.isPending ? t(chatUiMessages, "proposalChanging") : t(m, "confirmChange")) : t(m, create.isPending ? "proposalCreating" : "proposalCreate")}
+            </Button>
           </div>
         </div>
       </footer>}

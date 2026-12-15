@@ -4,11 +4,13 @@ import { spawnCommand } from "./command-process.js";
 import { bundledOpenSpecEntry } from "./openspec-runtime.js";
 import { executeGit, gitDiagnostic } from "./git-executor.js";
 import { spawn } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { access, appendFile, constants, copyFile, glob, link, lstat, mkdir, mkdtemp, open,
   readFile, readdir, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { resolve, relative, isAbsolute, join, dirname, basename, sep } from "node:path";
 import { AppError, errorText, newId, Store } from "./store.js";
 import type { IntegrationRecord } from "./store.js";
+import { DeliveryWorkspace, type DeliveryWorkspaceLocator } from "./delivery-workspace.js";
 import { applyToBranch, CheckoutChanged, CheckoutRetainedPaths, LocalWorkConflict } from "./git-fast-forward.js";
 import { ActivityOutput } from "./activity.js";
 import type { ServerConfig } from "./config.js";
@@ -19,6 +21,64 @@ import { changeFileDigest, listChangeDirectory, readChangeEntry, type ChangeRead
 
 type PlanLocation = Pick<Task, "id" | "worktree" | "changeName" | "changeRoot" | "artifacts">;
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const commonGitDir = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+const immutableGitEnv = { GIT_NO_REPLACE_OBJECTS: "1" };
+const inProgressMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"];
+
+async function directoryFingerprint(...paths: string[]) {
+  const identities = await Promise.all(paths.map(async path => {
+    const info = await lstat(path, { bigint: true });
+    if (!info.isDirectory()) throw new AppError(409, "PROJECT_ROOT", "Git 工作区或元数据不再是已核实的目录");
+    return `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+  }));
+  return identities.join(";");
+}
+
+/** Internal Store identity; Runtime owns the active attempt, revision and authorization. */
+interface DeliveryWorkspaceIdentity {
+  taskId: string;
+  baseBranch: string;
+  sourceWorktree: string;
+  sourceFingerprint: string;
+  repository: Pick<ProjectRepository, "root" | "gitDir"> & { commonDir: string; fingerprint: string };
+}
+export interface PreparedDelivery extends DeliveryWorkspaceIdentity {
+  legacyApplied?: never;
+  integration: IntegrationRecord;
+  locator: DeliveryWorkspaceLocator;
+}
+
+/** Git history already contains this unversioned delivery. This is not a
+ * candidate, and cannot be used by an application or approval path. */
+export interface LegacyAppliedDelivery extends DeliveryWorkspaceIdentity {
+  legacyApplied: true;
+  goalRevision: number;
+  mergeSha: string;
+  integration?: IntegrationRecord;
+}
+const fullCommitId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const legacyUnconfirmed = (reason: string) => new AppError(409, "LEGACY_DELIVERY_RECHECK_REQUIRED", `无法核实旧版交付：${reason}`);
+
+/** Server-side only. Close over the exact persisted revision, candidate ID,
+ * control revision and pending intent; throw if any no longer authorizes a write.
+ * The synchronous guard must re-read Store, not return a cached snapshot. */
+export interface DeliveryApplyControl {
+  assertCanWrite(): PreparedDelivery;
+  /** Optional locked asynchronous gate (e.g. evidence verification and stopping the candidate preview). */
+  beforeApply?(): Promise<void>;
+}
+
+export type DeliveryApplicationObservation =
+  | { status: "applied"; targetSha: string; mergeSha: string }
+  | { status: "not_applied"; targetSha: string; problem?: unknown }
+  | { status: "unknown"; diagnostic: string; problem?: unknown };
+
+export type DeliverySyncPaths = Partial<Pick<Task, "artifacts" | "changeRoot">>;
+
+interface DeliveryWriteGuard {
+  assertCurrent(): void;
+  recheck(): Promise<void>;
+}
 
 export interface CommandResult {
   command: string;
@@ -48,6 +108,10 @@ const targetChanged = () => new IntegrationBlocked(
   "TARGET_CHANGED",
   "项目当前版本在准备交付时发生了变化",
   "核对实际交付目标和当前版本，再准备符合目标的结果",
+);
+
+const candidateUnconfirmed = (message: string) => new IntegrationBlocked(
+  "INTEGRATION_UNCONFIRMED", message, "核对 Git 配置与实际版本后重新准备交付",
 );
 
 export function mergeCommitMessageProblem(message: string): string | undefined {
@@ -283,11 +347,11 @@ export class CommandRunner {
     }
   }
   async applyBranch(taskId: string, worktree: string, privateGitDir: string, branch: string,
-    expected: string, candidate: string, signal: AbortSignal, env?: NodeJS.ProcessEnv) {
+    expected: string, candidate: string, signal: AbortSignal, env?: NodeJS.ProcessEnv, guard?: DeliveryWriteGuard) {
     const stop = new AbortController();
     // Persist recovery details before abort() can acknowledge the stop.
     const done = applyToBranch(worktree, privateGitDir, branch, expected, candidate,
-      AbortSignal.any([signal, stop.signal]), env).catch((error: unknown) => {
+      AbortSignal.any([signal, stop.signal]), env, guard).catch((error: unknown) => {
       if (error instanceof CheckoutRetainedPaths) {
         this.store.event({
           taskId, kind: "system", summary: `检出回退后保留了 ${branch} 分支工作区的文件`,
@@ -962,17 +1026,23 @@ export class Engineering {
       throw new AppError(409, "PLAN_NOT_READY", "任务工作区和 change 尚未就绪");
     // An integrated Task may need a repair after the post-merge check.
     if (task.mergeSha && dirname(task.changeRoot) === join(task.worktree, "openspec/changes/archive")) {
-      await existingWithin(task.worktree, task.changeRoot);
-      const suffix = `-${task.changeName}`;
-      if (!basename(task.changeRoot).endsWith(suffix) ||
-          (await this.git(task.id, task.worktree, ["diff", "--name-only", task.mergeSha, "--", task.changeRoot], signal)).trim())
-        throw new AppError(409, "PLAN_NOT_READY", "归档工件与本任务已验证的整合版本不一致");
-      if ((await this.todos(task)).some(todo => todo.text)) return;
-      throw new AppError(409, "PLAN_NOT_READY", "已归档的当前计划缺少 TODO");
+      await this.requireArchivedPlan(task, signal);
+      return;
     }
     await this.refresh(task.id, signal, "ready");
     await this.cli(task.id, task.worktree,
       ["validate", task.changeName, "--type", "change", "--strict", "--no-interactive"], signal);
+  }
+  private async requireArchivedPlan(task: Task, signal: AbortSignal) {
+    const { worktree, changeRoot, mergeSha } = task;
+    if (!worktree || !changeRoot || !mergeSha || dirname(changeRoot) !== join(worktree, "openspec/changes/archive") ||
+        !basename(changeRoot).endsWith(`-${task.changeName}`))
+      throw new AppError(409, "PLAN_NOT_READY", "无法确认本任务已归档的计划工件");
+    await existingWithin(worktree, changeRoot);
+    if (await this.git(task.id, worktree, ["diff", "--name-only", mergeSha, "--", changeRoot], signal))
+      throw new AppError(409, "PLAN_NOT_READY", "归档工件与本任务已验证的整合版本不一致");
+    if (!(await this.todos(task, signal)).some(todo => todo.text))
+      throw new AppError(409, "PLAN_NOT_READY", "已归档的当前计划缺少 TODO");
   }
   async todos(task: PlanLocation, signal?: AbortSignal): Promise<Todo[]> {
     return (await this.readChecklist(task, signal)).todos;
@@ -1033,7 +1103,7 @@ export class Engineering {
       const env = { GIT_INDEX_FILE: next };
       try {
         const gitDir = await this.git(task.id, worktree, ["rev-parse", "--absolute-git-dir"], signal);
-        for (const marker of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"])
+        for (const marker of inProgressMarkers)
           if (await exists(join(gitDir, marker))) throw new AppError(409, "GIT_IN_PROGRESS", `任务工作区仍在处理 Git 操作：${marker}`);
         await copyFile(index, next);
         // Mutate only the private index until the named Task ref is confirmed.
@@ -1075,23 +1145,397 @@ export class Engineering {
       "-c", "commit.gpgsign=false", "-c", "core.splitIndex=false", "commit", "-m", message], signal, env);
   }
 
-  private async commitWorkspace(taskId: string, worktree: string, message: string, signal?: AbortSignal) {
-    await this.git(taskId, worktree, ["add", "--all"], signal);
-    const staged = await this.git(taskId, worktree, ["diff", "--cached", "--name-only"], signal);
-    if (staged) await this.commitStaged(taskId, worktree, message, signal);
-    return this.git(taskId, worktree, ["rev-parse", "HEAD"], signal);
+  private async commitArchive(task: Task, worktree: string, verifiedSha: string, signal: AbortSignal) {
+    const git = (args: string[]) => this.git(task.id, worktree, args, signal, immutableGitEnv);
+    await git(["add", "--all"]);
+    const tree = await git(["write-tree"]);
+    await this.commitStaged(task.id, worktree, "Archive verified task specification", signal, immutableGitEnv);
+    const [sha, parent, actualTree] = (await git(["show", "-s", "--format=%H%n%P%n%T", "HEAD"])).split("\n");
+    if (!sha || parent !== verifiedSha || actualTree !== tree)
+      throw candidateUnconfirmed("归档提交的父版本或内容已变化");
+    return sha;
   }
 
-  async checkIntegrationPlan(task: Task, signal: AbortSignal) {
+  async checkIntegrationPlan(task: Task, signal: AbortSignal, { persist = true } = {}) {
     if (!task.worktree)
       throw new AppError(409, "WORKSPACE_NOT_READY", "工作区尚未就绪");
     const activeChange = join(task.worktree, "openspec/changes", task.changeName);
     const shouldArchive = await exists(activeChange);
-    if (shouldArchive) task = await this.refresh(task.id, signal, "complete");
+    if (shouldArchive) task = persist ? await this.refresh(task.id, signal, "complete")
+      : { ...task, ...await this.inspectPlan(task, signal, "complete") };
+    else if (!persist) await this.requireArchivedPlan(task, signal);
     const todos = await this.todos(task, signal);
-    if (!todos.length || todos.some(t => !t.done))
+    if (!todos.some(t => t.text) || todos.some(t => !t.done))
       throw new AppError(409, "TODOS_UNFINISHED", "OpenSpec 检查项尚未全部完成，请核对实际结果后更新");
     return { task, shouldArchive };
+  }
+
+  /** Build without the integration turn or writes to the target or implementation worktree. */
+  async prepareDelivery(taskId: string, signal: AbortSignal, message: string): Promise<PreparedDelivery> {
+    const problem = mergeCommitMessageProblem(message);
+    if (problem)
+      throw new IntegrationBlocked("INTEGRATION_MESSAGE_INVALID", "合并提交消息格式无效",
+        "修正提交消息后重新准备交付", problem);
+    signal.throwIfAborted();
+    const task = this.store.task(taskId);
+    if (!task.worktree) throw new AppError(409, "WORKSPACE_NOT_READY", "工作区尚未就绪");
+    if (!task.baseBranch) throw targetChanged();
+    const project = await this.projectRepository(taskId, signal);
+    const repository = await this.deliveryRepositoryIdentity(project);
+    const targetSha = await this.integrationTarget(task, project.git);
+    // run_check owns the source checkpoint. Prepare must not stage or commit a
+    // new snapshot; on a dirty checkout only a new source check can qualify it.
+    const source = await this.verifyDeliverySource(task, repository.commonDir, signal);
+    const { shouldArchive } = await this.checkIntegrationPlan(task, signal, { persist: false });
+    await this.verifyDeliverySource(task, repository.commonDir, signal, source);
+    const { sha: verifiedSha, fingerprint: sourceFingerprint } = source;
+    if (await this.integrationTarget(task, project.git) !== targetSha) throw targetChanged();
+
+    const workspaces = new DeliveryWorkspace(this.config.dataDir, project);
+    const { locator, worktree } = await workspaces.create(shouldArchive ? verifiedSha : targetSha, signal);
+    try {
+      const integration = await this.constructIntegration(task,
+        worktree, targetSha, verifiedSha, shouldArchive, message, signal, true);
+      const prepared = { taskId, baseBranch: task.baseBranch, sourceWorktree: task.worktree,
+        sourceFingerprint, repository, integration, locator };
+      await this.verifyPreparedDelivery(prepared, signal);
+      return prepared;
+    } catch (error) {
+      try {
+        // Even a failing hook may have left files. Refuse to force-remove
+        // anything; never let a cleanup failure mask the preparation error.
+        const cleanupSignal = new AbortController().signal;
+        const sha = await this.git(taskId, worktree, ["rev-parse", "HEAD"], cleanupSignal);
+        await workspaces.remove(locator, sha, cleanupSignal);
+      } catch (cleanupError) {
+        this.store.event({ taskId, kind: "error", summary: "候选工作区清理未完成",
+          data: { error: errorText(cleanupError), workspace: worktree } });
+      }
+      signal.throwIfAborted();
+      throw error;
+    }
+  }
+
+  /** Pre-write identity check only. The caller still owns authorization, the
+   * integration turn and the protected compare-and-apply operation. */
+  async verifyPreparedDelivery(prepared: PreparedDelivery, signal: AbortSignal): Promise<{ project: ProjectRepository; worktree: string }> {
+    signal.throwIfAborted();
+    const { taskId, locator, integration } = prepared;
+    const task = this.store.task(taskId);
+    this.assertPreparedTask(task, prepared);
+    const project = await this.projectRepository(taskId, signal);
+    await this.verifyDeliveryRepository(project, prepared.repository);
+    const worktree = await new DeliveryWorkspace(this.config.dataDir, project).open(locator, integration.candidate.mergeSha, signal);
+    await this.verifyCandidateCommits(taskId, worktree, integration, signal);
+    await this.verifyDeliverySource(task, prepared.repository.commonDir, signal,
+      { sha: integration.verifiedSha, fingerprint: prepared.sourceFingerprint });
+    if (await this.integrationTarget(task, project.git) !== integration.candidate.targetSha) throw targetChanged();
+    signal.throwIfAborted();
+    this.assertPreparedTask(this.store.task(taskId), prepared);
+    return { project, worktree };
+  }
+
+  /** Call only after Runtime stops candidate use and no longer needs the tree. */
+  async releasePreparedDelivery(prepared: PreparedDelivery, signal: AbortSignal): Promise<void> {
+    const project = await this.projectRepository(prepared.taskId, signal);
+    await this.verifyDeliveryRepository(project, prepared.repository);
+    await new DeliveryWorkspace(this.config.dataDir, project).remove(prepared.locator, prepared.integration.candidate.mergeSha, signal);
+  }
+
+  private assertPreparedTask(task: Task, prepared: PreparedDelivery | LegacyAppliedDelivery) {
+    const goalRevision = prepared.legacyApplied ? prepared.goalRevision : prepared.integration.goalRevision;
+    if (task.id !== prepared.taskId || task.goalRevision !== goalRevision || task.deletedAt)
+      throw new AppError(409, "STALE_GOAL", "任务或目标版本已变化，请重新准备交付");
+    if (task.baseBranch !== prepared.baseBranch) throw targetChanged();
+    if (task.worktree !== prepared.sourceWorktree) throw sourceChanged(task.id);
+  }
+
+  private async deliveryRepositoryIdentity(project: ProjectRepository): Promise<PreparedDelivery["repository"]> {
+    const { root, gitDir } = project;
+    const commonDir = await realpath(await project.git(commonGitDir));
+    return { root, gitDir, commonDir, fingerprint: await directoryFingerprint(root, gitDir, commonDir) };
+  }
+
+  private async verifyDeliveryRepository(project: ProjectRepository, expected: PreparedDelivery["repository"]) {
+    const actual = await this.deliveryRepositoryIdentity(project);
+    if (expected.fingerprint !== actual.fingerprint || !sameGitPath(expected.root, actual.root) ||
+        !sameGitPath(expected.gitDir, actual.gitDir) || !sameGitPath(expected.commonDir, actual.commonDir))
+      throw new AppError(409, "PROJECT_ROOT", "绑定项目的 Git 仓库身份已变化");
+  }
+
+  private async requireTaskRepository(task: Task, commonDir: string, signal: AbortSignal) {
+    const worktree = task.worktree!;
+    const [actualRoot, actualCommon, gitDir] = (await this.git(task.id, worktree,
+      ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--absolute-git-dir"], signal)).split(/\r?\n/);
+    if (!actualRoot || !actualCommon || !gitDir || !sameGitPath(worktree, await realpath(actualRoot)) ||
+        !sameGitPath(commonDir, await realpath(actualCommon)))
+      throw new AppError(409, "PROJECT_ROOT", "任务工作区与绑定项目的 Git 仓库不一致，请确认原项目路径后再整合");
+    return realpath(gitDir);
+  }
+
+  private async verifyDeliverySource(task: Task, commonDir: string, signal: AbortSignal,
+    expected?: { sha: string; fingerprint: string }) {
+    const gitDir = await this.requireTaskRepository(task, commonDir, signal);
+    const worktree = task.worktree!;
+    const sha = await this.taskTip(task, signal);
+    const fingerprint = await directoryFingerprint(worktree, gitDir);
+    if (expected && (sha !== expected.sha || fingerprint !== expected.fingerprint)) throw sourceChanged(task.id);
+    for (const marker of inProgressMarkers)
+      if (await exists(join(gitDir, marker))) throw new AppError(409, "GIT_IN_PROGRESS", `任务工作区仍在处理 Git 操作：${marker}`);
+    const env = { ...immutableGitEnv, GIT_OPTIONAL_LOCKS: "0" };
+    const index = await this.git(task.id, worktree, ["ls-files", "-v", "-z"], signal, env);
+    const dirty = await this.git(task.id, worktree, ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
+      "--untracked-files=all", "--ignore-submodules=none"], signal, env);
+    if (dirty || index.split("\0").some(entry => /^[a-zS] /.test(entry)) || await this.taskTip(task, signal) !== sha)
+      throw sourceChanged(task.id);
+    this.requireDeliverySourceCheck(task, sha);
+    signal.throwIfAborted();
+    return { sha, fingerprint };
+  }
+
+  private requireDeliverySourceCheck(task: Task, sha: string) {
+    const check = this.store.checks(task.id).findLast(c => c.kind === "test" && c.phase === "source" &&
+      c.codeSha === sha && c.goalRevision === task.goalRevision);
+    // Legacy checks lack the phase, so the same SHA could be a post-merge
+    // result. Preserve them as history; an unmerged legacy Task can recheck.
+    if (check?.exitCode !== 0)
+      throw new IntegrationBlocked("CHECK_REQUIRED", "当前来源提交缺少通过的正式测试",
+        "用 run_check 重新验证当前任务来源，再准备交付");
+  }
+
+  private requireDeliveryBinding(prepared: PreparedDelivery, authorize: () => PreparedDelivery, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const current = authorize();
+    // Use the persisted representation (optional fields may be omitted by SQLite JSON).
+    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(current)), prepared))
+      throw new AppError(409, "DELIVERY_CHANGED", "持久授权与准备应用的候选身份不一致");
+    const task = this.store.task(prepared.taskId);
+    this.assertPreparedTask(task, prepared);
+    if (task.status !== "running") throw new AppError(409, "DELIVERY_CHANGED", "任务当前未在执行交付");
+    return task;
+  }
+
+  /** Only a freshly persisted applying intent may enter this path. Never rebuild
+   * or silently switch candidates. Runtime owns applying/applied transactions. */
+  async applyPreparedDelivery(input: PreparedDelivery, signal: AbortSignal,
+    control: DeliveryApplyControl): Promise<DeliveryApplicationObservation> {
+    const prepared = JSON.parse(JSON.stringify(input)) as PreparedDelivery;
+    const { taskId, baseBranch, integration: { verifiedSha, candidate: { targetSha, mergeSha } } } = prepared;
+    const assertCanWrite = () => {
+      const task = this.requireDeliveryBinding(prepared, () => control.assertCanWrite(), signal);
+      this.requireDeliverySourceCheck(task, verifiedSha);
+      return task;
+    };
+    assertCanWrite();
+    const release = await this.acquireIntegrationTurn(baseBranch, signal);
+    try {
+      let problem: unknown;
+      try {
+        const task = assertCanWrite();
+        const { project } = await this.verifyPreparedDelivery(prepared, signal);
+        const prior = await this.inspectDeliveryTarget(task, project, prepared, "pending", signal);
+        if (prior.status !== "not_applied") return prior;
+        if (prior.targetSha !== targetSha) throw targetChanged();
+        assertCanWrite();
+        await control.beforeApply?.();
+        assertCanWrite();
+        await this.withTaskSource(task, signal, async (_worktree, source) => {
+          if (source !== verifiedSha) throw sourceChanged(taskId);
+          const recheck = async () => { await this.verifyPreparedDelivery(prepared, signal); };
+          await recheck();
+          assertCanWrite();
+          await this.fastForward(task, project, project.root, baseBranch, targetSha, mergeSha, signal,
+            { assertCurrent: assertCanWrite, recheck });
+        });
+      } catch (error) {
+        problem = error instanceof CheckoutChanged ? targetChanged() : error;
+      }
+      // A stop or losing the child response is not evidence that nothing was
+      // written. Observe Git after the protected operation has settled, even
+      // after cancellation. If Runtime stopped, its intent remains recoverable.
+      const observation = await this.inspectPreparedApplication(prepared, new AbortController().signal, "pending");
+      if (observation.status !== "not_applied")
+        return observation.status === "unknown" && problem ? { ...observation, problem } : observation;
+      if (observation.targetSha !== targetSha) problem = targetChanged();
+      else if (signal.aborted && !problem) problem = signal.reason;
+      if (!(problem instanceof AppError) && !(signal.aborted && problem === signal.reason)) {
+        problem = new IntegrationBlocked("INTEGRATION_APPLY_BLOCKED", "本次成果尚未应用到项目",
+          "保留本地内容；解除阻塞后核对同一候选，若来源变化则重新准备和验收",
+          problem ? errorText(problem).slice(0, 3000) : "Git 未确认更新",
+          problem instanceof LocalWorkConflict ? "task-source" : undefined);
+      }
+      return { ...observation, ...(problem ? { problem } : {}) };
+    } finally { release(); }
+  }
+
+  /** Read-only recovery for a persisted intent, not permission to apply. Call
+   * only with the record tied to an actual pending/applied intent, after this
+   * Task's writer has settled. The named ref survives checkout switches and
+   * may have advanced since this version was applied. */
+  async inspectPreparedApplication(prepared: PreparedDelivery, signal: AbortSignal,
+    intentState: "pending" | "applied"): Promise<DeliveryApplicationObservation> {
+    try {
+      const project = await this.projectRepository(prepared.taskId, signal);
+      await this.verifyDeliveryRepository(project, prepared.repository);
+      return await this.inspectDeliveryTarget(this.store.task(prepared.taskId), project, prepared, intentState, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      return { status: "unknown", diagnostic: errorText(error).slice(0, 3000) };
+    }
+  }
+
+  private async inspectDeliveryTarget(task: Task, project: ProjectRepository, prepared: PreparedDelivery,
+    intentState: "pending" | "applied", signal: AbortSignal): Promise<DeliveryApplicationObservation> {
+    const { integration, baseBranch } = prepared;
+    const { targetSha: expectedTarget, mergeSha } = integration.candidate;
+    const ref = `refs/heads/${baseBranch}`;
+    const readTarget = () => project.git(["rev-parse", "--verify", ref], undefined, signal);
+    const targetSha = await readTarget();
+    await this.verifyCandidateCommits(task.id, project.root, integration, signal, project.env);
+    const contains = await this.isAncestor(task, project, mergeSha, targetSha, signal);
+    const followsOriginal = contains || await this.isAncestor(task, project, expectedTarget, targetSha, signal);
+    // A reset can leave the original commit as an ancestor again. A recorded
+    // ref update to this candidate is evidence of a rewrite, not permission
+    // to apply it again. Do not infer that a missing/expired reflog proves a write.
+    const applicationRemoved = !contains && followsOriginal && intentState === "pending" &&
+      (await project.git(["reflog", "show", "--format=%H", ref], undefined, signal)).split("\n").includes(mergeSha);
+    if (await readTarget() !== targetSha)
+      return { status: "unknown", diagnostic: "核对时目标引用发生变化，请重新核对" };
+    if (contains) return { status: "applied", targetSha, mergeSha };
+    if (intentState === "applied" || !followsOriginal || applicationRemoved)
+      return { status: "unknown", diagnostic: "目标分支历史与持久应用记录不一致，请核对 Git 引用" };
+    return { status: "not_applied", targetSha };
+  }
+
+  /** Reconcile only the already applied revision, even if target HEAD advanced.
+   * Runtime must synchronously recheck the same persisted applied record and
+   * commit the returned artifact paths with recordDeliverySynchronized. */
+  async syncPreparedDelivery(input: PreparedDelivery, signal: AbortSignal,
+    assertCanSync: () => PreparedDelivery): Promise<DeliverySyncPaths> {
+    const prepared = JSON.parse(JSON.stringify(input)) as PreparedDelivery;
+    const assertCurrent = () => this.requireDeliveryBinding(prepared, assertCanSync, signal);
+    const task = assertCurrent();
+    const project = await this.projectRepository(task.id, signal);
+    const recheck = async () => {
+      await this.verifyDeliveryRepository(project, prepared.repository);
+      const observation = await this.inspectDeliveryTarget(task, project, prepared, "applied", signal);
+      if (observation.status !== "applied")
+        throw candidateUnconfirmed(observation.status === "unknown" ? observation.diagnostic : "目标分支不含已合入候选");
+      const sourceGitDir = await this.requireTaskRepository(task, prepared.repository.commonDir, signal);
+      if (await directoryFingerprint(prepared.sourceWorktree, sourceGitDir) !== prepared.sourceFingerprint)
+        throw sourceChanged(task.id);
+    };
+    // Repository and source identity failures are sync blockers, not evidence
+    // that the previously confirmed application did not happen.
+    return this.synchronizeIntegratedTask(task, project, prepared.integration, signal, signal, { assertCurrent, recheck });
+  }
+
+  /** Called only for persisted pre-versioning metadata. Read the named target
+   * independently of the primary checkout, and never infer delivery from SHA
+   * alone (a copied repo may contain the same commits). */
+  async classifyLegacyDelivery(task: Task, integration: IntegrationRecord | undefined, signal: AbortSignal): Promise<LegacyAppliedDelivery | undefined> {
+    if (!task.mergeSha && !integration) return;
+    if (!task.baseBranch || !task.worktree || !task.baseSha || !fullCommitId.test(task.baseSha) ||
+        task.baseBranch === taskBranch(task.id) || task.mergeSha !== null && !fullCommitId.test(task.mergeSha))
+      throw legacyUnconfirmed("缺少有效的任务、目标分支或来源身份");
+    const project = await this.projectRepository(task.id, signal);
+    const repository = await this.deliveryRepositoryIdentity(project);
+    if (sameGitPath(repository.root, task.worktree)) throw legacyUnconfirmed("任务工作区不是独立签出");
+    const gitDir = await this.requireTaskRepository(task, repository.commonDir, signal);
+    const sourceFingerprint = await directoryFingerprint(task.worktree, gitDir);
+    const head = await this.taskTip(task, signal);
+    const ref = `refs/heads/${task.baseBranch}`;
+    const worktrees = await project.git(["worktree", "list", "--porcelain", "-z"]);
+    if (!worktrees.split("\0\0").some(entry => {
+      const [location, ...fields] = entry.split("\0");
+      return location?.startsWith("worktree ") && sameGitPath(task.worktree!, location.slice(9)) &&
+        fields.includes(`branch refs/heads/${taskBranch(task.id)}`) && fields.includes(`HEAD ${head}`);
+    })) throw legacyUnconfirmed("项目 Git 未登记此任务工作区及分支");
+    const git = (args: string[]) => this.git(task.id, project.root, args, signal, { ...project.env, ...immutableGitEnv });
+    await git(["check-ref-format", ref]);
+    const readTarget = () => git(["rev-parse", "--verify", `${ref}^{commit}`]);
+    const targetSha = await readTarget();
+    if (!await this.isAncestor(task, project, task.baseSha, targetSha, signal)) throw legacyUnconfirmed("目标分支历史不包含任务基线");
+    const mergeSha = integration ? integration.candidate?.mergeSha : task.mergeSha!;
+    if (!fullCommitId.test(mergeSha)) throw legacyUnconfirmed("缺少合法的整合提交记录");
+    if (integration) {
+      const { goalRevision, verifiedSha, sourceSha, candidate: { targetSha: previousTarget, archiveName } } = integration;
+      if (goalRevision !== task.goalRevision || ![verifiedSha, sourceSha, previousTarget].every(sha => fullCommitId.test(sha)) ||
+          archiveName !== undefined && (typeof archiveName !== "string" || /[\\/\\\\]/.test(archiveName) || !archiveName.endsWith(`-${task.changeName}`)))
+        throw legacyUnconfirmed("旧整合记录不属于当前目标或引用无效");
+      if (!await this.isAncestor(task, project, task.baseSha, verifiedSha, signal)) throw legacyUnconfirmed("记录的来源不包含任务基线");
+      if (archiveName ? await git(["show", "-s", "--format=%P", sourceSha]) !== verifiedSha : sourceSha !== verifiedSha)
+        throw legacyUnconfirmed("归档来源与记录的任务来源不符");
+      if (archiveName && !await this.legacyArchiveExists(git, mergeSha, archiveName))
+        throw legacyUnconfirmed("实际整合提交不包含记录的任务归档");
+      if (mergeSha === previousTarget ? !await this.isAncestor(task, project, sourceSha, mergeSha, signal)
+        : await git(["show", "-s", "--format=%P", mergeSha]) !== `${previousTarget} ${sourceSha}`)
+        throw legacyUnconfirmed("实际提交与记录的整合历史不符");
+    }
+    const included = await this.isAncestor(task, project, mergeSha, targetSha, signal);
+    if (!included) {
+      // A target reset with a surviving reflog or a divergent target is not
+      // proof that the old attempt never wrote; refuse to apply anything.
+      if (task.mergeSha || !integration || !await this.isAncestor(task, project, integration.candidate.targetSha, targetSha, signal))
+        throw legacyUnconfirmed("旧整合记录与实际目标历史不一致");
+      const history = (await git(["reflog", "show", "--format=%H", ref])).split("\n");
+      if (history[0] !== targetSha || !history.includes(integration.candidate.targetSha) || history.includes(mergeSha))
+        throw legacyUnconfirmed("旧整合记录与实际目标历史不一致，或引用日志不足以核实未应用");
+      if (await readTarget() !== targetSha) throw legacyUnconfirmed("核对时目标引用发生变化");
+      return;
+    }
+    if (task.mergeSha && task.mergeSha !== mergeSha &&
+        (!integration || !await this.isAncestor(task, project, task.mergeSha, integration.verifiedSha, signal)))
+      throw legacyUnconfirmed("存在无法关联的旧整合结果");
+    // Without a pre-write event, never guess a source from parents. The exact
+    // saved merge must already be checked out on the registered Task branch.
+    if (head !== mergeSha && head !== integration?.verifiedSha) throw legacyUnconfirmed("任务分支不在已记录的旧整合或来源提交");
+    if (!integration?.candidate.archiveName) {
+      const archiveName = basename(task.changeRoot ?? "");
+      if (!archiveName.endsWith(`-${task.changeName}`) ||
+          !sameGitPath(join(task.worktree, "openspec/changes/archive", archiveName), task.changeRoot ?? "") ||
+          !await this.legacyArchiveExists(git, mergeSha, archiveName))
+        throw legacyUnconfirmed("无法在实际整合提交核实此任务的 OpenSpec 归档");
+    }
+    if (await readTarget() !== targetSha || await this.taskTip(task, signal) !== head)
+      throw legacyUnconfirmed("核对时目标或任务引用发生变化");
+    return { taskId: task.id, goalRevision: task.goalRevision, baseBranch: task.baseBranch, sourceWorktree: task.worktree,
+      sourceFingerprint, repository, mergeSha, integration, legacyApplied: true };
+  }
+
+  private async legacyArchiveExists(git: (args: string[]) => Promise<string>, mergeSha: string, archiveName: string) {
+    const path = `openspec/changes/archive/${archiveName}`;
+    return /^040000 tree [0-9a-f]+\t/.test(await git(["--literal-pathspecs", "ls-tree", "-d", mergeSha, "--", path]));
+  }
+
+  async verifyLegacyApplication(task: Task, applied: LegacyAppliedDelivery, signal: AbortSignal) {
+    this.assertPreparedTask(task, applied);
+    const project = await this.projectRepository(task.id, signal);
+    await this.verifyDeliveryRepository(project, applied.repository);
+    const sourceGitDir = await this.requireTaskRepository(task, applied.repository.commonDir, signal);
+    if (sameGitPath(project.root, applied.sourceWorktree) || applied.baseBranch === taskBranch(task.id) ||
+        await directoryFingerprint(applied.sourceWorktree, sourceGitDir) !== applied.sourceFingerprint)
+      throw legacyUnconfirmed("旧任务工作区身份已变化");
+    const ref = `refs/heads/${applied.baseBranch}`;
+    const readTarget = () => this.git(task.id, project.root, ["rev-parse", "--verify", `${ref}^{commit}`], signal,
+      { ...project.env, ...immutableGitEnv });
+    const target = await readTarget();
+    if (!await this.isAncestor(task, project, applied.mergeSha, target, signal) || await readTarget() !== target)
+      throw legacyUnconfirmed("目标分支不再可核实地包含旧整合版本");
+    return { project, worktree: applied.sourceWorktree };
+  }
+
+  /** Only the existing Task branch may be synchronized, using the same index
+   * and local-content protection as current deliveries. No target write. */
+  async syncLegacyDelivery(task: Task, applied: LegacyAppliedDelivery, signal: AbortSignal, assertCurrent: () => void) {
+    assertCurrent();
+    const { project } = await this.verifyLegacyApplication(task, applied, signal);
+    const recheck = async () => { await this.verifyLegacyApplication(task, applied, signal); };
+    if (applied.integration)
+      return this.synchronizeIntegratedTask(task, project, applied.integration, signal, signal, { assertCurrent, recheck });
+    if (await this.taskTip(task, signal) !== applied.mergeSha) throw sourceChanged(task.id);
+    assertCurrent();
+    return {};
   }
 
   async integrate(taskId: string, signal: AbortSignal, message: string, taskSignal = signal) {
@@ -1099,12 +1543,7 @@ export class Engineering {
     if (!current.worktree)
       throw new AppError(409, "WORKSPACE_NOT_READY", "工作区尚未就绪");
     const project = await this.projectRepository(taskId, signal);
-    const commonDirArgs = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
-    const projectMetadata = await realpath(await project.git(commonDirArgs));
-    const taskMetadata = await realpath(await this.git(taskId, current.worktree, commonDirArgs, signal));
-    if (projectMetadata !== taskMetadata)
-      throw new AppError(409, "PROJECT_ROOT",
-        "任务工作区与绑定项目的 Git 仓库不一致，请确认原项目路径后再整合");
+    await this.requireTaskRepository(current, await realpath(await project.git(commonGitDir)), signal);
     const previous = this.store.latestIntegration(taskId, current.goalRevision);
     if (previous && current.mergeSha !== previous.candidate.mergeSha && current.baseBranch &&
         await this.isAncestor(current, project, previous.candidate.mergeSha, `refs/heads/${current.baseBranch}`, signal))
@@ -1214,9 +1653,10 @@ export class Engineering {
 
   private async isAncestor(task: Task, project: ProjectRepository, ancestor: string, ref: string, signal: AbortSignal) {
     const result = await this.runner.exec(task.id, project.root, "git",
-      ["merge-base", "--is-ancestor", ancestor, ref], { signal, env: project.env, silent: true });
+      ["merge-base", "--is-ancestor", ancestor, ref], { signal, env: { ...project.env, ...immutableGitEnv }, silent: true });
     signal.throwIfAborted();
-    if (result.exitCode > 1) throw new AppError(409, "GIT_FAILED", result.output || "无法核对整合版本");
+    if (result.exitCode !== 0 && result.exitCode !== 1)
+      throw new AppError(409, "GIT_FAILED", result.output || "无法核对整合版本");
     return result.exitCode === 0;
   }
 
@@ -1238,45 +1678,78 @@ export class Engineering {
   private async prepareIntegration(
     task: Task, git: ProjectGit, targetSha: string, verifiedSha: string, shouldArchive: boolean, message: string, signal: AbortSignal,
   ): Promise<IntegrationRecord> {
-    return this.withIntegrationWorkspace(task, git, shouldArchive ? verifiedSha : targetSha, async workspace => {
-      let sourceSha = verifiedSha;
-      let archiveName: string | undefined;
-      if (shouldArchive) {
-        archiveName = await this.archiveForDelivery(task, workspace, signal);
-        sourceSha = await this.commitWorkspace(task.id, workspace, "Archive verified task specification", signal);
-        await this.git(task.id, workspace, ["switch", "--detach", targetSha], signal);
+    return this.withIntegrationWorkspace(task, git, shouldArchive ? verifiedSha : targetSha, workspace =>
+      this.constructIntegration(task, workspace, targetSha, verifiedSha, shouldArchive, message, signal, false));
+  }
+
+  private async constructIntegration(task: Task, workspace: string, targetSha: string, verifiedSha: string,
+    shouldArchive: boolean, message: string, signal: AbortSignal, persistent: boolean): Promise<IntegrationRecord> {
+    const git = (args: string[]) => this.git(task.id, workspace, args, signal, immutableGitEnv);
+    let sourceSha = verifiedSha;
+    let archiveName: string | undefined;
+    if (shouldArchive) {
+      if (persistent) {
+        // Verify the plan again from the actual source commit, not from
+        // potentially ignored local planning files in the implementation checkout.
+        const changeRoot = join(workspace, "openspec/changes", task.changeName);
+        const checkout = { ...task, worktree: workspace, changeRoot };
+        const plan = await this.inspectPlan(checkout, signal, "complete");
+        if ((await this.todos({ ...checkout, ...plan }, signal)).some(todo => !todo.done))
+          throw new AppError(409, "TODOS_UNFINISHED", "已验证来源的 OpenSpec 检查项尚未全部完成");
       }
-      const preflight = await this.runner.exec(task.id, workspace, "git",
-        ["merge-tree", "--write-tree", targetSha, sourceSha], { signal, silent: true });
-      signal.throwIfAborted();
-      if (preflight.exitCode === 1)
-        throw new IntegrationBlocked(
-          "INTEGRATION_CONFLICT",
-          "本次成果与项目当前版本的改动需要协调，项目内容已保留",
-          "在任务工作区整理兼容改法并复测；只有产品行为需要取舍时才提问",
-          preflight.output.slice(0, 3000),
-        );
-      if (preflight.exitCode)
-        throw new AppError(409, "GIT_FAILED", preflight.output || "无法检查整合结果");
-      await this.git(task.id, workspace, [
-        "-c", "user.name=PiDone", "-c", "user.email=pidone@localhost", "-c", "commit.gpgsign=false",
-        "-c", "i18n.commitEncoding=UTF-8",
-        "merge", "--no-ff", "--no-edit", "--no-autostash", "--no-log", "--cleanup=whitespace",
-        "-m", message, sourceSha,
-      ], signal);
-      const mergeSha = await this.git(task.id, workspace, ["rev-parse", "HEAD"], signal);
-      if (mergeSha !== targetSha) {
-        const actualMessage = await this.git(task.id, workspace,
-          ["show", "-s", "--no-notes", "--format=%B", "--encoding=UTF-8", mergeSha], signal);
-        const problem = mergeCommitMessageProblem(actualMessage);
-        if (problem)
-          throw new IntegrationBlocked(
-            "INTEGRATION_MESSAGE_INVALID", "实际合并提交的消息格式无效",
-            "核对仓库 Git hooks 对提交消息的处理，再继续整合", problem,
-          );
-      }
-      return { goalRevision: task.goalRevision, verifiedSha, sourceSha, candidate: { targetSha, mergeSha, archiveName } };
-    });
+      archiveName = await this.archiveForDelivery(task, workspace, signal);
+      sourceSha = await this.commitArchive(task, workspace, verifiedSha, signal);
+      await git(["switch", "--detach", targetSha]);
+    }
+    const preflight = await this.runner.exec(task.id, workspace, "git",
+      ["merge-tree", "--write-tree", targetSha, sourceSha], { signal, env: immutableGitEnv, silent: true });
+    signal.throwIfAborted();
+    if (preflight.exitCode === 1)
+      throw new IntegrationBlocked(
+        "INTEGRATION_CONFLICT",
+        "本次成果与项目当前版本的改动需要协调，项目内容已保留",
+        "在任务工作区整理兼容改法并复测；只有产品行为需要取舍时才提问",
+        preflight.output.slice(0, 3000),
+      );
+    if (preflight.exitCode)
+      throw new AppError(409, "GIT_FAILED", preflight.output || "无法检查整合结果");
+    await git([
+      "-c", "user.name=PiDone", "-c", "user.email=pidone@localhost", "-c", "commit.gpgsign=false",
+      "-c", "i18n.commitEncoding=UTF-8",
+      "merge", "--no-ff", "--no-edit", "--no-autostash", "--no-log", "--cleanup=whitespace",
+      "-m", message, sourceSha,
+    ]);
+    const mergeSha = await git(["rev-parse", "HEAD"]);
+    const result = { goalRevision: task.goalRevision, verifiedSha, sourceSha, candidate: { targetSha, mergeSha, archiveName } };
+    // The transitional legacy path may have no work to merge. A new review
+    // must instead bind a concrete double-parent candidate.
+    if (persistent || mergeSha !== targetSha) {
+      await this.verifyCandidateCommits(task.id, workspace, result, signal);
+      if (await git(["show", "-s", "--format=%T", mergeSha]) !== preflight.output.trim())
+        throw candidateUnconfirmed("实际候选的内容与合并预检不一致");
+    }
+    return result;
+  }
+
+  private async verifyCandidateCommits(taskId: string, workspace: string, record: IntegrationRecord, signal: AbortSignal,
+    env?: NodeJS.ProcessEnv) {
+    const { verifiedSha, sourceSha, candidate: { targetSha, mergeSha, archiveName } } = record;
+    const git = (args: string[]) => this.git(taskId, workspace, args, signal, { ...env, ...immutableGitEnv });
+    if (mergeSha === targetSha || await git(["show", "-s", "--format=%P", mergeSha]) !== `${targetSha} ${sourceSha}`)
+      throw candidateUnconfirmed("候选不是由指定目标与来源构成的双父合并提交");
+    if (archiveName) {
+      if (sourceSha === verifiedSha || await git(["show", "-s", "--format=%P", sourceSha]) !== verifiedSha)
+        throw candidateUnconfirmed("候选的归档来源与已验证任务提交不一致");
+    } else if (sourceSha !== verifiedSha) {
+      throw candidateUnconfirmed("候选来源与已验证任务提交不一致");
+    }
+    const actualMessage = await git(["show", "-s", "--no-notes", "--format=%B", "--encoding=UTF-8", mergeSha]);
+    const problem = mergeCommitMessageProblem(actualMessage);
+    if (problem)
+      throw new IntegrationBlocked(
+        "INTEGRATION_MESSAGE_INVALID", "实际合并提交的消息格式无效",
+        "核对仓库 Git hooks 对提交消息的处理，再继续整合", problem,
+      );
   }
 
   private async withIntegrationWorkspace<T>(task: Task, git: ProjectGit, start: string,
@@ -1300,33 +1773,45 @@ export class Engineering {
   }
 
   private fastForward(task: Task, project: ProjectRepository, worktree: string, branch: string,
-    from: string, to: string, signal: AbortSignal) {
+    from: string, to: string, signal: AbortSignal, guard?: DeliveryWriteGuard) {
     return this.withIntegrationWorkspace(task, project.git, from, async workspace => {
       const gitDir = await this.git(task.id, workspace, ["rev-parse", "--absolute-git-dir"], signal);
       const env = worktree === project.root ? project.env : undefined;
-      await this.runner.applyBranch(task.id, worktree, gitDir, branch, from, to, signal, env);
+      await this.runner.applyBranch(task.id, worktree, gitDir, branch, from, to, signal,
+        guard ? { ...env, ...immutableGitEnv } : env, guard);
     }, false);
   }
 
   private async syncIntegratedTask(task: Task, project: ProjectRepository, integration: IntegrationRecord,
     signal: AbortSignal, taskSignal: AbortSignal) {
+    const paths = await this.synchronizeIntegratedTask(task, project, integration, signal, taskSignal);
+    return this.store.patchTask(task.id, {
+      ...paths, mergeSha: integration.candidate.mergeSha, commitSha: integration.candidate.mergeSha,
+      phase: "本地整合完成，等待合并后验证",
+    });
+  }
+
+  private async synchronizeIntegratedTask(task: Task, project: ProjectRepository, integration: IntegrationRecord,
+    signal: AbortSignal, taskSignal: AbortSignal, guard?: DeliveryWriteGuard): Promise<DeliverySyncPaths> {
     const { mergeSha, archiveName } = integration.candidate;
     const worktree = task.worktree!;
     const branch = taskBranch(task.id);
     try {
+      await guard?.recheck();
+      guard?.assertCurrent();
       const head = await this.taskTip(task, signal);
       if (head !== mergeSha) {
         if (head !== integration.verifiedSha)
           throw new Error(`任务工作区版本已变化：当前为 ${head}，预期来源为 ${integration.verifiedSha}`);
         try {
-          await this.fastForward(task, project, worktree, branch, integration.verifiedSha, mergeSha, signal);
+          await this.fastForward(task, project, worktree, branch, integration.verifiedSha, mergeSha, signal, guard);
         } catch (error) {
           if (signal.aborted && error instanceof CheckoutRetainedPaths) throw error;
           signal.throwIfAborted();
           if (await this.taskTip(task, signal) !== mergeSha) throw error;
         }
       }
-      const paths: Partial<Task> = {};
+      const paths: DeliverySyncPaths = {};
       if (archiveName) {
         const activeChange = join(worktree, "openspec/changes", task.changeName);
         const changeRoot = await existingWithin(worktree, join(worktree, "openspec/changes/archive", archiveName));
@@ -1335,11 +1820,11 @@ export class Engineering {
           key, files.map(file => file.startsWith(activeChange + sep) ? join(changeRoot, relative(activeChange, file)) : file),
         ]));
       }
+      await guard?.recheck();
       if (await this.taskTip(task, signal) !== mergeSha) throw new Error(`任务分支 ${branch} 尚未同步到 ${mergeSha}`);
       signal.throwIfAborted();
-      return this.store.patchTask(task.id, {
-        ...paths, mergeSha, commitSha: mergeSha, phase: "本地整合完成，等待合并后验证",
-      });
+      guard?.assertCurrent();
+      return paths;
     } catch (error) {
       // Task shutdown owns its cancellation. A single cancelled tool can still
       // report that the project already contains this candidate.

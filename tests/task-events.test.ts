@@ -5,8 +5,11 @@ import {
   applyPurgeEvent,
   applyRecycleEvent,
   applyTaskEvent,
+  deliveryRefreshTaskId,
   mergeSnapshotElapsed,
   mergeTaskView,
+  refreshTaskDeliveries,
+  taskDeliveriesKey,
 } from "../src/web/api.js";
 import {
   buildLogRecords,
@@ -15,6 +18,7 @@ import {
 } from "../src/web/logs.js";
 import {
   OVERSIZED_TEXT_LENGTH,
+  type ChatSession,
   type Execution,
   type Message,
   type Snapshot,
@@ -25,6 +29,7 @@ import {
 } from "../src/shared/contracts.js";
 import { Store } from "../src/server/store.js";
 import { MessageAlerts } from "../src/web/alerts.js";
+import { useUI } from "../src/web/state.js";
 import { taskFixture } from "./helpers.js";
 
 function view(store: Store): TaskView {
@@ -1069,6 +1074,65 @@ it("keeps newer elapsed facts over older detail reads, replays and legacy events
   ).toEqual(resumed);
   query.clear();
   store.close();
+});
+
+it("does not restore an obsolete review after a newer delivery decision", () => {
+  const store = new Store(":memory:"), query = new QueryClient(), task = view(store);
+  const review = { revision: 2, phase: "pending_review" as const, submittedAt: task.createdAt, summary: "Checked", evidenceCount: 3 };
+  const waiting = { ...task, status: "pending_review" as const, deliverySummary: review };
+  const approved = { ...waiting, status: "running" as const, phase: "Applying",
+    deliverySummary: { ...review, phase: "authorized" as const } };
+  query.setQueryData(["task", task.id], waiting);
+  applyTaskEvent(query, taskEvent(approved, 7));
+  applyTaskEvent(query, taskEvent(waiting, 6));
+  const current = query.getQueryData<TaskView>(["task", task.id])!;
+  expect(current).toMatchObject({ status: "running", deliverySummary: { revision: 2, phase: "authorized" } });
+  expect(mergeTaskView(current, { ...waiting, events: [taskEvent(waiting, 6)] })).toMatchObject({
+    status: "running", phase: "Applying", deliverySummary: { phase: "authorized" },
+  });
+  const snapshot = (row: Task, lastSeq: number, pendingMainActionIds: string[]): Snapshot => ({
+    hasPendingMainActions: !!pendingMainActionIds.length,
+    project: "fixture", sessions: [], busySessionIds: [], tasks: [row], lastSeq, pendingMainActionIds,
+  });
+  const newer = snapshot(approved, 7, []);
+  expect(mergeSnapshotElapsed(newer, snapshot(waiting, 6, ["msg-review"]))).toEqual(newer);
+  query.clear();
+  store.close();
+});
+
+it("refreshes only the matching review list and version facts, including a stopped preview or settled conversation", async () => {
+  const store = new Store(":memory:"), query = new QueryClient(), task = view(store);
+  const taskId = task.id, sessionId = "S-lead";
+  const sessions = [{ id: sessionId, target: "task", taskId } as ChatSession];
+  const system = { ...taskEvent(task, 1), taskId: null, kind: "system" as const, sessionId, data: {} };
+  expect(deliveryRefreshTaskId(system, sessions)).toBe(taskId);
+  expect(deliveryRefreshTaskId({ ...system, sessionId: "S-main" }, sessions)).toBeUndefined();
+  expect(deliveryRefreshTaskId({ ...system, taskId, data: { preview: { deliveryRevision: 2 } } })).toBe(taskId);
+  expect(deliveryRefreshTaskId({ ...system, taskId, data: { teamChanged: true } }, sessions)).toBeUndefined();
+  expect(deliveryRefreshTaskId({ ...system, taskId, data: { monitorChanged: true } }, sessions)).toBeUndefined();
+  expect(deliveryRefreshTaskId(taskEvent({ ...task, deliverySummary: null }, 2))).toBe(taskId);
+  const list = taskDeliveriesKey(taskId), detail = [...list, 2], foreign = [...taskDeliveriesKey("T-other"), 3];
+  query.setQueryData(list, { currentRevision: 2 });
+  query.setQueryData(detail, { current: true });
+  query.setQueryData(foreign, { current: true });
+  await refreshTaskDeliveries(query, taskId);
+  expect(query.getQueryState(list)?.isInvalidated).toBe(true);
+  expect(query.getQueryState(detail)?.isInvalidated).toBe(true);
+  expect(query.getQueryState(foreign)?.isInvalidated).toBe(false);
+  query.clear();
+  store.close();
+});
+
+it("clears an exact review locator on ordinary task selection without changing the current chat", () => {
+  const ui = useUI.getState();
+  const original = { view: ui.view, split: ui.split, sessionId: ui.sessionId, selectedTask: ui.selectedTask, reviewEntry: ui.reviewEntry };
+  try {
+    const destination = { taskId: "T-exact", revision: 2 };
+    ui.set({ selectedTask: destination.taskId, reviewEntry: destination });
+    expect(useUI.getState()).toMatchObject({ reviewEntry: destination, sessionId: original.sessionId, view: original.view, split: original.split });
+    ui.set({ selectedTask: destination.taskId });
+    expect(useUI.getState().reviewEntry).toBeNull();
+  } finally { ui.set(original); }
 });
 
 it("applies an elapsed event that arrived before the first detail response", () => {
