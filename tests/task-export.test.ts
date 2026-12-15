@@ -97,6 +97,8 @@ it("downloads independent task directories with attributed history and offline m
         createdAt: task.createdAt, updatedAt: task.updatedAt });
     }
     const activity = new ModelActivityCollector(store.modelActivity, { taskId: task.id, executionId: "worker-a" });
+    store.event({taskId: task.id, actorId: "worker-a", kind: "agent", summary: "Worker 调度",
+      data: { hideFromLog: true, goalRevision: 1, workItemId: "A", scheduling: "started", schedulingSeq: 2 }});
     const attempt = activity.startAttempt("delegation", true);
     attempt.transport("request");
     attempt.transport("response_headers");
@@ -133,6 +135,10 @@ it("downloads independent task directories with attributed history and offline m
     expect(read("previews/" + preview.messageId + ".json")).toContain("example [REDACTED]");
     expect(store.visualPreview(main.id, preview.messageId).title).toBe("example " + secret);
     const data: TaskView = JSON.parse(read("task.json"));
+    expect(data.events.filter(e => e.data.scheduling)).toMatchObject([
+      { actorId: "worker-a", data: { goalRevision: 1, workItemId: "A", scheduling: "started", schedulingSeq: 2 } },
+    ]);
+    expect(data.events.some(e => e.actorId === "worker-b" && e.data.scheduling)).toBe(false);
     expect(data.prototypes).toEqual([prototype, missingPrototype, protectedPrototype]);
     expect(read("missing-files.txt")).toContain(protectedPrototype.path + ": PROTECTED_MATERIAL");
     expect(files[task.id + "/" + protectedPrototype.path + "index.html"]).toBeUndefined();

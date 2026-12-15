@@ -16,7 +16,7 @@ import { Store } from "../src/server/store.js";
 import { Runtime } from "../src/server/runtime.js";
 import { MemoryService, renderMemory } from "../src/server/memory.js";
 import { invoke } from "./fakes.js";
-import { tempDir, testConfig, taskFixture } from "./helpers.js";
+import { exec, tempDir, testConfig, taskFixture, writeFixturePlan } from "./helpers.js";
 import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 import { testModelConnection } from "../src/server/model-test.js";
 
@@ -289,6 +289,42 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
 
 const reply = (response: ServerResponse, text = anthropicTextResponse()) =>
   response.writeHead(200, { "content-type": "text/event-stream" }).end(text);
+
+it("isolates a terminal background HTTP 500 while the real Worker SDK finishes its request", async test => {
+  const { config, store, task, factory, request, requests } = await streamFixture(test);
+  const create = factory.createActor.bind(factory);
+  vi.spyOn(factory, "createActor").mockImplementation(async input => {
+    const actor = await create(input);
+    actor.sdk.settingsManager.applyOverrides({ retry: { enabled: false } });
+    return actor;
+  });
+  const runtime = new Runtime(config, store, factory);
+  test.onTestFinished(() => runtime.close());
+  vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
+  vi.spyOn(runtime.engineering, "taskTip").mockResolvedValue("current");
+  store.patchTask(task.id, { status: "paused", worktree: config.project, changeRoot: join(config.project, "plan") });
+  await runtime.resume(task.id);
+  const scope = runtime.scope(task.id);
+  const workItems = ["build","later"].map(id => ({
+    id, name:id, objective:"deliver " + id, assignment:id, thinkingLevel:"low", ownedPaths:[id],
+    dependencies:id === "later" ? ["build"] : [], acceptanceCriteria:["verify"], expectedArtifacts:[id],
+  }));
+  reply(await request(0), anthropicToolResponse("delegate_worker", {workItems}));
+  await request(2);
+  const worker = requests.find(r => JSON.stringify(r.body.messages).includes("worker_assignment"))!;
+  const lead = requests.slice(1).find(r => r !== worker)!;
+  lead.response.writeHead(500, {"content-type":"application/json"}).end(JSON.stringify({
+    type:"error", error:{type:"api_error",message:"upstream failed"},
+  }));
+  await eventually(() => scope.workerJobs.closing || store.task(task.id).status === "failed");
+  expect(store.task(task.id).status).toBe("running");
+  reply(worker.response, anthropicTextResponse(JSON.stringify({status:"completed",summary:"result"})));
+  await scope.job;
+  expect(store.task(task.id).status).toBe("failed");
+  expect(store.workItemOutcomes(task.id,1)).toMatchObject([
+    {id:"build",status:"completed",result:"result"}, {id:"later",status:"cancelled"},
+  ]);
+});
 
 it("persists SDK activity and explicitly evidenced cache rate without provider content", async test => {
   const fixture = await streamFixture(test);
@@ -1120,4 +1156,55 @@ it.for(["complete", "stop"] as const)("owns TaskLead preflight compaction before
     expect(history().at(-1)).toMatchObject({ id: active!.id, status: "completed" });
     expect(history().at(-1)?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "compaction_done", "text", "completed"]);
   }
+});
+
+it("returns one combined result to the scheduled SDK after verifying the isolated candidate", async test => {
+  const { config, store, task: unusedTask, factory, request, requests } = await streamFixture(test);
+  store.patchTask(unusedTask.id, { status: "paused" });
+  const task = store.insertTask(taskFixture(store, { status: "paused", implementationStarted: true, verification: "non_application" }));
+  const runtime = new Runtime(config, store, factory);
+  test.onTestFinished(() => runtime.close());
+  const git = (args: string[]) => exec("git", args, { cwd: config.project });
+  await git(["init", "--initial-branch=main"]);
+  await exec("openspec", ["init", "--tools", "none", "--no-animation"], { cwd: config.project });
+  await writeFile(join(config.project, ".gitignore"), ".pidone/\n");
+  await git(["add", ".gitignore", "openspec"]);
+  await git(["-c", "user.name=PiDone Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "Initialize fixture"]);
+  const initial = (await git(["rev-parse", "HEAD"])).stdout.trim();
+  const ready = await runtime.engineering.prepare(task, new AbortController().signal);
+  await writeFixturePlan(ready.changeRoot!);
+  await writeFile(join(ready.changeRoot!, ".openspec.yaml"), "schema: spec-driven\n");
+  const spec = join(ready.changeRoot!, "specs", "artifact");
+  await mkdir(spec, { recursive: true });
+  await writeFile(join(spec, "spec.md"), "## ADDED Requirements\n\n### Requirement: Verified artifact\nThe artifact SHALL be usable.\n\n#### Scenario: Open the artifact\n- **WHEN** the user opens it\n- **THEN** its content is available\n");
+  await writeFile(join(ready.changeRoot!, "tasks.md"), "# Tasks\n\n- [x] Verify the artifact\n");
+  await writeFile(join(ready.worktree!, "verified.txt"), "Tested by the delivery command\n");
+  const prepare = vi.spyOn(runtime.engineering, "prepareDelivery");
+  const apply = vi.spyOn(runtime.engineering, "applyPreparedDelivery");
+
+  await runtime.resume(task.id);
+  const args = {
+    goalRevision: 1, candidateCheck: { name: "Candidate test", command: "test -s verified.txt" },
+    message: "fix: verify artifact", mergedCheck: { name: "Integrated test", command: "test -s verified.txt" },
+  };
+  reply(await request(0), anthropicToolResponse("run_delivery", { ...args, preview: { command: "serve" },
+    browser: { name: "Invalid", steps: [{ action: "text", selector: "button" }] } }));
+  const correction = await request(1);
+  expect(prepare).not.toHaveBeenCalled();
+  expect(store.checks(task.id)).toEqual([]);
+  reply(correction, anthropicToolResponse("run_delivery", args));
+  await request(2);
+  const record = store.currentDelivery(task.id);
+  const result = JSON.stringify(requests[2]!.body.messages.at(-1));
+  expect(record?.version, result).toBeNull();
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(apply).not.toHaveBeenCalled();
+  expect((await git(["rev-parse", "HEAD"])).stdout.trim()).toBe(initial);
+  expect(store.checks(task.id)).toMatchObject([
+    { phase: "source", codeSha: record?.prepared.integration.verifiedSha, exitCode: 0 },
+    { phase: "candidate", codeSha: record?.prepared.integration.candidate.mergeSha, exitCode: 0 },
+  ]);
+  expect(result).toContain("submit_delivery");
+  expect(store.task(task.id).status).toBe("running");
+  await runtime.pause(task.id, "End test");
 });

@@ -615,6 +615,30 @@ export class Store {
       ownedPaths: JSON.stringify(item.ownedPaths), dependencies: JSON.stringify(item.dependencies),
       acceptanceCriteria: JSON.stringify(item.acceptanceCriteria), expectedArtifacts: JSON.stringify(item.expectedArtifacts) }); })();
   }
+  // Registration and its queue order must survive together. Install the live
+  // jobs before publishing so a synchronous subscriber can cancel any of them.
+  admitWorkerAssignments(items: import('../shared/worker-observability.js').PublicWorkerAssignment[], registered: () => void) {
+    const pending = this.db.transaction(() => {
+      this.saveWorkerAssignments(items);
+      return items.map(({ taskId, goalRevision, workItemId, name }) => this.insertEvent({
+        taskId, kind: "task", summary: `WorkItem ${workItemId} · queued`,
+        data: { goalRevision, workItemId, workItemName: name, workItemStatus: "queued" },
+      }));
+    });
+    registered();
+    for (const row of pending) {
+      try { this.publish(row); }
+      catch (error) { console.error("Worker notification failed:", errorText(error)); }
+    }
+  }
+  // Legacy text assignments never have acceptance criteria or artifacts.
+  workerAssignmentKinds(taskId: string, goalRevision: number) {
+    const rows = this.raw.prepare(`SELECT workItemId,
+      json_array_length(acceptanceCriteria) > 0 AND json_array_length(expectedArtifacts) > 0 AS structured
+      FROM worker_assignments WHERE taskId = ? AND goalRevision = ?`).all(taskId, goalRevision) as
+      { workItemId: string; structured: number }[];
+    return new Map(rows.map(row => [row.workItemId, !!row.structured]));
+  }
   bindWorkerAssignment(taskId: string, goalRevision: number, workItemId: string, executionId: string) {
     this.raw.prepare('UPDATE worker_assignments SET executionId = ? WHERE taskId = ? AND goalRevision = ? AND workItemId = ?')
       .run(executionId, taskId, goalRevision, workItemId);

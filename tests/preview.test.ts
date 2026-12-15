@@ -43,7 +43,10 @@ const version = (task: Task, cwd: string, overrides?: Partial<Extract<PreviewLoc
 it("runs the supplied versioned location, performs real browser assertions and preserves its report screenshot", async () => {
   const { root, previews, task, candidate, source } = await setup();
   await app(source, html(button("Wrong source")));
-  await app(candidate, `if (q.url === '/') { r.writeHead(302,{Location:'/product'});r.end();return; }${html(button("Candidate"))}`);
+  const page = '<input value="Draft">' + button("Candidate");
+  await app(candidate, `if (q.url === '/') { r.writeHead(302,{Location:'/product'});r.end();return; }${html(page)}`);
+  await expect(previews.verify(task.id, [{ action: "text", selector: "button", value: "" }], "blank", signal))
+    .rejects.toMatchObject({ code: "INVALID_BROWSER_STEP", message: "text 需要非空 value" });
   const location = version(task, candidate);
   const started = await previews.start(task, command, location, signal);
   expect(started).toMatchObject({ taskId: task.id, phase: "candidate", candidateId: "candidate-1", goalRevision: task.goalRevision, codeSha: "candidate-sha" });
@@ -54,13 +57,15 @@ it("runs the supplied versioned location, performs real browser assertions and p
   });
   await expect(previews.verify(task.id, [{ action: "click", selector: "button" }], "no-assertion", signal, started.instanceId)).rejects.toThrow("真实断言");
   const steps = [
+    { action: "fill", selector: "input", value: "" },
+    { action: "count", selector: ".no-matches", count: 0 },
     { action: "click", selector: "button" },
     { action: "text", selector: "button", value: "Clicked" },
   ] as const;
   const result = await previews.verify(task.id, [...steps], "actual-check", signal, started.instanceId);
   expect(result).toMatchObject({
     instanceId: started.instanceId, codeSha: started.codeSha, phase: started.phase,
-    results: ["click: button ✓", "text: button ✓"],
+    results: ["fill: input ✓", "count: .no-matches ✓", "click: button ✓", "text: button ✓"],
     screenshot: join(root, "reports", task.id, "actual-check.png"),
   });
   const bytes = await readFile(result.screenshot);

@@ -51,6 +51,7 @@ async function verifiedPolicy(root: string) {
     const inputs = new Map(map.sources.map((path, i) => [resolve(dir, path), map.sourcesContent[i]]));
     // The re-export-only entry has no generated statements in the source map.
     const policy = createHash("sha256").update(await readFile(join(root, "scripts/comparison-runtime.ts"))).update("\0");
+    const fixed = policy.copy();
     for (const name of ["agents", "model-transport", "model-retry", "model-stream", "model-repetition", "model-activity",
       "model-activity-store", "worker-dispatch", "work-item-result", "runtime", "store"]) {
       const source = inputs.get(resolve(root, "src/server", name + ".ts"));
@@ -58,8 +59,9 @@ async function verifiedPolicy(root: string) {
       const content = name === "runtime" ? methods(source, "Runtime", ["runScheduledLead", "runLeadTurn", "delegate", "runWorker"])
         : name === "store" ? methods(source, "Store", ["settleWorkItem"]) : source;
       policy.update(name).update("\0").update(content).update("\0");
+      if (name !== "worker-dispatch") fixed.update(name).update("\0").update(content).update("\0");
     }
-    return { runtime, policy: policy.digest("hex") };
+    return { runtime, policy: policy.digest("hex"), fixed: fixed.digest("hex") };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -74,9 +76,46 @@ export async function buildIdentity(root: string) {
   return { ...await verifiedPolicy(root), harness: await harnessDigest(root) };
 }
 
-export type Identity = Awaited<ReturnType<typeof buildIdentity>> & {
+// The lead experiment intentionally changes Runtime and the delegation schema.
+// Pin everything else, including the Worker package, not just the SDK policy.
+export async function leadBuild(root: string) {
+  const files = (await readdir(join(root, "src"), { recursive: true, withFileTypes: true }))
+    .filter(e => e.isFile()).map(e => join(e.parentPath.slice(root.length + 1), e.name).replaceAll("\\", "/"));
+  const allowed = new Set(["src/server/runtime.ts", "src/server/engineering.ts", "src/server/worker-dispatch.ts",
+    "src/harness/task-lead/instructions.md", "src/harness/main/skills/openspec-propose/SKILL.md"]);
+  const built = await buildIdentity(root);
+  const rolePaths = files.filter(p => p.startsWith("src/harness/")).map(p => join(...p.slice("src/harness/".length).split("/")));
+  if (await digest(join(root, "src/harness"), rolePaths) !== built.harness) throw Error("Stale role build");
+  return { ...built, dependencies: await digest(root, ["package.json", "pnpm-lock.yaml"]),
+    invariant: await digest(root, ["tsconfig.json", "scripts/comparison-runtime.ts", ...files.filter(p => !allowed.has(p))]),
+    source: await digest(root, files) };
+}
+
+export type LeadIdentity = Awaited<ReturnType<typeof leadBuild>> & SchedulingIdentity;
+export function assertLeadPair(a: LeadIdentity, b: LeadIdentity) {
+  for (const key of ["dependencies", "invariant", "fixed", "material", "model", "connection", "thinking", "fixture"] as const)
+    if (a[key] !== b[key]) throw Error("Unmatched " + key);
+  if (a.variant === b.variant)
+    for (const key of ["source", "runtime", "policy", "harness"] as const)
+      if (a[key] !== b[key]) throw Error("Unmatched " + key);
+}
+
+export type Identity = Pick<Awaited<ReturnType<typeof buildIdentity>>, "runtime" | "policy" | "harness"> & {
   material: string; model: string; thinking: string;
 };
+
+export type SchedulingIdentity = Identity & {
+  fixed: string; fixture: string; connection: string; variant: "A" | "B" | "C";
+};
+
+export function assertSchedulingPair(a: SchedulingIdentity, b: SchedulingIdentity) {
+  for (const key of ["material", "model", "connection", "thinking", "fixed", "fixture"] as const)
+    if (a[key] !== b[key]) throw Error("Unmatched " + key);
+  // A may differ in scheduling and role packages. B and C must be the same build.
+  if ((a.variant === "A") === (b.variant === "A"))
+    for (const key of ["policy", "runtime", "harness"] as const)
+      if (a[key] !== b[key]) throw Error("Unmatched " + key);
+}
 
 export function assertPair(mode: "roles" | "end-to-end", first: Identity, second: Identity) {
   for (const key of ["material", "model", "thinking", "policy"] as const)

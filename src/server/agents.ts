@@ -159,6 +159,12 @@ class RoleResourceLoader extends DefaultResourceLoader {
   }
 }
 
+// Only a settled SDK model outcome can take the isolated background path.
+// Setup, extension and tool exceptions may also surface as MODEL_FAILED.
+export class BackgroundModelFailure extends AppError {
+  constructor(message: string) { super(502, "MODEL_FAILED", message); }
+}
+
 export class AgentFactory {
   private modelRuntime?: Promise<ModelRuntime>;
   private managedRuntime?: { revision: number; value: Promise<ModelRuntime> };
@@ -438,6 +444,7 @@ export class AgentFactory {
         }
         const detail = key ? modelDiagnostic(errorText(error), key) : "模型调用失败，请检查模型连接";
         // SDK errors may also carry request headers in a nested cause.
+        if (error instanceof BackgroundModelFailure) throw new BackgroundModelFailure(detail);
         if (error instanceof AppError) throw new AppError(error.status, error.code, detail);
         if (error instanceof Error && error.name === "AbortError") throw new DOMException(detail, "AbortError");
         throw new AppError(502, "MODEL_FAILED", detail);
@@ -831,6 +838,7 @@ export class AgentFactory {
     let settledBody: { activityId: string; text: string } | undefined;
     const settledActivityIds = new Set<string>();
     const outputs = new Map<string, ActivityOutput>();
+    const leadToolsInFlight = new Set<string>();
     const writeCalls = new Map<string, string>();
     const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory"]);
     const startMessage = () => {
@@ -998,6 +1006,7 @@ export class AgentFactory {
         chatDelta(event.assistantMessageEvent.delta);
       }
       if (event.type === "tool_execution_start") {
+        if (input.role === "taskLead") leadToolsInFlight.add(event.toolCallId);
         workerActivity?.toolStart(event.toolCallId, event.toolName);
         if (input.onWorkerWrite && (event.toolName === "edit" || event.toolName === "write") &&
             session.getAllTools().some(t => t.name === event.toolName && t.sourceInfo.source === "builtin")) {
@@ -1034,6 +1043,7 @@ export class AgentFactory {
       if (event.type === "tool_execution_update")
         outputs.get(event.toolCallId)?.snapshot(toolText(event.partialResult));
       if (event.type === "tool_execution_end") {
+        leadToolsInFlight.delete(event.toolCallId);
         workerActivity?.toolEnd(event.toolCallId);
         const written = writeCalls.get(event.toolCallId);
         writeCalls.delete(event.toolCallId);
@@ -1196,14 +1206,16 @@ export class AgentFactory {
       record.updatedAt = now();
       this.store.putExecution(record);
     };
+    const modelFailure = (message: string) => callPurpose === "background" && !leadToolsInFlight.size
+      ? new BackgroundModelFailure(message) : new AppError(502, "MODEL_FAILED", message);
     const resultOfRun = () => {
       const last = lastAttempt?.message;
       if (last?.stopReason === "error")
-        throw new AppError(502, "MODEL_FAILED", budgetError ?? last.errorMessage ?? "模型调用失败");
+        throw modelFailure(budgetError ?? last.errorMessage ?? "模型调用失败");
       if (last?.stopReason === "length" && recoveryExhausted())
-        throw new AppError(502, "MODEL_FAILED", "模型连续输出被截断，本轮未完成");
+        throw modelFailure("模型连续输出被截断，本轮未完成");
       if (last?.stopReason === "length")
-        throw new AppError(502, "MODEL_FAILED", compressionFailed
+        throw modelFailure(compressionFailed
           ? "模型回复被截断，上下文压缩失败" : "模型回复达到输出上限，本轮未完成");
       if (last?.stopReason === "aborted")
         throw new DOMException("Agent execution aborted", "AbortError");
@@ -1346,13 +1358,22 @@ export class AgentFactory {
           }
           checkAbort();
           if (ordinary) session.agent.steeringMode = "all";
-          if (!ordinary || session.isIdle) startRun();
+          const workerPreflight = input.implementationWorker && !!handoff;
+          if (!workerPreflight && (!ordinary || session.isIdle)) startRun();
           // The SDK decides whether to enqueue or start *after* processing
           // input extensions. Only a started request owns execution lifecycle.
           await submission.run(dispatch, () => session.prompt(text, {
             streamingBehavior: behavior, images,
             ...(handoff ? { preflightResult: disposition => {
               dispatch.started = disposition === "started";
+              if (workerPreflight) {
+                checkAbort();
+                if (!dispatch.started) throw new AppError(409, "WORKER_NOT_STARTED", "Worker 未开始执行分工");
+                handoff.started();
+                checkAbort();
+                startRun();
+                return;
+              }
               handoff?.started();
             } } : {}),
           }));

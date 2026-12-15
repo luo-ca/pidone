@@ -3,11 +3,29 @@ import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { assertPair, buildIdentity, measure } from "../scripts/harness-comparison.js";
+import { assertPair, assertSchedulingPair, assertLeadPair, buildIdentity, measure, type SchedulingIdentity } from "../scripts/harness-comparison.js";
 import { taskFixture, tempDir } from "./helpers.js";
 import { Store } from "../src/server/store.js";
 import { buildMonitorView } from "../src/server/monitor.js";
 import { ModelActivityCollector } from "../src/server/model-activity.js";
+import { trialArtifacts } from "../scripts/harness-trial.js";
+import { orchestrationFixture } from "../scripts/orchestration-fixture.js";
+import { thinkingFixture } from "../scripts/harness-thinking-fixture.js";
+
+it("keeps post-merge acceptance in the goal and reproduces the old mixed checklist only on request", () => {
+  for (const sample of [orchestrationFixture("local"), orchestrationFixture("parallel"), orchestrationFixture("chain"),
+    { ...thinkingFixture, todos: thinkingFixture.goal.criteria.slice(0, -1) }]) {
+    const { goal, design, todos } = sample;
+    const legacy = trialArtifacts(goal, design, goal.criteria);
+    const corrected = trialArtifacts(goal, design, todos);
+    expect(corrected["tasks.md"]).toContain("- [ ] 1.");
+    expect(corrected["tasks.md"]).not.toContain("整合后");
+    expect(legacy["tasks.md"]).toContain("整合后");
+    expect(goal.criteria.at(-1)).toContain("整合后");
+    expect(() => trialArtifacts(goal, design, [])).toThrow("TODO");
+    expect(() => trialArtifacts(goal, design, ["  "])).toThrow("TODO");
+  }
+});
 
 it("pins comparable policy and input across independent builds, fixing runtime in roles mode", async () => {
   const old = { material: "tree", thinking: "low", model: "fixture", runtime: "old", harness: "original", policy: "locked" };
@@ -18,6 +36,31 @@ it("pins comparable policy and input across independent builds, fixing runtime i
   expect(() => assertPair("roles", { ...old, runtime: current.runtime }, current)).not.toThrow();
   for (const key of ["material", "thinking", "model", "policy"])
     expect(() => assertPair("end-to-end", old, { ...current, [key]: "changed" })).toThrow(key);
+});
+
+it("only permits the scheduling intervention across A and B and the slot choice across B and C", () => {
+  const a: SchedulingIdentity = { variant: "A", material: "sha", thinking: "low", model: "m", connection: "id",
+    fixture: "one", runtime: "old", harness: "old", fixed: "pinned", policy: "old" };
+  const b = { ...a, variant: "B" as const, runtime: "new", harness: "new", policy: "new" };
+  const c = { ...b, variant: "C" as const };
+  assertSchedulingPair(a, b);
+  assertSchedulingPair(c, b);
+  for (const key of ["material", "model", "connection", "thinking", "fixed", "fixture"])
+    expect(() => assertSchedulingPair(a, { ...b, [key]: "changed" })).toThrow(key);
+  for (const key of ["runtime", "harness", "policy"])
+    expect(() => assertSchedulingPair(b, { ...c, [key]: "changed" })).toThrow(key);
+});
+
+it("locks dependencies, non-intervention source and inputs for all lead variants", () => {
+  const a = { variant: "A" as const, material: "sha", thinking: "low", model: "m", connection: "id",
+    fixture: "input", runtime: "old", harness: "old", fixed: "transport", policy: "old",
+    source: "source", dependencies: "deps", invariant: "worker" };
+  const b = { ...a, variant: "B" as const, runtime: "new", harness: "new", source: "new", policy: "new" };
+  assertLeadPair(a, b);
+  for (const key of ["invariant", "dependencies", "fixed", "fixture", "material", "connection", "model", "thinking"])
+    expect(() => assertLeadPair(a, { ...b, [key]: "changed" })).toThrow(key);
+  for (const key of ["runtime", "harness", "source", "policy"])
+    expect(() => assertLeadPair(a, { ...a, [key]: "changed" })).toThrow(key);
 });
 
 it("checks the compiled intervention and settlement policy against its source and the matching build", async () => {
@@ -55,6 +98,7 @@ it("checks the compiled intervention and settlement policy against its source an
       await writeFile(path, source.replace(from, to));
       if (file === "agents") await expect(buildIdentity(root)).rejects.toThrow("does not match");
       const changed = await build();
+      expect(changed.fixed).not.toBe(original.fixed);
       expect(() => assertPair("end-to-end", original, changed)).toThrow("policy");
       await writeFile(path, source);
     }

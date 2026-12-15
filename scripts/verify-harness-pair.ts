@@ -1,16 +1,11 @@
-import { cp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import Database from "better-sqlite3";
+import { readConnection, runTrial } from "./harness-trial.js";
 import { initializeAgentProcessEnvironment } from "../src/server/agent-environment.js";
-import type { ModelConfiguration } from "../src/server/model-settings.js";
-import { freePort } from "../src/server/preview.js";
-import { serverConfig } from "../src/server/config.js";
 import { thinkingFixture } from "./harness-thinking-fixture.js";
 import { prepareDemo } from "./prepare-demo.js";
 import { exec } from "./validation-process.js";
-import { assertPair, buildIdentity, runtimeDigest, harnessDigest, runtimeEntry, measure, type PromptMeasure } from "./harness-comparison.js";
+import { assertPair, buildIdentity } from "./harness-comparison.js";
 
 const [mode, scenario, dir, oldTree, newTree, connectionId, first] = process.argv.slice(2);
 if ((mode !== "roles" && mode !== "end-to-end") || (scenario !== "tooltip" && scenario !== "parallel" && scenario !== "thinking") ||
@@ -44,15 +39,7 @@ for (const [name, body] of Object.entries(files)) await writeFile(join(source, n
 await exec("git", ["add", "."], { cwd: source });
 await exec("git", ["-c", "user.name=Validation", "-c", "user.email=validation@localhost", "commit", "--no-gpg-sign", "-m", "Seed tooltip"], { cwd: source });
 const baseSha = (await exec("git", ["rev-parse", "HEAD"], { cwd: source })).stdout.trim();
-const saved = new Database(serverConfig(source, output, 0).globalModelSettingsFile, { readonly: true, fileMustExist: true });
-const selected = (() => {
-  try {
-    const row = saved.prepare("SELECT value FROM settings WHERE id=1").get() as { value: string };
-    return (JSON.parse(row.value) as ModelConfiguration).models.find(m => m.id === connectionId);
-  } finally { saved.close(); }
-})();
-if (!selected) throw Error("Missing saved model");
-const roles = { main: selected.id, taskLead: selected.id, worker: selected.id };
+const selected = readConnection(connectionId);
 const baseline = await buildIdentity(resolve(oldTree)), candidate = await buildIdentity(resolve(newTree));
 const fixed = { material: baseSha, model: selected.modelId, thinking: "low" as const };
 const identities = {
@@ -70,86 +57,6 @@ for (const variant of order) {
   const tree = resolve(variant === "candidate" ? newTree : oldTree);
   const runtimeRoot = mode === "roles" ? resolve(newTree) : tree;
   const identity = identities[variant];
-  const project = join(root, "project");
-  await mkdir(join(root, "dist/server"), { recursive: true });
-  await cp(join(runtimeRoot, runtimeEntry), join(root, runtimeEntry));
-  await cp(join(tree, "dist/harness"), join(root, "dist/harness"), { recursive: true });
-  await symlink(resolve("node_modules"), join(root, "node_modules"), "junction");
-  await writeFile(join(root, "package.json"), '{"type":"module"}');
-  if (await runtimeDigest(root) !== identity.runtime || await harnessDigest(root) !== identity.harness)
-    throw Error("Build changed during comparison");
-  const api: typeof import("./comparison-runtime.js") = await import(pathToFileURL(join(root, runtimeEntry)).href);
-  await exec("git", ["clone", "--no-local", source, project]);
-  await exec("git", ["remote", "remove", "origin"], { cwd: project });
-  const config = api.serverConfig(project, join(root, "data"), await freePort());
-  config.globalMemoryFile = join(root, "memory.sqlite");
-  config.globalSkillsDir = join(root, "skills");
-  config.globalModelSettingsFile = join(root, "models.sqlite");
-  config.piDir = join(root, "pi");
-  const settings = await api.loadSettings(config);
-  settings.roles.taskLead.thinkingLevel = fixed.thinking;
-  await writeFile(config.settingsFile, JSON.stringify(settings));
-  const store = new api.Store(join(config.dataDir, "pidone.sqlite"));
-  const models = new Database(config.globalModelSettingsFile);
-  try {
-    models.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL)");
-    models.prepare("INSERT INTO settings VALUES (1,0,?)").run(JSON.stringify({ roles, defaultModelId: selected.id, models: [selected] }));
-  } finally { models.close(); }
-  const factory = new api.AgentFactory(config, store);
-  const create = factory.createActor.bind(factory);
-  const inputs: PromptMeasure[] = [];
-  factory.createActor = async input => {
-    const actor = await create(input);
-    if (input.role !== "main") {
-      const run = actor.run;
-      actor.run = (text, ...rest) => {
-        const assignment = input.role === "worker" ? JSON.parse(text) : undefined;
-        inputs.push({ id: actor.record.id, chars: text.length,
-          requestedLevel: input.thinkingLevel,
-          workItemId: assignment?.workItem?.id,
-          prerequisites: assignment?.prerequisites?.map((item: { workerId: string }) => item.workerId) });
-        return run(text, ...rest);
-      };
-    }
-    return actor;
-  };
-  const runtime = new api.Runtime(config, store, factory);
-  try {
-    const main = store.sessions()[0]!;
-    const { questionId } = runtime.reviewTaskScope(main.id, goal.goal);
-    store.answerQuestion(main.id, questionId, "按此范围拟提案");
-    const plan = await runtime.prepareTaskPlan(main.id, questionId);
-    const artifacts = {
-      ".openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
-      "proposal.md": "# Proposal\n\n" + goal.goal,
-      "design.md": "# Design\n\n" + (thinking ? thinkingFixture.design : "保留 DOM 和点击交互，使用已有相对定位容器，提示使用绝对定位，left 为 0、top 为 100%。"),
-      "tasks.md": "# Tasks\n\n" + goal.criteria.map((c, i) => "- [ ] " + (i + 1) + ". " + c).join("\n"),
-    };
-    for (const [file, text] of Object.entries(artifacts)) await writeFile(join(plan.writeDirectory, file), text);
-    const proposal = await runtime.publishTaskProposal(main.id, goal, questionId, plan.changeName);
-    const started = await runtime.confirm(main.id, proposal.proposalId);
-    if (!("id" in started)) throw Error("Task did not start");
-    const id = started.id;
-    console.log(scenario, mode, variant, id);
-    while (!stop.signal.aborted && ["running", "queued", "pausing"].includes(store.task(id).status) &&
-        !store.sessions().some(s => s.taskId === id && s.pendingQuestionId)) await delay(1000);
-    if (store.task(id).status === "running") await runtime.pause(id, "验收中断");
-    const task = store.task(id);
-    const { delivery } = await runtime.monitor(id);
-    // A final model request can still be winding down at the delivery event.
-    await runtime.close();
-    const { buildMonitorView } = await import("../src/server/monitor.js");
-    const monitor = buildMonitorView(store, task, delivery);
-    const events = store.taskExportEvents(id);
-    const observed = measure(task, events, monitor, inputs);
-    const matched = task.baseSha === baseSha && monitor.executions.every(e =>
-      e.model === "pidone-" + selected.id + "/" + selected.modelId && (e.role !== "taskLead" || e.thinkingLevel === fixed.thinking));
-    await writeFile(join(root, "evidence.json"), JSON.stringify({ identity, matched, ...observed }, null, 2));
-    console.log(id, observed.status, observed.calls);
-    if (!matched) throw Error("Unexpected source or actual connection/level");
-  } finally {
-    await runtime.close();
-    store.close();
-    await rm(config.globalModelSettingsFile, { force: true });
-  }
+  await runTrial({ root, tree, runtimeRoot, source, identity, selected, stop, goal, todos: goal.criteria.slice(0, -1),
+    design: thinking ? thinkingFixture.design : "保留 DOM 和点击交互，使用已有相对定位容器，提示使用绝对定位，left 为 0、top 为 100%。" });
 }

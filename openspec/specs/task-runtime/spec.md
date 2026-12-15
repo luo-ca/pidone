@@ -946,7 +946,7 @@ Main、TaskLead 与 Worker 对既有 OpenAI Completions、OpenAI Responses 和 A
 
 ### Requirement: One delegation can run multiple ready Workers in the same Task
 
-TaskLead SHALL 能通过现有委派入口一次提交一组 WorkItem，收到受理回执，并通过 read_scope 得到逐项结果。Runtime MUST 在现有计划和目标版本校验通过后执行，仅调度所有前置项均已成功且写入范围可用的项。同一 Task 默认最多 3 个 Worker 同时占用执行槽位，初始化也占用槽位。任一项收尾并释放资源后 SHALL 立即调度可执行项。每个开工项使用独立会话、同一 Task 工作区及本项的 ThinkingLevel。
+TaskLead SHALL 能通过现有委派入口一次提交一组 WorkItem，收到受理回执，并通过 read_scope 得到逐项结果。Runtime MUST 在现有计划和目标版本校验通过后执行，仅调度所有前置项均已成功且写入范围可用的项。同一 Task 的所有委派共享生效的槽位上限，当前发布默认 3 槽。系统 SHALL 支持 8 槽且同时占用不得超过 8。初始化和未确认停写的收尾占槽，等待依赖或资源的分工不占槽。任一项清理、结算并释放资源后 SHALL 立即调度可执行项。每个开工项使用独立会话、同一 Task 工作区及本项的 ThinkingLevel。
 
 #### Scenario: Three independent Workers overlap
 - **WHEN** 一次委派提交三个无依赖、路径互不冲突的 WorkItem，三个 Worker 均持续执行
@@ -957,8 +957,13 @@ TaskLead SHALL 能通过现有委派入口一次提交一组 WorkItem，收到�
 - **THEN** A 成功前 C 尚未启动；A 成功并释放槽位后，仍在运行的 B 不延迟 C 开工
 
 #### Scenario: Refill a pool of three
-- **WHEN** 同一 Task 有五个独立且路径互不冲突的分工，前三个都在运行
+- **WHEN** 生效上限为 3，同一 Task 有五个独立且路径互不冲突的分工，前三个都在运行
 - **THEN** 后两项等待；任一项完成即可补入一个新 Worker，全程最多 3 个占位，各项只运行一次
+
+#### Scenario: Eight slots are shared across delegations
+- **WHEN** 生效上限为 8，同一 Task 多批共登记 12 项持续执行且相互独立、路径明确互不冲突的工作
+- **THEN** 前八项在首项结束前均可开工，其他项等待，已占槽的初始化和撤销清理计入上限
+- **AND** 每次释放后补入可执行项，全程最多八个占位，各项只运行一次，其他 Task 独立推进
 
 ### Requirement: Workers with conflicting or indeterminate write paths run exclusively where needed
 
@@ -1294,6 +1299,8 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 
 默认 TaskLead 的任务启动及后台续接、默认 Worker 的分工输入 SHALL 包含执行所需的任务身份、当前目标版本、验收约束、工作区与材料引用、适用的控制和阻塞事实，并以带归属的索引提供既有结果与检查。MUST NOT 在每次输入中自动展开无关历史结果和检查输出。保留明确选定的 Skill 正文、分工内容、必要前置结果和可用的实际 TODO。
 
+默认 TaskLead 的 task_start SHALL 同时提供当前项目 Worker 角色可用的 Skill 候选索引，与同一选择下的 read_scope 概览一致。候选仅含 ID、原生名称和描述。不可取得与确认为空 MUST 可区分。首次输入不授予使用资格，实际委派仍须重新校验目标、计划和资源。
+
 #### Scenario: Start and resume a task with evidence
 - **WHEN** 默认 TaskLead 开始一个有真实计划的任务，随后在 Worker 写入复核、分工结算或中断恢复后续接
 - **THEN** 首次任务输入保留实际计划与 TODO，续接可识别当前目标、已变分工、待复核写入和相关版本的证据状态
@@ -1303,6 +1310,23 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 - **WHEN** Worker 依赖一项合法结果，另有独立分工产生了很长的输出
 - **THEN** 输入提供本次分工、实际依赖结果、写入范围、交回约定及指定的材料，其他结果只给出可定位的索引
 - **AND** 不复制其他成员私有对话、不删除显式委派的 Skill 正文、不改变模型和工具能力
+
+#### Scenario: Start with the actual checklist and scoped Worker candidates
+- **WHEN** 项目的 Worker 仅启用有效的 A，另有仅 TaskLead 启用的 B，当前任务已有可读计划
+- **THEN** 默认 TaskLead 在首次模型请求中收到实际 TODO、工件引用和仅含 A 的 Worker 候选索引，候选不携带主说明、支持文件或用户凭据
+- **AND** Worker 和自定义 TaskLead 既有输入、无参数 read_scope 及按 ID 查证的原有可见边界不变
+
+#### Scenario: No selection and failed discovery are distinguishable
+- **WHEN** 项目确实没有启用 Worker Skill，或列出候选时发生读取错误
+- **THEN** 前者得到可用的空索引，后者得到明确的不可用事实或现有资源错误，不能沿用其他项目、其他角色或上一次成功读取的清单
+
+#### Scenario: A previously listed Skill or plan becomes invalid
+- **WHEN** 启动后撤销了已选 Skill，或任务计划变得不可读取，TaskLead 仍依据首轮资料派工
+- **THEN** 受理时拒绝不再合法的整次请求，指出需要重新核对的对象，未登记分工、启动 Worker 或保留资源占用
+
+#### Scenario: A continued task only needs changed evidence
+- **WHEN** 普通后台续接已有变化的分工索引，未重新开始 Task
+- **THEN** 沿用现有增量资料和按需查询能力，无需每次附上完整候选或历史输出，状态或选择变化时可取当前概览
 
 ### Requirement: Scoped evidence reads preserve existing consumers
 
@@ -1471,3 +1495,101 @@ TaskLead 和 Worker SHALL 能按本角色原有可见范围取得紧凑概览，
 #### Scenario: Historical data has no approval record
 - **WHEN** 升级前任务无交付策略、交付版本或阶段信息
 - **THEN** 已完成任务的结果、会话和可核实材料继续可读，不回填虚假批准、截图或测试；未完成任务缺省沿用自动意图，续接核对真实状态，不将旧记录作为新候选的授权
+
+
+### Requirement: Dependencies may reference previously accepted structured work
+
+结构化 WorkItem 的 `dependencies` SHALL 允许引用本批次或同一 Task、同一目标版本先前已受理的结构化 WorkItem。Runtime MUST 按分工 ID 核对，保留已受理分工的原依赖。仅已成功结算的前置满足依赖，后继开工时 SHALL 获得所属直接前置的执行身份和已保存结果。普通单项文本委派沿用原契约。
+
+#### Scenario: Add a downstream item while another batch is running
+- **WHEN** A 已在先前批次运行，新批次登记 B 和 C，C 依赖 A 与 B
+- **THEN** 委派通过原有校验后即可返回受理回执，C 在 A 与 B 均完成结算前不占槽，二者均成功且资源可用后仅开工一次
+- **AND** A 发生符合条件的写入时，已有复核机制能识别仍在等它的 C
+
+#### Scenario: Use an exact prior result outside the recent overview
+- **WHEN** 当前目标的 A 已成功结算，其他分工使其结果移出最近结果概览，后续委派仍明确依赖 A
+- **THEN** 后继获取对应 A 的结果和执行 ID，无需重跑 A，普通概览与按需查询的可见范围保持原样
+- **AND** 先前批次在本次准入期间刚好结算时，同样按实际结算处理，不丢失唤醒
+
+#### Scenario: Reject an invalid reference before accepting the batch
+- **WHEN** 引用仅在其他 Task 或旧目标存在的 ID、未受理 ID、普通单项文本委派，或新批次包含自依赖、环或重复 ID
+- **THEN** 整批拒绝，指出无效 ID 和原因，不披露其他 Task 的内容，不占用本批新 ID 或启动其中任何分工
+
+#### Scenario: A prior failure cannot silently become a success
+- **WHEN** 跨批前置已失败、受阻、已撤销，或中断后无法确认结算
+- **THEN** 依赖它的分工及其传递后继受阻，原因可按 ID 核对，独立项继续；重新委派的新 ID 不自动替换旧依赖
+
+### Requirement: Ready work retains its original place across settlement
+
+每次补位 SHALL 在所有已受理、前置均成功结算且写入范围可用的分工中，按批次成功受理先后、批内原始提交顺序选择。新解锁项与原等待项同轮参与选择。等待依赖不重排原顺序，不能抢占已在执行的分工。执行完成后的槽位 MUST 在实际清理和终态结算处理后才能重新分配。
+
+#### Scenario: An earlier dependent gets the next free slot
+- **WHEN** 槽位已满，先登记的 S 仅等待运行中的 A，后登记的 E 已在等槽，两者写入均无冲突，A 成功且只释放一个槽位
+- **THEN** S 获得这个槽位，E 等待下一次可用机会，无需 TaskLead 再次调用模型
+
+#### Scenario: A blocked path does not idle an available slot
+- **WHEN** 当前最早的依赖已满足项与另一在途分工路径重叠，后续一项无冲突且有空槽
+- **THEN** 后续项可开工，前项的原排位保留；路径复检发现别名时也不得并行写入不确定的范围
+
+#### Scenario: Cleanup or settlement defeats an apparent success
+- **WHEN** A 的完成报告已受理，清理期间发生撤销或提交最终结果时事务回滚
+- **THEN** A 不发布成功，后继不启动，独立工作可在确认释放后补位，正式检查仍受全部尚未结束的委派约束
+
+### Requirement: A terminal background lead model failure preserves started Workers
+
+仅当正常交付中的后台 TaskLead 模型调用已最终失败、该调用已结束、无未确认的 Lead 工具副作用且 Task 仍可安全执行时，系统 SHALL 隔离该故障。系统 MUST 立即停止本轮新委派与新开工，允许故障边界前已实际开工的 Worker 继续并按自身真实结果结算。未实际开工的已受理项 SHALL 撤销并完成清理。独立 Task 保持原有执行。
+
+#### Scenario: A model error is final after recovery
+- **WHEN** 后台 Lead 遇到最终模型错误或阻止本次生成完成的压缩失败，A 已开工，B 等待 A，C 在排队，D 仍在初始化
+- **THEN** A 可继续写入、验证、提交和清理，B、C、D 均不得开始模型工作，撤销项可查原因
+- **AND** D 确认停止前保留其占用，A 即使随后成功也不再放行 B，A 的结果只结算一次
+
+#### Scenario: Admission races with the failure
+- **WHEN** 模型失败边界到来时，另一次委派还在核对计划或载入资源，或已有预约尚未实际开工
+- **THEN** 未受理调用被拒绝并释放资源，已受理但未开工项走撤销收尾，迟到回调不触发开工或成功
+
+#### Scenario: A Worker fails independently
+- **WHEN** 同一上游也使已开工 Worker 的模型请求最终失败，但其他 Worker 正常完成
+- **THEN** 该 Worker 保留自身失败原因，其他 Worker 按真实结果结算，Lead 的失败不会把所有结果统一改为撤销或成功
+
+#### Scenario: Recovery or a different invocation is still in progress
+- **WHEN** Lead 正处于 HTTP 503 等待、有限重试、预防性压缩或用户问题等待，或失败来自前台对话、目标更新控制或单个 Worker
+- **THEN** 这些事件本身不触发后台 Lead 故障隔离，各自遵守原有的等待、失败和取消范围
+
+#### Scenario: The workspace or an engineering operation is unsafe
+- **WHEN** 工作区归属失效、Lead 操作尚未确认停写、无法确认异常来源或正式工程操作的副作用仍不明确
+- **THEN** 沿用原有停止、清理和工程状态核对规则，不授予继续写入的例外
+
+### Requirement: Lead failure cleanup remains visible and stoppable
+
+故障收尾期间 Task SHALL 保持 `running` 并公开故障及等待 Worker 收尾的事实，仍允许查阅和暂停。系统 MUST 阻止该轮后台续跑和新增正式工程操作，保留已受理用户输入及其原有归属。全部所属工作收尾后，若没有更高优先级的停止或已提交终态，Task SHALL 以原始可公开原因进入已有 `failed` 状态，按现有规则向发起 Main 去重反馈。重新开始后台工作仍须有效授权。
+
+#### Scenario: The last Worker returns
+- **WHEN** 原 Lead 已最终失败，最后一个 Worker 正在清理，另有原会话的普通消息或答案到达
+- **THEN** 仍可看到真实收尾进展，消息和答案按原会话规则处理，不重开派工、不触发正式操作，Worker 完成不会自动接续 Lead
+- **AND** 确认全部释放后显示需处理及原始原因，后到的重复通知不会重复结算、反馈或调度
+
+#### Scenario: No Worker has started
+- **WHEN** Lead 最终失败时没有在途 Worker，仅有尚未受理或排队的委派
+- **THEN** 终止未开工工作并完成清理后进入需处理，不等待一个永远不会发生的前置结算
+
+#### Scenario: Explicit stopping supersedes draining
+- **WHEN** 收尾期间用户暂停、删除、发起已确认的目标更新或服务关闭
+- **THEN** 对应停止立即生效，取消在途 Worker 和受管工具，确认停止后才报告收尾，旧故障处理不会覆盖暂停、删除、目标变更或服务中断的结果
+
+#### Scenario: Restart does not replay the failed run
+- **WHEN** 收尾中服务退出并重启，随后用户明确继续原任务
+- **THEN** 重启本身不恢复写入，已提交的结果保留，未结算且失去执行的项可识别为中断；获授权后原 Scope 同时至多有一轮后台执行
+
+### Requirement: Delegation feedback distinguishes mutually exclusive input forms
+
+`delegate_worker` SHALL 清楚区分单项委派与仅含 `workItems` 的批量委派。若两种形式混用，系统 MUST 在受理前拒绝完整请求，指出冲突字段及允许的形式，不擅自舍弃参数或创建部分分工。保留合法请求的回执、依赖检查及原有授权边界。
+
+#### Scenario: Correct a mixed request once
+- **WHEN** TaskLead 同时提交顶层 `name`、`thinkingLevel` 和 `workItems`
+- **THEN** 返回可辨识的参数错误与冲突字段名，指出批量时各项字段应放在对应数组元素中，不回显分工正文、Skill 内容或其他会话数据
+- **AND** 本次不登记 ID、不占用槽位。随后仅提交合法的 `workItems` 时可按原 ID 受理一次
+
+#### Scenario: Keep valid callers and reject invalid contents
+- **WHEN** 调用者使用旧单项格式或只给出结构化批次
+- **THEN** 合法请求仍返回原受理信息。缺少目标说明、档位、批次验收条件或引用非法依赖时仍按对应错误拒绝，不转换成另一种委派或清空依赖

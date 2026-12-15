@@ -1,6 +1,7 @@
 import { it, expect, vi } from "vitest";
 import { mkdir, open, readdir, readFile, writeFile, rm, rename, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import { BackgroundModelFailure } from "../src/server/agents.js";
 import { Runtime } from "../src/server/runtime.js";
 import { Store } from "../src/server/store.js";
 import { buildFixtureServer as buildServer } from "./project-server.js";
@@ -54,6 +55,37 @@ it("binds a published plan to its confirmed scope, session and exact task checkl
     expect("changeRoot" in task && await readFile(join(task.changeRoot!, "tasks.md"), "utf8")).toBe("- [ ] Final review\n");
     expect(store.listTasks()).toHaveLength(1);
     expect(await runtime.readProposalFile(main.id, current.proposalId, "tasks.md")).toMatchObject({ content: "- [ ] Final review\n" });
+  } finally { await runtime.close(); store.close(); }
+});
+
+it("keeps the reviewed mixed checklist and goal intact when the lead separates acceptance stages", async () => {
+  const config = testConfig(await gitProject(), await tempDir(), 4310);
+  await loadSettings(config);
+  const store = new Store(":memory:");
+  const original = "Repair the button and click the integrated application";
+  const criteria = ["After integration the button must show Ready"];
+  const controlled = controlledFactory(config, store, async (input, text, signal) => {
+    if (input.role !== "taskLead") return "ready";
+    const { scope } = JSON.parse(text);
+    expect(scope.todos).toMatchObject([{ text: original, done: false }]);
+    await writeFile(join(scope.task.changeRoot, "tasks.md"), "- [ ] Repair and test the button\n\n" + criteria[0]);
+    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    return "";
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  try {
+    const main = store.sessions()[0]!;
+    const { questionId } = runtime.reviewTaskScope(main.id, original);
+    store.answerQuestion(main.id, questionId, "按此范围拟提案");
+    const draft = await runtime.prepareTaskPlan(main.id, questionId);
+    await writeFixturePlan(draft.writeDirectory, original);
+    const { proposalId } = await runtime.publishTaskProposal(main.id, { title: "Button", goal: original, criteria }, questionId, draft.changeName);
+    await runtime.confirm(main.id, proposalId);
+    const task = store.listTasks()[0]!;
+    await expect.poll(async () => (await runtime.view(task.id)).todos[0]?.text).toBe("Repair and test the button");
+    expect(store.task(task.id)).toMatchObject({ goalRevision: 1, criteria });
+    expect(fileText(await runtime.readProposalFile(main.id, proposalId, "tasks.md"))).toContain(original);
+    expect((await runtime.view(task.id)).todos).toMatchObject([{ done: false }]);
   } finally { await runtime.close(); store.close(); }
 });
 
@@ -913,6 +945,8 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
     const start = inputs.find(p => p.event === "task_start");
     expect(start.scope.todos).toMatchObject([{ text: expect.stringContaining("Fix the tooltip") }]);
     const next = inputs.find(p => p.event === "task_continue");
+    expect(start.scope.workerSkills).toEqual(custom === "taskLead" ? undefined : []);
+    expect(next.scope.workerSkills).toBeUndefined();
     const worker = inputs.find(p => p.workItem?.id === "verify");
     expect(worker.prerequisites[0].result).toBe("fix-artifact");
     for (const prompt of [start, next, worker]) {
@@ -965,5 +999,142 @@ it("hands off only after an in-scope repair and keeps missing or cross-scope pre
     expect(start.createdAt >= ready.createdAt).toBe(true);
     expect(controlled.runs.some(r => r.input.name === "wait")).toBe(false);
     expect(store.workItemOutcomes(task.id, 1).find(r => r.id === "wait")?.status).toBe("blocked");
+  } finally { await runtime.close(); store.close(); }
+});
+
+it.each(["early", "draining"])("keeps an %s answer in the original conversation during lead failure", async timing => {
+  const config = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  let fail!: () => void, finish!: () => void;
+  const failure = new Promise<void>(resolve => { fail = resolve; });
+  const work = new Promise<void>(resolve => { finish = resolve; });
+  const controlled = controlledFactory(config, store, async (input, text, signal) => {
+    if (input.role === "main") return "";
+    if (input.role === "worker") {
+      const file = join(input.cwd, "a");
+      await writeFile(file, "saved");
+      input.onWorkerWrite?.(file);
+      await work;
+      return JSON.stringify({status:"completed", summary:"saved"});
+    }
+    if (text === "progress") return "draining";
+    if (JSON.parse(text).event === "question_answer") return "answered";
+    await invoke(input, "delegate_worker", {workItems:["a","b"].map(id => ({
+      id, name:id, objective:"deliver " + id, assignment:"write", thinkingLevel:"low",
+      dependencies:id === "b" ? ["a"] : [], ownedPaths:[id], acceptanceCriteria:["test"], expectedArtifacts:[id],
+    }))}, signal);
+    await invoke(input, "ask_user", {kind:"text",question:"which?"}, signal);
+    await failure;
+    throw new BackgroundModelFailure("interrupted");
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  vi.spyOn(runtime.engineering,"requirePlan").mockResolvedValue();
+  vi.spyOn(runtime.engineering,"taskTip").mockResolvedValue("valid");
+  const task = store.insertTask(taskFixture(store, {status:"paused", worktree:config.project, changeRoot:join(config.project,"plan")}));
+  try {
+    await runtime.resume(task.id);
+    const scope = runtime.scope(task.id);
+    await waitFor(() => scope.workerJobs.pendingWriteReviews().length === 1 && !!scope.lead &&
+      !!store.session(scope.lead.record.sessionId).pendingQuestionId);
+    const session = scope.lead!.record.sessionId;
+    const answer = {questionId:store.session(session).pendingQuestionId!, optionIds:[], text:"blue"};
+    if (timing === "early") await runtime.answer(session, answer);
+    fail();
+    await waitFor(() => scope.workerJobs.closing);
+    if (timing === "draining") await runtime.answer(session, answer);
+    await waitFor(() => store.messages(session).some(m => m.content === "answered"));
+    await runtime.send(session, "progress");
+    await waitFor(() => store.messages(session).some(m => m.content === "draining"));
+    finish();
+    await scope.job;
+    const runs = controlled.runs.filter(r => r.input.role === "taskLead");
+    expect(runs.map(r => r.input.sessionId)).toEqual([session,session,session]);
+    expect(runs.map(r => r.text === "progress" ? r.text : JSON.parse(r.text).event))
+      .toEqual(["task_start","question_answer","progress"]);
+    expect(store.messages(session).filter(m => m.replyToQuestionId === answer.questionId)).toHaveLength(1);
+    expect(store.task(task.id).status).toBe("failed");
+    expect(scope.workerJobs.pendingWriteReviews()).toHaveLength(0);
+  } finally { fail(); finish(); await runtime.close(); store.close(); }
+});
+
+it("reopens interrupted work on disk only after explicit continuation in the same task session", async () => {
+  const root = await tempDir(), config = testConfig(root, await tempDir(), 4310);
+  const path = join(config.dataDir, "interrupted.sqlite");
+  const before = new Store(path);
+  const task = before.insertTask(taskFixture(before, {status:"running", worktree:root, changeRoot:join(root,"plan")}));
+  const session = before.createSession("lead", task.id);
+  const input = ["saved","lost"].map(workItemId => ({
+    taskId:task.id, goalRevision:1, workItemId, name:workItemId, objective:"work", assignment:"complete",
+    ownedPaths:[workItemId], acceptanceCriteria:["verify"], expectedArtifacts:[workItemId], dependencies:[],
+  }));
+  before.saveWorkerAssignments(input);
+  for (const row of input) before.event({
+    taskId:task.id, kind:"task", summary:row.name, data:{ workItemId:row.name, goalRevision:1,
+      workItemStatus:row.name === "saved" ? "completed":"claimed", result:row.name === "saved" ? "prior":undefined },
+  });
+  before.patchTask(task.id, {phase:"TaskLead 调用失败，等待已开工的 Worker 收尾"});
+  before.close();
+  const store = new Store(path);
+  store.markInterrupted();
+  const controlled = controlledFactory(config, store, async (actor, _text, signal) => {
+    if (actor.role === "taskLead")
+      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), {once:true}));
+    return "";
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  try {
+    expect(store.task(task.id).status).toBe("paused");
+    expect(controlled.runs).toEqual([]);
+    expect(runtime.scope(task.id).workerJobs.outcomes(task,store)).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:"saved",status:"completed", result:"prior"}),
+      expect.objectContaining({id:"lost",status:"interrupted"}),
+    ]));
+    await runtime.resume(task.id);
+    await expect(runtime.resume(task.id)).rejects.toMatchObject({code:"CANNOT_RESUME"});
+    await waitFor(() => controlled.runs.length > 0);
+    expect(controlled.runs).toHaveLength(1);
+    const run = controlled.runs[0]!;
+    expect(run.input.sessionId).toBe(session.id);
+    expect(JSON.parse(run.text).scope.workItems).toMatchObject([
+      {id:"lost",status:"interrupted"},{id:"saved",status:"completed"},
+    ]);
+  } finally { await runtime.close(); store.close(); }
+});
+
+it("reopens a recorded candidate without starting a fresh combined delivery", async () => {
+  const config = testConfig(await tempDir(), await tempDir(), 4310);
+  await loadSettings(config);
+  const file = join(config.dataDir, "reopen.sqlite");
+  const before = new Store(file);
+  const task = before.insertTask(taskFixture(before, { status: "paused", worktree: config.project, changeRoot: join(config.project, "plan") }));
+  before.event({
+    taskId: task.id, kind: "system", summary: "candidate", data: {
+      integration: { goalRevision: 1, sourceSha: "source", verifiedSha: "source", candidate: { mergeSha: "candidate", targetSha: "old" } },
+    }
+  });
+  before.close();
+  const store = new Store(file);
+  let feedback: unknown;
+  const controlled = controlledFactory(config, store, async (input, _, signal) => {
+    if (input.role !== "taskLead") return "ok";
+    const result = await invoke(input, "run_delivery", {
+      goalRevision: 1, message: "fix: verify button",
+      candidateCheck: { name: "initial", command: "exit 0" }, mergedCheck: { name: "merged", command: "exit 0" },
+      preview: { command: "serve" }
+    }, signal);
+    feedback = result.content[0];
+    throw Error("end controlled trial");
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  const recover = vi.spyOn(runtime.engineering, "classifyLegacyDelivery").mockResolvedValue(undefined);
+  const prepare = vi.spyOn(runtime.engineering, "prepareDelivery");
+  try {
+    await runtime.resume(task.id);
+    await runtime.scope(task.id).job;
+    expect(feedback).toMatchObject({ text: expect.stringContaining("INTEGRATION_EXISTS") });
+    expect(store.checks(task.id)).toEqual([]);
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(store.latestIntegration(task.id, 1)?.candidate.mergeSha).toBe("candidate");
   } finally { await runtime.close(); store.close(); }
 });

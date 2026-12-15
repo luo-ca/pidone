@@ -1,6 +1,8 @@
 import { it, expect, vi } from "vitest";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { BackgroundModelFailure } from "../src/server/agents.js";
 import { Runtime } from "../src/server/runtime.js";
 import { IntegrationBlocked } from "../src/server/engineering.js";
 import { AppError, Store, newId, now } from "../src/server/store.js";
@@ -203,7 +205,7 @@ function taskTools(input: ControlledInput, signal?: AbortSignal) {
 
 async function gitHead(cwd: string) { return (await exec("git", ["rev-parse", "HEAD"], { cwd })).stdout.trim(); }
 
-async function realDeliveryFixture(behavior: Behavior, verification: Task["verification"] = "non_application") {
+async function realDeliveryFixture(behavior: Behavior, verification: Task["verification"] = "non_application", approval?: "auto" | "human") {
   const project = await gitProject(), data = await tempDir(), config = testConfig(project, data, 4310);
   const store = new Store(":memory:");
   await loadSettings(config);
@@ -222,6 +224,7 @@ async function realDeliveryFixture(behavior: Behavior, verification: Task["verif
     const base = await gitHead(project);
     const task = await runtime.engineering.prepare(store.insertTask(taskFixture(store, {
       status: "paused", implementationStarted: true, verification,
+      ...(approval && { deliveryPolicy: { evidenceRequired: true, approval } }),
       confirmedGoal: verification === "web" ? "Run the counter page" : "Deliver a readable verified file, not an application",
       criteria: [verification === "web" ? "Clicking the counter displays 1" : "The artifact contains the verified text"],
     })), new AbortController().signal);
@@ -1115,7 +1118,7 @@ it.each(["explicit", "automatic"] as const)(
   },
 );
 
-it.each(["empty plan", "unfinished plan", "old checks"] as const)(
+it.each(["empty plan", "blank checked item", "unfinished plan", "old checks"] as const)(
   "continues planning or verification rather than completing a task without a submitted version (%s)",
   async (missing) => {
     let calls = 0;
@@ -1126,6 +1129,7 @@ it.each(["empty plan", "unfinished plan", "old checks"] as const)(
       return "没有后续工作";
     });
     if (missing === "empty plan") f.todos.mockResolvedValue([]);
+    if (missing === "blank checked item") f.todos.mockResolvedValue([{ id: "1", text: "", done: true }]);
     if (missing === "unfinished plan") f.todos.mockResolvedValue([{ id: "1", text: "Not done", done: false }]);
     if (missing === "old checks") f.store.patchTask(f.task.id, { goalRevision: 2 });
     try {
@@ -3773,6 +3777,55 @@ it("cancels a task conversation whose TaskLead is still initializing before dele
   }
 });
 
+it.each(["selection", "unavailable", "cancel"])("captures only a live Worker index on start: %s", async mode => {
+  const config = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const hold = gate(), reading = gate();
+  const controlled = controlledFactory(config, store, async (_, __, signal) => {
+    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    return "";
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  const resources = controlled.factory.resources;
+  try {
+    const skill = await resources.createSkill({ name: "worker-only", description: "For the Worker" });
+    await resources.setRoleSkill("worker", skill.id, true, skill.selectionVersion);
+    const other = await resources.createSkill({ name: "lead-only", description: "Private" });
+    await resources.setRoleSkill("taskLead", other.id, true, other.selectionVersion);
+    const snapshot = resources.snapshot.bind(resources);
+    vi.spyOn(resources, "snapshot").mockImplementation(async role => {
+      if (role === "worker") {
+        reading.resolve();
+        if (mode === "unavailable") throw Error("private location");
+        if (mode === "cancel") await hold.promise;
+      }
+      return snapshot(role);
+    });
+    const task = store.insertTask(taskFixture(store, { status: "paused", worktree: config.project, changeRoot: join(config.project, "plan") }));
+    await runtime.resume(task.id);
+    await reading.promise;
+    if (mode === "cancel") {
+      const stopped = runtime.pause(task.id, "stop");
+      hold.resolve();
+      await stopped;
+      expect(controlled.runs).toHaveLength(0);
+      return;
+    }
+    await waitFor(() => controlled.runs.length > 0);
+    const { text, input } = controlled.runs[0]!;
+    expect(JSON.parse(text).scope.workerSkills).toEqual(mode === "unavailable" ? null :
+      [{ id: skill.id, name: skill.name, description: skill.description }]);
+    expect(text).not.toContain("private location");
+    if (mode === "selection") {
+      vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
+      await resources.deleteSkill(skill.id, (await resources.detail(skill.id)).contentVersion!);
+      await expect(invoke(input, "delegate_worker", { workItems: [{ ...workItem("a", ["a"]), skillIds: [skill.id] }] }))
+        .rejects.toThrow(skill.id);
+      expect(store.workerAssignmentSummaries(task.id)).toHaveLength(0);
+    }
+  } finally { hold.resolve(); await runtime.close(); store.close(); }
+});
+
 it("hands the lead a reviewed plan and still blocks delegation if the tracking file disappears", async () => {
   const root = await gitProject(), store = new Store(":memory:");
   const config = testConfig(root, await tempDir(), 4310);
@@ -3785,6 +3838,7 @@ it("hands the lead a reviewed plan and still blocks delegation if the tracking f
       name:"Builder", objective: "Complete the assigned work", assignment:"Implement the first TODO", thinkingLevel:"low",
     },signal);
     expect(JSON.parse(text).scope.todos).toMatchObject([{text:"Verify the implementation", done:false}]);
+    expect(JSON.parse(text).scope.workerSkills).toEqual([]);
     await rm(join(task.changeRoot!, "tasks.md"));
     const before = store.sessions().length;
     await expect(delegate()).rejects.toMatchObject({code:"PLAN_NOT_READY"});
@@ -3924,4 +3978,451 @@ it("indexes only visible task evidence by exact ID and preserves its revision, b
     for (let i = 0; i < 12; i++) store.putExecution({ ...execution, id: "W-" + i });
     await expect(read({ view: "result", workerId: execution.id })).rejects.toMatchObject({ code: "EVIDENCE_UNAVAILABLE" });
   } finally { await f.close(); await other.close(); }
+});
+
+it("drains running Workers on background model failure, blocks delivery and resumes only on request", async () => {
+  const ready = gate(), worker = gate(), second = gate();
+  let starts = 0;
+  const f = await completionFixture(async (input, text, signal) => {
+    if (input.role === "worker") {
+      if (input.name === "independent") return JSON.stringify({ status:"completed", summary:"other Task" });
+      if (input.name === "C") { second.resolve(); await worker.promise; throw Error("own model error"); }
+      ready.resolve();
+      await worker.promise;
+      signal.throwIfAborted();
+      await writeFile(join(input.cwd, "a"), "kept");
+      await submitReport(input, { status: "completed", summary: "saved" });
+      return "";
+    }
+    if (text === "status") return "waiting";
+    if (++starts > 1) {
+      await invoke(input, "ask_main", { message: "The original task is ready for the next decision" }, signal);
+      return "ready";
+    }
+    await invoke(input, "delegate_worker", { workItems: [
+      workItem("A", ["a"]), workItem("B", ["b"], ["A"]), workItem("C", ["c"]),
+    ] });
+    await Promise.all([ready.promise, second.promise]);
+    throw new BackgroundModelFailure("upstream stopped");
+  });
+  vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
+  const { id } = f.task;
+  try {
+    await f.runtime.resume(id);
+    const scope = f.runtime.scope(id);
+    await waitFor(() => scope.workerJobs.closing);
+    const lead = f.controlled.inputs.find(i => i.role === "taskLead")!;
+    expect(f.store.task(id)).toMatchObject({status:"running", pauseReason:"upstream stopped"});
+    expect(scope.controller.signal.aborted).toBe(false);
+    await f.runtime.send(lead.sessionId, "status");
+    await waitFor(() => f.store.messages(lead.sessionId).some(m => m.content === "waiting"));
+    const denied = {code:"TASK_NOT_RUNNING"};
+    await expect(invoke(lead, "delegate_worker", {workItems:[workItem("late", ["x"])]})).rejects.toMatchObject(denied);
+    await expect(invoke(lead, "report_progress", {summary:"overwrite"})).rejects.toMatchObject(denied);
+    await expect(invoke(lead, "prepare_delivery", integrationInput)).rejects.toMatchObject(denied);
+    await expect(invoke(lead, "run_delivery", deliveryArgs)).rejects.toMatchObject(denied);
+    await expect(invoke(lead, "start_preview", {command:"exit 1"})).rejects.toMatchObject(denied);
+    await expect(f.runtime.runCheck(id, "blocked", "exit 1")).rejects.toMatchObject(denied);
+    await expect(f.runtime.finish(id, "blocked")).rejects.toMatchObject(denied);
+    const other = f.store.insertTask(taskFixture(f.store, {status:"running", worktree:await tempDir()}));
+    const session = f.store.createSession("independent task",other.id);
+    await f.runtime.send(session.id, "status");
+    await waitFor(() => f.controlled.runs.some(r => r.input.taskId === other.id));
+    const otherLead = f.controlled.inputs.find(i => i.taskId === other.id)!;
+    await invoke(otherLead,"delegate_worker",{workItems:[workItem("independent",["a"])]});
+    await f.runtime.scope(other.id).workerJobs.drain();
+    expect(f.store.workItemOutcomes(other.id,1)).toMatchObject([{status:"completed",result:"other Task"}]);
+    worker.resolve();
+    await scope.job;
+    expect(await readFile(join(f.config.project, "a"), "utf8")).toBe("kept");
+    expect(f.store.workItemOutcomes(id, 1)).toMatchObject([
+      { id:"A", status:"completed", result:"saved" }, { id:"B", status:"cancelled", workerId:null },
+      { id:"C", status:"failed", reason:"own model error" },
+    ]);
+    expect(f.store.task(id)).toMatchObject({status:"failed", pauseReason:"upstream stopped", result:null});
+    expect(f.store.eventList(id).filter(e => e.kind === "delivery")).toEqual([]);
+    expect(starts).toBe(1);
+    await waitFor(() => f.controlled.runs.some(r => r.input.role === "main"));
+    expect(f.controlled.runs.filter(r => r.input.role === "main").map(r => JSON.parse(r.text).event)).toEqual(["task_failed"]);
+    await f.runtime.resume(id);
+    await scope.job;
+    expect(starts).toBe(2);
+    expect(f.store.task(id)).toMatchObject({ status: "failed", phase: "等待 Main 决定" });
+    expect(scope.workerJobs.closing).toBe(false);
+  } finally { worker.resolve(); await f.close(); }
+});
+
+it.each(["unknown", "worktree", "pause", "delete", "close", "goal"] as const)(
+  "honors %s instead of leaving a Worker alive or overwriting the stop", async action => {
+    const started = gate();
+    let aborted = false;
+    const f = await completionFixture(async (input, _text, signal) => {
+      if (input.role === "worker") {
+        started.resolve();
+        await new Promise<void>(resolve => signal.addEventListener("abort", () => { aborted = true; resolve(); }, { once: true }));
+        return "late";
+      }
+      await invoke(input, "delegate_worker", { workItems: [workItem("A", ["a"])] });
+      await started.promise;
+      if (action === "unknown") throw new AppError(502, "MODEL_FAILED", "500");
+      throw new BackgroundModelFailure("model failed");
+    });
+    const {id} = f.task;
+    vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
+    if (action === "worktree") vi.mocked(f.runtime.engineering.taskTip).mockRejectedValue(new Error("lost source"));
+    try {
+      await f.runtime.resume(id);
+      const scope = f.runtime.scope(id);
+      if (action === "pause" || action === "delete" || action === "close" || action === "goal") {
+        await waitFor(() => scope.workerJobs.closing);
+        if (action === "pause") await f.runtime.pause(id, "user stop");
+        if (action === "delete") await f.runtime.deleteTask(id);
+        if (action === "close") await f.runtime.close();
+        if (action === "goal") {
+          const change = f.runtime.changeGoal(f.task.originMainSessionId, id, 1,
+            {title:"changed", goal:"new", criteria:["new"]}).catch(() => {});
+          await waitFor(() => aborted);
+          await f.runtime.pause(id, "cancel control");
+          await change;
+        }
+        expect(f.store.task(id).status).not.toBe("failed");
+        if (action === "delete") expect(f.store.task(id).deletedAt).toBeTruthy();
+        if (action === "pause") expect(f.store.task(id).pauseReason).toBe("user stop");
+      } else {
+        await scope.job;
+        expect(f.store.task(id)).toMatchObject({status:"failed", pauseReason:action === "unknown" ? "500" : "lost source"});
+      }
+      expect(aborted).toBe(true);
+      expect(scope.workerJobs.size).toBe(0);
+      expect(f.store.workItemOutcomes(id,1)).toMatchObject([{ status:"cancelled" }]);
+    } finally { await f.close(); }
+  });
+
+it("keeps a committed delivery if a final model error arrives after completion", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (JSON.parse(text).event === "task_start") {
+      await submitCandidate(input, signal);
+      return "Candidate submitted";
+    }
+    await finishIntegrated(input, signal, false, true);
+    throw new BackgroundModelFailure("too late");
+  });
+  try {
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("completed");
+    expect(f.store.task(f.task.id)).toMatchObject({ status: "completed", result: { summary: "Verified by the team" } });
+    expect(f.store.eventList(f.task.id).filter(event => event.kind === "delivery")).toHaveLength(1);
+  } finally { await f.close(); }
+});
+
+const deliveryArgs = {
+  goalRevision: 1, ...integrationInput,
+  candidateCheck: { name: "Candidate test", command: artifactTest },
+  mergedCheck: { name: "Integrated test", command: artifactTest },
+};
+const deliveryWebArgs = {
+  ...deliveryArgs, preview: { command: previewCommand },
+  browser: { name: "Observed counter behavior", steps: [
+    { action: "click", selector: "button" }, { action: "text", selector: "button", value: "1" },
+  ] },
+};
+
+async function submitCombinedResult(call: ReturnType<typeof taskTools>["call"], phase: "candidate" | "integrated", checkRef: string) {
+  const evidence = [{ kind: "test", checkRef, title: "Artifact check", description: "Actual verification of the artifact" }];
+  return call("submit_delivery", phase === "candidate" ?
+    { evidence, summary: "Verified artifact", usage: "Open the artifact", limitations: [], unverified: [] } : { evidence });
+}
+
+it("combined delivery waits for workbench approval and checks the synchronized version independently", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    const { call } = taskTools(input, signal);
+    const context = JSON.parse(text);
+    const event = context.delivery?.event ?? context.event;
+    type Receipt = { checks: { id: string; phase: string }[] };
+    const received = await call<Receipt>("run_delivery", deliveryArgs);
+    if (event === "task_start") {
+      expect(received, JSON.stringify(received)).toMatchObject({ ok: true, phase: "candidate", next: "submit_delivery", mergeSha: null,
+        completed: ["plan", "source", "prepare", "candidateCheck"], checks: [{ phase: "source" }, { phase: "candidate" }] });
+      expect(await call("run_delivery", deliveryArgs)).toMatchObject({ ok: false, code: "INTEGRATION_EXISTS", checks: [] });
+      await expect(call("finish_task", { summary: "Candidate only" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+      expect(await gitHead(f.project)).toBe(f.base);
+      await submitCombinedResult(call, "candidate", received.checks[1]!.id);
+    } else {
+      expect(event).toBe("delivery_synchronized");
+      expect(received, JSON.stringify(received)).toMatchObject({ ok: true, phase: "integrated", next: "submit_delivery",
+        completed: ["mergedCheck"], checks: [{ phase: "integrated", codeSha: await gitHead(f.project) }] });
+      await submitCombinedResult(call, "integrated", received.checks[0]!.id);
+    }
+    return "Verification recorded";
+  }, "non_application", "human");
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+  try {
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("pending_review");
+    const record = f.store.currentDelivery(f.task.id)!;
+    expect(record.version?.decision).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+    expect(await gitHead(f.project)).toBe(f.base);
+    await f.runtime.deliveryDecision(f.task.id, record.revision, { decision: "approve" }, () => {});
+    await f.waitStatus("completed");
+    const checks = f.store.checks(f.task.id);
+    expect(checks.map(check => check.phase)).toEqual(["source", "candidate", "integrated"]);
+    expect(checks[1]!.codeSha).toBe(checks[2]!.codeSha);
+    expect(f.store.task(f.task.id).result?.checks).toEqual([checks[2]!.id]);
+    expect(f.runs().map(run => {
+      const input = JSON.parse(run.text);
+      return input.delivery?.event ?? input.event;
+    })).toEqual(["task_start", "delivery_synchronized"]);
+    expect(apply).toHaveBeenCalledTimes(1);
+  } finally { await f.close(); }
+});
+
+it.each(["plan", "source", "candidateCheck", "mergedCheck"] as const)(
+  "combined delivery stops at %s and preserves only the work accomplished", async stage => {
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      const { call } = taskTools(input, signal);
+      if (stage === "mergedCheck" && JSON.parse(text).event === "task_start") {
+        await submitCandidate(input, signal);
+        return "Candidate submitted";
+      }
+      const command = stage === "source" ? "exit 1" : stage === "candidateCheck" ?
+        'case "$PWD" in */worktrees/T-*) exit 0;; *) exit 1;; esac' : artifactTest;
+      const received = await call("run_delivery", {
+        ...deliveryArgs, candidateCheck: { name: "Candidate test", command }, mergedCheck: { name: "Integrated test", command: "exit 1" },
+      });
+      expect(received).toMatchObject({ ok: false, stage, code: stage === "plan" ? "TODOS_UNFINISHED" : "CHECK_FAILED" });
+      if (stage === "plan") {
+        expect(received).toMatchObject({ unfinishedTodos: [{ text: "Verify the artifact" }], checks: [] });
+        expect(await call("run_delivery", deliveryArgs)).toMatchObject({ ok: false, stage, code: "TODOS_UNFINISHED" });
+      }
+      throw new BackgroundModelFailure("End controlled trial");
+    });
+    const start = vi.spyOn(f.runtime.previews, "start");
+    const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+    try {
+      if (stage === "plan") await writeFile(join(f.task.changeRoot!, "tasks.md"), "# Tasks\n\n- [ ] Verify the artifact\n");
+      await f.runtime.resume(f.task.id);
+      await f.waitStatus("failed");
+      const checks = f.store.checks(f.task.id).map(check => [check.phase, check.exitCode]);
+      expect(checks).toEqual(stage === "plan" ? [] : stage === "source" ? [["source", 1]] :
+        stage === "candidateCheck" ? [["source", 0], ["candidate", 1]] : [["source", 0], ["candidate", 0], ["integrated", 1]]);
+      expect(f.store.task(f.task.id).pauseReason).toBe("End controlled trial");
+      expect(start).not.toHaveBeenCalled();
+      expect(apply).toHaveBeenCalledTimes(stage === "mergedCheck" ? 1 : 0);
+      expect((await gitHead(f.project)) === f.base).toBe(stage !== "mergedCheck");
+    } finally { await f.close(); }
+  });
+
+it.each(["no build", "combined build", "single-step build"] as const)(
+  "formal preview uses artifacts from the checked revision with %s", async mode => {
+    const build = { name: "Build integrated sources", command: "node build.cjs" };
+    const preview = { command: "node serve-build.cjs" };
+    const browser = { name: "Read the built page", steps: [{ action: "text", selector: "main", value: "Verified artifact" }] };
+    let workspace: string | undefined;
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (JSON.parse(text).event === "task_start") {
+        await submitCandidate(input, signal, true);
+        return "Candidate submitted";
+      }
+      const { call } = taskTools(input, signal);
+      if (mode === "single-step build") {
+        expect(await call("run_check", { ...build, phase: "integrated" })).toMatchObject({ exitCode: 0 });
+        await call("start_preview", preview);
+        expect(await call("browser_check", browser)).toMatchObject({ phase: "integrated", exitCode: 0 });
+      } else {
+        const receipt = await call("run_delivery", { ...deliveryArgs, preview, browser,
+          mergedCheck: mode === "no build" ? deliveryArgs.mergedCheck : build });
+        if (mode === "no build") {
+          expect(receipt).toMatchObject({ ok: false, stage: "preview", code: "PREVIEW_EXITED" });
+          throw new BackgroundModelFailure("Build output missing");
+        }
+        expect(receipt).toMatchObject({ ok: true, phase: "integrated", completed: ["mergedCheck", "preview", "browser"] });
+      }
+      return "Verified the built page";
+    }, "web");
+    const cwd = f.task.worktree!;
+    try {
+      const ignore = join(cwd, ".gitignore");
+      await writeFile(ignore, (await readFile(ignore, "utf8").catch(() => "")) + "\n/dist/\n");
+      await writeFile(join(cwd, "build.cjs"), 'const fs = require("node:fs"); fs.mkdirSync("dist", {recursive: true}); fs.copyFileSync("delivery-artifact.txt", "dist/page.txt");');
+      await writeFile(join(cwd, "serve-build.cjs"), `
+        const body = require("node:fs").readFileSync("dist/page.txt", "utf8");
+        require("node:http").createServer((_req, res) => {
+          res.setHeader("Content-Type", "text/html");
+          res.end("<main>" + body + "</main>");
+        }).listen(process.env.PORT, process.env.HOST);
+      `);
+      await mkdir(join(cwd, "dist"), { recursive: true });
+      await writeFile(join(cwd, "dist", "page.txt"), "Previous build");
+      await f.runtime.resume(f.task.id);
+      await f.waitStatus(mode === "no build" ? "failed" : "completed");
+      expect(await readFile(join(cwd, "dist", "page.txt"), "utf8")).toBe("Previous build");
+      const checks = f.store.checks(f.task.id).filter(check => check.phase === "integrated" && check.kind === "browser");
+      if (mode === "no build") {
+        expect(f.store.task(f.task.id).pauseReason).toBe("Build output missing");
+        expect(checks).toEqual([]);
+        expect(f.runtime.previews.hasActivity).toBe(false);
+      } else {
+        workspace = f.runtime.previews.get(f.task.id)?.workspace?.path;
+        expect(workspace).toBeDefined();
+        expect(checks).toMatchObject([{ exitCode: 0, instanceId: f.runtime.previews.get(f.task.id)?.instanceId }]);
+        expect(await readFile(join(workspace!, "dist", "page.txt"), "utf8")).toBe("Verified artifact\n");
+      }
+    } finally { await f.close(); }
+    if (workspace) expect(existsSync(workspace)).toBe(false);
+  }, 20_000);
+
+it("combined delivery rejects invalid late arguments and stale or foreground calls before work", async () => {
+  const f = await realDeliveryFixture(async (input, _, signal) => {
+    const { call } = taskTools(input, signal);
+    for (const invalid of [{ goalRevision: 2 }, { skip: true }, { message: "bad" }, { preview: { command: " " } },
+      { mergedCheck: { name: "check", command: " " } }, { browser: { name: "bad", steps: [{ action: "count", selector: "x" }] } },
+      { browser: { name: "bad", steps: [{ action: "click", selector: "x" }] } },
+      { browser: { name: "bad", steps: [{ action: "text", selector: "x", value: "" }] } }])
+      await expect(call("run_delivery", { ...deliveryWebArgs, ...invalid })).rejects.toThrow();
+    await call("ask_main", { message: "Pending decision" });
+    await expect(call("run_delivery", deliveryWebArgs)).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+    return "Wait for Main";
+  }, "web");
+  const checkpoint = vi.spyOn(f.runtime.engineering, "checkpoint");
+  try {
+    await f.runtime.resume(f.task.id);
+    await waitFor(() => !f.runtime.scope(f.task.id).job && f.events().length > 0);
+    const lead = f.runs()[0]!.input;
+    f.store.patchTask(f.task.id, { status: "running" });
+    await expect(invoke(lead, "run_delivery", deliveryWebArgs)).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+    expect(f.store.checks(f.task.id)).toEqual([]);
+    expect(checkpoint).not.toHaveBeenCalled();
+  } finally { await f.close(); }
+});
+
+it.each(["pause", "delete", "close", "cancel", "goal"] as const)("combined delivery releases the worktree on %s", async mode => {
+  const started = gate(), release = gate(), exited = gate();
+  const abort = new AbortController();
+  const refusals: string[] = [];
+  const f = await realDeliveryFixture(async (input, _, signal) => {
+    const done = invoke(input, "run_delivery", deliveryArgs, mode === "cancel" ? abort.signal : signal).catch(error => error);
+    await started.promise;
+    for (const [name, args] of [["delegate_worker", { workItems: [workItem("late", ["x"])] }], ["run_delivery", deliveryArgs]] as const)
+      await invoke(input, name, args, signal).catch(error => refusals.push(error.code));
+    release.resolve();
+    try { await done; } finally { exited.resolve(); }
+    throw new BackgroundModelFailure("End controlled trial");
+  });
+  const actualRun = f.runtime.runner.run.bind(f.runtime.runner);
+  vi.spyOn(f.runtime.runner, "run").mockImplementation(async (id, cwd, command, options) => {
+    if (command !== artifactTest) return actualRun(id, cwd, command, options);
+    started.resolve();
+    await release.promise;
+    if (mode === "goal") f.store.patchTask(f.task.id, { goalRevision: 2 });
+    else if (!options?.signal?.aborted)
+      await new Promise<void>(resolve => options?.signal?.addEventListener("abort", () => resolve(), { once: true }));
+    return { command, exitCode: 0, output: "late" };
+  });
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
+  try {
+    await f.runtime.resume(f.task.id);
+    const job = f.runtime.scope(f.task.id).job;
+    await Promise.race([release.promise, job?.then(() => { throw new Error(f.store.task(f.task.id).pauseReason ?? "No source check"); })]);
+    expect(refusals).toEqual(["WORKTREE_BUSY", "WORKTREE_BUSY"]);
+    if (mode === "pause") await f.runtime.pause(f.task.id, "stop");
+    if (mode === "delete") await f.runtime.deleteTask(f.task.id);
+    if (mode === "close") await f.runtime.close();
+    if (mode === "cancel") abort.abort();
+    await exited.promise;
+    await job;
+    expect(prepare).not.toHaveBeenCalled();
+    expect(f.store.task(f.task.id).mergeSha).toBeNull();
+    expect(f.runtime.scope(f.task.id).workerJobs.hasWorktreeOperation).toBe(false);
+  } finally { release.resolve(); abort.abort(); await f.close(); }
+});
+
+it("combined delivery cannot consume an early answer or prevent its normal handoff", async () => {
+  const asked = gate(), release = gate();
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    const { event } = JSON.parse(text);
+    const { call } = taskTools(input, signal);
+    if (event === "task_start") {
+      await call("ask_user", { kind: "text", question: "Which page?" });
+      asked.resolve();
+      await release.promise;
+      await expect(call("run_delivery", deliveryArgs)).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+    } else if (event === "question_answer") {
+      const receipt = await call<{ checks: { id: string }[] }>("run_delivery", deliveryArgs);
+      await submitCombinedResult(call, "candidate", receipt.checks[1]!.id);
+    } else if (event === "delivery_synchronized") await finishIntegrated(input, signal);
+    else throw new Error("Unexpected continuation");
+    return "Answer processed";
+  });
+  try {
+    await f.runtime.resume(f.task.id);
+    await asked.promise;
+    const session = f.runs()[0]!.input.sessionId;
+    const questionId = f.store.session(session).pendingQuestionId!;
+    await f.runtime.answer(session, { questionId, text: "Page one", optionIds: [] });
+    release.resolve();
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "question_answer", "delivery_synchronized"]);
+    expect(f.store.messages(session).filter(message => message.replyToQuestionId === questionId)).toHaveLength(1);
+  } finally { release.resolve(); await f.close(); }
+});
+
+it("combined delivery waits for active and cancelling Workers without any candidate side effect", async () => {
+  const working = gate(), release = gate();
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role === "worker") {
+      working.resolve();
+      await release.promise;
+      return "";
+    }
+    if (JSON.parse(text).event !== "task_start") throw new BackgroundModelFailure("End controlled trial");
+    const { call } = taskTools(input, signal);
+    await call("delegate_worker", { workItems: [workItem("fix", ["a"])] });
+    await working.promise;
+    const first = await call("run_delivery", deliveryArgs);
+    expect(first).toMatchObject({ code: "WORKERS_ACTIVE", action: "wait_for_events", blockedBy: [{ workItemId: "fix" }] });
+    await call("cancel_work_item", { assignmentId: "fix", goalRevision: 1 });
+    expect(await call("run_delivery", deliveryArgs)).toMatchObject({ code: "WORKERS_ACTIVE", blockedBy: [{ workItemId: "fix" }] });
+    release.resolve();
+    return "Waiting for Worker";
+  });
+  const checkpoint = vi.spyOn(f.runtime.engineering, "checkpoint");
+  try {
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("failed");
+    expect(f.store.task(f.task.id).pauseReason).toBe("End controlled trial");
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(f.store.workItemOutcomes(f.task.id, 1)).toMatchObject([{ status: "cancelled" }]);
+  } finally { release.resolve(); await f.close(); }
+});
+
+it("retains the confirmed merge when a failed combined browser check is repaired through the single tool", async () => {
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (JSON.parse(text).event === "task_start") {
+      await submitCandidate(input, signal, true);
+      return "Candidate submitted";
+    }
+    const { call, browser } = taskTools(input, signal);
+    const received = await call("run_delivery", deliveryWebArgs);
+    expect(received).toMatchObject({ stage: "browser", code: "BROWSER_FAILED", mergeSha: await gitHead(f.project) });
+    expect(await browser()).toMatchObject({ phase: "integrated", exitCode: 0 });
+    return "Verified the running version";
+  }, "web");
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+  const actualVerify = f.runtime.previews.verify.bind(f.runtime.previews);
+  vi.spyOn(f.runtime.previews, "verify").mockImplementation((...args) => {
+    if (args[1][0]?.selector === "button" && args[2] &&
+        f.runtime.previews.get(f.task.id)?.phase === "integrated" &&
+        !f.store.checks(f.task.id).some(check => check.phase === "integrated" && check.kind === "browser"))
+      return Promise.reject(new Error("Temporary failure"));
+    return actualVerify(...args);
+  });
+  try {
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("completed");
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(f.store.checks(f.task.id).filter(check => check.phase === "integrated" && check.kind === "browser").map(check => check.exitCode))
+      .toEqual([1, 0]);
+    expect(f.store.eventList(f.task.id).filter(event => event.kind === "delivery")).toHaveLength(1);
+  } finally { await f.close(); }
 });

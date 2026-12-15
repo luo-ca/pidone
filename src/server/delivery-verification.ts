@@ -168,11 +168,14 @@ export class DeliveryVerifier {
     return { check, materials };
   }
 
-  async startPreview(context: DeliveryVerificationContext, task: Task, command: string) {
+  async startPreview(context: DeliveryVerificationContext, task: Task, command: string,
+    options?: Parameters<Previews["start"]>[4]) {
     const { scope, cwd, signal } = context;
     if (task.id !== scope.taskId || task.goalRevision !== scope.goalRevision) throw stalePreview();
     await this.guard(context);
-    const started = await this.previews.start(task, command, previewLocation(scope, cwd), signal);
+    const location = previewLocation(scope, cwd);
+    const started = options ? await this.previews.start(task, command, location, signal, options)
+      : await this.previews.start(task, command, location, signal);
     try {
       const reachable = await this.previews.reachable(scope.taskId, started.instanceId, signal);
       await this.guard(context);

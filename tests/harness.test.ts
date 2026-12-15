@@ -122,6 +122,7 @@ it("loads each default Harness before its first real SDK model request without r
           const path = join(mainRoot, "skills", name, "SKILL.md");
           const skill = await readFile(path, "utf8");
           expect(skill).toContain(`name: ${name}`);
+          if (name === "openspec-propose") expect(skill).toContain("只列整合前可核实的工作");
           expect(system).toContain(JSON.stringify(path).slice(1, -1));
           expect(system).not.toContain(JSON.stringify(skill.trim()).slice(1, -1));
         }
@@ -133,6 +134,7 @@ it("loads each default Harness before its first real SDK model request without r
       if (role === "worker") {
         expect(system).toContain("先向 TaskLead 交回所需路径");
         expect(system).toContain("resultSchema");
+        expect(system).toContain("后继需要的接口调用约定");
         expect(system).toContain("提交完成结果并结束分工");
         expect(system).toContain("额外回归线索随摘要交给 TaskLead");
         expect(system).toContain("必需验证失败或证据被后续改动失效时");
@@ -142,11 +144,19 @@ it("loads each default Harness before its first real SDK model request without r
       }
       else expect(system).toContain("ask_user");
       if (role === "taskLead") {
+        expect(system).toContain("run_delivery");
+        expect(system).toContain("由 Worker 修改应用和测试代码");
+        expect(system).toContain("不提前勾选未来结果");
+        expect(system).toContain("已有事实充分时不重复取概览");
+        expect(system).toContain("拆开也无法提前解锁其他工作");
         expect(system).toContain("你在委派前亲自判断依赖和文件归属");
         expect(system).toContain("acceptanceCriteria 写清后继开工必需的行为和验证方式");
         expect(system).toContain("expectedArtifacts 写清要交回的产物与证据");
         expect(system).toContain("明确其余检查的负责人和执行时点");
         expect(system).toContain("workerReviews");
+        expect(system).toContain("不能清空必要依赖");
+        expect(system).toContain("一名当前复测负责人");
+        expect(system).toContain("撤销或 interrupted 也可能已写入");
         expect(system).toContain("仍需等待时，指出后继真正缺少的证据");
         expect(system).toContain("按 cancel_work_item 的收尾规则改派");
         expect(system).toContain("ownedPaths");
@@ -165,6 +175,29 @@ it("loads each default Harness before its first real SDK model request without r
       expect(f.requests.at(-1)!.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["read", "write", "edit", "bash"]));
     }
   } finally { await f.close(); }
+});
+
+it.each(["mixed", "flat"])("returns a safe %s delegation correction through the SDK object schema", async mode => {
+  const f = await fixture(request => request.messages.some(m => m.content.some(b => b.type === "tool_result"))
+    ? "Received" : {
+      id: "mixed", name: "delegate_worker", input: mode === "flat" ? { name: "sensitive label", assignment: "private body", ownedPaths: ["private path"] } : {
+        name: "sensitive label", workItems: [
+          {
+            id: "a", name: "A", objective: "Verify", assignment: "private body", thinkingLevel: "low", dependencies: [],
+            ownedPaths: ["a"], acceptanceCriteria: ["ok"], expectedArtifacts: ["a"]
+          }]
+      }
+    });
+  const runtime = new Runtime(f.config, f.store, f.factory);
+  const task = f.store.insertTask(taskFixture(f.store, { status: "running", worktree: f.config.project }));
+  try {
+    await runtime.send(f.store.createSession(task.title, task.id).id, "Delegate");
+    await waitFor(() => f.requests.length >= 2);
+    const result = f.requests[1]!.messages.flatMap(m => m.content).find(b => b.type === "tool_result");
+    expect(JSON.stringify(result)).toContain("MIXED_DELEGATION");
+    expect(JSON.stringify(result)).not.toMatch(/sensitive label|private body|private path/);
+    expect(f.store.workerAssignmentSummaries(task.id)).toEqual([]);
+  } finally { await runtime.close(); await f.close(); }
 });
 
 it.each([

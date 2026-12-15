@@ -512,13 +512,36 @@ it.each(["switch", "advance"])("rejects a Task source %s after candidate prepara
   } finally { await runner.close(); store.close(); }
 });
 
+it("distinguishes missing candidate checks, empty tracking and missing files", async () => {
+  const { store, runner, engineering, task, root, signal } = await checkedIntegration();
+  try {
+    const path = join(root, "tasks.md");
+    const content = await readFile(path, "utf8");
+    await writeFile(path, content + "\nVerified implementation.\n");
+    await expect(engineering.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({
+      code: "CHECK_REQUIRED", details: { checkState: "missing", codeSha: expect.any(String) },
+    });
+    await writeFile(path, "# No entries\n");
+    await expect(engineering.checkIntegrationPlan(store.task(task.id), signal)).rejects.toMatchObject({ code: "PLAN_NOT_READY" });
+    await rm(path);
+    await expect(engineering.checkIntegrationPlan(store.task(task.id), signal)).rejects.toMatchObject({ code: "PLAN_NOT_READY" });
+    expect(store.task(task.id).mergeSha).toBeNull();
+  } finally { await runner.close(); store.close(); }
+});
+
 it("archives specs and integrates with unrelated staged, unstaged, and untracked changes intact", async () => {
   const { project, store, runner, engineering, task, root, data, signal } = await checkedIntegration();
   try {
     const checklist = join(root, "tasks.md");
     const verified = await readFile(checklist, "utf8");
     await writeFile(checklist, verified + "* [ ] Still pending\n");
-    await expect(engineering.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({ code: "TODOS_UNFINISHED" });
+    await expect(engineering.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({
+      code: "TODOS_UNFINISHED", details: {remaining:1, truncated:false, unfinishedTodos:[{text:"Still pending"}]},
+    });
+    await writeFile(checklist, verified + "- [ ] next\n".repeat(14));
+    await expect(engineering.checkIntegrationPlan(task, signal)).rejects.toMatchObject({
+      details: {remaining:14,truncated:true,unfinishedTodos:expect.any(Array)},
+    });
     expect(store.task(task.id).mergeSha).toBeNull();
     expect(await exists(root)).toBe(true);
     await writeFile(checklist, verified);
@@ -657,7 +680,9 @@ it("protects local files at the point of application and resumes an interrupted 
     await rm(collision);
     const check = store.checks(task.id)[0]!;
     store.check({ ...check, id: newId("check"), exitCode: 1, createdAt: new Date(Date.now() + 1000).toISOString() });
-    await expect(engineering.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({ code: "CHECK_REQUIRED" });
+    await expect(engineering.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({
+      code: "CHECK_REQUIRED", details: { codeSha:sha, checkState:"failed", checkId:expect.any(String) },
+    });
     expect(await head()).toBe(before);
     store.check({ ...check, id: newId("check"), exitCode: 0, createdAt: new Date(Date.now() + 2000).toISOString() });
     const original = runner.applyBranch.bind(runner);
@@ -1493,7 +1518,9 @@ it("uses the forked schema's conditional design and full tracking glob for Card 
     const cli = JSON.parse((await exec("openspec", ["instructions","apply","--change",task.changeName,"--json"], {cwd})).stdout);
     expect(todos.map(t => t.done)).toEqual([true,false]);
     expect(cli.progress).toEqual({complete:1,remaining:1,total:todos.length});
-    await expect(eng.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({code:"TODOS_UNFINISHED"});
+    await expect(eng.integrate(task.id, signal, integrationInput.message)).rejects.toMatchObject({
+      code:"TODOS_UNFINISHED",details:{unfinishedTodos:[{id:expect.stringContaining("b.md:1"),text:""}]},
+    });
   } finally { await runner.close(); store.close(); }
 });
 

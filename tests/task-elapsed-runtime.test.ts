@@ -1,10 +1,11 @@
 import { it, expect, vi } from "vitest";
 import { join } from "node:path";
 import { Store, now, type TaskElapsedClock } from "../src/server/store.js";
+import { BackgroundModelFailure } from "../src/server/agents.js";
 import { Runtime } from "../src/server/runtime.js";
 import { loadSettings } from "../src/server/config.js";
 import type { Delivery, TaskElapsed } from "../src/shared/contracts.js";
-import { controlledFactory, waitFor } from "./fakes.js";
+import { controlledFactory, invoke, waitFor } from "./fakes.js";
 import { taskFixture, tempDir, testConfig } from "./helpers.js";
 
 function manualClock(start = Date.parse("2026-02-01T09:00:00.000Z")) {
@@ -337,4 +338,36 @@ it("settles legacy delivery once and keeps the frozen total", async () => {
     await f.runtime.close();
     f.store.close();
   }
+});
+
+it("counts the Lead failure drain once and stops timing after the Worker settles", async () => {
+  const time = manualClock();
+  const root = await tempDir(), config = testConfig(root, await tempDir(), 4310);
+  const store = new Store(":memory:", time.clock);
+  let finish!: () => void;
+  const hold = new Promise<void>(resolve => { finish = resolve; });
+  const controlled = controlledFactory(config, store, async (input, _text, signal) => {
+    if (input.role === "main") return "";
+    if (input.role === "worker") { await hold; return "done"; }
+    await invoke(input, "delegate_worker", { name:"writer", assignment:"write", objective:"test", thinkingLevel:"low" }, signal);
+    await waitFor(() => store.currentActiveWorkers().length === 1);
+    time.advance(1000);
+    throw new BackgroundModelFailure("final");
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
+  vi.spyOn(runtime.engineering, "taskTip").mockResolvedValue("valid");
+  const task = store.insertTask(taskFixture(store, { status:"paused", worktree:root, changeRoot:join(root,"plan") }));
+  try {
+    await runtime.resume(task.id);
+    const scope = runtime.scope(task.id);
+    await waitFor(() => scope.workerJobs.closing);
+    expect(store.task(task.id).status).toBe("running");
+    time.advance(3000);
+    finish();
+    await scope.job;
+    time.advance(6000);
+    expect(store.task(task.id).status).toBe("failed");
+    expect(recorded(store.task(task.id).elapsed).accumulatedMs).toBe(4000);
+  } finally { finish(); await runtime.close(); store.close(); }
 });

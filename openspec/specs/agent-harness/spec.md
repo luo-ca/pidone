@@ -211,6 +211,8 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 
 默认 Main SHALL 对新实施需求开展 Explore，根据项目现状整理本轮变更、边界与必要的任务拆分，仅澄清会影响结果的决策。在当前范围获明确确认后，Main SHALL 为每个候选 Task 按项目 schema 亲自编写或修订实际 OpenSpec 规划工件，核对规格与可验证 TODO，再发布对应提案。Main SHALL 在会话所属的候选规划区内完成这些工作。角色职责 SHALL 由 Harness package 维护。
 
+默认 Main SHALL 把整合前能取得证据的实施、定向测试和准备工作列为非空 TODO。只有整合后才能验证的行为 MUST 保留在已确认验收条件及相应交付说明中，不能要求在允许整合前勾选这些行为。
+
 #### Scenario: Start discovery from a project change request
 - **WHEN** 用户在 Main Chat 提出修改项目的需求或明确要求探索该需求
 - **THEN** Main 调查项目、按需澄清并给出范围供用户审阅
@@ -225,6 +227,11 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 - **WHEN** 用户在第二轮修改提案中已确认范围内的细节
 - **THEN** Main 修订并发布新的提案版本，供用户重新审阅
 - **AND** 需求超出已确认范围时，Main 重新提交范围供用户审阅，再为新范围拟提案
+
+#### Scenario: A reviewed goal includes a live check after integration
+- **WHEN** 用户要求修复按钮，并在整合后的服务上点击按钮确认结果
+- **THEN** 可追踪 TODO 包含实现和整合前可做的定向验证，提案验收条件仍包含整合后在真实服务上的操作及预期结果
+- **AND** 需要独立编写验收脚本时，可把脚本的编写和自测列为 TODO，脚本就绪不能证明整合后验收通过
 
 ### Requirement: Default Main loads bundled OpenSpec Skills by stage
 
@@ -251,6 +258,8 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 
 默认 TaskLead SHALL 接收 Main 交接的已确认目标、验收条件、材料和已评审的 OpenSpec 计划。首次实施委派前，TaskLead MUST 在 Task Worktree 读回真实工件与可追踪 TODO，核对其覆盖已确认目标且有验证方式，据此组织 Workers 实现、测试和修复。计划粒度随实际工作调整，已确认范围内的正常委派自动继续。已有 Task 的计划补齐、续接修订和经确认的目标更新由 TaskLead 处理。
 
+默认 TaskLead SHALL 利用当前输入中的真实清单、工件引用、分工状态与 Worker Skill 候选，合并互不依赖的必要读取。完成计划核对且事实充分时直接派工。仅在信息缺失、存在歧义、可能失效或需要复核时补查。
+
 #### Scenario: Plan a multi-part change
 - **WHEN** 用户从有效提案创建一个涉及多个可独立验收行为的 Task
 - **THEN** TaskLead 读取由 Main 写好的计划及 TODO，并按实际清单委派实施
@@ -264,11 +273,23 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 - **WHEN** Main 将用户已确认的目标变更交给同一 TaskLead
 - **THEN** TaskLead 亲自更新受影响的规划工件并提交校验，Worker 依照生效的新计划继续实施
 
+#### Scenario: Current start facts already cover discovery
+- **WHEN** 启动输入已有当前目标、实际 TODO 和可用 Worker Skill 索引，工件路径明确
+- **THEN** TaskLead 在工作区核对实际工件、覆盖范围与验证方式后安排就绪工作，无需仅为相同清单或候选再取概览
+- **AND** 工件与摘要矛盾时先核对最新内容，不凭摘要越过计划校验
+
+#### Scenario: An existing plan mixes two verification stages
+- **WHEN** 旧计划把整合前实施和整合后才能完成的验收写成一个待勾选项
+- **THEN** TaskLead 在当前 change 内按原目标拆清可在整合前验证的工作与待办的交付验收，保留原行为、通过标准、阶段及可追溯的已验证成果
+- **AND** 不提前勾选未来结果、不生成空清单、不改写历史成功。若调整会改变已确认范围或验收条件，按原目标更新流程交给 Main
+
 ### Requirement: Default TaskLead selects Worker assignments from outstanding acceptance criteria
 
 默认 TaskLead SHALL 从当前目标、实际 TODO 和已核实的证据中优先选择会影响后续交付的缺口。对可并行的就绪分工，TaskLead SHALL 组织同批执行，在每项说明中引用对应 TODO 的编号或原文、具体缺口和完成证据。局部修改在同一写入范围内可完成时，默认 TaskLead SHALL 优先由同一 Worker 负责实现、必要修复和定向复测。拆出串行分工时须指出真实依赖、写入冲突或独立验收需要。
 
 对于有直接后继的分工，默认 TaskLead SHALL 在既有验收条件和预期产物中写清后继开工所需的产物及可核对的验证。TaskLead SHALL 为其余必需验证指明负责人和适用时点。若某项较广的验证确为后继开工的前提，委派 SHALL 说明该依赖。
+
+默认 TaskLead SHALL 根据可独立验收的行为、写入归属和实际并行机会决定分工粒度。连续小步骤能由同一 Worker 在授权范围内完成且分开没有独立价值时，优先合并并保留各项验收依据。
 
 #### Scenario: Review a candidate while collecting independent baseline evidence
 - **WHEN** 已知一次生产控件审查会决定当前候选是否需要修改，另有固定基线的核对可独立执行，两项的写入范围互不冲突且具备并发容量
@@ -292,6 +313,14 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 #### Scenario: Distinct work really needs coordination
 - **WHEN** 旧版截图尚未取得就会因修改界面而失效，文档可独立编写，最终验收依赖修正版
 - **THEN** TaskLead 说明基线与实现的先后要求，安排独立文档与基线并行，最终验收在修正版就绪后执行
+
+#### Scenario: Several small steps complete one behavior
+- **WHEN** 简单的契约、存储和调用方改动连续依赖，均可归同一人，拆开不能解锁其他工作，也无独立复核要求
+- **THEN** TaskLead 优先用一个分工覆盖相关 TODO、写入范围及各段定向检查，避免逐文件串行交接
+
+#### Scenario: An early contract unblocks independent work
+- **WHEN** 最小契约验证完成即可让多个独立模块并行推进，另有不依赖契约的就绪工作
+- **THEN** TaskLead 优先安排可验证的契约并登记后继的真实依赖，同批放行独立工作，保留路径冲突与独立复核约束
 
 ### Requirement: Default Worker hands off when assigned evidence is ready
 
@@ -391,7 +420,7 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 
 ### Requirement: TaskLead determines dependencies and ownership before delegation
 
-默认 TaskLead SHALL 亲自基于已确认目标、OpenSpec TODO 和已提供的共享材料拆分 WorkItem。每项 SHALL 指明稳定 ID、目标、所依赖的 WorkItem ID、验收条件、拥有的文件或目录、预期产物，并选择本项 Worker 的名称和 ThinkingLevel。已有材料足以开工的分工 SHALL 一并委派；实际需要其他项产物的分工 SHALL 声明其前置项。Worker SHALL 在自己的会话中接收本项分工，按需读取共享上下文，只在分配范围内实施，并在结束组委派分工时报告明确的完成状态和摘要。
+默认 TaskLead SHALL 亲自基于已确认目标、OpenSpec TODO 和已提供的共享材料拆分 WorkItem。每项 SHALL 指明稳定 ID、目标、所依赖的 WorkItem ID、验收条件、拥有的文件或目录、预期产物，并选择本项 Worker 的名称和 ThinkingLevel。已有材料足以开工的分工 SHALL 一并委派；实际需要其他项产物的分工 SHALL 声明其前置项，包括此前已受理的跨批前置。TaskLead SHALL 按预期执行先后排列分工，优先登记让关键行为可验证的最小产物及其已知后继，保留独立工作的并行机会。Worker SHALL 在自己的会话中接收本项分工，按需读取共享上下文，只在分配范围内实施，并在结束组委派分工时报告明确的完成状态和摘要。
 
 #### Scenario: Decompose a task with shared reference material
 - **WHEN** TaskLead 读回 OpenSpec TODO，已提供的 PDD、SDD 和原型足以分别实现表单 A 与接口 B，使用 Mock 的表单测试 C 需要 A 的组件
@@ -402,6 +431,19 @@ Main、TaskLead、Worker SHALL 各自维护一份在当前项目所选的自管�
 - **WHEN** 两项实施都需要修改同一依赖清单、锁文件或统一导出文件
 - **THEN** TaskLead 指定单一修改者，或在两个分工中如实列出重叠路径供 Runtime 串行安排
 - **AND** Worker 执行中发现必须写入分配范围外的文件时，将本项报告为受阻，把所需路径和原因交回 TaskLead 调整后续分工
+
+#### Scenario: A real dependency bounds the first handoff
+- **WHEN** 创建接口需要策略字段能实际写入、读回和重开，完整审批事务尚不影响接口，另有独立页面可实施
+- **THEN** TaskLead 先安排字段持久化与必要复测，明确创建接口对它的依赖，安排独立页面并行，并指明剩余事务和回归的归属
+- **AND** 仅能编译的占位实现明确表示能力不可用，不能作为持久化成功的交回证据
+
+#### Scenario: New work is discovered after the first delegation
+- **WHEN** TaskLead 在下一轮确定一项新工作需要已登记但尚未结算的接口
+- **THEN** 用现有分工 ID 声明依赖，交代对应 TODO、接口位置、所需结果及写入范围；引用失效时先核对原因，不能清空真实依赖来通过准入
+
+#### Scenario: A local change has no useful split
+- **WHEN** 局部修复与定向复测可在同一写入范围完成，无其他工作等待中间产物
+- **THEN** 默认 TaskLead 保持一项分工，不为占满槽位拆出占位实现、独立命令或无实际产物的分工
 
 ### Requirement: Default Workers report the outcome through the assignment tool
 
@@ -495,3 +537,56 @@ TaskLead SHALL 在原单项及批量委派中为每项分别给出与任务语�
 #### Scenario: Do not treat a compliment or answer as authorization
 - **WHEN** 用户在 Main、任务对话或通用问题中表示认可、要求合并或明确继续
 - **THEN** Agent 不代批或把待审当作已完成，提示用户在对应验收页明确决定，不重复发起审批问题
+
+
+### Requirement: Handoffs identify actionable evidence and a single retest owner
+
+默认 Worker SHALL 在已有分工摘要中交代后继所需的产物位置、关键调用约定、验证范围、实际结果和已知缺口。默认 TaskLead SHALL 区分修复责任与复测责任，对同一问题、输入、阶段和验证范围指定一名当前复测负责人。其他成员按需核对已有证据，输入变化、证据缺失、独立验收或阶段变化时仍须执行适用验证。
+
+#### Scenario: A downstream Worker has all necessary references
+- **WHEN** 后继已收到相关 TODO、前置结果、接口位置和验收约束
+- **THEN** Worker 直接核对相关实现并开展分工，只按需补取缺失或已变化的事实，不例行重复读取整份历史或复跑已有有效验证
+
+#### Scenario: A test fails because another capability is missing
+- **WHEN** 接口分工已确认两项断言失败源于上游字段尚未持久化
+- **THEN** 接口分工报告缺口、可复现检查及已有成果，TaskLead 明确上游修复者和修复后的单一定向复测负责人
+- **AND** 未发生相关变化时团队不反复试跑同一检查，负责人调整时交接已有证据和剩余范围
+
+#### Scenario: A prior pass no longer applies
+- **WHEN** Git 提交未变但相关未提交文件已改动，或进入正式候选检查或整合后复验
+- **THEN** 仅有旧开发验证时不能声称当前输入或新阶段已通过，按新范围核对并完成必要复验
+
+### Requirement: The lead reconciles work after an authorized restart
+
+故障后获准继续原 Task 时，默认 TaskLead SHALL 在原会话核对当前目标版本、实际计划、工作区、分工结算及有效检查，区分已完成产物、部分写入和待确认副作用。仅对仍缺失的工作用新分工 ID 委派，保留已有成果及新旧分工归属。实际结果无法确认的操作 MUST NOT 直接重放。
+
+#### Scenario: A Worker settled while the lead was unavailable
+- **WHEN** 故障收尾时 A 已成功结算，B 因未开工被撤销，用户随后明确继续
+- **THEN** TaskLead 核对 A 的产物和适用验证，仍有效时复用，按实际缺口重新安排 B 并交接 A 的依据
+- **AND** 不因上轮 Lead 失败而重做 A，不能用撤销或中断的 B 充当成功前置
+
+#### Scenario: A previous operation may have changed the project
+- **WHEN** 原分工目标路径已有部分修改，或工程操作中断后无法确定是否已经应用
+- **THEN** TaskLead 先核对原工作区、实际目标引用、已有记录及相关产物，已发生的写入不得简单重复；无法判定时报告具体阻塞和所需决定
+- **AND** 查阅或普通讨论不授权继续执行，过期或来源不明的证据不用于声明当前通过
+
+#### Scenario: A failure requires a narrower repair
+- **WHEN** 原 Worker 分工因缺少上游接口而受阻或验收失败，已有部分产物仍符合现目标
+- **THEN** TaskLead 核对阻塞是否解除，保留可用产物，明确剩余修改和复测责任，按原任务的正式交付条件收尾
+
+### Requirement: TaskLead selects delivery steps from verified facts
+
+默认 TaskLead SHALL 对照实际 TODO、成果、验证阶段和当前版本，先补齐真实缺口再发起正式交付。已确定且可连续执行的步骤可一次提交，仍需判断时逐步执行。收到阻塞后只处理对应缺口，未发生有效变化时 MUST NOT 重放同一受阻操作。已满足完成条件时沿用原完成规则。
+
+#### Scenario: A candidate is ready for a known browser interaction
+- **WHEN** Worker 均已停写，实施结果已经核对，测试命令、运行方式、浏览器操作与断言均已确定
+- **THEN** TaskLead 按原规则向用户说明整合与复测安排，提交确定的步骤，依照实际结果复核交付
+- **AND** 正式检查前核对清单，不把受管理预览作为取得整合资格的手段
+
+#### Scenario: A check no longer covers the candidate
+- **WHEN** 正式检查后追踪文件或代码发生变化，工具指出当前候选缺少有效检查
+- **THEN** TaskLead 先确认实际修改与清单，取得当前候选的有效检查后再尝试整合，不把旧提交的通过结果移到新提交
+
+#### Scenario: The lead must inspect the page before selecting steps
+- **WHEN** 选择可用控件或断言需要先观察实际页面
+- **THEN** TaskLead 取得整合后可用的预览并核对页面，再提交真实行为检查，不能为减少请求编造选择器、降低验收范围或跳过断言

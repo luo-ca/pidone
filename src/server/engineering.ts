@@ -6,7 +6,7 @@ import { executeGit, gitDiagnostic } from "./git-executor.js";
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { access, appendFile, constants, copyFile, glob, link, lstat, mkdir, mkdtemp, open,
-  readFile, readdir, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+  readFile, readdir, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { resolve, relative, isAbsolute, join, dirname, basename, sep } from "node:path";
 import { AppError, errorText, newId, Store } from "./store.js";
 import type { IntegrationRecord } from "./store.js";
@@ -86,7 +86,60 @@ export interface CommandResult {
   output: string;
   truncated?: true;
 }
+
+export interface PreviewWorkspace {
+  path: string;
+  release(): Promise<void>;
+}
+
+const localRuntimeDirectories = new Set(["node_modules", "vendor", "venv", ".venv"]);
+const localRuntimeConfig = new Set([".npmrc", ".yarnrc", ".yarnrc.yml"]);
+
+function isPreviewRuntimeInput(path: string) {
+  const name = basename(path);
+  return localRuntimeDirectories.has(name) || (!path.endsWith("/") &&
+    (name === ".env" || name.startsWith(".env.") || localRuntimeConfig.has(name)));
+}
+
+function localPath(root: string, target: string) {
+  const path = relative(root, target);
+  return path === ".." || path.startsWith(".." + sep) || isAbsolute(path) ? undefined : path;
+}
+
+async function copyPreviewInput(source: string, workspace: string, path: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const from = within(source, join(source, path));
+  const to = within(workspace, join(workspace, path));
+  const info = await lstat(from);
+  if (info.isDirectory()) {
+    await mkdir(to);
+    for (const child of await readdir(from))
+      await copyPreviewInput(source, workspace, join(path, child), signal);
+  } else if (info.isFile()) {
+    await copyFile(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+  } else if (info.isSymbolicLink()) {
+    const target = resolve(dirname(from), await readlink(from));
+    const canonical = await realpath(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return target;
+      throw error;
+    });
+    const inside = localPath(source, canonical);
+    const snapshotTarget = inside === undefined ? canonical : join(workspace, inside);
+    const directory = process.platform === "win32" && await stat(target).then(info => info.isDirectory(), (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    });
+    await symlink(directory ? snapshotTarget : relative(dirname(to), snapshotTarget), to, directory ? "junction" : "file");
+  } else {
+    throw new AppError(409, "WORKSPACE_NOT_READY", `无法复制预览所需的本地文件：${path}`);
+  }
+}
 export class IntegrationBlocked extends AppError {
+  // Facts from the failed attempt only. Do not re-read a later workspace when
+  // returning the same blocker, or attach private check output to the result.
+  details?: { codeSha: string; checkState: "missing" | "failed"; checkId?: string }
+    | { unfinishedTodos: { id: string; text: string }[]; remaining: number; truncated: boolean; empty: boolean };
+
   constructor(
     code: "TARGET_CHANGED" | "TASK_SOURCE_CHANGED" | "INTEGRATION_CONFLICT" | "INTEGRATION_APPLY_BLOCKED" | "INTEGRATION_SYNC_BLOCKED"
       | "INTEGRATION_MESSAGE_INVALID" | "INTEGRATION_UNCONFIRMED" | "CHECK_REQUIRED" | "TODOS_UNFINISHED" | "PLAN_NOT_READY" | "PROJECT_ROOT",
@@ -97,6 +150,20 @@ export class IntegrationBlocked extends AppError {
   ) {
     super(409, code, message);
   }
+}
+
+function unfinishedPlan(todos: Todo[], remaining?: number) {
+  const missing = todos.filter(t => !t.done);
+  const count = remaining ?? missing.length;
+  const error = new IntegrationBlocked("TODOS_UNFINISHED", "OpenSpec 检查项尚未全部完成，请核对实际结果后更新",
+    "核对任务计划和检查项，完成后验证当前提交");
+  const visible = missing.slice(0, 12);
+  error.details = {
+    unfinishedTodos: visible.map(t => ({id:t.id, text:t.text.slice(0, 160)})),
+    remaining: count, empty: !todos.some(t => t.text),
+    truncated: count !== visible.length || visible.some(t => t.text.length > 160),
+  };
+  return error;
 }
 
 const taskBranch = (taskId: string) => `pidone/${taskId.toLowerCase()}`;
@@ -773,9 +840,10 @@ export class Engineering {
         throw new AppError(409, "PLAN_NOT_READY", `无法读取计划文件：${apply.unavailableTrackingFiles[0]!.path}`);
       if (apply.state === "blocked")
         throw new AppError(409, "PLAN_NOT_READY", apply.instruction || "请核对当前 change 的追踪工件");
+      const todos = await this.todos({ ...task, changeRoot: status.changeRoot, artifacts }, signal);
       if (check === "complete" && apply.progress.remaining !== 0)
-        throw new AppError(409, "TODOS_UNFINISHED", "OpenSpec 检查项尚未全部完成，请核对实际结果后更新");
-      if (!(await this.todos({ ...task, changeRoot: status.changeRoot, artifacts })).some(todo => todo.text))
+        throw unfinishedPlan(todos, apply.progress.remaining);
+      if (!todos.some(todo => todo.text))
         throw new AppError(409, "PLAN_NOT_READY", "请在当前 change 写入至少一条有内容的 TODO");
     }
     signal?.throwIfAborted();
@@ -1140,6 +1208,89 @@ export class Engineering {
     });
   }
 
+  async preparePreviewWorkspace(task: Task, sha: string, signal: AbortSignal): Promise<PreviewWorkspace> {
+    if (!task.worktree)
+      throw new AppError(409, "WORKSPACE_NOT_READY", "工作区未就绪");
+    const original = await realpath(task.worktree);
+    signal.throwIfAborted();
+    // A sibling checkout retains the same ancestor dependency lookup.
+    const path = await mkdtemp(join(dirname(original), ".pidone-preview-"));
+    const checkouts: { source: string; workspace: string }[] = [];
+    const release = async () => {
+      const cleanupGit = async (cwd: string, args: string[]) => {
+        // Process shutdown owns this cleanup, even after Task commands are cancelled.
+        const result = await executeGit(args, { cwd });
+        if (result.exitCode) throw new Error(gitDiagnostic(result.stderr.toString()));
+        return result.stdout.toString();
+      };
+      try {
+        for (const { source, workspace } of checkouts.toReversed()) {
+          const entries = await cleanupGit(source, ["worktree", "list", "--porcelain", "-z"]);
+          if (entries.split("\0").some(line => line.startsWith("worktree ") && sameGitPath(workspace, line.slice(9))))
+            await cleanupGit(source, ["worktree", "remove", "--force", "--", workspace]);
+        }
+        await rm(path, { recursive: true, force: true });
+      } catch (error) {
+        this.store.event({ taskId: task.id, kind: "error", summary: "预览工作区清理未完成",
+          data: { error: errorText(error), workspace: path } });
+      }
+    };
+
+    const checkout = async (source: string, workspace: string, revision: string) => {
+      checkouts.push({ source, workspace });
+      await this.git(task.id, source, ["worktree", "add", "--detach", "--", workspace, revision], signal);
+      signal.throwIfAborted();
+      const entries = await this.git(task.id, workspace, ["ls-files", "--stage", "-z"], signal);
+      for (const row of entries.split("\0")) {
+        const match = /^(120000|160000) ([a-f0-9]+) 0\t([\s\S]+)$/.exec(row);
+        if (!match) continue;
+        const [, mode, commit, name] = match;
+        const output = within(workspace, join(workspace, name!));
+        if (mode === "160000") {
+          const input = within(source, join(source, name!));
+          if (await exists(join(input, ".git"))) await checkout(input, output, commit!);
+        } else if ((await lstat(output)).isSymbolicLink()) {
+          const target = resolve(dirname(output), await readlink(output));
+          const resolved = await realpath(target).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return target;
+            throw error;
+          });
+          if (localPath(original, target) !== undefined || localPath(original, resolved) !== undefined)
+            throw new AppError(409, "PREVIEW_STALE", `预览源码中的链接仍指向 Task 工作区：${name}`);
+        }
+      }
+
+      const ignored = await this.git(task.id, source,
+        ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"], signal);
+      // Build output belongs to the checks run in this checkout. The editable
+      // workspace can contain older ignored output under any directory name.
+      for (const name of ignored.split("\0").filter(isPreviewRuntimeInput)) {
+        const output = within(workspace, join(workspace, name));
+        let parent = workspace;
+        for (const part of relative(workspace, dirname(output)).split(sep).filter(Boolean)) {
+          parent = join(parent, part);
+          await mkdir(parent).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "EEXIST") throw error;
+          });
+          if (!(await lstat(parent)).isDirectory())
+            throw new AppError(409, "WORKSPACE_NOT_READY", `预览所需的本地文件与源码路径冲突：${name}`);
+        }
+        await copyPreviewInput(original, path, relative(path, output), signal);
+      }
+    };
+
+    try {
+      await checkout(original, path, sha);
+      if (await this.git(task.id, path, ["status", "--porcelain", "--untracked-files=no"], signal))
+        throw new AppError(409, "PREVIEW_STALE", "预览检出的源码与整合提交不一致");
+      signal.throwIfAborted();
+      return { path, release };
+    } catch (error) {
+      await release();
+      throw error;
+    }
+  }
+
   private async commitStaged(taskId: string, worktree: string, message: string, signal?: AbortSignal, env?: NodeJS.ProcessEnv) {
     await this.git(taskId, worktree, ["-c", "user.name=PiDone", "-c", "user.email=pidone@localhost",
       "-c", "commit.gpgsign=false", "-c", "core.splitIndex=false", "commit", "-m", message], signal, env);
@@ -1165,13 +1316,12 @@ export class Engineering {
       : { ...task, ...await this.inspectPlan(task, signal, "complete") };
     else if (!persist) await this.requireArchivedPlan(task, signal);
     const todos = await this.todos(task, signal);
-    if (!todos.some(t => t.text) || todos.some(t => !t.done))
-      throw new AppError(409, "TODOS_UNFINISHED", "OpenSpec 检查项尚未全部完成，请核对实际结果后更新");
+    if (!todos.some(t => t.text) || todos.some(t => !t.done)) throw unfinishedPlan(todos);
     return { task, shouldArchive };
   }
 
   /** Build without the integration turn or writes to the target or implementation worktree. */
-  async prepareDelivery(taskId: string, signal: AbortSignal, message: string): Promise<PreparedDelivery> {
+  async prepareDelivery(taskId: string, signal: AbortSignal, message: string, expectedSource?: string): Promise<PreparedDelivery> {
     const problem = mergeCommitMessageProblem(message);
     if (problem)
       throw new IntegrationBlocked("INTEGRATION_MESSAGE_INVALID", "合并提交消息格式无效",
@@ -1186,6 +1336,7 @@ export class Engineering {
     // run_check owns the source checkpoint. Prepare must not stage or commit a
     // new snapshot; on a dirty checkout only a new source check can qualify it.
     const source = await this.verifyDeliverySource(task, repository.commonDir, signal);
+    if (expectedSource !== undefined && source.sha !== expectedSource) throw sourceChanged(taskId);
     const { shouldArchive } = await this.checkIntegrationPlan(task, signal, { persist: false });
     await this.verifyDeliverySource(task, repository.commonDir, signal, source);
     const { sha: verifiedSha, fingerprint: sourceFingerprint } = source;
@@ -1298,9 +1449,12 @@ export class Engineering {
       c.codeSha === sha && c.goalRevision === task.goalRevision);
     // Legacy checks lack the phase, so the same SHA could be a post-merge
     // result. Preserve them as history; an unmerged legacy Task can recheck.
-    if (check?.exitCode !== 0)
-      throw new IntegrationBlocked("CHECK_REQUIRED", "当前来源提交缺少通过的正式测试",
+    if (check?.exitCode !== 0) {
+      const block = new IntegrationBlocked("CHECK_REQUIRED", "当前来源提交缺少通过的正式测试",
         "用 run_check 重新验证当前任务来源，再准备交付");
+      block.details = { codeSha: sha, checkState: check ? "failed" : "missing", checkId: check?.id };
+      throw block;
+    }
   }
 
   private requireDeliveryBinding(prepared: PreparedDelivery, authorize: () => PreparedDelivery, signal: AbortSignal) {
@@ -1554,8 +1708,12 @@ export class Engineering {
     const evidence = this.store.checks(taskId).findLast(
       c => c.kind === "test" && c.codeSha === sha && c.goalRevision === task.goalRevision,
     );
-    if (evidence?.exitCode !== 0)
-      throw new AppError(409, "CHECK_REQUIRED", "请先通过 run_check 验证当前提交，再请求整合");
+    if (evidence?.exitCode !== 0) {
+      const error = new IntegrationBlocked("CHECK_REQUIRED", "请先通过 run_check 验证当前提交，再请求整合",
+        "验证当前任务提交，再继续整合");
+      error.details = { codeSha: sha, checkState: evidence ? "failed" : "missing", checkId: evidence?.id };
+      throw error;
+    }
 
     if (!task.baseBranch) throw targetChanged();
     const release = await this.acquireIntegrationTurn(task.baseBranch, signal);

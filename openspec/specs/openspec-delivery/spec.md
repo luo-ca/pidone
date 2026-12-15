@@ -219,7 +219,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 ### Requirement: Formal checks and previews expose actionable Worker blockers
 
-TaskLead 使用 `run_check`、`prepare_delivery`、`start_preview`、`browser_check` 或 `submit_delivery` 时，若分工占用阻止正式操作，工具 SHALL 返回 `WORKERS_ACTIVE`、机器可读的 `blockedBy` 和等待事件的动作。阻塞信息 SHALL 反映当前 Task 和目标版本下正在受理或尚未释放的分工，在已有 ID 时包含 ID 与实际状态。后台 TaskLead SHALL 在工具结果可读后结束当前自动调用，等待阻塞解除或有效复核事实。预览缺少对应候选或实际整合版本时，工具 SHALL 报告缺项和当前阶段允许的下一步，不要求提前合并。
+TaskLead 使用 `run_delivery`、`run_check`、`prepare_delivery`、`start_preview`、`browser_check` 或 `submit_delivery` 时，若分工占用阻止正式操作，工具 SHALL 返回 `WORKERS_ACTIVE`、机器可读的 `blockedBy` 和等待事件的动作。阻塞信息 SHALL 反映当前 Task 和目标版本下正在受理或尚未释放的分工，在已有 ID 时包含 ID 与实际状态。后台 TaskLead SHALL 在工具结果可读后结束当前自动调用，等待阻塞解除或有效复核事实。预览缺少对应候选或实际整合版本时，工具 SHALL 报告缺项和当前阶段允许的下一步，不要求提前合并。
 
 #### Scenario: A check or preview is requested while the worktree is reserved by Workers
 
@@ -251,11 +251,13 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 
 ### Requirement: Verified delivery completes automatically
 
-当本版已经提交证据、按策略授权并实际整合、同步且通过适用的合并后验证，系统 SHALL 自动完成 Task，发起 Main 汇报可打开的成果、版本及证据，不再要求完成确认。
+当 Task 未处于后台 TaskLead 故障收尾且本版已经提交证据、按策略授权并实际整合、同步且通过适用的合并后验证，系统 SHALL 自动完成 Task，发起 Main 汇报可打开的成果、版本及证据，不再要求完成确认。
 
-显式完成和回合结束自动收尾 MUST 核对同一套正式交付条件：当前目标与授权版本一致、实际整合版本及成果有效、真实 TODO 非空且全部完成，无未结分工、控制工作、用户问题或待交接回答。条件齐备时在下次自动续跑前完成；否则按真实状态等待或继续。空转、空计划、旧证据、模型自述或批准本身不能替代正式条件。
+显式完成和自动收尾 MUST 都核对目标与授权版本、实际整合成果、非空且全部完成的 TODO，以及是否仍有分工、控制工作或用户问题及回答待处理。条件齐备时在下次自动续跑前完成。
 
 每类必需检查 SHALL 使用当前目标、交付版本和实际合入阶段的最新结果，全部通过才可完成。不得先过滤失败；新失败覆盖旧成功，允许复测，其他版本不参与，保留历史。
+
+后台 TaskLead 最终失败后，未交付 Task 在本轮收尾及等待明确恢复期间 MUST NOT 接受显式完成或自动交付。故障前已提交的交付终态 SHALL 保留。
 
 完成后 SHALL 维持 `completed` 终态、成果引用和历史，退出本任务执行，卡片与 Main 消息一致，不停止正式入口或影响其他 Task。
 
@@ -265,7 +267,7 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 - **AND** 待办应用验收样例必须由真实 Agent 与工程工具产出，不以预制模板或模拟事件冒充自动交付
 
 #### Scenario: Finish a verified goal before another automatic invocation
-- **WHEN** TaskLead 的整次调用结束，尚未显式完成 Task，但当前目标的正式交付条件全部成立且没有团队工作或用户问题及回答待处理
+- **WHEN** TaskLead 的整次调用正常结束，尚未显式完成 Task，但当前目标的正式交付条件全部成立且没有团队工作或用户问题及回答待处理
 - **THEN** 系统在下一轮自动调用前将该 Task 标为已完成并保留真实交付结果
 - **AND** 不为补一次完成动作而继续调用模型或要求用户介入
 
@@ -303,6 +305,16 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 - **WHEN** 同一目标已通过显式完成动作或自动完成判断进入已完成，完成事实随后再次被查询或处理
 - **THEN** 系统保持原完成状态和成果，不重新执行该 Task 或制造第二份交付
 - **AND** 发起 Main 的既有完成消息去重规则继续生效
+
+#### Scenario: Failure prevents delivery on the last settlement
+- **WHEN** 后台 TaskLead 最终失败，最后一个在途 Worker 随后成功，已保存的其他正式证据看似齐备
+- **THEN** 失败回合、迟到回调或显式完成请求均不能发布交付或通知 Main 已完成
+- **AND** 仅在明确恢复并重新核对当前目标和实际交付条件后，原有完成流程才可生效
+
+#### Scenario: A completed delivery precedes the failure
+- **WHEN** 系统已提交交付终态，随后收到该次后台调用的模型错误或清理异常
+- **THEN** 保留原结果、交付依据和通知归属，不改为失败，不因该异常重复应用或再发完成消息
+
 
 ### Requirement: Verify the actual isolated candidate before submission
 
@@ -363,3 +375,72 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 - **WHEN** 写入结果不明，或目标已包含授权候选但任务工作区尚未同步
 - **THEN** 先查目标和工作区，确认已应用则仅续办缺失同步或验证；不明时保留阻塞，不盲目重放、回滚或宣称完成
 - **AND** 合并后验证失败保留已合并事实，若修复改变成果则新候选须重新经过策略授权
+
+### Requirement: Delivery blockers identify the unmet condition
+
+正式交付工具 SHALL 在既有阻塞代码和语义上提供当前目标版本、失败阶段与可核实的缺口。信息不足时明确未知或不可读，MUST NOT 推测缺失 ID、泄露其他任务内容或以诊断代替证据。相同未解除的整合阻塞仍沿用原停止与恢复规则。
+
+#### Scenario: Explain an unfinished checklist
+- **WHEN** 整合所依据的权威清单仍有未完成项
+- **THEN** `TODOS_UNFINISHED` 反馈能定位实际未完成项，标明截断或无有效条目的情况，允许回到原工件复核
+- **AND** 追踪工件无法读取时保留相应错误，不把未知状态解释为已通过
+
+#### Scenario: Explain a missing check for the current source
+- **WHEN** 当前来源提交没有通过的最新正式检查
+- **THEN** `CHECK_REQUIRED` 反馈标明实际来源提交，区分缺少记录与最新失败并定位已知检查。其他目标、版本和阶段的检查不计入
+
+#### Scenario: Identify the required version for managed previews
+- **WHEN** Task 已空闲，但没有可核实的隔离候选或已同步的正式合入版本
+- **THEN** 返回 `DELIVERY_NOT_READY`，提示准备候选或核对应用及同步，不启动进程或生成运行证据
+
+### Requirement: A lead can submit known delivery steps together
+
+有权执行正式交付的后台 TaskLead SHALL 可调用 `run_delivery` 连续完成当前阶段已确定的检查。首次调用依次核对计划、验证来源、准备隔离候选并验证候选。TaskLead 根据回执选择并提交证据。Runtime 依照既有策略授权、应用及同步后，可再次调用 `run_delivery` 独立复验正式合入版本。Web 在相应阶段的正式测试通过后启动受管预览，可在同一调用执行已确定的浏览器断言。各步骤 MUST 沿用单步工具的准入、版本核对、工作区保护和留证规则，在工程副作用前校验参数。既有单步工具仍可用。
+
+#### Scenario: All inputs for the delivery are known
+- **WHEN** 当前目标、计划和工作区符合条件，TaskLead 提供各阶段的正式测试和合并消息，Web 同时提供启动命令及已知断言
+- **THEN** 系统在一次调用中依次执行当前阶段的步骤并返回真实结果和证据引用，保留原有证据提交及审批规则
+- **AND** 来源、隔离候选和正式合入的检查各按其阶段及版本记录，正式预览及浏览器证据绑定实际运行实例
+- **AND** 非应用交付使用实际文件或命令结果，在适用阶段通过 `submit_delivery` 提交或追加
+
+#### Scenario: Determine browser steps after inspection
+- **WHEN** TaskLead 尚需查看实际页面，提交合法的交付参数但省略浏览器步骤
+- **THEN** 成功执行至预览后返回真实入口和仍缺浏览器验证的事实，TaskLead 可通过原工具检查页面并验证
+- **AND** 该次调用不产生浏览器通过记录，也不能用成功预览代替交付证据
+
+#### Scenario: Invalid late arguments cause no early side effects
+- **WHEN** 提交了无效合并消息、空的验证命令、非法浏览器参数或不受支持的跳步指令
+- **THEN** 调用在任何快照、命令、整合、预览启停或检查记录之前被拒绝，反馈指出对应参数，不默默忽略有误的步骤
+
+#### Scenario: A reservation blocks the entire call
+- **WHEN** 尚有正在受理、排队、初始化、执行或清理中的分工
+- **THEN** 调用返回 `WORKERS_ACTIVE`、实际阻塞项和等待事件动作，无工程副作用，沿用原后台等待与唤醒语义
+- **AND** 组合操作已占用工作区时，其他委派、正式操作或第二个组合调用不得插入，独立 Task 仍按原规则推进
+
+### Requirement: Combined delivery stops at the first unresolved step
+
+组合交付 MUST 在首个失败、阻塞、控制状态失效或副作用未确认处停止，说明已完成、未完成与待核实的步骤。恢复 SHALL 依赖当前工程事实、原有记录与有效授权，不能从头自动重放。一次组合调用本身不授予完成资格，显式和自动完成继续使用同一套现有条件。
+
+#### Scenario: Source verification fails or the candidate changes
+- **WHEN** 来源或候选测试非零退出，或检查后来源提交、工作区改动或目标版本使证据失效
+- **THEN** 在当前步骤停止，不启动后续验证或预览。保留真实检查结果或输入变化错误，修复后按当前版本重新检查
+
+#### Scenario: An integration attempt is blocked or uncertain
+- **WHEN** 本地整合遇到目标冲突、来源归属异常或中断后无法判明是否已写入
+- **THEN** 依照现有整合规则保留尝试及已知应用状态，不自动重试或执行后续验证，未确认时先核实 Git 引用与工作区
+- **AND** 原阻塞未解除时，改用单步或组合调用均不能绕过阻塞。已合入但同步未完成时只续办必要的同步与验证
+
+#### Scenario: A later step fails after a confirmed merge
+- **WHEN** 已确认本地整合，随后整合后检查失败、预览未启动或浏览器断言失败
+- **THEN** 返回实际整合提交和失败位置，保留已发生的副作用与证据，不自动回滚、重复合并或宣布交付
+- **AND** 当前版本未变时可用单步工具补足未通过的环节。需要改动代码时重新验证新候选，较新失败仍覆盖旧成功
+
+#### Scenario: Control changes during execution
+- **WHEN** 组合执行期间发生暂停、删除、目标更新、工具取消或服务关闭
+- **THEN** 中止可取消的活动，不再开始后续步骤，等待所属活动停止并按原规则核实已发生的动作，释放占用且不以迟到结果推进旧目标
+- **AND** 处于后台 Lead 故障收尾、前台讨论或目标更新控制中的调用不能借此入口发起交付
+
+#### Scenario: Completion still uses current evidence and input ownership
+- **WHEN** 组合操作返回，当前尚有待处理的用户问题或回答、失效入口、较新失败，或后台 Lead 本轮最终失败
+- **THEN** 组合回执不会越过原完成条件，也不自行消费用户回答或提交完成
+- **AND** 正常调用中证据完整且无阻塞时，沿用原显式或回合结束后的自动完成和 Main 通知去重规则

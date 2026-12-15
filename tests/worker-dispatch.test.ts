@@ -2,6 +2,7 @@ import { link, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { prepareAttachments, saveAttachmentFiles } from "../src/server/attachments.js";
+import { DEFAULT_WORKER_SLOTS, prepareDelegation, WorkerPool } from "../src/server/worker-dispatch.js";
 import { Runtime } from "../src/server/runtime.js";
 import { Store } from "../src/server/store.js";
 import { controlledFactory, invoke, submitReport, waitFor, type Behavior } from "./fakes.js";
@@ -25,7 +26,7 @@ function payload(result: Awaited<ReturnType<typeof invoke>>) {
 }
 
 async function fixture(worker?: Behavior, taskLead?: Behavior,
-  formatReport = (summary: string) => JSON.stringify({ status: "completed", summary })) {
+  formatReport = (summary: string) => JSON.stringify({ status: "completed", summary }), slots: 3 | 8 = 3) {
   const root = await tempDir(), dataDir = await tempDir();
   const config = testConfig(root, dataDir, 4310);
   const store = new Store(join(dataDir, "test.sqlite"));
@@ -52,7 +53,7 @@ async function fixture(worker?: Behavior, taskLead?: Behavior,
       trace.push("-" + name);
     }
   });
-  const runtime = new Runtime(config, store, controlled.factory);
+  const runtime = new Runtime(config, store, controlled.factory, slots);
   const task = store.insertTask(taskFixture(store, { status: "running", worktree: root, changeRoot: join(root, "plan") }));
   const session = store.createSession(task.title, task.id);
   vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
@@ -152,6 +153,204 @@ it("keeps the dependent parked when the assigned broader check fails", async () 
     { status: "blocked", reason: expect.stringContaining("source") },
   ]);
   expect(f.trace).not.toContain("+dependent");
+});
+
+it("preserves the earlier dependent's place when a later batch is waiting for a slot", async () => {
+  const f = await fixture();
+  const first = await f.group([item("A"), item("S", ["A"]), item("B"), item("C")]);
+  await f.running("A", "B", "C");
+  const later = await f.group([item("E")]);
+  f.finish("A");
+  await waitFor(() => f.active.has("S") || f.active.has("E"));
+  expect([...f.active].sort()).toEqual(["B", "C", "S"]);
+  f.finish("S");
+  await f.running("E");
+  f.finish("B", "C", "E");
+  await f.outcomes(first);
+  await f.outcomes(later);
+});
+
+it("rejects mixed input without echoing content or reserving IDs", async () => {
+  const f = await fixture();
+  const workItems = [item("A")];
+  const args = { name: "private name", assignment: "private body", skillIds: ["private id"], workItems };
+  expect(() => prepareDelegation(args)).toThrow(/MIXED_DELEGATION.*name.*assignment.*skillIds/);
+  const mixed = f.call(args);
+  await expect(mixed).rejects.toThrow(/MIXED_DELEGATION.*name.*assignment.*skillIds/);
+  await expect(mixed).rejects.not.toThrow(/private/);
+  expect(f.store.workerAssignmentSummaries(f.task.id)).toEqual([]);
+  expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(0);
+  const accepted = await f.group(workItems);
+  await f.running("A");
+  f.finish("A");
+  expect(await f.outcomes(accepted)).toMatchObject([{ id: "A", status: "completed" }]);
+});
+
+it("accepts a later batch referencing an active prerequisite", async () => {
+  const f = await fixture();
+  await f.group([item("A")]);
+  await f.running("A");
+  const second = await f.group([item("S", ["A"])]);
+  expect(f.trace).toEqual(["+A"]);
+  f.finish("A");
+  await f.running("S");
+  f.finish("S");
+  expect(await f.outcomes(second)).toMatchObject([{ status: "completed" }]);
+});
+
+it("rolls back an entire batch if one queue event cannot be saved", async () => {
+  const f = await fixture();
+  f.store.raw.exec(`CREATE TRIGGER reject_second BEFORE INSERT ON events
+    WHEN json_extract(NEW.data,'$.workItemId') = 'B'
+    BEGIN SELECT RAISE(ABORT, 'queue failed'); END`);
+  await expect(f.group([item("A"), item("B")])).rejects.toThrow("queue failed");
+  expect(f.store.workerAssignmentSummaries(f.task.id)).toEqual([]);
+  expect(f.store.workItemOutcomes(f.task.id, 1)).toEqual([]);
+  expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(0);
+  expect(f.trace).toEqual([]);
+});
+
+it("only accepts structured references from the current task and revision", async () => {
+  const f = await fixture();
+  const { assignmentIds } = await f.call({ name: "text", objective: "inspect", assignment: "read", thinkingLevel: "low" });
+  await f.running("text");
+  f.finish("text");
+  await f.runtime.scope(f.task.id).workerJobs.drain();
+  const other = f.store.insertTask(taskFixture(f.store, { id: "other" }));
+  f.store.saveWorkerAssignments([{ ...item("foreign"), workItemId: "foreign", taskId: other.id, goalRevision: 1 },
+    { ...item("stale"), workItemId: "stale", taskId: f.task.id, goalRevision: 0 }]);
+  for (const key of [assignmentIds[0]!, "foreign", "stale"])
+    await expect(f.group([item("free"), item("bad", [key])])).rejects.toMatchObject({ code: "INVALID_WORK_ITEM" });
+  const attempts = await Promise.allSettled([f.group([item("free")]), f.group([item("free")])]);
+  expect(attempts.map(a => a.status).sort()).toEqual(["fulfilled", "rejected"]);
+  await f.running("free");
+  f.finish("free");
+  await f.runtime.scope(f.task.id).workerJobs.drain();
+  expect(f.trace).toEqual(["+text", "-text", "+free", "-free"]);
+});
+
+it("resolves precise older results and multiple batches even when admission overlaps settlement", async () => {
+  const f = await fixture(undefined, undefined, undefined, 8);
+  const old = await f.group([item("old")]);
+  await f.running("old");
+  f.finish("old");
+  const [saved] = await f.outcomes(old);
+  for (const prefix of ["first", "second"]) {
+    const names = Array.from({length: 7}, (_, i) => prefix + i);
+    const receipt = await f.group(names.map(id => item(id)));
+    await f.running(...names);
+    f.finish(...names);
+    await f.outcomes(receipt);
+  }
+  expect(f.runtime.readScope(f.task.id).results.map(r => r.id)).not.toContain(saved!.workerId);
+  await f.group([item("A")]);
+  await f.running("A");
+  const entered = gate(), release = gate();
+  vi.mocked(f.runtime.engineering.requirePlan).mockImplementationOnce(async () => { entered.open(); await release.wait; });
+  const adding = f.group([item("C", ["old", "A", "B"]), item("B")]);
+  await entered.wait;
+  f.finish("A");
+  await waitFor(() => f.store.workItemOutcomes(f.task.id, 1).some(r => r.id === "A" && r.status === "completed"));
+  release.open();
+  const receipt = await adding;
+  await f.running("B");
+  expect(f.active.has("C")).toBe(false);
+  f.finish("B");
+  await f.running("C");
+  const input = f.controlled.runs.find(r => r.input.name === "C")!;
+  expect(JSON.parse(input.text).prerequisites).toMatchObject([
+    { id: "old", workerId: saved!.workerId, result: "old result" },
+    { id: "A", result: "A result" }, { id: "B", result: "B result" },
+  ]);
+  f.finish("C");
+  await f.outcomes(receipt);
+});
+
+it("blocks a failed or interrupted branch across batches without waiting for other prerequisites", async () => {
+  const f = await fixture(async input => {
+    if (input.name === "failure") throw Error("stop");
+    return input.name;
+  });
+  const prior = await f.group([item("failure")]);
+  await f.running("failure");
+  f.finish("failure");
+  await f.outcomes(prior);
+  f.store.saveWorkerAssignments([{...item("lost"), workItemId: "lost", taskId: f.task.id, goalRevision: 1}]);
+  f.store.event({ taskId: f.task.id, kind: "task", summary: "lost", data: {
+    goalRevision: 1, workItemId: "lost", workItemStatus: "claimed" } });
+  await f.group([item("active")]);
+  await f.running("active");
+  const receipt = await f.group([item("end", ["mid"]), item("mid", ["active", "failure"]), item("past", ["lost"])]);
+  await waitFor(() => f.store.workItemOutcomes(f.task.id, 1).filter(row => row.status === "blocked").length === 3);
+  const cancelled = await f.group([item("cancelled", ["active"])]);
+  const next = await f.group([item("downstream", ["cancelled"])]);
+  await invoke(f.lead, "cancel_work_item", { assignmentId: "cancelled", goalRevision: 1 });
+  await waitFor(() => f.store.workItemOutcomes(f.task.id, 1).some(r => r.id === "downstream" && r.status === "blocked"));
+  f.finish("active");
+  expect(await f.outcomes(cancelled)).toMatchObject([{ status: "cancelled" }]);
+  expect(await f.outcomes(next)).toMatchObject([{ reason: expect.stringContaining("cancelled") }]);
+  expect((await f.outcomes(receipt)).map(row => row.status)).toEqual(["blocked","blocked","blocked"]);
+  expect(f.trace).toEqual(["+failure","-failure","+active","-active"]);
+});
+
+it.each(["complete", "missing slot"])("distinguishes scheduling boundaries with %s timing records", async mode => {
+  const f = await fixture();
+  if (mode === "missing slot") {
+    const append = f.store.event.bind(f.store);
+    const save = vi.spyOn(f.store, "event").mockImplementation(event => {
+      if (event.data?.workItemId === "next" && event.data?.scheduling === "slot")
+        throw Error("Cannot write scheduling observation");
+      return append(event);
+    });
+    const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => { save.mockRestore(); diagnostic.mockRestore(); });
+  }
+  await f.group([item("A"), item("writer"), item("B"), item("D"), item("E")]);
+  await f.running("A", "writer", "B");
+  const receipt = await f.group([item("next", ["A"], ["src/writer.ts"])]);
+  const stages = () => f.store.taskExportEvents(f.task.id)
+    .filter(e => e.data.workItemId === "next" && e.data.scheduling)
+    .map(e => [e.data.scheduling, e.data.schedulingSeq]);
+  f.finish("A");
+  await f.running("D");
+  f.finish("writer");
+  await f.running("E");
+  f.finish("D");
+  await f.running("next");
+  f.finish("B", "E", "next");
+  await f.outcomes(receipt);
+  const expected = [["dependencies", 1], ["path", 2], ["slot", 3], ["reserved", 4], ["started", 5]];
+  expect(stages()).toEqual(mode === "complete" ? expected : expected.filter(([stage]) => stage !== "slot"));
+});
+
+it("bounds two independent pools at eight and refills from the original array order once", async () => {
+  expect(new WorkerPool().slots).toBe(DEFAULT_WORKER_SLOTS);
+  expect(DEFAULT_WORKER_SLOTS).toBe(3);
+  const f = await fixture(undefined, undefined, undefined, 8);
+  const other = await fixture(undefined, undefined, undefined, 8);
+  const names = Array.from({length: 8}, (_, i) => "w" + i);
+  await Promise.all([f, other].map(async pool => {
+    await pool.group(names.slice(0, 5).map(id => item(id)));
+    await pool.group(names.slice(5).map(id => item(id)));
+    await pool.running(...names);
+  }));
+  const receipt = await f.group([item("last", ["source"]), item("first"), item("source"), item("free")]);
+  expect(f.active.size).toBe(8);
+  f.finish("w0");
+  await f.running("first");
+  expect(f.active.has("source")).toBe(false);
+  f.finish("w1","w2");
+  await f.running("source","free");
+  f.finish("source");
+  await f.running("last");
+  expect(other.active.size).toBe(8);
+  f.finish(...f.active);
+  other.finish(...names);
+  await Promise.all([f.outcomes(receipt),other.runtime.scope(other.task.id).workerJobs.drain()]);
+  expect(f.peak()).toBe(8);
+  expect(other.peak()).toBe(8);
+  expect(f.trace.filter(row => row.startsWith("+"))).toHaveLength(12);
+  expect(new Set(f.trace).size).toBe(24);
 });
 
 it("C: refills each freed slot until five items finish once", async () => {
@@ -469,7 +668,8 @@ it("attributes reviews to the owning Worker, matching path components and curren
   await mkdir(join(f.root, "src-other"));
   await writeFile(join(f.root, "src", "a"), "A");
   await writeFile(join(f.root, "src-other", "a"), "B");
-  const job = await f.group([item("A", [], ["src"]), item("B", [], ["another"]), item("wait", ["A"])]);
+  const job = await f.group([item("A", [], ["src"]), item("B", [], ["another"])]);
+  await f.group([item("wait", ["A"])]);
   await f.running("A", "B");
   const observe = (name: string) => f.controlled.inputs.find(input => input.name === name)!.onWorkerWrite!;
   const pool = f.runtime.scope(f.task.id).workerJobs;
@@ -698,4 +898,84 @@ it("retains a write reservation through asynchronous disposal and rejects a late
   expect(await f.outcomes(job)).toMatchObject([{ status: "cancelled" }, { status: "blocked" }, { status: "completed" }]);
   expect(f.trace).not.toContain("+next");
   expect(f.runtime.readScope(f.task.id).results.find(e => e.name === "first")).toBeUndefined();
+});
+
+it("closes every unstarted assignment, including legacy and pending admission, without releasing an active writer", async () => {
+  const f = await fixture();
+  const pool = f.runtime.scope(f.task.id).workerJobs;
+  const entered = gate(), init = gate(), preparing = gate(), finishPrepare = gate();
+  const create = f.controlled.factory.createActor.bind(f.controlled.factory);
+  vi.spyOn(f.controlled.factory, "createActor").mockImplementation(async input => {
+    const actor = await create(input);
+    if (input.name === "preflight") {
+      const run = actor.run;
+      actor.run = async (...args) => { entered.open(); await init.wait; return run(...args); };
+    }
+    return actor;
+  });
+  const first = await f.group([item("live"), item("preflight"), item("pending", ["live"]),
+    item("alsoLive"), item("waiting")]);
+  await f.running("live","alsoLive");
+  await entered.wait;
+  const legacy = await f.call({ name:"old", objective:"review", assignment:"inspect", thinkingLevel:"low" });
+  vi.mocked(f.runtime.engineering.requirePlan).mockImplementationOnce(async () => {
+    preparing.open(); await finishPrepare.wait;
+  });
+  const adding = f.group([item("late")]);
+  await preparing.wait;
+  const drained = vi.fn();
+  try {
+    pool.closeAdmissions();
+    void pool.drain().then(drained);
+    finishPrepare.open();
+    await expect(adding).rejects.toMatchObject({name:"AbortError"});
+    expect(f.store.workerAssignmentSummaries(f.task.id).some(a => a.workItemId === "late")).toBe(false);
+    const bound = f.store.workerAssignmentSummaries(f.task.id).find(a => a.workItemId === "preflight")!;
+    expect(bound.executionId).toBeTruthy();
+    expect(f.store.taskExportEvents(f.task.id).some(e => e.actorId === bound.executionId && e.data.scheduling === "started")).toBe(false);
+    f.finish("live","alsoLive");
+    await waitFor(() => pool.size === 1);
+    expect(drained).not.toHaveBeenCalled();
+    await expect(pool.exclusive(async () => undefined)).rejects.toMatchObject({ code: "WORKERS_ACTIVE" });
+  } finally { init.open(); finishPrepare.open(); }
+  await pool.drain();
+  expect((await f.outcomes(first)).map(i => i.status)).toEqual(["completed","cancelled","cancelled","completed","cancelled"]);
+  expect(await f.outcomes(legacy)).toMatchObject([{status:"cancelled", workerId:null}]);
+  expect(f.trace.filter(x => x.startsWith("+")).sort()).toEqual(["+alsoLive","+live"]);
+  expect(drained).toHaveBeenCalledTimes(1);
+});
+
+it("finishes an accepted report through disposal, even if the lead has stopped adding work", async () => {
+  const accepted = gate(), release = gate();
+  const f = await fixture(async input => {
+    await submitReport(input, { status:"completed", summary:"retained" });
+    accepted.open();
+    await release.wait;
+    return "";
+  });
+  const receipt = await f.group([item("source"), item("child",["source"])]);
+  await f.running("source");
+  f.finish("source");
+  await accepted.wait;
+  const pool = f.runtime.scope(f.task.id).workerJobs;
+  pool.closeAdmissions();
+  release.open();
+  await pool.drain();
+  expect(await f.outcomes(receipt)).toMatchObject([{status:"completed", result:"retained"},{status:"cancelled"}]);
+  expect(f.trace).toEqual(["+source","-source"]);
+});
+
+it("drains without any running Worker while the first admission is preparing", async () => {
+  const f = await fixture();
+  const pool = f.runtime.scope(f.task.id).workerJobs;
+  const enter = gate(), release = gate();
+  vi.mocked(f.runtime.engineering.requirePlan).mockImplementationOnce(async () => { enter.open(); await release.wait; });
+  const adding = f.group([item("none")]);
+  await enter.wait;
+  pool.closeAdmissions();
+  release.open();
+  await expect(adding).rejects.toMatchObject({ name:"AbortError" });
+  await pool.drain();
+  expect(pool.size).toBe(0);
+  expect(f.trace).toEqual([]);
 });

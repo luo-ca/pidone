@@ -60,7 +60,7 @@ Runtime 为三个角色提供 `search_memory` 和 `read_memory`。搜索默认�
 
 组委派的每个 Worker 在当前分工单独调用 `submit_work_item_result`，例如 `{"status":"completed","summary":"修复定位，定向测试通过，见 tests/position.test.ts"}`。参数与 `worker_assignment.resultSchema` 共用严格契约，只允许 `status`（`completed`、`failed`、`blocked`）和去除首尾空白后非空的 `summary`。调用方无需也不能指定项目、任务、目标版本、分工或执行。与其他工具混排、同轮多份或参数无效时，在同一会话按反馈重新单独提交。普通工具仍按原规则执行。
 
-`{"accepted":true}` 表示候选已受理，Worker 正常结束本轮生成。收尾扩展仍可记录事实，排队消息及扩展要求的继续生成均不会启动新的模型请求。若收尾期间仍试图启动请求，执行将拒绝请求并丢弃候选。调度器在收尾、释放写入和复核版本后发布结算。只有已结算的 `completed` 能满足该项依赖。受理后取消、失效或收尾失败均不采用候选。未尝试工具的旧包仍可按原契约返回一份 JSON，支持单个 Markdown 围栏和既有单行前缀 `JSON final report:` 或 `Done. Final structured result.`。尝试过工具后，正文不能替代回执。非结构化单项分工保留文本结果，不注册提交工具。
+`{"accepted":true}` 表示候选已受理，Worker 正常结束本轮生成。收尾扩展仍可记录事实，排队消息及扩展要求的继续生成均不会启动新的模型请求。若收尾期间仍试图启动请求，执行将拒绝请求并丢弃候选。调度器在收尾停写、复核版本后保存结算，再释放占用。只有已结算的 `completed` 能满足该项依赖。受理后取消、失效或收尾失败均不采用候选。未尝试工具的旧包仍可按原契约返回一份 JSON，支持单个 Markdown 围栏和既有单行前缀 `JSON final report:` 或 `Done. Final structured result.`。尝试过工具后，正文不能替代回执。非结构化单项分工保留文本结果，不注册提交工具。
 
 Runtime 在开工前有限检查声明的目录。目录存在写入别名或范围无法核对时，分工独占工作区。TaskLead 续接时可从 `read_scope.workItems` 读取当前目标版本已保存的逐项状态、执行 ID 和原因。未结算且已失去活跃调度的分工显示为 `interrupted`，应先核对现场。
 
@@ -161,7 +161,7 @@ export default function (pi: ExtensionAPI) {
 | event | 含义 |
 | --- | --- |
 | `task_created` | 已确认目标创建了 Task，含当前 scope |
-| `task_start` / `task_continue` | 当前后台任务及真实目标、工件、结果和检查记录 |
+| `task_start` / `task_continue` | 当前后台任务及真实目标、工件、结果和检查记录。默认启动输入的 `workerSkills` 为空数组表示没有有效候选，`null` 表示读取失败，需按需重查 |
 | `worker_assignment` | TaskLead 给出的 assignment 与所属 scope，有指定时另含本次 skills 的 ID、名称、目录及主说明 |
 | `task_paused` / `task_failed` | 实际状态及 reason / error |
 | `task_delivered` | 已验证成果及 result |
@@ -172,7 +172,7 @@ export default function (pi: ExtensionAPI) {
 
 Runtime 按 Task ID 调度，每个 Scope 同时最多运行一个后台 job。新建和获准继续的 Task 可与所有其他 Task 并行执行。结构化问题的回答交给提问的 TaskLead 一次，暂停只停止指定 Scope 的活动。
 
-默认后台输入按每次实际加载的主包分别选择。默认 `task_start` 带实际 TODO、工件和完整证据索引，`task_continue` 保留目标、状态、待复核写入和当前分工，`changedWorkItemIds` 标出上次接收输入后发生变化的分工。首次、恢复、换目标或无法确认游标时按完整索引核对。SDK 接收后才消费复核事实，前台插入不会提前清空。默认 `worker_assignment` 保留顶层 assignment、写入范围、验收与产物、前置报告、结果契约和选定 Skill 主说明。显式配置主包的角色保留原输入，另一个角色独立选择。
+默认后台输入按每次实际加载的主包分别选择。默认 `task_start` 带实际 TODO、工件、证据索引和 `scope.workerSkills`（相同 Worker 选择下与概览一致，只有 ID、名称、描述，空选择为数组，发现失败时标为不可用），`task_continue` 保留目标、状态、待复核写入和当前分工，`changedWorkItemIds` 标出上次接收输入后发生变化的分工。首次、恢复、换目标或无法确认游标时按完整索引核对。SDK 接收后才消费复核事实，前台插入不会提前清空。默认 `worker_assignment` 保留顶层 assignment、写入范围、验收与产物、前置报告、结果契约和选定 Skill 主说明。显式配置主包的角色保留原输入，另一个角色独立选择。
 
 | `read_scope` 参数 | 可见内容 |
 | --- | --- |
@@ -189,7 +189,11 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 `delegate_worker` 校验并登记分工后返回 `accepted`、`assignmentIds` 和 `goalRevision`，Worker 结算由 Task 后台管理。自定义 TaskLead Harness 通过 `read_scope` 的 `workItems` 读取当前版本的分工状态、关联 Worker ID 和实际结果或失败原因。首个 Worker 实际执行时才记录任务开工。普通 Worker 批次结算及单项撤销确认可以触发同一 TaskLead 续接，在途的聊天回合和有效答案沿用原会话处理。
 
-`cancel_work_item` 使用同一 Task 下的 `assignmentId` 与 `goalRevision`。返回 `cancelling` 表示停止请求已受理。通过 `read_scope` 确认对应分工结算为 `cancelled` 后，再以新分工 ID 委派接手。批量分工的依赖属于同一次委派，写入范围用于调度互斥。
+单项直接传 `name`、`objective`、`assignment`、`thinkingLevel` 和可选 `skillIds`。批量请求的顶层仅有 `workItems`，这些字段写在各个数组元素里。两种形式混用时 `MIXED_DELEGATION` 标出冲突字段，整批未受理，可修正后使用原分工 ID。
+
+`cancel_work_item` 使用同一 Task 下的 `assignmentId` 与 `goalRevision`。返回 `cancelling` 表示停止请求已受理。通过 `read_scope` 确认对应分工结算为 `cancelled` 后，再以新分工 ID 委派接手。结构化分工可引用本批或同一 Task 当前目标版本此前已受理的结构化 ID。普通单项文本委派仍独占，不能作前置。缺项、重复、成环会整批拒绝。既有前置失败、受阻、撤销或中断时后继受阻。新 ID 不会自动替换旧依赖。
+
+在所有前置成功且路径可用的项中，Runtime 按受理先后和原数组顺序预约。等待前置不丢排位，路径冲突允许独立项先行。预约包含复检和初始化，收尾确认停写并处理完结算后才补位。直接前置结果按身份交接，不受近期概览窗口限制。排队或在途时正式检查仍返回 `WORKERS_ACTIVE`。
 
 交付相关输入和工具回执应能区分任务来源、隔离候选与实际同步后的版本，并提供当前目标修订、交付版本、阶段及受管证据引用。审核内按需处理须绑定原 TaskLead 会话、指定交付版本与本次用户请求；明确的对话退改须关联本次真实用户消息。审核提醒携带原 Task、版本、摘要和代表证据，不为发送提醒唤起 Main 模型，不携带决定凭据。Harness 根据这些事实选择沟通、委派和交付方法；工具参数、返回值、状态前提以及真正的目标版本、停止和证据校验仍由代码保证。
 
@@ -197,15 +201,25 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 默认 TaskLead 在委派说明中引用原 TODO，列明还有什么要验证、由谁修改哪些文件。局部修复和定向验证优先由一个 Worker 一起完成。按判断难度选档，偏离常规时写明依据。独立就绪项同批启动，串行交接应有真实依赖、写入冲突或独立验收要求。支持批量委派的版本可以同时核对固定基线、审查候选中的旧控件。若审查发现需要修改，同一 Worker 可在分配范围内修复并定向复测，等候选确定后再启动最终全量检查。
 
+例如创建接口依赖策略的持久化，先安排真实写入、重开和读回，再让创建接口依赖该分工；独立页面可同批实施。完整审批事务有单独的交回条件。若接口曾因字段缺失失败，明确上游修改者，并只指派一名负责人在修复后复测同一范围。交接接口位置、调用约定和验证结果。输入变化、独立验收及正式检查仍需核对，不能凭相同 Git 提交认定未提交的代码未变。
+
 有直接后继时，TaskLead 在 WorkItem 中列明后继开工所需的产物、定向验证和其余检查的负责人。Worker 在取得当前版本所需证据后交回结构化结果并结束分工，其他线索随摘要交给 TaskLead。必要证据缺失或失效时仍须复测或如实报告受阻。收到写入复核时，TaskLead 根据实际证据核对后继还在等什么，需要换人时沿用原分工的撤销和停写流程。TaskLead 核对适用版本与原验收条件，覆盖完整才勾选 TODO，部分覆盖只补剩余缺口。
 
 Main 在已审目标中明确成果与可核对的验收条件。默认 Web（包含混合或未明确分类的目标）；只有明确仅交付文件、文档、报告或命令的目标可声明 `verification: "non_application"`，并写明实际打开、执行或检查交付物的方式。取证类型不改变该约束。仅在有效新提案评审页，用户可在创建前选择人工验收；确认需求、改变目标或回答问题都不是批准合并。
+
+Runtime 在 TaskLead 整次调用正常结束、用户问题及回答已按原规则处理后，于自动续跑前调用同一完成入口核验。证据齐全且没有尚在初始化或执行的 Worker 时，即使 Agent 漏调完成工具，也会进入现有 `completed` 终态；证据未齐继续原有工作路径，真实核验错误及停止信号仍按原规则处理。应用只检查事实，不在续接输入里追加另一份角色工作指令。
+
+正常交付的后台 TaskLead 在已有恢复策略结束后仍遇到最终模型错误或阻止生成完成的压缩失败时，若已结束调用、工具副作用可确认且工作区仍有效，Runtime 关闭本轮准入，撤销未实际开工的分工，允许已开工的 Worker 按真实结果结算。收尾期间保留运行计时、原会话消息和回答，禁止新增派工、正式操作和自动完成。全部释放后保留故障原因，进入需处理。已经交付的结果保持原状。
+
+前台对话、目标更新、单 Worker 失败、仍在重试或等待 HTTP 503、正常回复后的预防性压缩失败不触发上述隔离。来源未知、工程操作结果未确认或工作区失效时沿用停止和核对路径。用户暂停、删除、目标变更和停服优先。恢复原 Task 时由默认 TaskLead 核对计划、结算、文件、Git 和实际证据。已撤销或中断的分工也可能留下修改，先确认已有副作用，再用新 ID 补缺。服务重启和普通讨论不会自行恢复交付。
 
 ### 来源、候选与提交
 
 1. TaskLead 核对实际目标、原型和非空且已完成的 TODO，用 `run_check` 验证任务来源，再用 `prepare_delivery` 准备隔离的实际候选，不更新目标分支。自定义包也应迁移到此入口，传入完整 Conventional Commits `message`，例如 `{"message":"fix(storage): prevent deadlock"}`。Scope、正文及 footer 可选；subject 最多 50 字符且末尾无句号。Git 提交保留 UTF-8 和以 `#` 开头的正文；候选消息经 hook 改写后仍须通过格式检查。
 2. 在实际候选上做正式检查。Web 使用真实测试、受管 `start_preview` / `inspect_preview` 和实际 `browser_check` 交互；非应用实际核实成品或执行结果。Worker 可交回真实材料和定向检查，注明来源、版本、环境和限制；这不能替代 TaskLead 的正式验证。工具报告 `WORKERS_ACTIVE` 时，结束自动调用，等待分工解除或有效复核事实。
 3. TaskLead 选择与目标相关且用户能核实的证据，用 `submit_delivery` 提交摘要、用法、真实限制、未验证项及非空证据。引用受管检查、预览或材料，不自行填造路径、记录或通过结果。原型仅用于目标对照，前后材料明确标注各自版本。业务取证方法在 Harness 中维护，Runtime 校验状态、版本、引用及可访问性，不替 Agent 判断证据对业务目标是否充分。
+
+后台 TaskLead 可以使用 `run_delivery` 连续验证来源、准备和验证隔离候选。传当前 `goalRevision`、来源及候选用的 `candidateCheck`、正式复验用的 `mergedCheck` 和合并 `message`。Web 提供 `preview.command`，已知页面操作可加 `browser` 的名称和断言。待观察时根据回执用 `inspect_preview` 和 `browser_check`。非应用省略预览和浏览器参数。回执给出当前阶段、版本、检查引用及下一步，TaskLead 仍用 `submit_delivery` 冻结证据。出现失败后根据当前记录用单步工具补缺。
 
 ### 审核中的原会话
 
@@ -219,7 +233,7 @@ Runtime 根据持久授权依次取得同一目标分支的整合权。写入前
 
 TaskLead 可用 `ask_main` 转交阻碍执行的决定；Runtime 在回合及在途 Worker 收尾后停止自动续跑。同一等待只通知发起 Main 一次。仅转告可传 `waitForDecision: false`。Main 可用 `resume_task` 的 `decision` 交回相应决定，但不能代替人工批准。收到相同阻塞且没有新事实时结束本轮，不重复尝试或汇报。
 
-在实际同步后的版本用 `run_check` 独立复验。Web 还须重新核实正式受管入口及浏览器行为；非应用重新核实实际交付物。即使 SHA 相同，候选记录也不能替代合并后检查；按目标、交付版本和阶段采用最新必需结果，避免旧成功遮住失败。全部正式条件满足后用 `finish_task` 收尾；回合结束的自动收尾共用同一核验，不准备候选、不授权、不合并。空计划、无新动作和模型自述均不能证明完成。
+在实际同步后的版本用 `run_check` 或再次调用 `run_delivery` 独立复验。Web 在固定检出上核实正式入口及浏览器行为，正式检查生成的构建产物可供同版预览使用。非应用重新核实并追加实际交付证据。即使 SHA 相同，候选记录也不能替代合并后检查；按目标、交付版本和阶段采用最新必需结果，避免旧成功遮住失败。全部正式条件满足后用 `finish_task` 收尾；回合结束的自动收尾共用同一核验，不准备候选、不授权、不合并。空计划、无新动作和模型自述均不能证明完成。
 
 完成后保留版本证据、实际结果和会话历史，退出自动续跑。发起 Main 沿用 `task_delivered` / `publish_delivery` 汇报实际成果，无需再次确认完成。
 
@@ -254,7 +268,9 @@ Main 与 TaskLead 各自拥有会话绑定的 `ask_user`；Worker 没有此工�
 
 服务端准备草稿与 Agent 调查、校验所用的 `openspec` 来自同一 PiDone 生产依赖。SDK 原生 shell 通过固定的绝对路径调用随包启动器，调用时入口缺失会报告安装故障。Main 按返回的路径和项目实际 schema 写齐工件，再用 `propose_task` 发布。Runtime 从就绪工件固化评审版本，保存在该会话的 `proposal-reviews/<proposal-id>/`，历史提案按已发布版本读取。
 
-用户点「创建任务」后，Runtime 将对应版本交接到正式 Worktree、校验工件和材料，再发布 Task。初次 `task_start` 含工作区、change 和实际 TODO，TaskLead 核对后开始委派。已有 Task 的目标变更继续使用 `propose_change` 和独立确认；普通问题的回答不会触发新 Task 或目标变更。
+默认 Main 只把整合前可验证的实施和定向验证列为 TODO。整合后的点击操作和预期结果保留在验收条件与交付说明中。旧混合项由 TaskLead 在当前工作区按原目标拆清，保留已核实成果和原验收要求，必要时交给 Main 更新目标。
+
+用户点「创建任务」后，Runtime 将对应版本交接到正式 Worktree、校验工件和材料，再发布 Task。初次 `task_start` 含工作区、change 和实际 TODO，TaskLead 读回真实工件后可直接派工。无需为了重复信息额外请求概览，资料缺失或可能失效时补查。简单串行的契约、存储和调用方可由同一人实现和定向验证，契约能解锁多个模块时优先交回契约，登记真实后继，同时推进独立工作。已有 Task 的目标变更继续使用 `propose_change` 和独立确认；普通问题的回答不会触发新 Task 或目标变更。
 
 提问后提问 Agent 结束当前回合并等待回答：Main 的后台 Task 通知继续写入 Task/事件记录，但不自动启动等待中的 Main；运行中 TaskLead 的自动继续和 Worker 结果都不能越过待回答问题，已委派 Workers 仍正常完成。用户暂停或关闭服务会取消等待而不要求先回答；暂停后的回答只进入 Task 对话，不自动恢复交付。回答已被接收后模型调用失败，保留已保存的用户消息并按原会话报告真实失败，不自动重发。普通聊天消息不会因为文字相似而被猜作正式回答。
 

@@ -23,6 +23,8 @@ metadata:
 2. 按依赖顺序对适用工件运行 `openspec instructions "<artifact-id>" --change "<changeName>" --json`。读回返回的已完成依赖文件，遵循 `template`、`instruction`、项目 `context` 和 `rules`。
 3. 把工件写入 `writeDirectory` 内与 `resolvedOutputPath` 对应的文件。通配路径选取实际 capability 目录，规格增量沿用项目的 capability 路径。适用条件以 schema 和 CLI 状态为准。
 4. 写完一个工件后复核状态和实际文件内容。按项目的追踪工件格式写出有内容、可验证的 TODO，使已确认行为、规格和检查方式能互相对应。
+   - 追踪清单必须非空，只列整合前可核实的工作，如实现、定向测试、验收脚本准备。
+   - 整合后复验、正式预览和浏览器验收写入提案的验收条件与交付说明，保留操作、预期结果和验证时点，不作为整合前必须勾选的 TODO。
 5. 发布前运行 `openspec validate "<changeName>" --type change --strict --no-interactive`，并核对实际工件和 TODO。若准备或校验失败，先依据错误在授权的候选规划区修正，或告知用户真实阻塞。
 
 ## 发布评审

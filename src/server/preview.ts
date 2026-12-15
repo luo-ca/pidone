@@ -5,10 +5,35 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { chromium, type Page, type Request } from "playwright";
+import { z } from "zod";
 import { AppError, errorText, Store } from "./store.js";
+import type { PreviewWorkspace } from "./engineering.js";
 import type { BrowserStep, Task } from "../shared/contracts.js";
 import type { DeliveryCheckPhase } from "../shared/delivery.js";
 import { gitEnvironment } from "./git-environment.js";
+
+const browserStep = z.strictObject({
+  action: z.enum(["fill", "click", "check", "uncheck", "text", "count", "visible"]),
+  selector: z.string().min(1),
+  value: z.string().optional(),
+  count: z.number().int().nonnegative().optional(),
+}).superRefine((step, context) => {
+  const invalid = (message: string) => context.addIssue({ code: "custom", message });
+  if (!step.selector.trim()) invalid("selector 不能为空");
+  if (step.action === "fill" && step.value === undefined) invalid("fill 需要 value");
+  if (step.action === "text" && !step.value?.trim()) invalid("text 需要非空 value");
+  if (step.action === "count" && step.count === undefined) invalid("count 需要 count");
+});
+
+const hasBrowserAssertion = (steps: readonly BrowserStep[]) =>
+  steps.some(step => ["text", "count", "visible"].includes(step.action));
+const browserSteps = z.array(browserStep).min(1).max(60).refine(hasBrowserAssertion, "浏览器验证必须包含真实断言");
+export const browserCheckInput = z.strictObject({ name: z.string().trim().min(1), steps: browserSteps });
+
+interface PreviewStartOptions {
+  prepare?: (signal: AbortSignal) => Promise<PreviewWorkspace>;
+  validateReady?: (workspace: PreviewWorkspace) => Promise<void>;
+}
 
 interface PreviewVersion {
   goalRevision: number;
@@ -31,6 +56,7 @@ export interface PreviewIdentity extends PreviewVersion {
 }
 
 interface Preview extends PreviewIdentity {
+  workspace?: PreviewWorkspace;
   child: ChildProcess;
   url: string;
   port: number;
@@ -108,7 +134,8 @@ export class Previews {
   }
 
   /** Last start wins. The SHA-only overload supports the old Runtime during migration. */
-  async start(task: Task, command: string, locationOrSha: PreviewLocation | string, signal: AbortSignal) {
+  async start(task: Task, command: string, locationOrSha: PreviewLocation | string, signal: AbortSignal,
+    options?: PreviewStartOptions) {
     signal.throwIfAborted();
     const legacy = typeof locationOrSha === "string";
     const location: PreviewLocation = legacy
@@ -131,6 +158,7 @@ export class Previews {
     this.cancelStart(taskId);
     this.starts.set(taskId, { instanceId, controller });
     let entry: Preview | undefined;
+    let workspace: PreviewWorkspace | undefined;
     const cancel = () => {
       if (entry) void this.stopEntry(entry).catch(() => {}); // Joined by startup on failure.
     };
@@ -140,10 +168,13 @@ export class Previews {
       const previous = this.entries.get(taskId);
       if (previous) await this.stopEntry(previous);
       requireStart();
+      workspace = await options?.prepare?.(startup);
+      requireStart();
       const port = await leasePort();
       try {
         requireStart();
-        entry = this.spawn(taskId, instanceId, port, command, location, legacy);
+        entry = this.spawn(taskId, instanceId, port, command, workspace ? { ...location, cwd: workspace.path } : location, legacy);
+        entry.workspace = workspace;
         this.entries.set(taskId, entry);
       } catch (error) {
         leasedPorts.delete(port);
@@ -157,6 +188,9 @@ export class Previews {
         const ok = await this.probe(entry, startup);
         requireStart();
         if (ok && !entry.stopped && alive(entry.child)) {
+          if (workspace) await options?.validateReady?.(workspace);
+          requireStart();
+          if (entry.stopped || !alive(entry.child)) continue;
           entry.ready = true;
           this.store.event({ taskId, kind: "system", summary: "成果运行入口已就绪", data: { preview: identity(entry), url: entry.url } });
           requireStart();
@@ -167,6 +201,7 @@ export class Previews {
       throw new AppError(409, "PREVIEW_NOT_READY", `应用未在 PORT=${port} 就绪：${entry.output}`);
     } catch (error) {
       if (entry) await this.stopEntry(entry);
+      else await workspace?.release();
       throw error;
     } finally {
       startup.removeEventListener("abort", cancel);
@@ -345,13 +380,15 @@ export class Previews {
   }
 
   async verify(taskId: string, steps: BrowserStep[], screenshotId: string, signal: AbortSignal, instanceId?: string) {
-    if (!steps.length || !steps.some((s) => ["text", "count", "visible"].includes(s.action)))
+    if (!hasBrowserAssertion(steps))
       throw new AppError(400, "ASSERTIONS_REQUIRED", "浏览器验证必须包含真实断言");
+    const parsed = browserSteps.safeParse(steps);
+    if (!parsed.success) throw new AppError(400, "INVALID_BROWSER_STEP", parsed.error.issues[0]!.message);
     if (!/^[A-Za-z0-9_-]+$/.test(screenshotId))
       throw new AppError(400, "INVALID_SCREENSHOT_ID", "报告标识无效");
     const { png, ...report } = await this.page(taskId, signal, instanceId, async (page, check) => {
       const results: string[] = [];
-      for (const step of steps) {
+      for (const step of parsed.data) {
         check();
         const locator = page.locator(step.selector);
         switch (step.action) {
@@ -472,6 +509,7 @@ export class Previews {
     } catch (error) {
       throw new AppError(409, "PREVIEW_STOP_FAILED", `无法确认成果应用已停止：${errorText(error)}`);
     }
+    await entry.workspace?.release();
     entry.stopped = true;
     leasedPorts.delete(port);
     this.reportStopped(entry);

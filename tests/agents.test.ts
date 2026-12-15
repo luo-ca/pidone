@@ -11,7 +11,7 @@ import {
   type AgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { AgentFactory, tool } from "../src/server/agents.js";
+import { AgentFactory, BackgroundModelFailure, tool } from "../src/server/agents.js";
 import { MemoryService } from "../src/server/memory.js";
 import { Runtime } from "../src/server/runtime.js";
 import { WorkItemSubmission } from "../src/server/work-item-result.js";
@@ -1643,5 +1643,47 @@ it.each(["aborted", "stop"] as const)("settles only this invocation after a trun
     expect(actor.record.result).toBeNull();
     const replies = store.messages(session.id).flatMap(m => m.replyActivity?.status ?? []);
     expect(replies).toEqual(["failed", "completed", "failed"]);
+  } finally { actor.dispose(); factory.modelSettingsStore.close(); store.close(); }
+});
+
+it("isolates only a final scheduled model outcome after all Lead tools have ended", async () => {
+  const root = await tempDir(), store = new Store(":memory:"), config = serverConfig(root, root, 4310);
+  await loadSettings(config);
+  let emit!: (event: AgentSessionEvent) => void;
+  const factory = new AgentFactory(config, store, async options => {
+    const result = await createAgentSession(options);
+    const subscribe = result.session.subscribe.bind(result.session);
+    vi.spyOn(result.session, "subscribe").mockImplementation(listener => { emit = listener; return subscribe(listener); });
+    return result;
+  });
+  factory.modelSettingsStore.save({ protocol: "openai", modelId: "offline", apiKey: "fixture-key", baseUrl: "http://127.0.0.1:9", expectedRevision: 0 });
+  const task = store.insertTask(taskFixture(store));
+  const actor = await factory.createActor({ role: "taskLead", name: "Lead", taskId: task.id,
+    sessionId: store.createSession("lead", task.id).id, cwd: root, tools: [] });
+  const end = (stopReason: string) => emit({ type: "message_end",
+    message: { role: "assistant", stopReason, errorMessage: "500 fixture-key", content: [{type:"text", text:""}] } } as AgentSessionEvent);
+  const compact = () => emit({ type: "compaction_end", reason: "overflow", aborted: false, willRetry: false, result: undefined });
+  const run = (background = true) => actor.run("try", undefined, [], { started() {}, background });
+  let behavior = () => end("error");
+  vi.spyOn(actor.sdk, "prompt").mockImplementation(async (_, options) => {
+    options?.preflightResult?.("started");
+    behavior();
+  });
+  try {
+    const error = await run().catch(e => e);
+    expect(error).toBeInstanceOf(BackgroundModelFailure);
+    expect(error.message).not.toContain("fixture-key");
+    await expect(run(false)).rejects.not.toBeInstanceOf(BackgroundModelFailure);
+    behavior = () => { end("length"); compact(); };
+    await expect(run()).rejects.toBeInstanceOf(BackgroundModelFailure);
+    behavior = () => { end("error"); end("stop"); compact(); };
+    await expect(run()).resolves.toBe("");
+    behavior = () => { throw Error("500 fixture-key"); };
+    await expect(run()).rejects.not.toBeInstanceOf(BackgroundModelFailure);
+    behavior = () => {
+      emit({type:"tool_execution_start", toolName:"bash", toolCallId:"uncertain", args:{command:"echo test"}});
+      end("error");
+    };
+    await expect(run()).rejects.not.toBeInstanceOf(BackgroundModelFailure);
   } finally { actor.dispose(); factory.modelSettingsStore.close(); store.close(); }
 });
