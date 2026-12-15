@@ -6,6 +6,10 @@
 .worker-execution-detail .worker-execution-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 16px; }
 .worker-execution-detail dt { color: var(--aw-muted); font-size: 12px; }
 .worker-execution-detail dd { margin: 4px 0 0; white-space: pre-wrap; }
+.worker-context-pressure, .worker-activity-hint { display: block; color: var(--aw-muted); font-size: 12px; }
+.worker-context-pressure.pressureLow { color: var(--aw-success); }
+.worker-context-pressure.pressureMedium, .worker-activity-hint { color: var(--aw-attention); }
+.worker-context-pressure.pressureHigh { color: var(--aw-danger); }
 .worker-execution-detail p { white-space: pre-wrap; }
 .worker-execution-detail ul { margin: 0; padding-left: 20px; }
 .worker-execution-id { font-size: 12px; color: var(--aw-muted); }

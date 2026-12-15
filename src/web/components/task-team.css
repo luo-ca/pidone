@@ -8,37 +8,58 @@
 .task-team-heading h2 span { color: var(--aw-muted); font-size: 13px; font-weight: 400; }
 .task-team-arrows { display: flex; }
 .task-team-arrows button, .task-team-icon { border: 0; background: transparent; color: var(--aw-secondary); border-radius: 6px; width: 32px; height: 32px; display: grid; place-items: center; flex: none; cursor: pointer; }
-.task-team-arrows button:hover, .task-team-icon:hover { background: var(--aw-hover); }
+.task-team-arrows button:hover:not(:disabled), .task-team-icon:hover { background: var(--aw-hover); }
 .task-team-arrows button:disabled { opacity: .4; cursor: default; }
 .task-team button:focus-visible, .task-team select:focus-visible, .task-team .log-stream:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
-.task-team-roster { display: flex; flex-direction: column; gap: 6px; min-height: 0; max-height: min(38vh, 320px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 6px 2px 4px; }
-.task-team-member-row { display: flex; align-items: start; min-width: 0; background: var(--aw-sidebar); border-radius: 6px; }
-.task-team-member { flex: 1; display: flex; align-items: start; gap: 8px; min-width: 0; padding: 9px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--aw-ink); cursor: pointer; text-align: left; }
+/* The drawer's generic button hint would be clipped here; use the roster's floating hint. */
+.task-details-sheet .task-team button[data-team-hint][aria-label]:not([title]):is(:hover, :focus-visible)::after { content: none; }
+.task-team-hint { position: fixed; z-index: 5; pointer-events: none; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 5px 9px; border-radius: var(--aw-radius-md); background: var(--aw-ink); color: var(--aw-canvas); box-shadow: var(--aw-float); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.task-team-roster { --member-row-height: 46px; --member-visible-rows: 6; --member-status-width: 94px; container-type: inline-size; container-name: team-roster; min-height: 0; max-height: min(36dvh, calc(var(--member-visible-rows) * var(--member-row-height))); overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; }
+.task-team-roster:lang(zh-CN) { --member-status-width: 74px; }
+.task-team-member-row { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--aw-radius-md); }
+.task-team-member-row:not(:last-child)::after { content: ""; position: absolute; inset: auto 6px 0 44px; height: 1px; background: color-mix(in srgb, var(--aw-line) 58%, var(--aw-canvas)); pointer-events: none; }
+.task-team-member { flex: 1; display: grid; grid-template: "avatar identity duration status chevron" 1fr / auto minmax(0, 1fr) 7ch var(--member-status-width) 15px; align-items: center; gap: 8px; min-width: 0; height: var(--member-row-height); padding: 0 6px 0 8px; border: 0; border-radius: var(--aw-radius-md); background: transparent; color: var(--aw-ink); cursor: pointer; text-align: left; font-size: 13px; }
 .task-team-member:disabled { cursor: default; }
-.task-team-member-line { display: flex; align-items: baseline; gap: 8px; }
-.task-team-member-status { margin-inline-start: auto; flex-shrink: 0; color: var(--aw-secondary); font-size: 12px; }
-.task-team-objective { color: var(--aw-secondary); }
-.task-team-current { color: var(--aw-secondary); font-size: 12px; }
-.task-team-metrics { display: flex; flex-wrap: wrap; gap: 0 10px; font-variant-numeric: tabular-nums; }
-.task-team-context { display: block; height: 3px; background: var(--aw-line); border-radius: 2px; overflow: hidden; }
-.task-team-context i { display: block; height: 100%; background: var(--aw-success); }
-.task-team-context[data-pressure="medium"] i { background: var(--aw-attention); }
-.task-team-context[data-pressure="high"] i { background: var(--aw-danger); }
+.task-team-avatar { grid-area: avatar; display: flex; }
+.task-team-avatar .pixel-avatar { width: 28px; height: 28px; border-radius: var(--aw-radius-md); }
+.task-team-avatar .pixel-avatar svg { width: 20px; height: 20px; }
+.task-team-member-text { grid-area: identity; min-width: 0; }
+.task-team-member-line { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.task-team-member-line strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.task-team-member-line small { flex: none; color: var(--aw-muted); font-size: 12px; }
+.task-team-member-duration { grid-area: duration; min-width: 0; overflow: hidden; color: var(--aw-muted); text-align: right; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.task-team-member-status { grid-area: status; display: flex; align-items: center; gap: 5px; color: var(--aw-secondary); white-space: nowrap; }
+.task-team-status { flex: none; }
+.task-team-status.running { color: var(--aw-active); }
+.task-team-status.completed { color: var(--aw-success); }
+.task-team-status.paused { color: var(--aw-attention); }
+.task-team-status.failed { color: var(--aw-danger); }
+.task-team-member-chevron { grid-area: chevron; color: var(--aw-muted); }
+.task-team-member-row:focus-within { background: var(--aw-hover); }
+.task-team-member-row[data-selected="true"] { background: var(--aw-selected); }
+.task-team-member-row .task-team-icon[aria-pressed="true"] { color: var(--aw-accent); background: color-mix(in srgb, var(--aw-focus) 15%, var(--aw-selected)); }
+@media (hover: hover) and (pointer: fine) {
+  .task-team-member-row:not([data-selected="true"]):hover { background: var(--aw-hover); }
+  .task-team-member-row:not(:hover, :focus-within) > .task-team-icon[aria-pressed="false"] { opacity: 0; pointer-events: none; }
+}
+@media (any-pointer: coarse), (hover: none) {
+  .task-team-member-row .task-team-icon[aria-pressed] { opacity: 1; pointer-events: auto; width: 44px; height: 44px; }
+  .task-team-arrows button { width: 44px; height: 44px; }
+}
+@container team-roster (max-width: 390px) {
+  .task-team-member { grid-template: "avatar identity status chevron" 1fr / auto minmax(0, 1fr) var(--member-status-width) 15px; }
+  .task-team-member-duration { display: none; }
+}
+@container team-roster (max-width: 300px) {
+  .task-team-member { grid-template-columns: auto minmax(0, 1fr) 80px 15px; gap: 5px; padding-inline: 6px 2px; font-size: 12px; }
+  .task-team-member:lang(zh-CN) { grid-template-columns: auto minmax(0, 1fr) 62px 15px; }
+  .task-team-member-line { gap: 4px; }
+  .task-team-avatar .pixel-avatar { width: 25px; height: 25px; }
+  .task-team-avatar .pixel-avatar svg { width: 18px; height: 18px; }
+}
 .task-team-unstarted { color: var(--aw-secondary); font-size: 12px; padding: 6px 8px; }
 .task-team-unstarted ul { margin: 6px 0 0; padding-inline: 18px 6px; max-height: 16vh; overflow: auto; overscroll-behavior: contain; }
 .task-team-unstarted p { margin: 4px 0; overflow-wrap: anywhere; }
-.task-team-member:hover { background: var(--aw-hover); }
-.task-team-member-row[data-selected="true"] { background: var(--aw-selected); }
-.task-team-member-row .task-team-icon[aria-pressed="true"] { color: var(--aw-focus); }
-.task-team-avatar { position: relative; flex: none; }
-.task-team-status { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border: 2px solid var(--aw-canvas); border-radius: 50%; background: var(--aw-muted); }
-.task-team-status.running { background: var(--aw-active); }
-.task-team-status.completed { background: var(--aw-success); }
-.task-team-status.paused { background: var(--aw-attention); }
-.task-team-status.failed { background: var(--aw-danger); }
-.task-team-member-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
-.task-team-member-text strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.task-team-member-text small { color: var(--aw-muted); }
 .task-team-empty { color: var(--aw-muted); font-size: 13px; margin: 8px 0; }
 .task-team-log-heading { border-top: 1px solid var(--aw-line); margin-top: 9px; min-height: 49px; }
 .task-team-log-heading h2 { flex: 1 0 auto; }
@@ -108,5 +129,7 @@
 .task-team .log-meta { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 13px; }
 .task-team .log-actor, .task-team .log-text, .task-team .log-output, .task-team .log-entry time { font-size: 13px; }
 .task-team .log-details { font-size: 12px; }
-@media (min-width: 481px) and (max-height: 700px) { .task-team-roster { max-height: 22vh; } }
+@media (max-height: 800px) { .task-team-roster { --member-visible-rows: 5; } }
+@media (max-height: 700px) { .task-team-roster { --member-visible-rows: 3; } }
+@media (max-height: 530px) { .task-team-roster { --member-visible-rows: 2; } }
 @media (max-width: 480px) { .task-team-toolbar { padding-inline: 16px; } .task-team .team-log { padding-inline: 16px; } .task-team-log-heading { gap: 3px; } .task-team-log-heading select { width: 90px; flex-basis: 90px; } .task-team-reader-header { padding-inline: 16px; } .task-team-reader-document { padding-inline: 16px; } }
