@@ -17,6 +17,10 @@
 
 Node 24.20.0、独立可写临时目录下运行活动、用量、Store、API、SSE 绕行与 i18n 的定向 Vitest：11 个文件，113 项通过。SDK 真实传输适配器用本地受控 HTTP 流，验证显式缓存字段、缺省零不被当作证据、与真实 SDK `responseId` / 最终用量对齐、保存后重读、工具等待和终态。该检查不连接真实模型服务。`tests/model-retry-sdk.test.ts` 中 TaskLead 前台/压缩、HTTP 503/目标更新两个既有用例均在等待后续 HTTP 时超时；使用 `1736656cb` 的独立 Git 快照及同一 Node、依赖、临时目录策略复现两项相同失败，未计为通过。
 
+## 整合后的规格检查
+
+变更的 `openspec validate task-a9c62d623f4d --strict` 在归档前通过。首次检查合并后的正式规格发现一项新增的工作台条文长度警告；将入口行为拆至场景，未改变需求语义。全库 strict 仍有 3 个规格中的既有长段落警告；与同一基础提交逐项比较，要求不新增或改变这些警告。非 strict 校验仍需通过。
+
 ## 最终候选回归及对照
 
 Node 24.20.0，`pnpm typecheck` 通过，服务端与 i18n 等相关 Vitest 18 文件、319 项通过；定向 SDK 2 项通过，完整 SDK 的同基线超时见上。生产构建，独立 Chromium/端口，单 worker：团队、监视、详情、上下文、reflow、工作台和基准浏览器套件共 **73 项通过**。独立的真实 SSE 断开、保留旧值、重连后读到断线期间的终态及仅使用摘要入口的用例 **1 项通过**（`test-results/0d1e36c0-afe3-4f3c-903c-16f8afc9fc4a/1`），复用受控测试服务的连接中断机制，不模拟浏览器 EventSource 对象。包括仍挂载但不参与 Tab / 辅助技术导航的隐藏团队面板；其日志视口保留布局，修复切回时虚拟范围偏移。截图/运行输出在 `test-results/fd00e324-fbe7-4692-ae58-0843b6dd0aee/1`；命令与原始计时在 `.pidone/worker-observability/candidate-browser.log`。
