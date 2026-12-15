@@ -36,7 +36,7 @@ test("project Skills matrix and Agent selection share role state", async ({ page
     await expect(row.getByRole("checkbox").nth(2)).toBeChecked();
     await page.setViewportSize({ width: 360, height: 780 });
     await row.evaluate(el => el.scrollIntoView({ block: "center", inline: "nearest" }));
-    for (const role of ["main", "taskLead", "worker"]) {
+    for (const role of ["Main", "TaskLead", "Worker"]) {
       const label = row.getByText(role, { exact: true });
       await expect(label).toBeInViewport({ ratio: 1 });
     }

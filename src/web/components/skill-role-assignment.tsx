@@ -18,6 +18,7 @@ export function SkillRoleAssignment({ skill, role, library, projectName }: { ski
   const checkbox = React.useRef<HTMLInputElement>(null);
   const sourceName = (source: string) => ({ pidone: "PiDone", claude: "Claude", codex: "Codex", shared: "Shared (.agents)", universal: "Universal" } as Record<string, string>)[source] ?? source;
   const describe = (item: ProjectSkillSummary) => `${item.sources.map(sourceName).join(" + ")} · ${t(m, item.scope === "global" ? "globalScope" : "projectScope")} · ${item.directory}`;
+  const roleLabel = { main: "Main", taskLead: "TaskLead", worker: "Worker" }[role];
   const selected = library.roles.find(item => item.role === role)?.skillIds.includes(skill.id) ?? false;
   const commit = async (checked: boolean, old?: ProjectSkillSummary, next = skill) => {
     setBusy(true); setError(null);
@@ -39,8 +40,8 @@ export function SkillRoleAssignment({ skill, role, library, projectName }: { ski
       const checked = event.target.checked;
       const old = checked ? library.skills.find(item => item.id !== skill.id && item.name === skill.name && library.roles.find(entry => entry.role === role)?.skillIds.includes(item.id)) : undefined;
       if (old) setReplacement({ old: { ...old }, next: { ...skill } }); else void commit(checked);
-    }} /><span>{role}</span></label>
-    {error != null && <span role="alert">{t(m, "operationError", { error: presentError(locale, error) })}</span>}
+    }} /><span>{roleLabel}</span></label>
+    {error != null && <span className="ar-matrix-assignment-error" role="alert">{t(m, "operationError", { error: presentError(locale, error) })}</span>}
     {replacement && <Dialog.Root open onOpenChange={open => { if (!open) setReplacement(null); }}><Dialog.Portal><Dialog.Overlay className="ar-delete-overlay" /><Dialog.Content className="ar-delete-dialog" onCloseAutoFocus={event => { event.preventDefault(); checkbox.current?.focus(); }}>
       <DialogHeader title={<Dialog.Title>{t(m, "replaceTitle", { role })}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton label={t(m, "close")} /></Dialog.Close></DialogHeader>
       <Dialog.Description>{t(m, "replaceProject", { project: projectName })} {t(m, "replaceDescription", { name: replacement.next.name, role })}</Dialog.Description>

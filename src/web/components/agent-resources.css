@@ -237,7 +237,11 @@
 .ar-matrix-row small { color:var(--aw-secondary); }
 .ar-matrix-check { display:flex; justify-content:center; align-items:center; gap:5px; min-height:36px; }
 .ar-matrix-check span { display:none; }
-.ar-with-matrix .ar-directory-actions { width:84px; margin:0; justify-content:center; }
+.ar-with-matrix .ar-directory-actions { grid-column:5; grid-row:1; width:84px; margin:0; justify-content:center; }
+.ar-matrix-row > .ar-matrix-check:nth-of-type(1) { grid-column:2; grid-row:1; }
+.ar-matrix-row > .ar-matrix-check:nth-of-type(2) { grid-column:3; grid-row:1; }
+.ar-matrix-row > .ar-matrix-check:nth-of-type(3) { grid-column:4; grid-row:1; }
+.ar-matrix-row > .ar-matrix-assignment-error { grid-column:1 / -1; padding:4px 11px; color:var(--aw-danger); overflow-wrap:anywhere; }
 .ar-directory-name small,.ar-directory-path { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media(max-width:700px) {
   .ar-with-matrix .ar-matrix-head { display:none; }
@@ -246,6 +250,7 @@
   .ar-with-matrix .ar-directory-actions { order:0; }
   .ar-with-matrix .ar-matrix-check { order:1; flex:1 1 30%; }
   .ar-with-matrix .ar-matrix-check span { display:inline; }
+  .ar-matrix-row > .ar-matrix-assignment-error { order:2; flex:0 0 100%; }
 }
 @media(max-width:700px) and (max-height:450px) {
   .ar-project-skills:not(.ar-mobile-file-open) .ar-empty-library { display:none; }

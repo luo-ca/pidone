@@ -423,7 +423,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
       {...{ webkitdirectory: "", directory: "" }} aria-label={t(m, "skillDirectoryPicker") } onChange={chooseDirectory} />
     <header className="ar-page-header">
       <div className="ar-page-toolbar">
-        <h3>{t(m, "projectSkills")}</h3>
+        <h3>{projectName ? "Skills" : t(m, "projectSkills")}</h3>
         <span>{t(m, "skillCount", { count: skills.length.toLocaleString(locale) })}</span>
         <button ref={manageOpener} type="button" onClick={() => setManaging(true)}>{t(m, "manageLoading")}</button>
         <button type="button" onClick={() => void (projectName ? api : serviceApi)(projectName ? "/api/agent-resources/refresh" : "/api/skills/refresh", {}).then(refresh).catch(setError)}>{t(m, "refreshSkills")}</button>
