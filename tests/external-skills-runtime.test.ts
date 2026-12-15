@@ -123,13 +123,13 @@ it.each(["unload", "redirect"])("pins queued external material and handles %s wi
     const session = store.createSession(task.title, task.id);
     const lead = { role: "taskLead" as const, taskId: task.id, name: "Lead", cwd: project, sessionId: session.id, tools: runtime["leadTools"](session.id, task.id) };
     vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
-    const item = (id: string, dependencies: string[]) => ({ id, name: id, assignment: `Complete ${id}`, thinkingLevel: "low" as const, dependencies, ownedPaths: [`${id}.txt`], acceptanceCriteria: ["Verify"], expectedArtifacts: ["Report"], ...(id === "second" ? { skillIds: [selected.id] } : {}) });
+    const item = (id: string, dependencies: string[]) => ({ id, name: id, objective: `Complete ${id}`, assignment: `Complete ${id}`, thinkingLevel: "low" as const, dependencies, ownedPaths: [`${id}.txt`], acceptanceCriteria: ["Verify"], expectedArtifacts: ["Report"], ...(id === "second" ? { skillIds: [selected.id] } : {}) });
     expect(toolData(await invoke(lead, "delegate_worker", { workItems: [item("first", []), item("second", ["first"])] }))).toMatchObject({ accepted: true });
     await waitFor(() => controlled.runs.some(run => run.input.name === "first"));
     if (mode === "unload") {
       const current = await resources.discovered();
       await resources.loadGlobal([other.id], current.revision);
-      await expect(invoke(lead, "delegate_worker", { name: "later", assignment: "Later", thinkingLevel: "low", skillIds: [selected.id] })).rejects.toThrow(selected.id);
+      await expect(invoke(lead, "delegate_worker", { name: "later", objective: "Later", assignment: "Later", thinkingLevel: "low", skillIds: [selected.id] })).rejects.toThrow(selected.id);
     } else {
       await rm(original, { recursive: true });
       await symlink(alternate, original, "dir");

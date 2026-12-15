@@ -222,7 +222,7 @@ it("preloads only the delegated main files in parallel Workers' first SDK reques
       expect(worker.assignment).toBe(worker.name === "Review both" ? "Deliver both" : "Deliver one");
       const usage = store.skillUsage(task.id).records.filter(r => r.memberId === worker.id);
       expect(usage.every(r => r.source === "delegation")).toBe(true);
-      expect(usage.map(r => r.skillId).sort()).toEqual(expected);
+      expect(usage.map(r => r.skillId).sort()).toEqual(expected.sort());
     }
     expect(JSON.stringify([workers, store.eventList(task.id)])).not.toContain("BODY_");
   } finally { await close(); }

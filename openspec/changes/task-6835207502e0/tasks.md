@@ -33,4 +33,5 @@
 - Linux x86_64，Node 24，独立 HOME、TMPDIR、项目和端口。`pnpm test`：75 个测试文件通过，821 项通过、1 项 Windows Junction 跳过（`check-510e2fe04827`）。Windows/macOS 路径规则在 Linux 模拟；目录、链接、持久化和绑定项目在 Linux 原生文件系统实测。
 - `pnpm typecheck`、`pnpm exec vitest run tests/i18n.test.ts`（5 项）、`pnpm build`、`pnpm exec openspec validate task-6835207502e0 --strict` 通过（`check-dcc4364a245d`）。
 - `pnpm test:e2e` 隔离 Chromium：设置、首次引导、作用域和自管库 54 项，聊天引用 8 项（`check-657e8e6ab283`）；最终布局与首次引导定向复验 7 项（`check-dcc4364a245d`，输出含桌面和 360px 截图）。
+- 对齐 main 的新 Worker 委派契约后，外部队列夹具补齐 `objective`，并修正聊天用量测试对随机 ID 的排序断言。全量复跑 850 项通过、1 项跳过、2 项未通过；两项均为 `tests/model-retry-sdk.test.ts` 的等待断言，在独立 main `a1c7ca7` 基线同样失败，未修改模型重试逻辑或测试断言。
 - 浏览器包含真实本地 HTTP 服务和回环模型响应；扫描失败用注入的 OS 错误复现。Runtime 生命周期与排队用受控执行，使用证据测试用真实 Pi SDK 会话和模拟工具事件；未调用真实上游模型，未做 Windows/macOS 原生验收。
