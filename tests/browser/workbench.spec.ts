@@ -1057,14 +1057,15 @@ for (const viewport of [
     const firstRow = rows.filter({ hasText: "Updated Developer" });
     await expect(firstRow).toBeVisible();
     await expect(firstRow).toHaveAttribute("title", /Updated Developer/);
-    await expect(firstRow.locator("small")).toHaveText("high");
+    await expect(firstRow.getByText("high", { exact: true })).toBeVisible();
     await expect(firstRow.locator(".pixel-avatar")).toHaveCount(1);
-    await firstRow.click();
+    const memberFilter = roster.getByRole("button", { name: /筛选.*Updated Developer/ });
+    await memberFilter.click();
     await page.getByRole("button", { name: "复制成员 ID" }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))
       .toBe(`${task.id}-W-0`);
-    await firstRow.click();
+    await memberFilter.click();
     await page.screenshot({
       path: testInfo.outputPath(`team-${viewport.width}.png`),
       fullPage: true,

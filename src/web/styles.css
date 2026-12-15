@@ -2570,6 +2570,9 @@ details[open] > summary > .disclosure-icon,
   .task-reading-layout[data-reading="true"] .task-content-panel { display: none; }
 }
 .task-team-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Keep the virtual log's viewport measurable while its tab is inactive. */
+.task-team-panel[data-active="false"] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.task-team-panel[data-active="false"] .team-log[data-visible="false"] { position: relative; inset: auto; }
 .task-section-heading { display: flex; align-items: center; gap: 8px; min-height: 34px; }
 .task-section-heading h3 { flex: 1; margin: 0; font-size: 15px; }
 .task-section-heading button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--aw-secondary); }

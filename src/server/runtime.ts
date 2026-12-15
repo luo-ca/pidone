@@ -31,6 +31,7 @@ import {
 } from "./engineering.js";
 import { Previews } from "./preview.js";
 import { buildMonitorView, deliveryEvidence } from "./monitor.js";
+import { teamSummary, executionDetail } from "./worker-observability.js";
 import { AppError, errorText, newId, now, Store } from "./store.js";
 import { changeFileDigest, changePathSegments, listTaskChangeDirectory, readChangeEntry, readTaskChangeFile } from "./change-reader.js";
 import type { ChangeDirectory, ChangeFile } from "../shared/change-reader.js";
@@ -351,6 +352,13 @@ export class Runtime {
       task,
     );
     return buildMonitorView(this.store, task, delivery);
+  }
+  teamMonitor(taskId: string) {
+    const task = this.store.task(taskId);
+    return teamSummary(this.store, taskId, (this.taskLayer.scopes.get(taskId)?.workerJobs ?? new WorkerPool()).unstarted(task, this.store));
+  }
+  executionMonitor(taskId: string, executionId: string) {
+    return executionDetail(this.store, taskId, executionId, this.factory.modelSettingsStore.savedKeysForExport());
   }
   private scopeFacts(taskId: string) {
     const {prototypes, ...task} = this.store.task(taskId);
@@ -2483,7 +2491,7 @@ export class Runtime {
       checkCurrent,
       execute: (assignment, workerSignal, started, work) => {
         const materials = [...new Set(assignment.skillIds)].map(id => materialsById.get(id)!);
-        return this.runWorker(taskId, assignment.name, assignment.assignment, assignment.thinkingLevel,
+        return this.runWorker(taskId, assignment.name, assignment.objective, assignment.assignment, assignment.thinkingLevel,
           workerSignal, started, workerHarness, work, materials.length ? { resources: skillResources!, materials } : undefined);
       },
       onSettled: assignment => {
@@ -2503,6 +2511,7 @@ export class Runtime {
   private async runWorker(
     taskId: string,
     name: string,
+    objective: string,
     assignment: string,
     thinkingLevel: ThinkingLevel,
     signal: AbortSignal,
@@ -2545,7 +2554,7 @@ export class Runtime {
         resources: preload?.resources ?? resources,
         implementationWorker: true, submission,
         onWorkerWrite: work?.onWrite,
-        publicAssignment: selected.length ? JSON.stringify({ assignment, skills: selected }) : undefined,
+        publicAssignment: objective,
         role: "worker",
         thinkingLevel,
         taskId,

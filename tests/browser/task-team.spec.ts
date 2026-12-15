@@ -203,19 +203,20 @@ async function rosterGeometry(detail: Locator) {
   return detail.locator(".task-team-roster").evaluate((node) => {
     const roster = node as HTMLElement;
     const bounds = roster.getBoundingClientRect();
+    const viewportTop = bounds.top + roster.clientTop;
     return {
-      scrollLeft: roster.scrollLeft,
-      scrollWidth: roster.scrollWidth,
-      clientWidth: roster.clientWidth,
-      cards: [...roster.querySelectorAll<HTMLElement>(".task-team-member")].map(
+      scrollTop: roster.scrollTop,
+      scrollHeight: roster.scrollHeight,
+      clientHeight: roster.clientHeight,
+      cards: [...roster.querySelectorAll<HTMLElement>(".task-team-member-row")].map(
         (card, index) => {
           const rect = card.getBoundingClientRect();
           return {
             index,
-            id: card.dataset.executionId ?? "",
-            left: rect.left - bounds.left,
-            right: rect.right - bounds.left,
-            width: rect.width,
+            id: card.querySelector<HTMLElement>("[data-execution-id]")?.dataset.executionId ?? "",
+            top: rect.top - viewportTop,
+            bottom: rect.bottom - viewportTop,
+            height: rect.height,
           };
         },
       ),
@@ -227,7 +228,7 @@ type RosterGeometry = Awaited<ReturnType<typeof rosterGeometry>>;
 
 function visibleMembers(geometry: RosterGeometry) {
   return geometry.cards.filter(
-    (card) => card.right > 1 && card.left < geometry.clientWidth - 1,
+    (card) => card.bottom > 0 && card.top < geometry.clientHeight,
   );
 }
 
@@ -259,6 +260,25 @@ async function expectRangeMatchesGeometry(detail: Locator) {
     .toEqual({ first: true, last: true, total: true });
 }
 
+test("context pressure uses the 60% and 85% boundaries", async ({ page, request }) => {
+  const { task } = await (await request.post("/__test/live/setup")).json();
+  await request.post(`/__test/live/${task.id}/members`, { data: { count: 4 } });
+  const percentages = [59.9, 60, 84.9, 85];
+  await page.route(`**/tasks/${task.id}/monitor/team`, async (route) => {
+    const response = await route.fetch();
+    const summary = await response.json();
+    summary.members = summary.members.map((member: object, index: number) => {
+      const percent = percentages[index]!; // This fixture seeds exactly four executions.
+      return { ...member, context: { tokens: percent * 10, window: 1000, percent } };
+    });
+    await route.fulfill({ response, json: summary });
+  });
+  const detail = await openTeam(page, task.id);
+  await expect(detail.locator(".task-team-context")).toHaveCount(4);
+  await expect.poll(() => detail.locator(".task-team-context").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-pressure"))))
+    .toEqual(["low", "medium", "medium", "high"]);
+});
+
 test("empty and many real executions, duplicate names and thinking levels", async ({ page, request }) => {
   const { task, other } = await (await request.post("/__test/live/setup")).json();
   let detail = await openTeam(page, other.id);
@@ -275,12 +295,12 @@ test("empty and many real executions, duplicate names and thinking levels", asyn
   const members = detail.locator(".task-team-member");
   await expect(members).toHaveCount(12);
   await expect(members.first()).toHaveAttribute("title", /同名超长成员名称/);
-  await expect(members.first().locator("small")).toHaveText("off");
-  await expect(members.nth(1).locator("small")).toHaveCount(0);
+  await expect(members.first().locator(".task-team-member-line small").first()).toHaveText("off");
+  await expect(members.nth(1).locator(".task-team-member-line small")).toHaveCount(0);
   await expect(detail.getByRole("button", { name: "下一组成员" })).toBeVisible();
   const filter = detail.getByLabel("筛选执行成员");
   await filter.selectOption(`${task.id}-identity-1`);
-  await expect(members.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(members.nth(1).locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("member strip groups leads, running workers and history without changing other orders", async ({ page, request }) => {
@@ -312,7 +332,7 @@ test("member strip groups leads, running workers and history without changing ot
   await expect(detail.locator(".task-team-heading h2")).toContainText("7");
   await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] .task-team-status`)).toHaveClass(/completed/);
   await expect(detail.locator(`[data-execution-id="${id(leadOne)}"]`)).toHaveAttribute("title", /已完成/);
-  await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] small`)).toHaveText("off");
+  await expect(detail.locator(`[data-execution-id="${id(leadOne)}"] .task-team-member-line small`).first()).toHaveText("off");
   await expect(detail.locator(`[data-execution-id="${id(early)}"] .task-team-status`)).toHaveClass(/running/);
   await expect(detail.locator(`[data-execution-id="${id(failed)}"] .task-team-status`)).toHaveClass(/failed/);
   await expect(detail.locator(`[data-execution-id="${id(failed)}"]`)).toHaveAttribute("title", /失败/);
@@ -331,8 +351,8 @@ test("member strip groups leads, running workers and history without changing ot
   const filter = detail.getByLabel("筛选执行成员");
   const logs = detail.getByRole("log", { name: "Task 执行日志" });
   await filter.selectOption(id(early));
-  await expect(detail.locator(`[data-execution-id="${id(early)}"]`)).toHaveAttribute("aria-pressed", "true");
-  await expect(detail.locator(`[data-execution-id="${id(complete)}"]`)).toHaveAttribute("aria-pressed", "false");
+  await expect(detail.locator(`[data-execution-id="${id(early)}"] + .task-team-icon`)).toHaveAttribute("aria-pressed", "true");
+  await expect(detail.locator(`[data-execution-id="${id(complete)}"] + .task-team-icon`)).toHaveAttribute("aria-pressed", "false");
   await expect(logs.getByText("DUP-RUNNING-0")).toBeVisible();
   await expect(logs.getByText("DUP-COMPLETED-0")).toHaveCount(0);
   await filter.selectOption(id(complete));
@@ -342,10 +362,10 @@ test("member strip groups leads, running workers and history without changing ot
     .poll(() => options.evaluateAll((nodes) => nodes.map((node) => (node as HTMLOptionElement).value)))
     .toEqual(originalOptions);
 
-  await detail.locator(`[data-execution-id="${id(failed)}"]`).click();
+  await detail.locator(`[data-execution-id="${id(failed)}"] + .task-team-icon`).click();
   await expect(filter).toHaveValue(id(failed));
-  await expect(detail.locator(`[data-execution-id="${id(failed)}"]`)).toHaveAttribute("aria-pressed", "true");
-  await detail.locator(`[data-execution-id="${id(failed)}"]`).click();
+  await expect(detail.locator(`[data-execution-id="${id(failed)}"] + .task-team-icon`)).toHaveAttribute("aria-pressed", "true");
+  await detail.locator(`[data-execution-id="${id(failed)}"] + .task-team-icon`).click();
   await expect(filter).toHaveValue("all");
 
   // With no active worker left, the leads are followed directly by the
@@ -393,7 +413,7 @@ test("live regrouping keeps member identity, focus, log filter and reader contex
   const reader = detail.getByRole("region", { name: "日志详情" });
   const firstCard = detail.locator(`[data-execution-id="${firstId}"]`);
   await filter.selectOption(firstId);
-  await expect(firstCard).toHaveAttribute("aria-pressed", "true");
+  await expect(firstCard.locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
   const longRow = logs.locator(".log-entry").filter({ hasText: "LIVE-READ" });
   await expect(longRow).toBeVisible();
   await longRow.locator(".task-team-log-open").click();
@@ -417,7 +437,7 @@ test("live regrouping keeps member identity, focus, log filter and reader contex
   await putMember(request, task.id, first);
   await expectMemberOrder(detail, [leadId, secondId, firstId, thirdId, fourthId]);
   await expect(firstCard).toBeFocused();
-  await expect(firstCard).toHaveAttribute("aria-pressed", "true");
+  await expect(firstCard.locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
   await expect(filter).toHaveValue(firstId);
   await expect(reader).toBeVisible();
   expect((await position.innerText()).split(" / ")[0]).toBe(selectedIndex);
@@ -433,7 +453,7 @@ test("live regrouping keeps member identity, focus, log filter and reader contex
   await expect(detail.locator(`[data-execution-id="${fifthId}"] .task-team-status`)).toHaveClass(/running/);
   await expect(detail.locator(`[data-execution-id="${fifthId}"]`)).toHaveAttribute("title", /执行中/);
   await expect(firstCard).toBeFocused();
-  await expect(firstCard).toHaveAttribute("aria-pressed", "true");
+  await expect(firstCard.locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
   await expect(reader.locator(".task-team-reader-document")).toContainText("LIVE-READ");
   expect(await body.evaluate((node) => node.scrollTop)).toBe(bodyTop);
   expect((await position.innerText()).split(" / ")[0]).toBe(selectedIndex);
@@ -505,18 +525,18 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await expectRangeMatchesGeometry(detail);
 
   let geometry = await rosterGeometry(detail);
-  expect(geometry.scrollWidth).toBeGreaterThan(geometry.clientWidth + 1);
-  expect(geometry.scrollLeft).toBeLessThan(2);
+  expect(geometry.scrollHeight).toBeGreaterThan(geometry.clientHeight + 1);
+  expect(geometry.scrollTop).toBeLessThan(2);
   expect((await memberRange(detail)).first).toBe(1);
   const firstVisible = visibleMembers(geometry);
   expect(firstVisible[0]?.id).toBe(id("L-1"));
-  expect(firstVisible[0]?.left).toBeGreaterThanOrEqual(0);
-  expect(firstVisible[0]?.left).toBeLessThan(6);
+  expect(firstVisible[0]?.top).toBeGreaterThanOrEqual(0);
+  expect(firstVisible[0]?.top).toBeLessThanOrEqual(6);
 
   // Paging starts inside the active group and reports the matching range.
   const nextButton = detail.getByRole("button", { name: "下一组成员" });
   await nextButton.click();
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeGreaterThan(20);
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeGreaterThan(20);
   await expect.poll(async () => (await memberRange(detail)).first).toBeGreaterThan(1);
   await expectRangeMatchesGeometry(detail);
   await page.waitForTimeout(350);
@@ -530,7 +550,7 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   const movingCard = detail.locator(`[data-execution-id="${id(movingKey)}"]`);
   await movingCard.evaluate((node) => (node as HTMLElement).focus({ preventScroll: true }));
   await expect(movingCard).toBeFocused();
-  const scrollBefore = (await rosterGeometry(detail)).scrollLeft;
+  const scrollBefore = (await rosterGeometry(detail)).scrollTop;
 
   // A cross-group change moves the focused card off the visible range without
   // pulling the strip back to the first group or losing execution identity.
@@ -538,27 +558,32 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await putMember(request, task.id, moving);
   await expectMemberOrder(detail, groupedMemberIds(task.id, fixture));
   await expect(movingCard).toBeFocused();
-  await expect.poll(async () => Math.abs((await rosterGeometry(detail)).scrollLeft - scrollBefore)).toBeLessThan(1);
+  await expect.poll(async () => Math.abs((await rosterGeometry(detail)).scrollTop - scrollBefore)).toBeLessThan(1);
   await expectRangeMatchesGeometry(detail);
   expect(await memberRange(detail)).toEqual(pagedRange);
 
   // Page through the remaining running members to the actual history tail.
   for (let attempt = 0; attempt < 8; attempt++) {
-    if ((await memberRange(detail)).last === 14) break;
+    const current = await rosterGeometry(detail);
+    if (current.scrollTop + current.clientHeight >= current.scrollHeight - 1) break;
     await nextButton.click();
     await page.waitForTimeout(350);
   }
+  await expect.poll(async () => {
+    const current = await rosterGeometry(detail);
+    return current.scrollHeight - current.scrollTop - current.clientHeight;
+  }).toBeLessThan(2);
   await expect.poll(async () => (await memberRange(detail)).last).toBe(14);
   await expectRangeMatchesGeometry(detail);
   const historyGeometry = await rosterGeometry(detail);
-  expect(historyGeometry.scrollLeft).toBeGreaterThan(20);
+  expect(historyGeometry.scrollTop).toBeGreaterThan(20);
   const historyRange = await memberRange(detail);
   expect(historyRange.total).toBe(14);
   const historyCard = historyGeometry.cards.find((card) => card.id === id("W-12"))!;
-  expect(historyCard.left).toBeGreaterThanOrEqual(-1);
-  expect(historyCard.right).toBeLessThanOrEqual(historyGeometry.clientWidth + 1);
+  expect(historyCard.top).toBeGreaterThanOrEqual(-1);
+  expect(historyCard.bottom).toBeLessThanOrEqual(historyGeometry.clientHeight + 1);
   expect(visibleMembers(historyGeometry).map((card) => card.id)).toContain(id("W-11"));
-  const historyScroll = historyGeometry.scrollLeft;
+  const historyScroll = historyGeometry.scrollTop;
   const historyOrder = await memberIds(detail);
 
   // A tool output from a visible historical member updates its card label in
@@ -573,7 +598,7 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   });
   await expect(plainCard).toHaveAttribute("title", /HIST-PLAIN-0/);
   expect(await memberIds(detail)).toEqual(historyOrder);
-  expect(Math.abs((await rosterGeometry(detail)).scrollLeft - historyScroll)).toBeLessThan(1);
+  expect(Math.abs((await rosterGeometry(detail)).scrollTop - historyScroll)).toBeLessThan(1);
   await expectRangeMatchesGeometry(detail);
   expect((await memberRange(detail)).total).toBe(14);
 
@@ -585,7 +610,7 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await expectMemberOrder(detail, groupedMemberIds(task.id, fixture));
   await expect(detail.locator(`[data-execution-id="${newcomerId}"] .task-team-status`)).toHaveClass(/running/);
   await expect.poll(async () => (await memberRange(detail)).total).toBe(15);
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeGreaterThan(20);
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeGreaterThan(20);
   await expectRangeMatchesGeometry(detail);
 
   // Promoting a visible historical member back to running moves its card into
@@ -601,26 +626,26 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await expectMemberOrder(detail, groupedMemberIds(task.id, fixture));
   await expect(detail.locator(`[data-execution-id="${promotedId}"] .task-team-status`)).toHaveClass(/running/);
   await expect(promotedCard).toBeFocused();
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeGreaterThan(20);
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeGreaterThan(20);
   await expectRangeMatchesGeometry(detail);
   expect((await memberRange(detail)).total).toBe(15);
 
   // Returning to the first group shows the regrouped start and keeps range 1.
   const previous = detail.getByRole("button", { name: "上一组成员" });
-  for (let attempt = 0; attempt < 6; attempt++) {
-    if ((await rosterGeometry(detail)).scrollLeft < 1) break;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    if ((await rosterGeometry(detail)).scrollTop < 1) break;
     await previous.click();
     await page.waitForTimeout(350);
   }
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeLessThan(1);
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeLessThan(1);
   await expectRangeMatchesGeometry(detail);
   const startRange = await memberRange(detail);
   expect(startRange.first).toBe(1);
   expect(startRange.total).toBe(15);
   geometry = await rosterGeometry(detail);
   expect(visibleMembers(geometry)[0]?.id).toBe(id("L-1"));
-  expect(visibleMembers(geometry)[0]?.left).toBeGreaterThanOrEqual(0);
-  expect(visibleMembers(geometry)[0]?.left).toBeLessThan(6);
+  expect(visibleMembers(geometry)[0]?.top).toBeGreaterThanOrEqual(0);
+  expect(visibleMembers(geometry)[0]?.top).toBeLessThanOrEqual(6);
 
   // A reorder while the user is at the first group updates the visible start.
   const firstWorker = fixture.find((member) => member.key === "W-1")!;
@@ -631,7 +656,7 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   await putMember(request, task.id, firstWorker);
   await expectMemberOrder(detail, groupedMemberIds(task.id, fixture));
   await expect(firstWorkerCard).toBeFocused();
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeLessThan(1);
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeLessThan(1);
   expect((await memberRange(detail)).first).toBe(1);
   await expectRangeMatchesGeometry(detail);
   expect(visibleMembers(await rosterGeometry(detail))[0]?.id).toBe(id("L-1"));
@@ -641,12 +666,12 @@ test("narrow member strip keeps paging, range, focus and explicit selection thro
   const lastId = id("W-12");
   await filter.selectOption(lastId);
   const lastCard = detail.locator(`[data-execution-id="${lastId}"]`);
-  await expect(lastCard).toHaveAttribute("aria-pressed", "true");
-  await expect.poll(async () => (await rosterGeometry(detail)).scrollLeft).toBeGreaterThan(0);
+  await expect(lastCard.locator("..").locator(".task-team-icon")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await rosterGeometry(detail)).scrollTop).toBeGreaterThan(0);
   await expect.poll(async () => {
     const current = await rosterGeometry(detail);
     const card = current.cards.find((candidate) => candidate.id === lastId)!;
-    return card.left >= -1 && card.right <= current.clientWidth + 1;
+    return card.top >= -1 && card.bottom <= current.clientHeight + 1;
   }).toBe(true);
   await expectRangeMatchesGeometry(detail);
   expect((await memberRange(detail)).total).toBe(15);
@@ -673,8 +698,7 @@ test("live SSE follows matching updates only at bottom; dialog and tabs preserve
   expect((await visibleLogRows(logs)).at(-1)?.seq).toBe(bottomTail?.seq);
   await expect.poll(() => logs.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(3);
 
-  await logs.evaluate(node => { node.scrollTop = 0; });
-  await expect(detail.getByRole("button", { name: "跳到最新记录" })).toBeVisible();
+  await scrollToOldest(page, logs);
   const reading = await visibleLogRows(logs);
   const readingTop = await logs.evaluate(node => node.scrollTop);
   await request.post(`/__test/live/${task.id}/logs`, { data: { count: 1, label: "OTHER-READ", actorIndex: 1 } });
@@ -841,8 +865,7 @@ test("a historical reader keeps its record and scroll under new events, tabs and
   const filter = detail.getByLabel("筛选执行成员");
   await filter.selectOption(`${task.id}-W-0`);
   await expect.poll(() => stream.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThan(3);
-  await stream.evaluate((node) => { node.scrollTop = 0; });
-  await expect.poll(() => stream.evaluate((node) => node.scrollTop)).toBeLessThan(20);
+  await scrollToOldest(page, logs);
   const historyRow = stream.locator(".log-entry").filter({ hasText: "HISTORY-LONG" });
   await expect(historyRow).toBeVisible();
   await historyRow.locator(".task-team-log-open").click();

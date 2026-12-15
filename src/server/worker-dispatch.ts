@@ -12,8 +12,9 @@ const MAX_WORKERS_PER_TASK = 3;
 const MAX_OWNED_DIRECTORY_ENTRIES = 1_000;
 
 const singleWorker = z.strictObject({
-  name: z.string().min(1).max(80),
-  assignment: z.string().min(1).max(30_000),
+  name: z.string().trim().min(1).max(80),
+  objective: z.string().trim().min(1).max(500).refine(value => !/[\r\n]/.test(value), "objective must be one sentence"),
+  assignment: z.string().min(1).max(30_000).refine(value => value.trim().length > 0),
   thinkingLevel: thinkingLevelSchema.describe("根据本项分工选择思考档位"),
   skillIds: z.array(z.string().min(1)).optional().describe(
     "本项分工首轮需要的 Worker Skill ID，来自 read_scope.workerSkills",
@@ -377,7 +378,8 @@ export class WorkerPool {
   }
 
   private async admit(options: Dispatch, signal: AbortSignal) {
-    const { task, args, store } = options;
+    const { task, store } = options;
+    const args = delegation.parse(options.args);
     signal.throwIfAborted();
     const assignments: { id: string; input: WorkerAssignment; item?: WorkItem }[] = "workItems" in args
       ? dependencyOrder(args.workItems).map(item => ({ id: item.id, input: item, item }))
@@ -395,6 +397,12 @@ export class WorkerPool {
       if (known.has(id) || this.jobs.has(id)) throw new AppError(409, "WORK_ITEM_CLAIMED", `分工 ID 已受理：${id}`);
     }
 
+    store.saveWorkerAssignments(assignments.map(({ id, input, item }) => ({
+      taskId: task.id, goalRevision: task.goalRevision, workItemId: id,
+      name: input.name, objective: input.objective, assignment: input.assignment,
+      ownedPaths: item?.ownedPaths ?? [], dependencies: item?.dependencies ?? [],
+      acceptanceCriteria: item?.acceptanceCriteria ?? [], expectedArtifacts: item?.expectedArtifacts ?? [],
+    })));
     let remaining = assignments.length;
     const batch = new Map<string, Job>();
     for (const { id, input, item } of assignments) {
@@ -461,6 +469,7 @@ export class WorkerPool {
         this.record(options.store, options.task, job, "claimed");
         return options.execute(assignment, signal, workerId => {
           job.workerId = workerId;
+          options.store.bindWorkerAssignment(options.task.id, job.goalRevision, job.id, workerId);
           job.status = "running";
         }, item && { item, prerequisites: dependencies, onWrite: path => {
           if (!signal.aborted && this.reviewWrite(job, root, reservation, path)) options.onChange();
@@ -491,6 +500,21 @@ export class WorkerPool {
       }
       const status = ["claimed", "queued", "cancelling"].includes(item.status) ? "interrupted" : item.status;
       return { ...item, status };
+    });
+  }
+
+  unstarted(task: Task, store: Store): import('../shared/worker-observability.js').UnstartedWorker[] {
+    const summaries = store.workerAssignmentSummaries(task.id).filter(row => row.goalRevision === task.goalRevision && !row.executionId);
+    const outcomes = this.outcomes(task, store);
+    return summaries.flatMap(row => {
+      const outcome = outcomes.find(item => item.id === row.workItemId);
+      if (!outcome || outcome.workerId) return [];
+      const dependencies = JSON.parse(row.dependencies) as string[];
+      const waiting = outcome.status === 'queued' && dependencies.some(id => outcomes.find(item => item.id === id)?.status !== 'completed');
+      const state = waiting ? 'dependencies' : outcome.status === 'running' ? 'starting' : outcome.status;
+      if (!['dependencies', 'queued', 'starting', 'blocked', 'failed', 'cancelling', 'cancelled', 'interrupted'].includes(state)) return [];
+      return [{ goalRevision: row.goalRevision, workItemId: row.workItemId, name: row.name, objective: row.objective,
+        dependencies, state: state as import('../shared/worker-observability.js').UnstartedWorker['state'], reason: outcome.reason }];
     });
   }
 

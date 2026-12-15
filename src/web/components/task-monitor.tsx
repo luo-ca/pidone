@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, Clock3, FileCode2 } from "lucide-react";
@@ -19,6 +19,7 @@ import { monitorMessages as m } from "../i18n/monitor.messages";
 import { presentError } from "../presentation";
 import { Avatar, DialogCloseButton, DialogHeader, DisclosureIcon } from "./ui";
 import "./task-monitor.css";
+import { WorkerExecutionDetail } from "./worker-execution-detail";
 
 function TokenValue({ value }: { value: number }) {
   const { locale } = useI18n();
@@ -489,12 +490,21 @@ function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: 
   </div>;
 }
 
-export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: string) => void }) {
+export function TaskMonitor({ task, onOpenMemory, selectedExecution, onCloseExecution }: { task: TaskView; onOpenMemory: (id: string) => void; selectedExecution?: { id: string; origin: HTMLElement } | null; onCloseExecution?: () => void }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"usage" | "execution" | "resources">("usage");
   const [filter, setFilter] = useState("all");
-  const query = useTaskMonitor(task.id, open);
+  const executionOrigin = useRef<HTMLElement | null>(null);
+  const executionId = selectedExecution?.id ?? null;
+  useLayoutEffect(() => {
+    if (!selectedExecution) return;
+    executionOrigin.current = selectedExecution.origin;
+    setTab("execution");
+    setOpen(true);
+  }, [selectedExecution]);
+  const close = () => { setOpen(false); onCloseExecution?.(); };
+  const query = useTaskMonitor(task.id, open && (!executionId || tab === "usage"));
   useLayoutEffect(() => {
     if (!open) return;
     // Radix updates the active dismissable layer after this dialog mounts.
@@ -502,14 +512,14 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
-      setOpen(false);
+      close();
     };
     window.addEventListener("keydown", dismissOnEscape, true);
     return () => window.removeEventListener("keydown", dismissOnEscape, true);
   }, [open]);
   return (
     <span className="task-monitor-entry">
-      <Dialog.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setTab("usage"); }}>
+      <Dialog.Root open={open} onOpenChange={(next) => { if (!next) close(); else { setOpen(true); setTab("usage"); } }}>
         <Dialog.Trigger asChild>
           <button
             type="button"
@@ -524,6 +534,7 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
             <Dialog.Content
               className="task-monitor-dialog"
               aria-describedby="task-monitor-description"
+              onCloseAutoFocus={event => { if (executionOrigin.current) { event.preventDefault(); const origin = executionOrigin.current; executionOrigin.current = null; requestAnimationFrame(() => origin.isConnected && origin.focus({ preventScroll: true })); } }}
             >
               <DialogHeader className="task-monitor-dialog-header" title={<Dialog.Title>{t(m, "title")}</Dialog.Title>}>
                 <Dialog.Close asChild>
@@ -546,7 +557,7 @@ export function TaskMonitor({ task, onOpenMemory }: { task: TaskView; onOpenMemo
               </div>
               <div className="task-monitor-scroll">
                 <section role="tabpanel" id={`monitor-panel-${tab}`} aria-labelledby={`monitor-tab-${tab}`} tabIndex={0}>
-                  {tab === "resources" ? <Resources task={task} onOpenMemory={onOpenMemory} /> : query.isPending ? (
+                  {tab === "resources" ? <Resources task={task} onOpenMemory={onOpenMemory} /> : tab === "execution" && executionId ? <WorkerExecutionDetail key={executionId} task={task} id={executionId} /> : query.isPending ? (
                     <p className="task-monitor-loading">{t(m, "loading")}</p>
                   ) : query.error ? (
                     <p className="task-monitor-error">{t(m, "loadFailed")} {presentError(locale, query.error)}</p>

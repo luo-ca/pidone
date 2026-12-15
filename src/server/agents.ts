@@ -43,6 +43,7 @@ import { MemoryContext, observeMemory } from "./memory-context.js";
 import { memoryCreateSchema } from "../shared/memory.js";
 import { modelRetryFetch, type ModelAvailability, type ModelTransportProgress } from "./model-retry.js";
 import { ModelActivityCollector } from "./model-activity.js";
+import { WorkerActivityCollector } from "./worker-activity.js";
 import { configureCompaction, hasCompactableHistory, localOverflow, preservePendingInput, requestBudget } from "./context-budget.js";
 import { localModelError, blockedModelStream, observeModelStream, type ModelStreamFailure } from "./model-stream.js";
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
@@ -516,6 +517,7 @@ export class AgentFactory {
     let callPurpose: ModelAttemptPurpose = "unknown";
     let failedStream: ModelStreamFailure | undefined;
     let modelActivity: ModelActivityCollector | undefined;
+    let monitor: ExecutionMonitorCollector | undefined;
     session.agent.streamFunction = (model, context, options) => {
       input.submission?.checkGeneration();
       const controller = transportAbort;
@@ -563,8 +565,9 @@ export class AgentFactory {
           if (response.status >= 200 && response.status < 300) delivery.confirm();
           return options?.onResponse?.(response, currentModel);
         } : options?.onResponse,
-        onProviderStreamEvent: providerEvent || delivery ? (data, currentModel) => {
+        onProviderStreamEvent: providerEvent || delivery || monitor ? (data, currentModel) => {
           if (delivery) delivery.confirm();
+          monitor?.observeProviderEvent(model.api, data);
           providerEvent?.(data);
           return options?.onProviderStreamEvent?.(data, currentModel);
         } : options?.onProviderStreamEvent,
@@ -678,8 +681,13 @@ export class AgentFactory {
       updatedAt: now(),
     };
     this.store.putExecution(record);
+    let workerActivity: WorkerActivityCollector | undefined;
     if (input.taskId && input.role !== "main") {
-      modelActivity = new ModelActivityCollector(this.store.modelActivity, { taskId: input.taskId, executionId: record.id });
+      const owner = { taskId: input.taskId, executionId: record.id };
+      workerActivity = new WorkerActivityCollector(this.store.modelActivity, owner,
+        () => this.store.saveWorkerActivity(owner.taskId, owner.executionId, workerActivity!.read()));
+      modelActivity = new ModelActivityCollector(this.store.modelActivity, owner,
+        () => this.store.saveWorkerActivity(owner.taskId, owner.executionId, workerActivity!.read()));
     }
     // Main is not part of any task ledger. TaskLead/Worker usage is captured
     // from the entries appended after the saved-session baseline.
@@ -687,7 +695,7 @@ export class AgentFactory {
     const projectUsage = new ProjectUsageCollector(this.store, record.id, input.taskId,
       { provider: usageModel.provider, modelId: usageModel.id, api: usageModel.api, baseUrl: usageModel.baseUrl },
       { getEntries: () => session.sessionManager.getEntries(), getSessionId: () => session.sessionManager.getSessionId() });
-    const monitor = input.taskId
+    monitor = input.taskId
       ? new ExecutionMonitorCollector(this.store, record, {
           getEntries: () => session.sessionManager.getEntries(),
           getSessionId: () => session.sessionManager.getSessionId(),
@@ -976,6 +984,7 @@ export class AgentFactory {
         chatDelta(event.assistantMessageEvent.delta);
       }
       if (event.type === "tool_execution_start") {
+        workerActivity?.toolStart(event.toolCallId, event.toolName);
         if (input.onWorkerWrite && (event.toolName === "edit" || event.toolName === "write") &&
             session.getAllTools().some(t => t.name === event.toolName && t.sourceInfo.source === "builtin")) {
           const path = sdkToolPath(input.cwd, event.args.path ?? event.args.file_path);
@@ -1011,6 +1020,7 @@ export class AgentFactory {
       if (event.type === "tool_execution_update")
         outputs.get(event.toolCallId)?.snapshot(toolText(event.partialResult));
       if (event.type === "tool_execution_end") {
+        workerActivity?.toolEnd(event.toolCallId);
         const written = writeCalls.get(event.toolCallId);
         writeCalls.delete(event.toolCallId);
         if (written && !event.isError) input.onWorkerWrite?.(written);
@@ -1148,6 +1158,7 @@ export class AgentFactory {
       record.updatedAt = now();
       record.thinkingLevel = session.thinkingLevel;
       monitor?.startRun();
+      workerActivity?.start();
       segment = undefined;
       anchorUserMessageId = undefined;
       runInputIds = [];
@@ -1165,6 +1176,7 @@ export class AgentFactory {
       if (reply) finishReply(record.status === "running" ? "failed" : record.status);
       flushOutputs();
       monitor?.finishRun();
+      workerActivity?.finish();
       sampleProjectUsage();
       saveSession();
       record.updatedAt = now();
@@ -1385,6 +1397,7 @@ export class AgentFactory {
         if (record.status === "running") monitor?.finishRun();
         sampleProjectUsage();
         monitor?.stop();
+        workerActivity?.finish();
         unsubscribe();
         session.dispose();
         if (record.status === "running") {

@@ -79,7 +79,7 @@ test("opens the grouped ledger only from the final detail entry and keeps the or
     if (request.method() === "GET" && /\/api\/projects\/P-000000000001\/tasks\/[^/]+\/(memory|skill-usage)$/.test(new URL(request.url()).pathname)) resourceRequests.push(request.url());
     if (
       request.method() === "GET" &&
-      request.url().includes(`/api/projects/P-000000000001/tasks/${task.id}/monitor`)
+      new URL(request.url()).pathname === `/api/projects/P-000000000001/tasks/${task.id}/monitor`
     )
       monitorPageRequests++;
   });

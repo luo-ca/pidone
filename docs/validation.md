@@ -182,6 +182,10 @@ TaskLead 预压缩用例在普通生成开始前核对动态，分别验证正�
 
 真实模型检查运行 `pnpm exec tsx scripts/verify-session-naming.ts`。脚本只读复用 `~/.pidone` 模型库中 Main 的有效连接（可用 `PIDONE_TEST_MODEL_ID` 指定连接 ID），用独立 Git 仓库、运行数据、模型库和回环端口发送带多个 Skill 前缀的中文首轮。此检查会消耗模型 Token。脱敏结果保存在 `.pidone/session-naming-acceptance/<本次目录>/evidence.json`；核对自动标题与 HTTP 重读一致，并人工确认标题概括主题而非照抄前缀。
 
+### Worker 命名与结果对应
+
+`PIDONE_TEST_MODEL_ID=<本机连接 ID> pnpm exec tsx scripts/verify-worker-observability.ts` 只读复用所选模型配置，在独立 Git 仓库、数据库和回环端口运行中文示例任务。脚本不向模型提供名称或目标，不代为委派。它等待独立分工结算，并从团队摘要和逐执行详情核对两个确实并行的 Worker 的身份、目标和非空结果。此检查会消耗模型 Token；脱敏结果在 `.pidone/worker-names-acceptance/<本次目录>/evidence.json`，仍需检查命名和目标的语言、可辨识度及结果相关性。该证据只验证 Worker，不代表示例 Task 的正式交付。产品的活动接线、恢复与交互由受控 SDK、API 和浏览器测试分别验证。
+
 ### 记忆加载与交接
 
 复验阅读中的刷新失败时，先运行 `pnpm build`，再运行 `pnpm test:e2e tests/browser/memory.spec.ts tests/browser/monitor.spec.ts --grep 'failed memory refresh|resource failure is isolated'`。测试在首次查询成功并展开长正文后让下一次轮询返回 HTTP 500，核对上次正文、展开状态和阅读位置在 Main 自动恢复及 Task 手动重试后继续保留，同时检查首次失败和 Skills 独立重试。

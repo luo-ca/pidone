@@ -290,6 +290,21 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
 const reply = (response: ServerResponse, text = anthropicTextResponse()) =>
   response.writeHead(200, { "content-type": "text/event-stream" }).end(text);
 
+it("persists SDK activity and explicitly evidenced cache rate without provider content", async test => {
+  const fixture = await streamFixture(test);
+  const worker = await fixture.makeActor("worker");
+  const run = worker.run();
+  const response = await fixture.request(0);
+  expect(fixture.store.workerActivity(worker.actor.record.id)?.current?.kind).toBe("model_wait");
+  reply(response, anthropicTextResponse("public answer").replace('"input_tokens":1',
+    '"input_tokens":1,"cache_read_input_tokens":2,"cache_creation_input_tokens":1'));
+  await expect(run).resolves.toBe("public answer");
+  const snapshot = fixture.store.monitorSnapshot(worker.actor.record.id);
+  expect(snapshot?.cacheHitRate).toBe(50);
+  expect(fixture.store.workerActivity(worker.actor.record.id)).toMatchObject({ current: null, lastActivityAt: expect.any(String) });
+  expect(JSON.stringify(snapshot)).not.toContain("private fixture prompt");
+});
+
 it.for([
   ["anthropic-messages", "array"],
   ["openai-completions", "array"],
@@ -513,7 +528,7 @@ async function dependentWorkers(test: TestContext) {
   const session = store.createSession(task.title, task.id);
   const lead = { name: "lead", role: "taskLead" as const, taskId: task.id, cwd: config.project,
     sessionId: session.id, tools: runtime["leadTools"](session.id, task.id) };
-  const workItems = ["first", "next"].map(id => ({ id, name: id, assignment: id, thinkingLevel: "off",
+  const workItems = ["first", "next"].map(id => ({ id, name: id, objective: `完成${id}目标`, assignment: id, thinkingLevel: "off",
     dependencies: id === "next" ? ["first"] : [], ownedPaths: [id], acceptanceCriteria: ["verify"], expectedArtifacts: [id] }));
   test.onTestFinished(() => runtime.close());
   await invoke(lead, "delegate_worker", { workItems });
@@ -769,6 +784,7 @@ it("runs a long varied edit and keeps time spent inside the tool outside model g
     first.write(contentDelta({ type: "input_json_delta", partial_json: serialized.slice(i, i + 4000) }));
   end(first, "tool_use");
   await eventually(() => fixture.edits === 1);
+  expect(fixture.store.workerActivity(worker.actor.record.id)?.current?.kind).toBe("tool");
   await advance(120_000);
   expect(fixture.requests).toHaveLength(1);
   expect(worker.activity().attempts).toMatchObject([{ outcome: "tool_use" }]);

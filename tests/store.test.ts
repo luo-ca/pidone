@@ -437,6 +437,11 @@ describe("recycle bin", () => {
       updatedAt: now(),
     });
     store.saveMonitorSnapshot(monitorFixture(purged.id, "W-purged"));
+    store.saveWorkerAssignments([purged, surviving].map(task => ({ taskId: task.id, goalRevision: 1,
+      workItemId: "same-item", name: "Coder", objective: "Keep only the surviving assignment.",
+      assignment: "Full public assignment", ownedPaths: [], dependencies: [], acceptanceCriteria: [], expectedArtifacts: [] })));
+    store.bindWorkerAssignment(purged.id, 1, "same-item", "W-purged");
+    store.saveWorkerActivity(purged.id, "W-purged", { current: null, lastActivityAt: now() });
     store.check({
       id: "check-purged",
       taskId: purged.id,
@@ -458,6 +463,9 @@ describe("recycle bin", () => {
     expect(() => store.task(purged.id)).toThrow("找不到这个 Task");
     expect(store.executions(purged.id)).toEqual([]);
     expect(store.monitorSnapshot("W-purged")).toBeUndefined();
+    expect(store.workerAssignmentSummaries(purged.id)).toEqual([]);
+    expect(store.workerAssignmentSummaries(surviving.id)).toHaveLength(1);
+    expect(store.raw.prepare("SELECT COUNT(*) AS count FROM worker_activity_projection WHERE taskId = ?").get(purged.id)).toEqual({ count: 0 });
     expect(store.checks(purged.id)).toEqual([]);
     expect(store.eventList(purged.id)).toMatchObject([
       { kind: "task", summary: "Task 已永久删除", data: { purged: true, taskId: purged.id } },

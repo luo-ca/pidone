@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { refreshTeamEvent } from "./task-team-query";
 import {
   useQuery,
   useQueryClient,
@@ -429,6 +430,11 @@ export function cacheSession(query: QueryClient, session: ChatSession) {
       : current,
   );
 }
+// Keep hidden telemetry on the narrow team/monitor path, never TaskView.
+export function applyTeamNotification(query: QueryClient, event: TaskEvent): boolean {
+  refreshTeamEvent(query, event);
+  return applyMonitorEvent(query, event) === "monitor-only" || !!(event.data.hideFromLog && event.data.teamChanged);
+}
 export function useEvents(after: number | undefined, runtimeId: string) {
   const query = useQueryClient();
   useEffect(() => {
@@ -460,7 +466,7 @@ export function useEvents(after: number | undefined, runtimeId: string) {
     };
     events.addEventListener("change", (message) => {
       const event = JSON.parse(message.data) as TaskEvent;
-      if (applyMonitorEvent(query, event) === "monitor-only") return;
+      if (applyTeamNotification(query, event)) return;
       applyPurgeEvent(query, event);
       applyRecycleEvent(query, event);
       applyTaskEvent(query, event);
@@ -554,6 +560,8 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       void timingReads.then(resume, resume);
       void query.invalidateQueries({ queryKey: ["messages"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["evolution"] });
+      void query.invalidateQueries({ queryKey: ["task-team"], refetchType: "active" });
+      void query.invalidateQueries({ queryKey: ["task-execution-detail"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["message-center"] });
       void query.invalidateQueries({ queryKey: ["main-settings"] });
       void query.invalidateQueries({ queryKey: ["tasklead-settings"] });
