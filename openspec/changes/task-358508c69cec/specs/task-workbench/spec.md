@@ -346,4 +346,3 @@ Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；�
 #### Scenario: Ordinary reading does not select a message
 - **WHEN** 用户正常进入 Main Chat、切换会话、仅打开消息面板，或在聊天中点击或拖选用户消息及 Main 回复的正文
 - **THEN** 不触发整条聊天消息的聚焦边框、额外底色或短线；原有气泡背景、文本选择与复制及卡片交互保持正常
-
