@@ -50,7 +50,7 @@ test("project Skills matrix and Agent selection share role state", async ({ page
     const openPreview = row.getByRole("button", { name: "查看 matrix-browser-kit", exact: true });
     await openPreview.press("Enter");
     await expect(settings.locator(".ar-file-path")).toHaveText("SKILL.md");
-    await settings.getByRole("button", { name: "Skill 详情", exact: true }).press("Enter");
+    await settings.locator('summary[aria-label="Skill 详情"]').press("Enter", { timeout: 5000 });
     await expect(settings.locator(".ar-info dd").first()).toBeVisible();
     await expect(settings.locator(".ar-info dd").first()).toContainText(directory);
     await settings.getByRole("button", { name: "返回 Skill 目录", exact: true }).click();
