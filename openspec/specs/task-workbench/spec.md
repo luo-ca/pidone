@@ -8,7 +8,7 @@
 
 ### Requirement: Reference-based workbench reflects real objects
 
-Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 一体输入框，提供独立或按需并排的 Chat 与项目文件、Session 列表、三列 Task 看板、详情及独立任务演进入口。Layer 和 Scope SHALL 作为内部组织结构，不为其增加管理页面。界面 MUST 使用真实服务端记录，不将原型演示任务、假进度或假日志作为真实执行数据。
+Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 一体输入框，提供独立或按需并排的 Chat 与项目文件、Session 列表、四列 Task 看板、详情及独立任务演进入口。Layer 和 Scope SHALL 作为内部组织结构，不为其增加管理页面。界面 MUST 使用真实服务端记录，不将原型演示任务、假进度或假日志作为真实执行数据。
 
 #### Scenario: Open an unused workbench
 - **WHEN** 用户进入已打开且尚未创建任何 Task 的项目
@@ -236,34 +236,34 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 ### Requirement: Home task cards keep worker information current
 
-首页任务卡片中的 Workers SHALL 随所属 Task 的实际成员创建或成员信息变化自动更新，无需手动刷新页面、切换页面或先打开 Task 详情。已有头像、额外人数 `+N`、名称 / 模型提示 MUST 与详情 Worker Team 使用相同的实际成员记录；继续最多显示三个头像，其余成员以 `+N` 表示。此更新 MUST 保留既有团队历史口径，不因成员完成或暂停就把已有执行记录从团队中移除，也不得混入其他 Task 的成员。
+待审核卡片以送审摘要代替执行动态，成员历史仍可从团队页读取。其他首页任务卡片中的 Workers SHALL 随所属 Task 的实际成员创建或成员信息变化自动更新，无需手动刷新页面、切换页面或先打开 Task 详情。已有头像、额外人数 `+N`、名称 / 模型提示 MUST 与详情 Worker Team 使用相同的实际成员记录；继续最多显示三个头像，其余成员以 `+N` 表示。此更新 MUST 保留既有团队历史口径，不因成员完成或暂停就把已有执行记录从团队中移除，也不得混入其他 Task 的成员。
 
 #### Scenario: A new worker appears while only the home page is open
-- **WHEN** 用户停留首页且尚未打开 Task 详情，TaskLead 创建了新的 Worker
+- **WHEN** 用户停留首页且尚未打开 Task 详情，执行中的 TaskLead 创建了新的 Worker
 - **THEN** 对应任务卡片自动显示实际成员头像及名称 / 模型提示，原来的等待团队就绪提示随实际情况更新
 - **AND** 当成员数超过三个时，额外人数 `+N` 自动更新，其他 Task 的卡片不受影响
 
 #### Scenario: Worker information changes and execution ends
-- **WHEN** 已有 Worker 的实际信息更新，或执行进入完成、暂停等状态
+- **WHEN** 显示成员的卡片中已有 Worker 的实际信息更新，或执行进入完成、暂停等状态
 - **THEN** 首页已有的成员信息自动与实际记录同步，随后打开详情可看到一致的成员身份和真实状态
 - **AND** 完成或暂停的成员记录仍保留在团队历史中，首页人数口径与详情保持一致，不重复增加同一个成员
 
 ### Requirement: Home task cards display execution logs at their actual arrival rate
 
-首页 Task 卡片 SHALL 在紧凑卡片的元信息与成员/检查项区域之间保留独立的单行执行日志，包含实际执行者的头像、名称、可读动作或最新公开输出摘要及事件发生时间。卡片 SHALL 随所属 Task 的真实公开事件到达而更新，无需打开详情或手动刷新，并在对应调用结束前显示已经产生的内容。同一动作的输出增量 SHALL 更新当前内容，新动作 SHALL 按实际发生顺序向上滚入；展示 MUST NOT 等待固定播放间隔、排队播放过时内容或循环播放旧日志。日志数量或内容长度 MUST NOT 使卡片持续增高；用户 SHALL 能从该卡片进入对应 Task 详情查看可用的完整公开记录。卡片 SHALL 沿用详情日志的正文合并与分类口径，正文归为步骤「说明」时不以「公开消息」呈现。
+待审核卡片使用交付摘要，实际检查活动在团队页和会话中查阅。其他首页 Task 卡片 SHALL 在紧凑卡片的元信息与成员/检查项区域之间保留独立的单行执行日志，包含实际执行者的头像、名称、可读动作或最新公开输出摘要及事件发生时间。卡片 SHALL 随所属 Task 的真实公开事件到达而更新，无需打开详情或手动刷新，并在对应调用结束前显示已经产生的内容。同一动作的输出增量 SHALL 更新当前内容，新动作 SHALL 按实际发生顺序向上滚入；展示 MUST NOT 等待固定播放间隔、排队播放过时内容或循环播放旧日志。日志数量或内容长度 MUST NOT 使卡片持续增高；用户 SHALL 能从该卡片进入对应 Task 详情查看可用的完整公开记录。卡片 SHALL 沿用详情日志的正文合并与分类口径，正文归为步骤「说明」时不以「公开消息」呈现。
 
 #### Scenario: Tool output reaches the home card before the command exits
-- **WHEN** 用户只停留首页，一条仍在运行的命令先输出第一段内容，随后输出第二段内容
+- **WHEN** 用户只停留首页，执行中任务的一条仍在运行的命令先输出第一段内容，随后输出第二段内容
 - **THEN** 所属 Task 卡片在命令退出前随两次公开输出到达而更新摘要，并保留正确的执行者和时间
 - **AND** 不把内容等到调用完成后才一次性显示，也不增加固定的轮播等待时间
 
 #### Scenario: A different agent starts the next action
-- **WHEN** TaskLead 的公开动作之后出现另一个 Worker 的新动作
+- **WHEN** 执行中任务的 TaskLead 公开动作之后出现另一个 Worker 的新动作
 - **THEN** 新动作在该 Task 卡片的单行位置向上滚入，头像和名称随实际执行者切换
 - **AND** 其他 Task 的日志和团队信息不受影响
 
 #### Scenario: A narration streams before the next tool call
-- **WHEN** 只停留在首页时某位执行者的正文片段陆续到达，随后本轮出现工具调用
+- **WHEN** 只停留在首页时执行中任务某位执行者的正文片段陆续到达，随后本轮出现工具调用
 - **THEN** 卡片单行日志随片段到达更新同一条内容，并在判定到达后以步骤「说明」呈现，不声称是公开消息
 - **AND** 卡片高度、归列与其他 Task 的日志不受影响
 
@@ -316,11 +316,11 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 #### Scenario: Switch tasks or reopen the log
 - **WHEN** 用户切换到另一个 Task 或关闭详情再打开
-- **THEN** 新的一轮查看从任务页开始，首次进入团队页显示所选任务的最新全队日志，与上一轮筛选、阅读位置及旧窗口隔离
+- **THEN** 从待审核卡或审核提醒打开时从对应版本验收页开始，其他入口默认从任务页开始；首次进入团队页显示所选任务的最新全队日志，与上一轮筛选、阅读位置及旧窗口隔离
 
 ### Requirement: Task details reserve visible space for logs
 
-任务页 SHALL 使用一个竖向阅读区，团队页 SHALL 使用独立的日志阅读区。长目标、长待办、原型、成员数量或视口变化 MUST NOT 阻止在团队页直接查看日志。两个页签及关闭入口 SHALL 保持可操作，不靠缩小正文获得可见空间。
+任务页 SHALL 使用一个竖向阅读区，团队页 SHALL 使用独立的日志阅读区。长目标、长待办、原型、成员数量或视口变化 MUST NOT 阻止在团队页直接查看日志。三个页签及关闭入口 SHALL 保持可操作，不靠缩小正文获得可见空间。
 
 #### Scenario: A task has a long plan and an expanded team
 - **WHEN** 任务有长目标、长待办和多名成员，用户从任务页切到团队页
@@ -567,7 +567,7 @@ Main SHALL 能通过结构化发送方式指定 `normal` 或 `attention` 类型�
 
 ### Requirement: Typed messages and notifications preserve conversation context
 
-聊天 SHALL 为 `completion` 和 `attention` 分别显示可读的“已完成”“需关注”标签，不仅以颜色区分。系统通知 SHALL 包含所属项目名称、Main 会话名称、消息类型和公开正文摘要。消息到达时 MUST 保留用户当前会话；用户点击通知时 SHALL 尝试使工作台回到前台，并在该消息所属项目的 Tab 按「Opening a message leads to its exact source in Main Chat」定位原消息，保留各会话未发送草稿。通知内容 MUST 使用该消息的公开内容边界，不额外带入私有推理、模型配置或认证字段。
+聊天 SHALL 为 `completion` 和 `attention` 分别显示可读的“已完成”“需关注”标签，不仅以颜色区分。系统通知 SHALL 包含所属项目名称、Main 会话名称、消息类型和公开正文摘要。消息到达时 MUST 保留用户当前会话；用户点击通知时 SHALL 尝试使工作台回到前台，并在该消息所属项目的 Tab 按「Opening a message leads to its exact source in Main Chat」定位原消息（交付审核提醒直达对应版本验收页），保留各会话未发送草稿。通知内容 MUST 使用该消息的公开内容边界，不额外带入私有推理、模型配置或认证字段。
 
 #### Scenario: A message arrives in another Main conversation
 - **WHEN** 用户正在会话 B，发起任务的会话 A 收到 `completion` 消息
@@ -579,7 +579,7 @@ Main SHALL 能通过结构化发送方式指定 `normal` 或 `attention` 类型�
 
 #### Scenario: Project ownership is preserved across tabs
 - **WHEN** A、B 项目分别打开在不同 Tab，A 收到符合提醒条件的 Main 消息
-- **THEN** 提醒来自 A 的连接并明确展示 A 项目；点击通知尝试定位 A 的对应会话和原消息，不改变 B Tab 的项目、会话或草稿
+- **THEN** 提醒来自 A 的连接并明确展示 A 项目；点击通知尝试定位 A 的对应会话和原消息或绑定的验收页，不改变 B Tab 的项目、会话或草稿
 - **AND** B 的事件、历史重放和游标不会触发或抑制 A 的提醒
 
 ### Requirement: Chat keyboard submission respects multiline and composed input
@@ -845,7 +845,7 @@ Chat SHALL 在现有会话入口打开分类列表，提供“Main 讨论”和�
 
 ### Requirement: Home task cards use compact equal-column presentation
 
-看板 SHALL 保留待开始、进行中、已完成三个等宽列，按正式交付完成与首次实施开工事实归列，采用 A 的紧凑列与卡片间距。卡片 SHALL 保留完整可换行的任务标题、可复制 ID、明确状态、阶段、独立单行执行日志、最多三个真实 Worker 头像及额外人数、真实检查项数量和有依据的进度；有标签时 SHALL 按用户选定的标签布局 A，在标题下方、执行元信息上方增加独立标签行。ID、状态及阶段 SHALL 合并为紧凑元信息，日志下面的成员与检查项区域 SHALL 避免重复占行。卡片及其键盘入口 SHALL 继续打开同一任务详情；压缩布局 MUST NOT 删除日志、成员身份/模型/Thinking 提示或检查项数据，也不得通过全局缩小文字制造密度。
+看板 SHALL 从左到右展示待开始、进行中、待审核、已完成四个等宽列，正式完成、待审优先，其余依首次实际开工归列，沿用 A 的紧凑间距。卡片 SHALL 保留完整可换行的任务标题、可复制 ID、明确状态和阶段。待审以摘要、证据数及送审时间代替动态日志和成员进度区，其他卡片保留独立单行执行日志、最多三个真实 Worker 头像及额外人数、真实检查项数量和有依据的进度；有标签时 SHALL 按用户选定的标签布局 A，在标题下方、执行元信息上方增加独立标签行。ID、状态及阶段 SHALL 合并为紧凑元信息，日志下面的成员与检查项区域 SHALL 避免重复占行。卡片及其键盘入口 SHALL 继续打开同一任务详情；除上述待审卡摘要替代外，压缩布局 MUST NOT 删除日志、成员身份/模型/Thinking 提示或检查项数据，也不得通过全局缩小文字制造密度。
 
 #### Scenario: Inspect long titles and real execution metadata
 - **WHEN** 看板同时存在长标题、暂停/失败任务、多个 Worker 及长公开输出
@@ -853,8 +853,8 @@ Chat SHALL 在现有会话入口打开分类列表，提供“Main 讨论”和�
 - **AND** 长输出不会持续增加卡片高度，复制 ID 不误打开详情，卡片点击和键盘激活仍进入对应详情
 
 #### Scenario: Scan empty or constrained columns
-- **WHEN** 某一列没有任务，或左侧 Chat 占用空间后任务区不足以同时容纳三列
-- **THEN** 空列展示简短真实提示，三列仍保持相同宽度规则，必要时只在看板内部横向滚动
+- **WHEN** 某一列没有任务，或左侧 Chat 占用空间后任务区不足以同时容纳四列
+- **THEN** 空列展示简短真实提示，四列仍保持相同宽度规则，必要时只在看板内部横向滚动
 - **AND** 任务工具、Chat 与页面本身不会因列宽或日志长度而横向溢出
 
 #### Scenario: Planning is visible before implementation
@@ -870,6 +870,11 @@ Chat SHALL 在现有会话入口打开分类列表，提供“Main 讨论”和�
 #### Scenario: Revising the goal of a started task
 - **WHEN** 已开工的同一 Task 因已确认的新目标暂停旧执行，TaskLead 在同一 change 修订计划
 - **THEN** Card 留在「进行中」，显示「正在更新计划」或更具体的故障、停止原因；新目标校验成功后按新计划继续
+
+#### Scenario: Route a submitted candidate
+- **WHEN** 人工模式提交、补证、退改、再次送审及获批
+- **THEN** 同一任务在待审核期间以静态送审摘要呈现，补证同版更新数量，退改和批准回到进行中，新提交重新待审核；自动路径跳过待审核
+- **AND** 搜索、标签、已完成最近五条及展开规则保持，等待不算活跃执行，时长停止增长，点击待审核卡默认打开对应验收页
 
 #### Scenario: Completed checklist awaits verified delivery
 - **WHEN** 所有 TODO 已勾选但正式交付仍在验证
@@ -1323,12 +1328,12 @@ Markdown SHALL 保留标题、段落、列表、表格、代码、链接和只�
 
 ### Requirement: Goal confirmation shares the question surface and preserves execution semantics
 
-新 Task SHALL 以 Chat 内嵌提案卡进入提案详情，卡片显示目标标题及已选普通参考材料。当前有效详情 SHALL 提供实底主按钮「创建并执行」与次操作「返回聊天」，就近说明按该提案创建并自动安排执行。历史详情 SHALL 收起操作底栏，在阅读区顶部标明「历史提案 · 仅供回看」。目标变更的候选确认 SHALL 使用与通用提问一致的内嵌框，保留目标标题、目标描述、验收条件、参考材料及对应确认和拒绝动作。确认或明确拒绝后，原会话 SHALL 展示相应结果。旧卡不能确认不同版本。
+新 Task SHALL 以 Chat 内嵌提案卡进入提案详情，卡片显示目标标题及已选普通参考材料。当前有效详情 SHALL 提供实底主按钮「创建并执行」与次操作「返回聊天」，就近说明按该提案创建并自动安排执行。仅当前有效新提案在主按钮旁 SHALL 展示默认未选的「合并前需要人工验收」轻量复选项，说明两种方式均提供证据。历史详情 SHALL 收起操作底栏，在阅读区顶部标明「历史提案 · 仅供回看」。目标变更的候选确认 SHALL 使用与通用提问一致的内嵌框，保留目标标题、目标描述、验收条件、参考材料及对应确认和拒绝动作。确认或明确拒绝后，原会话 SHALL 展示相应结果。旧卡不能确认不同版本。
 
 #### Scenario: Create a task from the unified confirmation surface
 - **WHEN** 用户在当前有效提案详情点击「创建并执行」
 - **THEN** 提交中显示「正在准备任务…」且不可重复提交；会话记录执行确认，准备成功后显示所创建的 Task，原卡成为已处理记录
-- **AND** 该 Task 使用所审计划及选定材料并自动调度，创建失败时在当前入口显示具体原因，提案仍有效时保留既有恢复路径
+- **AND** 该 Task 使用所审计划及选定材料并自动调度，创建失败时在当前入口显示具体原因，提案仍有效时保留本次选择及既有恢复路径；其他提案不继承选择，目标变更不提供改策略操作
 
 #### Scenario: Decline a proposal or inspect an old card
 - **WHEN** 用户在原会话明确暂不创建、拒绝目标变更，或回看已处理及被替换的提案
@@ -1469,7 +1474,7 @@ Main 和 Task 的可编辑 Chat SHALL 共用输入框候选菜单。`/` 在草�
 
 #### Scenario: Use the same details with the keyboard
 - **WHEN** 用户通过键盘聚焦演进图任务卡片并激活
-- **THEN** 可以通过键盘使用同一详情的两个页签、成员定位、日志筛选和关闭操作
+- **THEN** 可以通过键盘使用同一详情的三个页签、成员定位、日志筛选和关闭操作
 
 ### Requirement: Evolution provides a canvas without update detail surfaces
 
@@ -2204,11 +2209,11 @@ Main Chat SHALL 在会话顶栏提供独立的纯图标「会话记忆」入口�
 
 ### Requirement: Task details reflow to available space
 
-看板和演进 SHALL 使用同一 Task 详情。「任务 / 团队」页签在通常详情布局中常驻，支持指针、方向键、Home 和 End。打开目标、Change、原型或日志后，空间足够时来源与阅读区并排；空间不足时显示当前内容且能返回来源，文件目录按需打开。布局按实际可用空间适配，不按设备或缩放标签判断、不靠缩小字号。
+看板和演进 SHALL 使用同一 Task 详情。「任务 / 团队 / 验收」页签在通常详情布局中常驻，支持指针、方向键、Home 和 End。打开目标、Change、原型或日志后，空间足够时来源与阅读区并排；空间不足时显示当前内容且能返回来源，文件目录按需打开。布局按实际可用空间适配，不按设备或缩放标签判断、不靠缩小字号。
 
 #### Scenario: Open a task or change available space
 - **WHEN** 用户新打开或切换 Task，或通过浏览器放大、调整窗口、并排 Chat 改变空间
-- **THEN** 新打开或切换默认进入任务页；仅尺寸变化不切换 Task、当前页签或所读内容，标题及退出入口仍可操作
+- **THEN** 从待审核卡或审核提醒进入对应验收页，其他普通新开或切换默认进入任务页；仅尺寸变化不切换 Task、当前页签或所读内容，标题及退出入口仍可操作
 
 #### Scenario: Return to the execution log tab
 - **WHEN** 用户从团队切到任务再返回，或反向切换后回任务页
@@ -2221,7 +2226,7 @@ Main Chat SHALL 在会话顶栏提供独立的纯图标「会话记忆」入口�
 
 ### Requirement: Task detail actions belong to the selected task
 
-Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；仅在有已确认原型时在任务页提供其名称、版本以及原有预览和导出。两页签及任务级运行详情入口使用纯文字；详情操作采用纯文字或纯图标，不在同一按钮混搭（Worker 成员主体、原型与 OpenSpec Change 资料整行入口、原型阅读工具栏的模式切换除外），保留中英双语、可访问名称、图标悬停和焦点提示、可见焦点及足够热区。原运行详情 Dialog 保留任务级控件与内容，包括「使用的资料」中的记忆来源、索引、采集状态与 Skills，允许 Worker 主体作为独立的执行阅读入口，漏斗按钮与主体分开。
+Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；仅在有已确认原型时在任务页提供其名称、版本以及原有预览和导出。三个页签及任务级运行详情入口使用纯文字，验收内对话不关闭任务详情；详情操作采用纯文字或纯图标，不在同一按钮混搭（Worker 成员主体、原型与 OpenSpec Change 资料整行入口、原型阅读工具栏的模式切换除外），保留中英双语、可访问名称、图标悬停和焦点提示、可见焦点及足够热区。原运行详情 Dialog 保留任务级控件与内容，包括「使用的资料」中的记忆来源、索引、采集状态与 Skills，允许 Worker 主体作为独立的执行阅读入口，漏斗按钮与主体分开。
 
 任务目标 SHALL 在摘要下方提供「查看全文」文字入口。任务资料 SHALL 以左侧类型图标、对齐的名称和右侧统一箭头构成整行按钮。团队日志 SHALL 保留整行阅读入口，将箭头置于时间旁，并在阅读区头部紧凑排列返回、标题与前后导航，保留当前筛选上下文。
 
@@ -2275,7 +2280,7 @@ Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；�
 
 ### Requirement: The Messages bell indicates current Main actions
 
-设置旁 SHALL 提供纯铃铛图标的「消息」入口，支持中英文提示、可访问名称和非视觉未读状态。当前项目任一 Main 会话有尚未标为已读、仍可操作的已保存结构化问题、任务提案或目标变更时，且仅在此时，铃铛 SHALL 显示单个无数字红点。消息面板标题栏关闭按钮旁 SHALL 提供纯双勾图标「全部标为已读」，无常驻文字；支持中英文悬停、键盘聚焦提示与可访问名称，无未读时不可执行。已读 SHALL 与原卡可操作状态独立。
+设置旁 SHALL 提供纯铃铛图标的「消息」入口，支持中英文提示、可访问名称和非视觉未读状态。当前项目任一 Main 会话有尚未标为已读、仍可操作的已保存结构化问题、任务提案、目标变更或交付审核时，且仅在此时，铃铛 SHALL 显示单个无数字红点。消息面板标题栏关闭按钮旁 SHALL 提供纯双勾图标「全部标为已读」，无常驻文字；支持中英文悬停、键盘聚焦提示与可访问名称，无未读时不可执行。已读 SHALL 与原卡可操作状态独立。
 
 #### Scenario: Miss an alert or disable notifications
 - **WHEN** 普通提醒、交付与尚未标为已读且仍待答的 Main 问题已保存，但用户错过 Notify、拒绝权限或关闭提醒
@@ -2289,7 +2294,7 @@ Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；�
 
 #### Scenario: Acknowledge pending actions across Main sessions
 - **WHEN** 用户点击或用键盘触发「全部标为已读」
-- **THEN** 一次将当前工作台已知的该项目全部待处理事项标为已读，不弹二次确认；没有未读事项时红点熄灭，面板与待处理卡片保留，不回答、不接受、不拒绝任何原卡
+- **THEN** 一次将当前工作台已知的该项目全部待处理事项标为已读，不弹二次确认；没有未读事项时红点熄灭，面板与待处理卡片保留，不回答、不接受、不拒绝任何原卡，也不授予交付许可
 - **AND** 此后到达的不同待处理事项仍是未读并重新亮点，不受前次操作影响
 
 #### Scenario: Restore a saved acknowledgement
@@ -2299,7 +2304,7 @@ Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；�
 
 ### Requirement: The Messages panel prioritizes actionable cards above bounded history
 
-「消息」面板 SHALL 由用户主动打开，按选定原型第 5 版先展示全部「待处理」，再展示同项目 Main 已保存的其余 `attention` 与 `completion` 消息（包括已处理的相应卡片）。各组时间倒序，按消息 ID 在两组间去重；历史首批有界，可继续加载较早消息。每行 SHALL 有语义图标、公开摘要、来源会话、状态文字和时间，整行可打开原消息；不设页签或代替原卡片的操作。读取中、空、失败和重试 SHALL 在面板内表达。待处理行 SHALL 按现有已读状态区分视觉与非视觉呈现，不以已读代替已处理。
+「消息」面板 SHALL 由用户主动打开，按选定原型第 5 版先展示全部「待处理」，再展示同项目 Main 已保存的其余 `attention` 与 `completion` 消息（包括已处理的相应卡片）。各组时间倒序，按消息 ID 在两组间去重；历史首批有界，可继续加载较早消息。每行 SHALL 有语义图标、公开摘要、来源会话、状态文字和时间，整行可打开原消息或审核提醒绑定的验收版本；不设页签或代替原卡片的操作。读取中、空、失败和重试 SHALL 在面板内表达。待处理行 SHALL 按现有已读状态区分视觉与非视觉呈现，不以已读代替已处理。
 
 #### Scenario: Recover older pending work alongside newer deliveries
 - **WHEN** 未处理的老问题早于多批提醒或交付，且混有普通聊天、TaskLead / Worker、系统或日志记录
@@ -2323,10 +2328,10 @@ Task 详情 SHALL 在标题右侧提供进入现有 TaskLead Chat 的入口；�
 
 ### Requirement: Opening a message leads to its exact source in Main Chat
 
-点消息行或点击系统 Notify SHALL 按所属 Main 会话及消息身份打开并聚焦原消息或卡片。历史异步加载、首屏定位及实时回复跟随 MUST NOT 把这次定位直接覆盖为最新消息。跳转 SHALL 保留会话草稿及待发送附件；回答、审阅、确认或拒绝仍走原卡片流程。无法读取目标或确认目标不存在时 SHALL 就地说明，不以其他会话或最新消息代替。两个入口 SHALL 使用同样的聚焦边框，仅在上述跳转成功且原消息自身保持本次焦点期间显示，不形成常驻选中态。普通阅读、点击或拖选消息 MUST NOT 触发整条消息的聚焦提示。
+交付审核消息行及系统 Notify SHALL 按原消息绑定的任务与版本直接进入验收页。其他消息行或系统 Notify SHALL 按所属 Main 会话及消息身份打开并聚焦原消息或卡片。历史异步加载、首屏定位及实时回复跟随 MUST NOT 把这次定位直接覆盖为最新消息。跳转 SHALL 保留会话草稿及待发送附件；回答、审阅、确认或拒绝仍走原卡片流程。无法读取目标或确认目标不存在时 SHALL 就地说明，不以其他会话或最新消息代替。定位原消息时两个入口 SHALL 使用同样的聚焦边框，仅在上述跳转成功且原消息自身保持本次焦点期间显示，不形成常驻选中态。普通阅读、点击或拖选消息 MUST NOT 触发整条消息的聚焦提示。
 
 #### Scenario: Open an old card in another conversation
-- **WHEN** 会话 B 正在编辑，用户从面板或 Notify 选择会话 A 一条远早于最新消息的卡片
+- **WHEN** 会话 B 正在编辑，用户从面板或 Notify 选择会话 A 一条远早于最新消息的非交付审核卡片
 - **THEN** 聚焦且显示 A 的对应消息，读取或新回复不会立刻抢走位置；A 和 B 各自的草稿与待发送附件保持原归属
 - **AND** 若卡片已处理，仍可回查原记录，但不能再次提交；若仍待处理，用户在原卡片按既有流程操作
 
@@ -2732,3 +2737,56 @@ Skills 页 SHALL 按 `skills-first-run-v1` 的 A 版在同一列表展示 PiDone
 - **WHEN** 刷新后已分配的外部目录不可用，或用户已取消全局加载该项
 - **THEN** 项目内标明不可用，不显示旧内容冒充当前文件，可取消旧引用但不可新增分配，其他条目仍能查看和配置
 - **AND** 源目录恢复且符合当前加载选择后可刷新确认，仍存在的分配恢复有效
+
+### Requirement: Review puts the selected result beside the original TaskLead
+
+共享任务详情的「验收」页 SHALL 采用已选 A v1。按真实交付版本显示状态、策略、提交时间、成果与用法、已知限制及未验证项，证据为主。空间足够时左侧证据与右侧可收起的原 TaskLead 对话并排；空间不足可往返。版本、返回入口和适用的决策操作保持可达。验收正文 MUST NOT 混入 Git 差异、提交历史、分支操作、增删行数、内部调度、无关日志或用量统计。
+
+#### Scenario: Ask while inspecting a result
+- **WHEN** 用户从待审卡进入验收页，阅读长文后在原 TaskLead 对话提问、请求运行或补证
+- **THEN** 不离开任务详情，同一会话接收一次请求；返回保留草稿、当前版本、阅读位置和焦点；新证据原位更新数量并可定位，不切换版本
+- **AND** 桌面、停靠 Chat、360px 和 390px 窄屏的简中及英文均能切换、返回和关闭，键盘可达，无页面横向溢出
+
+#### Scenario: Inspect the material itself
+- **WHEN** 用户打开包含不同类型证据的待审或已完成版本
+- **THEN** 可查看标题和证明说明，放大真实截图，播放可安全播放的录屏，预览、打开或下载文件，阅读渲染文档，展开命令与测试详情，按前后标识对照材料，打开可用入口
+- **AND** 无法安全内嵌的内容只提供安全读取方式；缺失、不可用、失败及尚未提交分别如实提示，不用演示内容替代
+
+#### Scenario: Run the selected candidate
+- **WHEN** 用户点击「运行此版本」或向原 TaskLead 请求运行
+- **THEN** 显示受理及实际结果，只提供对应版本已核实入口或非应用打开与执行方式；停止或失败后不继续显示可用链接，可按需重试
+
+#### Scenario: View old and automatic deliveries
+- **WHEN** 用户查看自动交付、已完成或已退改版本，或从旧提醒进入历史
+- **THEN** 可查对应摘要、证据、反馈与决定，清楚区分历史和当前版本，可回到当前版；历史无可执行的审核、退改或运行候选动作
+- **AND** 缺少记录的旧任务仅展示可核实材料和缺失说明，不把旧版标记为用户已批准
+
+### Requirement: Only current eligible versions expose review decisions
+
+工作台 SHALL 在当前可决定的验收页稳定提供主操作「验收通过并合并」及次操作「要求修改」，始终标明动作针对的版本。不以通用确认、对话或已读替代决定。状态不明时不得执行决定。界面 SHALL 按真实状态展示待审、修改、合并、同步、合并后验证以及失败或完成，不能乐观宣告交付。
+
+#### Scenario: Request changes and revisit the superseded version
+- **WHEN** 用户提交非空意见或在原会话明确要求修改
+- **THEN** 原卡回到进行中，意见和旧版证据可回看；新版本送审后显示新的可决定版本，不自动切换用户正在阅读的旧版去执行动作
+- **AND** 空反馈不提交，提交失败保留输入，取消不改变决定
+
+#### Scenario: Activity or a stale page blocks approval
+- **WHEN** 检查或决定正在进行、连接丢失、审批不可用、版本已变或必需证据失效
+- **THEN** 防止重复操作，显示具体原因及适用的重新读取、复验或重新准备途径；旧响应不能覆盖较新状态，不自动重发批准请求
+
+#### Scenario: Show the actual outcome after approval
+- **WHEN** 审批已受理，随后合并失败、同步受阻或合并后验证失败
+- **THEN** 显示未合并或已合并但未完成的真实原因和后续处理方式，不进入已完成、不发布成功卡；只有最终成功才可查看正式交付
+
+#### Scenario: A failed recheck permits feedback but not approval
+- **WHEN** 同版补证过程中的最新必需检查失败，本次调用已结束，候选没有变更
+- **THEN** 仍在待审核，显示实际失败和复测途径，允许要求修改而不允许批准；同版复测通过后按当前真实条件重判
+
+### Requirement: A Main review reminder opens its submitted version
+
+每次正式送审 SHALL 在发起 Main 展示独立的需关注卡片，含任务名、交付摘要、关键证据及「查看审核详情」入口。原卡、消息面板和系统通知的审核入口 MUST 直达同一项目、任务和交付版本的验收页，不能直接代替用户决定。
+
+#### Scenario: Open one of multiple pending reviews
+- **WHEN** 同一 Main 有两个审核提醒及一条待回答问题，用户从任一审核入口打开其中一项
+- **THEN** 直接进入该版验收页，不误跳其他会话，关闭后保留来源上下文和草稿；处理该项仅移除其待办，另一审核与问题仍可用
+- **AND** 已过期但存在的旧版只读；查询失败说明原因，不替换为最新可批准版本

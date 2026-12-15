@@ -84,10 +84,10 @@ Task Todos 的完成状态 MUST 来自 OpenSpec 实际追踪的检查项；当�
 
 ### Requirement: Shared writes and verification preserve evidence integrity
 
-默认 TaskLead SHALL 在同一 Worktree 核对 Main 交接的真实规划工件，按当前目标维护计划，并组织 Workers 在计划就绪后完成实现、测试和修复，协调修改以避免覆盖已有工作。TaskLead SHALL 复核真实成果并调用正式验证和交付控制工具。协作安排 MUST NOT 通过裁剪基础工具实现。验证 MUST 针对当前目标和实际代码执行，报告真实命令、结果及版本；普通失败 SHALL 由 TaskLead 安排 Worker 修复与复测，不因内置额度中断。失败或证据不足 MUST NOT 标为完成。
+默认 TaskLead SHALL 在同一 Worktree 核对 Main 交接的真实规划工件，按当前目标维护计划，并组织 Workers 在计划就绪后完成实现、测试和修复，协调修改以避免覆盖已有工作。TaskLead SHALL 复核真实成果并调用正式验证和交付控制工具。协作安排 MUST NOT 通过裁剪基础工具实现。验证 MUST 针对当前目标和实际代码执行，报告真实命令、结果及版本；执行中的普通失败 SHALL 由 TaskLead 安排 Worker 修复与复测，不因内置额度中断。等待人工验收期间发现问题仅报告事实、阻止批准，不擅自恢复开发。失败或证据不足 MUST NOT 标为完成。
 
 #### Scenario: Verification fails and work is corrected
-- **WHEN** 测试或行为检查发现未满足已确认目标
+- **WHEN** 在实施或正式交付执行中，测试或行为检查发现未满足已确认目标
 - **THEN** 系统保留失败结果，TaskLead 安排 Worker 修复和复测并核对新证据，Task 保持未完成
 
 #### Scenario: Worker self-report is insufficient
@@ -140,7 +140,7 @@ Task Todos 的完成状态 MUST 来自 OpenSpec 实际追踪的检查项；当�
 
 ### Requirement: Delivery merge commits describe the verified task changes
 
-PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(scope): subject` 或省略 scope 的 Conventional Commits 消息。Subject MUST 非空、最多 50 字符且末尾无句号。消息 SHALL 支持用空行分隔的可选正文和 footer，以及通过 `!` 或 `BREAKING CHANGE:` 标明破坏性变更。默认 TaskLead SHALL 根据当前目标的实际已验证改动选择 type，使用动词原形开头的祈使句概括成果，并在调用 `integrate` 时传入完整的 `message`。
+PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(scope): subject` 或省略 scope 的 Conventional Commits 消息。Subject MUST 非空、最多 50 字符且末尾无句号。消息 SHALL 支持用空行分隔的可选正文和 footer，以及通过 `!` 或 `BREAKING CHANGE:` 标明破坏性变更。默认 TaskLead SHALL 根据当前目标的实际已验证改动选择 type，使用动词原形开头的祈使句概括成果，并在调用 `prepare_delivery` 时传入完整的 `message`。
 
 #### Scenario: Inspect the merge commit after local integration
 
@@ -149,7 +149,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 #### Scenario: Correct malformed input before integration
 
-- **WHEN** TaskLead 调用 `integrate` 时缺少消息，或消息不满足可校验的格式
+- **WHEN** TaskLead 调用 `prepare_delivery` 时缺少消息，或消息不满足可校验的格式
 - **THEN** 工具在停止预览或执行整合写入前返回可修正的输入错误
 - **AND** TaskLead 提交修正后的消息即可按既有验证和整合条件继续
 
@@ -161,16 +161,16 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 #### Scenario: Resume the synchronization of a published merge
 
 - **WHEN** 合并提交已应用到目标分支，Task 工作区同步中断，随后使用有效工具参数续接
-- **THEN** 系统核对并复用同一合并提交及其消息，完成剩余同步和验证
+- **THEN** 系统核对该次应用事实及授权，复用同一合并提交及其消息，完成剩余同步和验证
 
 ### Requirement: Concurrent deliveries integrate sequentially into the same target branch
 
-同一项目内向同一目标分支交付的 Task MUST 依次整合。每个 Task SHALL 在轮到自己时读取最新目标提交，基于该提交准备或核对候选版本，并在写入前重核目标分支、目标提交和已验证的来源提交。等待合入仅影响本次整合请求。各 Task SHALL 针对自己实际合入的版本分别完成后续验证。
+同一项目内向同一目标分支交付的 Task MUST 依次整合。每个 Task SHALL 在轮到自己时读取最新目标提交，并在写入前重核目标分支、目标提交、已验证的来源提交及授权候选。旧候选不再匹配时释放整合权，重新准备、验证、提交和授权；验证、人工等待及补证不占用整合权。等待合入仅影响本次整合请求。各 Task SHALL 针对自己实际合入的版本分别完成后续验证。
 
 #### Scenario: Compatible concurrent deliveries preserve both changes
 
 - **WHEN** 两个 Task 从同一目标提交出发，各自验证了互不冲突的修改，并同时请求合入同一目标分支
-- **THEN** 两项整合均可在这次请求中完成，后一项基于前一项合入后的目标提交整合，最终分支包含两项修改
+- **THEN** 先获整合权的有效版本先应用，后一项基于新目标重建并验证提交。自动模式无须用户操作即可继续，人工模式在用户批准新版后继续，成功后最终分支包含两项修改
 - **AND** 每个 Task 的合入记录、工作区同步和随后产生的验证证据均对应其自己的整合版本
 
 #### Scenario: A stopped task abandons its pending integration
@@ -181,7 +181,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 ### Requirement: Integration blockers stop automatic delivery retries
 
-正式整合工具 SHALL 记录每次未确认成功的交付尝试，包括预览停止失败、未知工程异常及单次工具中断。系统 SHALL 保留已确认的应用状态和诊断。Task 的暂停、删除和服务关闭遵循各自的生命周期。TaskLead SHALL 说明原因、拟采取的做法及预期结果，并在确认范围内处理。需要用户取舍时，AI SHALL 用产品语言给出选项和推荐，接手用户选定后的工程操作。对状态未变的整合阻塞，系统 MUST 停止重复自动调用及同一整合尝试。既有用户回答、Worker 修复和交付验证规则 SHALL 继续生效。
+系统在准备及应用候选时 SHALL 记录每次未确认成功的交付尝试，包括预览停止失败、未知工程异常及单次工具中断。系统 SHALL 保留已确认的应用状态和诊断。Task 的暂停、删除和服务关闭遵循各自的生命周期。TaskLead SHALL 说明原因、拟采取的做法及预期结果，并在确认范围内处理。需要用户取舍时，AI SHALL 用产品语言给出选项和推荐，接手用户选定后的工程操作。对状态未变的整合阻塞，系统 MUST 停止重复自动调用及同一整合尝试。既有用户回答、Worker 修复和交付验证规则 SHALL 继续生效。
 
 #### Scenario: A confirmed blocker remains at the end of a lead turn
 
@@ -197,7 +197,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 #### Scenario: A Task waits for a decision from Main before integration
 
-- **WHEN** 受调度的 TaskLead 在调用 `integrate` 前通过 `ask_main` 将阻碍当前工作的决定交给发起 Main
+- **WHEN** 受调度的 TaskLead 在调用 `prepare_delivery` 前通过 `ask_main` 将阻碍当前工作的决定交给发起 Main
 - **THEN** Runtime SHALL 允许已派 Worker 收尾，在回合结束时记录等待事项，只通知 Main 一次，停止该 Task 的自动续跑。其他 Task 可以同时推进
 - **AND** 用户作出对应决定或明确要求继续后，Main 可续接同一 Task 一次。仅重读状态或汇报相同等待时，该 Task 再次进入等待
 - **AND** 同一目标和提交上重复已有的成功检查，不能凭新的记录编号或时间开启自动续跑。确实补齐验证后可以再推进一轮，若随后只汇报原等待则再次停下
@@ -219,7 +219,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 ### Requirement: Formal checks and previews expose actionable Worker blockers
 
-TaskLead 使用 `run_check` 或 `start_preview` 时，若分工占用阻止正式操作，工具 SHALL 返回 `WORKERS_ACTIVE`、机器可读的 `blockedBy` 和等待事件的动作。阻塞信息 SHALL 反映当前 Task 和目标版本下正在受理或尚未释放的分工，在已有 ID 时包含 ID 与实际状态。后台 TaskLead SHALL 在工具结果可读后结束当前自动调用，等待阻塞解除或有效复核事实。预览仅缺少本地整合时，工具 SHALL 返回 `INTEGRATION_REQUIRED` 和整合动作。
+TaskLead 使用 `run_check`、`prepare_delivery`、`start_preview`、`browser_check` 或 `submit_delivery` 时，若分工占用阻止正式操作，工具 SHALL 返回 `WORKERS_ACTIVE`、机器可读的 `blockedBy` 和等待事件的动作。阻塞信息 SHALL 反映当前 Task 和目标版本下正在受理或尚未释放的分工，在已有 ID 时包含 ID 与实际状态。后台 TaskLead SHALL 在工具结果可读后结束当前自动调用，等待阻塞解除或有效复核事实。预览缺少对应候选或实际整合版本时，工具 SHALL 报告缺项和当前阶段允许的下一步，不要求提前合并。
 
 #### Scenario: A check or preview is requested while the worktree is reserved by Workers
 
@@ -234,33 +234,33 @@ TaskLead 使用 `run_check` 或 `start_preview` 时，若分工占用阻止正�
 
 #### Scenario: Integration is the next available action
 
-- **WHEN** 当前工作区可用于正式操作，TaskLead 调用 `start_preview`，该任务尚缺本地整合版本
-- **THEN** 工具返回 `INTEGRATION_REQUIRED` 和 `action: integrate`，TaskLead 可在当前交付流程中处理整合前置及整合，随后按实际版本重新请求预览
+- **WHEN** 当前工作区可用于正式操作，TaskLead 调用 `start_preview`，该任务尚未准备候选且尚未整合
+- **THEN** 工具提示先准备候选；具备已核实候选后即可在隔离工作区启动，正式合入后只允许用实际整合版本进行最终运行验证
 
 ### Requirement: Delivery includes a running verified application
 
-本次 Web 应用交付 MUST 启动成果、确认入口可访问并验证已确认用户行为。测试通过、产物存在或单次 HTTP 成功 MUST NOT 单独构成完成条件。TaskLead SHALL 组织 Worker 完成实际工作，并核对正式测试、预览及浏览器验证结果；Runtime SHALL 管理受管理的成果进程并如实表示入口可用性。
+Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入口可访问并验证已确认用户行为。测试通过、产物存在或单次 HTTP 成功 MUST NOT 单独构成完成条件。TaskLead SHALL 组织 Worker 完成实际工作，并核对正式测试、预览及浏览器验证结果；Runtime SHALL 管理受管理的成果进程并如实表示入口可用性。
 
 #### Scenario: The example app is actually usable
 - **WHEN** 待办应用进入最终交付检查
 - **THEN** 系统已在实际运行的应用中验证新增、完成、删除待办，并记录行为验证结果和运行地址
 
 #### Scenario: Preview cannot run or fails behavior checks
-- **WHEN** 成果无法启动、入口不可访问或任一验收行为未通过
-- **THEN** Task 保持未完成，TaskLead 安排 Worker 修复或向 Main 说明阻塞，不返回虚假入口
+- **WHEN** Web 成果无法启动、入口不可访问或任一验收行为未通过
+- **THEN** Task 保持未完成，不返回虚假入口。执行中由 TaskLead 安排 Worker 修复或向 Main 说明阻塞；待审按需检查只报告实际结果，不能擅自恢复开发
 
 ### Requirement: Verified delivery completes automatically
 
-当当前目标对应的工程验证、整合和运行行为检查全部通过，系统 SHALL 自动将 Task 标为已完成，并由发起该 Task 的 Main 会话汇报应用链接、成果版本和验证证据。用户 MUST NOT 被要求再完成一次人工审批才能获得完成状态。
+当本版已经提交证据、按策略授权并实际整合、同步且通过适用的合并后验证，系统 SHALL 自动完成 Task，发起 Main 汇报可打开的成果、版本及证据，不再要求完成确认。
 
-当 TaskLead 的整次调用已结束、Task 仍在执行中，且没有尚在初始化或执行的团队工作、没有待处理的用户问题及其回答时，系统 SHALL 在自动续跑前核对同一套正式交付条件。条件已满足时，即使 TaskLead 没有显式提交完成动作，系统也 MUST 完成该 Task，不再启动下一轮自动执行。完成判断 MUST 使用当前目标、实际整合版本、非空且已完成的检查项、有效验证和运行成果；空转、空计划、旧版本证据或模型自述均 MUST NOT 单独导致完成。条件尚未满足时，系统 SHALL 保留已有的工作推进和用户回答处理规则。
+显式完成和回合结束自动收尾 MUST 核对同一套正式交付条件：当前目标与授权版本一致、实际整合版本及成果有效、真实 TODO 非空且全部完成，无未结分工、控制工作、用户问题或待交接回答。条件齐备时在下次自动续跑前完成；否则按真实状态等待或继续。空转、空计划、旧证据、模型自述或批准本身不能替代正式条件。
 
-测试和浏览器两类必需检查 SHALL 分别采用当前目标及实际整合版本的最新结果，只有两者均成功才允许完成。系统 MUST NOT 在选择有效结果前过滤失败记录；较新的失败 MUST 覆盖旧成功，后续复测成功 SHALL 允许继续完成。其他目标或版本的记录 SHALL 不参与本次判断，历史记录 MUST 保留。
+每类必需检查 SHALL 使用当前目标、交付版本和实际合入阶段的最新结果，全部通过才可完成。不得先过滤失败；新失败覆盖旧成功，允许复测，其他版本不参与，保留历史。
 
-Task 完成后 SHALL 保持既有 `completed` 终态、成果引用与历史记录，退出该 Task 的自动执行。其他 Task 继续各自的执行。既有“已完成”卡片和 Main 交付消息 SHALL 反映同一结果，不新增待用户处理的状态或完成确认步骤，也不因本次收尾停止已交付的运行入口。
+完成后 SHALL 维持 `completed` 终态、成果引用和历史，退出本任务执行，卡片与 Main 消息一致，不停止正式入口或影响其他 Task。
 
 #### Scenario: Main reports a real completed delivery
-- **WHEN** 所有交付条件成立
+- **WHEN** Web 应用所有交付条件成立
 - **THEN** Task 自动进入已完成，Main 的交付消息包含可直接打开的运行入口、版本和验证结果
 - **AND** 待办应用验收样例必须由真实 Agent 与工程工具产出，不以预制模板或模拟事件冒充自动交付
 
@@ -280,7 +280,7 @@ Task 完成后 SHALL 保持既有 `completed` 终态、成果引用与历史记�
 - **AND** 旧成功不能掩盖较新的失败，也不生成交付结果
 
 #### Scenario: A successful recheck permits completion
-- **WHEN** 上述失败之后，该类检查在当前目标和整合版本复测成功，另一类必需检查的最新结果及其他完成条件也满足
+- **WHEN** 上述失败之后，该类检查在当前目标和整合版本复测成功，其他适用检查的最新结果及其他完成条件也满足
 - **THEN** Task 可以正常完成，交付引用当前生效的检查，完整验证历史仍然可查
 - **AND** 其他目标或版本的失败不阻止本次完成
 
@@ -303,3 +303,63 @@ Task 完成后 SHALL 保持既有 `completed` 终态、成果引用与历史记�
 - **WHEN** 同一目标已通过显式完成动作或自动完成判断进入已完成，完成事实随后再次被查询或处理
 - **THEN** 系统保持原完成状态和成果，不重新执行该 Task 或制造第二份交付
 - **AND** 发起 Main 的既有完成消息去重规则继续生效
+
+### Requirement: Verify the actual isolated candidate before submission
+
+交付 SHALL 在保护已登记实施工作区的前提下，核实实际仓库、目标、计划、完成的非空 TODO 和当前任务来源提交的最新正式测试，按需同步规格及归档，在隔离工作区构造将被应用的真实候选。候选目录是交付使用的受管隔离资源，不是另一份 Task 实施工作区或新的 change。准备、检查、运行和提交本身 MUST NOT 更新目标分支、覆盖原任务工作区、发布正式整合结果或宣称已交付。候选在待审核期间须可核实、运行及复验。
+
+#### Scenario: Review the merged contents before publication
+- **WHEN** 已验证的任务来源和目标各有独立改动，候选还包含必要归档
+- **THEN** 正式候选检查和运行针对合并了两边改动及归档的实际版本；待审时项目目标未前移，实施工作区仍可用于退改，版本记录可区分原提交、归档来源、目标和候选
+- **AND** 停止和按需重启候选只影响该版本，不能借用其他任务或已整合版本的进程
+
+#### Scenario: Preparation fails or inputs drift
+- **WHEN** 校验或归档失败、合并冲突、来源变脏、目标或工作区归属改变，或候选检查前后输入不一致
+- **THEN** 未验证的成果不提交、不应用，报告具体缺项，保留用户文件及可续接工作；新成果须重新准备和验证
+
+### Requirement: Evidence is an inspectable versioned submission
+
+两种模式 SHALL 经过同一结构化提交，包含实际成果与用法摘要、非空证据、已知限制和未验证项。每项证据关联任务、目标、交付版本、阶段、来源、时间、标题、证明内容和查看方式。系统 MUST 核实真实检查、材料或运行实例的存在、归属、版本、完整性及可读性；说明文本或任意 URL 不作验证结果。静态材料与历史版本独立保留，动态入口按实际可用性展示。
+
+#### Scenario: Select evidence appropriate to the goal
+- **WHEN** TaskLead 为界面、文件、CLI、文档或对比任务提交与目标有关的材料
+- **THEN** 可引用实际浏览器报告与截图、录屏、产物文件、文档、命令输出、测试结果、配对的前后材料或受管理运行入口，不要求每种都提供
+- **AND** 对比明确区分基线和本版；停止进程、修改工作区或同名文件重新生成后仍可读取已提交的静态内容
+
+#### Scenario: Reject unverifiable evidence
+- **WHEN** 两种模式任一提交只有自述、伪造通过结果、原型冒充运行截图、越界路径、跨任务或错版引用、丢失或内容不符的文件
+- **THEN** 无效来源不能获得相应证据身份，提交明确失败，不进入待审或应用；合法历史引用不被覆盖
+- **AND** 此后发现必需证据已损坏或无法重新核实，阻止决定、应用或完成，历史本身不改写为新结果
+
+### Requirement: Verification matches the deliverable and the phase
+
+工程交付 MUST 按已确认的成果约束分别验证候选及实际合入版本。Web 成果各阶段均需正式测试、真实可用的受管运行入口和浏览器行为断言。明确为非应用的文件、文档或命令行成果须有针对真实产物的正式检查与打开或执行证据，不要求虚设 Web 服务。不能通过提交字段、证据类型或未启动预览降低验证要求。任一阶段的最新必需检查失败均阻止该阶段通过。
+
+#### Scenario: Use the reviewed verification target
+- **WHEN** 用户审阅新提案或目标变更，交付对象明确仅为非应用成果
+- **THEN** 相应验证约束在审阅中可见，确认后随目标修订绑定。未声明、混合或无法确认时保留 Web 门槛；交付工具、证据、任务恢复及过期目标不得改动它
+
+#### Scenario: Recheck even when the code identity matches
+- **WHEN** 候选恰为实际整合提交，已有成功浏览器或命令报告
+- **THEN** 合并后仍须取得本阶段独立的实际结果，来源检查、候选检查和旧目标记录不能充当最终结果；最新失败优先，修复或同版有效复测后再判定
+
+#### Scenario: A web result cannot opt out by attaching a file
+- **WHEN** 需验收页面行为但 Agent 只给文件或 HTTP 成功记录，或者未确定是否可免除浏览器验证
+- **THEN** 保留 Web 要求，不允许提交或完成；未满足的条件可见
+
+#### Scenario: Deliver an actual non-application result
+- **WHEN** 已确认成果仅为报告或 CLI，候选与整合后均完成针对实际内容或执行行为的正式验证
+- **THEN** 用户可打开对应文件或查阅命令、输出和检查结果，正式交付指向实际成果，不生成虚假 URL 或错误的服务停止提示
+
+### Requirement: Apply only the authorized candidate
+
+写入前系统 MUST 重获目标分支整合权，复核当前项目及 Task 归属、目标与交付修订、工作区状态、已验证任务来源、归档后来源、目标分支与提交、候选提交及对应授权和验证。仅可应用同一份获授权候选。未提交、未获授权、失效、已停止或无法核实状态的请求不得更新目标。工程写入与同步中断后 SHALL 以真实引用核对已发生的步骤。
+
+#### Scenario: A stale decision cannot follow another candidate
+- **WHEN** 目标修订、任务分支、来源、目标提交或候选在提交或批准后发生变化
+- **THEN** 原授权失效，不用新提交替换已批准版本；重新准备、验证及提交，人工模式再次待审
+
+#### Scenario: Reconcile an interrupted application
+- **WHEN** 写入结果不明，或目标已包含授权候选但任务工作区尚未同步
+- **THEN** 先查目标和工作区，确认已应用则仅续办缺失同步或验证；不明时保留阻塞，不盲目重放、回滚或宣称完成
+- **AND** 合并后验证失败保留已合并事实，若修复改变成果则新候选须重新经过策略授权
