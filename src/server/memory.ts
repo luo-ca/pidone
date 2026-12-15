@@ -2,6 +2,8 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import type { MemorySelection } from "../shared/memory.js";
 import { AppError } from "./store.js";
 import { memoryCreateSchema, memoryUpdateSchema, memorySearchSchema, type MemoryCreate, type MemoryEntry, type MemorySearch, type MemorySummary, type MemorySnapshot, type MemoryProposal } from "../shared/memory.js";
 import type { Role } from "../shared/contracts.js";
@@ -10,6 +12,24 @@ const missing = () => new AppError(404, "MEMORY_NOT_FOUND", "记忆不存在");
 const conflict = () => new AppError(409, "MEMORY_CONFLICT", "记忆已变更或提案不可用");
 
 type Row = { id: string; role: MemoryEntry["role"]; scope: MemoryEntry["scope"]; type: MemoryEntry["type"]; title: string; content: string; version: number; createdAt: string; updatedAt: string };
+
+// Only the reference block owns these delimiters, even when an entry contains markup.
+function memoryJson(value: unknown) {
+  return JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+}
+const start = "<available_memory>\n";
+const end = "</available_memory>";
+const more = "More entries available via search_memory.\n";
+function memoryLine(entry: MemorySummary | MemoryEntry) {
+  const { id, role, type, scope, title, version } = entry;
+  return memoryJson({ id, role, scope, type, title, version, ...("content" in entry ? { content: entry.content } : {}) }) + "\n";
+}
+
+export function renderMemory(selection: MemorySelection) {
+  const { preferences, index, omitted } = selection;
+  if (!preferences.length && !index.length && !omitted) return "";
+  return start + preferences.map(memoryLine).join("") + index.map(memoryLine).join("") + (omitted ? more : "") + end;
+}
 
 /** Project and global stores have independent lifetimes; all coordination metadata is project-local. */
 export class MemoryService {
@@ -26,6 +46,7 @@ export class MemoryService {
         db.pragma("journal_mode = WAL");
         db.exec(`CREATE TABLE IF NOT EXISTS memory_entries (id TEXT PRIMARY KEY, role TEXT NOT NULL, scope TEXT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, version INTEGER NOT NULL, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
           CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(id UNINDEXED, title, content);
+          CREATE INDEX IF NOT EXISTS memory_role_order ON memory_entries(role, updatedAt DESC, id);
           CREATE TRIGGER IF NOT EXISTS memory_insert AFTER INSERT ON memory_entries BEGIN INSERT INTO memory_fts(id,title,content) VALUES(new.id,new.title,new.content); END;
           CREATE TRIGGER IF NOT EXISTS memory_update AFTER UPDATE ON memory_entries BEGIN DELETE FROM memory_fts WHERE id=old.id; INSERT INTO memory_fts(id,title,content) VALUES(new.id,new.title,new.content); END;
           CREATE TRIGGER IF NOT EXISTS memory_delete AFTER DELETE ON memory_entries BEGIN DELETE FROM memory_fts WHERE id=old.id; END;`);
@@ -40,12 +61,45 @@ export class MemoryService {
   }
   close() { this.project.close(); this.global.close(); }
   private db(scope: MemoryEntry["scope"]) { return scope === "project" ? this.project : this.global; }
+  selectForRequest(role: Role): MemorySelection {
+    const result: MemorySelection = { preferences: [], index: [], omitted: false };
+    let full = "", index = start + more + end;
+    for (const scope of ["project", "global"] as const) {
+      // Iterate a single SQLite snapshot per scope, without the interactive search limit.
+      const entries = this.db(scope).prepare<[Role, typeof scope], MemorySummary & { content: string | null }>(
+        `SELECT id,role,scope,type,title,version,createdAt,updatedAt,
+         CASE WHEN type='preference' THEN content END AS content
+         FROM memory_entries WHERE role=? AND scope=? ORDER BY updatedAt DESC,id`,
+      );
+      for (const { content, ...summary } of entries.iterate(role, scope)) {
+        if (summary.type === "preference" && content !== null) {
+          const entry = { ...summary, type: summary.type, content };
+          const line = memoryLine(entry);
+          if (estimateTextTokens(full + line) <= 3000) {
+            result.preferences.push(entry);
+            full += line;
+            continue;
+          }
+        }
+        const line = memoryLine(summary);
+        if (estimateTextTokens(index + line) <= 1000) {
+          result.index.push(summary);
+          index += line;
+        } else result.omitted = true;
+      }
+    }
+    return result;
+  }
   get(id: string): MemoryEntry {
     for (const db of [this.project, this.global]) {
       const row = db.prepare("SELECT * FROM memory_entries WHERE id=?").get(id) as Row | undefined;
       if (row) return row;
     }
     throw missing();
+  }
+  hasSource(entry: MemoryEntry) {
+    return !!this.db(entry.scope).prepare("SELECT 1 FROM memory_entries WHERE id=? AND role=? AND scope=?")
+      .get(entry.id, entry.role, entry.scope);
   }
   search(input: MemorySearch): MemorySummary[] {
     const { role, scope, type, q } = memorySearchSchema.parse(input);
@@ -88,7 +142,7 @@ export class MemoryService {
   }
   snapshots(taskId: string): MemorySnapshot[] {
     const rows = this.project.prepare("SELECT * FROM memory_snapshots WHERE taskId=? ORDER BY readAt DESC").all(taskId) as Array<Omit<MemorySnapshot, "entry" | "available"> & { entry: string }>;
-    return rows.map(row => { const entry = JSON.parse(row.entry) as MemoryEntry; let available = false; try { this.get(entry.id); available = true; } catch (e) { if (!(e instanceof AppError && e.status === 404)) throw e; } return { ...row, entry, available }; });
+    return rows.map(row => { const entry = JSON.parse(row.entry) as MemoryEntry; return { ...row, entry, available: this.hasSource(entry) }; });
   }
   propose(sessionId: string, operation: MemoryProposal["operation"], before: MemoryEntry | null, after: MemoryCreate | null, expiresAt: string): MemoryProposal {
     if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now()) throw conflict();

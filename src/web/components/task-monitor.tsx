@@ -9,7 +9,7 @@ import type {
   TaskSkillUsage,
   TokenUsage,
 } from "../../shared/contracts";
-import type { MemorySnapshot } from "../../shared/memory";
+import { MemoryEvidence } from "./memory-records";
 import { api, useTaskMonitor } from "../api";
 import { TaskLog } from "./task-log";
 import { memoryMessages } from "./memory";
@@ -472,7 +472,6 @@ function DialogBody({ data }: { data: TaskMonitorView }) {
 
 function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: string) => void }) {
   const { t, locale } = useI18n();
-  const memories = useQuery({ queryKey: ["task-memory", task.id], queryFn: ({ signal }) => api<MemorySnapshot[]>(`/api/tasks/${task.id}/memory`, undefined, { signal }), retry: false });
   const skills = useQuery({ queryKey: ["task-skill-usage", task.id], queryFn: ({ signal }) => api<TaskSkillUsage>(`/api/tasks/${task.id}/skill-usage`, undefined, { signal }), retry: false });
   const groups = new Map<string, TaskSkillUsage["records"]>();
   for (const record of [...(skills.data?.records ?? [])].sort((a, b) => b.usedAt.localeCompare(a.usedAt))) groups.set(record.skillId, [...(groups.get(record.skillId) ?? []), record]);
@@ -480,12 +479,7 @@ function Resources({ task, onOpenMemory }: { task: TaskView; onOpenMemory: (id: 
   const source = (value: TaskSkillUsage["records"][number]["source"]) => t(m, sourceLabels[value]);
   return <div className="task-monitor-resources">
     <p>{t(m, "resourceIntro")}</p>
-    <section><h3>{t(memoryMessages, "used")}</h3>
-      {memories.isPending ? <p>{t(memoryMessages, "loading")}</p> : memories.isError ? <p role="alert">{t(memoryMessages, "failure")} <button onClick={() => void memories.refetch()}>{t(m, "retry")}</button></p> : !memories.data.length ? <p>{t(memoryMessages, "none")}</p> : [...memories.data].sort((a, b) => b.readAt.localeCompare(a.readAt)).map(s => <details className="monitor-record" key={s.id}>
-        <summary><DisclosureIcon /><span><strong>{s.entry.title}</strong><small>{task.executions.find(e => e.sessionId === s.sessionId)?.name ?? (s.entry.role === "taskLead" ? "TaskLead" : s.entry.role === "worker" ? "Worker" : "Main")} · {t(m, s.entry.scope)} · {t(m, s.entry.type)} · {new Date(s.readAt).toLocaleString(locale)}</small></span></summary>
-        <div className="monitor-record-body"><b>{t(m, "snapshot")}</b><pre>{s.entry.content}</pre>{s.available ? <button onClick={() => onOpenMemory(s.entry.id)}>{t(memoryMessages, "open")}</button> : <small>{t(memoryMessages, "deleted")}</small>}</div>
-      </details>)}
-    </section>
+    <MemoryEvidence taskId={task.id} onOpenMemory={onOpenMemory} />
     <section><h3>{t(m, "usedSkills")}</h3><p>{t(m, "skillNote")}</p>
       {skills.isPending ? <p>{t(memoryMessages, "loading")}</p> : skills.isError ? <p role="alert">{t(memoryMessages, "failure")} <button onClick={() => void skills.refetch()}>{t(m, "retry")}</button></p> : !skills.data.collected ? <p>{t(m, "skillHistory")}</p> : !groups.size ? <p>{t(m, "skillEmpty")}</p> : [...groups.values()].map(records => <details className="monitor-record" key={records[0]!.skillId}>
         <summary><DisclosureIcon /><span><strong>{records[0]!.skillName}</strong><small>{[...new Set(records.map(r => source(r.source)))].join(" · ")} · {t(m, "memberCount", { count: new Set(records.map(r => r.memberId)).size.toLocaleString(locale) })} · {t(m, "latest")} {new Date(records[0]!.usedAt).toLocaleString(locale)}</small></span></summary>

@@ -39,6 +39,7 @@ import { AgentResources, type RoleResources } from "./agent-resources.js";
 import { bundledOpenSpecBashPrefix, bundledOpenSpecPowerShellPrefix } from "./openspec-runtime.js";
 import { gitDiagnostic } from "./git-executor.js";
 import type { MemoryService } from "./memory.js";
+import { MemoryContext, observeMemory } from "./memory-context.js";
 import { memoryCreateSchema } from "../shared/memory.js";
 import { modelRetryFetch, type ModelAvailability, type ModelTransportProgress } from "./model-retry.js";
 import { ModelActivityCollector } from "./model-activity.js";
@@ -349,6 +350,7 @@ export class AgentFactory {
     const recoveryExhausted = () => consecutiveTruncations >= 2;
     let compressionFailed = false;
     let budgetError: string | undefined;
+    const memoryContext = this.memory && new MemoryContext(this.memory, input.role);
     const loader = new RoleResourceLoader(settingsManager, {
       cwd: input.cwd,
       agentDir: this.config.piDir,
@@ -364,6 +366,7 @@ export class AgentFactory {
             if (budgetError && !preservePendingInput(event)) return { cancel: true };
           }
         });
+        if (memoryContext) pi.on("context", (event, ctx) => memoryContext.prepare(event, ctx.signal));
         pi.on("tool_call", (event) => {
           if (event.toolName === "powershell" && typeof event.input.command === "string") {
             event.input.command = `${bundledOpenSpecPowerShellPrefix()}\n${event.input.command}`;
@@ -547,11 +550,22 @@ export class AgentFactory {
         diagnostic.key = options?.apiKey;
       }
       const protectRequest = diagnostic && !modelRuntime.isUsingOAuth(model.provider) ? protectLegacyRequest : undefined;
+      const requestMemory = turn && options?.signal && memoryContext?.take(options.signal);
+      const delivery = requestMemory && observeMemory(requestMemory, evidence => this.store.memoryHistory.record(record, evidence));
       const run = (requestSignal: AbortSignal, progress?: (state: ModelTransportProgress) => void,
         providerEvent?: (data: unknown) => void) => streamFunction(model, context, {
         ...options,
-        onProviderStreamEvent: providerEvent ? (data, currentModel) => {
-          providerEvent(data);
+        onPayload: delivery ? async (payload, currentModel) => {
+          const result = await options?.onPayload?.(payload, currentModel);
+          return delivery.prepare(result === undefined ? payload : result);
+        } : options?.onPayload,
+        onResponse: delivery ? (response, currentModel) => {
+          if (response.status >= 200 && response.status < 300) delivery.confirm();
+          return options?.onResponse?.(response, currentModel);
+        } : options?.onResponse,
+        onProviderStreamEvent: providerEvent || delivery ? (data, currentModel) => {
+          if (delivery) delivery.confirm();
+          providerEvent?.(data);
           return options?.onProviderStreamEvent?.(data, currentModel);
         } : options?.onProviderStreamEvent,
         signal: requestSignal,
@@ -797,7 +811,7 @@ export class AgentFactory {
     const settledActivityIds = new Set<string>();
     const outputs = new Map<string, ActivityOutput>();
     const writeCalls = new Map<string, string>();
-    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks"]);
+    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory"]);
     const startMessage = () => {
       messageOutput?.flush();
       messageActivityId = input.taskId ? newId("msg") : undefined;
@@ -929,18 +943,21 @@ export class AgentFactory {
           monitor?.schedule();
           queueMicrotask(sampleProjectUsage);
         }
-      if (event.type === "message_end" && event.message.role === "toolResult" && event.message.toolName === "read_memory" && !event.message.isError && input.taskId && input.role !== "main") {
+      if (event.type === "message_end" && event.message.role === "toolResult" && event.message.toolName === "read_memory" && !event.message.isError && this.memory) {
         const message = event.message;
         queueMicrotask(() => {
           try {
-            const accepted = session.sessionManager.getEntries().some(entry => entry.type === "message" && entry.message === message);
+            const accepted = session.sessionManager.getEntries().find(entry => entry.type === "message" && entry.message === message);
             if (!accepted) return;
             const text = message.content.filter(part => part.type === "text").map(part => part.text).join("");
             const raw = JSON.parse(text);
             const fields = memoryCreateSchema.parse({ role: raw.role, scope: raw.scope, type: raw.type, title: raw.title, content: raw.content });
-            if (fields.role !== input.role || typeof raw.id !== "string" || !Number.isInteger(raw.version) || typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") return;
-            this.memory?.recordRead(input.taskId!, input.sessionId, message.toolCallId, { ...fields, id: raw.id, version: raw.version, createdAt: raw.createdAt, updatedAt: raw.updatedAt });
-          } catch (error) { console.error("Memory snapshot failed:", error); }
+            if ((input.role !== "main" && fields.role !== input.role) || typeof raw.id !== "string" || !Number.isInteger(raw.version) || typeof raw.createdAt !== "string" || typeof raw.updatedAt !== "string") return;
+            this.store.memoryHistory.record(record, {
+              status: "read", sdkEntryId: accepted.id, callId: message.toolCallId,
+              entry: { ...fields, id: raw.id, version: raw.version, createdAt: raw.createdAt, updatedAt: raw.updatedAt },
+            });
+          } catch { console.error("Could not save memory read evidence"); }
         });
       }
       if (event.type === "message_start" && event.message.role === "assistant")
@@ -966,7 +983,7 @@ export class AgentFactory {
         }
         addReplyEvent("tool_start", toolCategory(event.toolName));
         messageOutput?.flush();
-        const action = toolAction(event.toolName, event.args);
+        const action = event.toolName === "propose_memory" ? event.toolName : toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
         if (!prototypeRead && !hiddenTools.has(event.toolName))

@@ -894,8 +894,11 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
   vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
   const root = join(config.project, "plan");
   await writeFixturePlan(root, "Fix the tooltip");
+  const preference = runtime.memory.create({ role:"main", scope:"project", type:"preference", title:"private title", content:"private original" });
   const task = store.insertTask(taskFixture(store, { status: "paused", goalRevision: 2, worktree: config.project,
+    criteria: ["Verify keyboard focus on the icon"],
     changeRoot: root, artifacts: { tasks: [join(root, "tasks.md")] } }));
+  runtime.memory.update(preference.id, {title:"private title",type:"preference",content:"private revision",expectedVersion:1});
   store.check({ id: "history", name: "regression", kind: "test", taskId: task.id, command: "test",
     createdAt: task.createdAt, output: "LARGE_OUTPUT".repeat(420), codeSha: "old", exitCode: 0, goalRevision: 1 });
   try {
@@ -908,6 +911,9 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
     const worker = inputs.find(p => p.workItem?.id === "verify");
     expect(worker.prerequisites[0].result).toBe("fix-artifact");
     for (const prompt of [start, next, worker]) {
+      expect(prompt.scope.task.criteria).toEqual(["Verify keyboard focus on the icon"]);
+      expect(prompt.scope.task.goalRevision).toBe(2);
+      expect(JSON.stringify(prompt)).not.toMatch(/private (title|original|revision)/);
       const legacy = custom === (prompt === worker ? "worker" : "taskLead");
       expect(JSON.stringify(prompt).includes("LARGE_OUTPUT")).toBe(legacy);
       if (!legacy) expect(prompt.scope.checks[0]).toMatchObject({ goalState: "historical", truncated: true });
