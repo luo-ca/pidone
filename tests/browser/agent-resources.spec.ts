@@ -391,7 +391,8 @@ test("localizes Skills and Agent controls in English without losing drafts", asy
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
   await dialog.getByRole("button", { name: "Global settings", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
-  await expect(dialog.getByRole("heading", { name: "Global Skills" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Skills", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Manage global loading", exact: true })).toBeVisible();
   await dialog.locator(".ar-directory-name").filter({ hasText: "english-kit" }).click();
   await dialog.getByRole("button", { name: "Open SKILL.md", exact: true }).click();
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
