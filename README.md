@@ -118,6 +118,7 @@ The detailed guides are currently in Chinese.
 | Repository structure and development commands | [Developer guide](https://github.com/pphboy/pidone/blob/main/AGENTS.md) |
 | Agent roles, Harness packages, and resource loading | [Harness guide](https://github.com/pphboy/pidone/blob/main/docs/harness.md) |
 | Checks, packaging, and live model validation | [Validation guide](https://github.com/pphboy/pidone/blob/main/docs/validation.md) |
+| Run and compare models and Harness versions | [Harness Benchmark](https://github.com/pphboy/pidone/blob/main/benchmarks/harness/README.md) |
 | Historical model settings validation | [Model settings validation records](https://github.com/pphboy/pidone/blob/main/docs/model-settings-validation.md) |
 | Formal product requirements | [OpenSpec specifications](https://github.com/pphboy/pidone/tree/main/openspec/specs/) |
 

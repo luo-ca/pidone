@@ -1,0 +1,274 @@
+import { cp, lstat, mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { tasks, type TaskId } from "../../benchmarks/harness/tasks.js";
+import { taskGoal } from "../../benchmarks/harness/goal.js";
+import { buildMonitorView } from "../../src/server/monitor.js";
+import { freePort } from "../../src/server/preview.js";
+import type { StoredModel } from "../../src/server/model-settings.js";
+import type * as Api from "../comparison-runtime.js";
+import { prepareDemo } from "../prepare-demo.js";
+import { measure } from "../harness-comparison.js";
+import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
+import { configureModel } from "./models.js";
+import { completeTokenCoverage, coordination, readMembers, runningElapsed } from "./evidence.js";
+import { emptySample, type Sample, type SampleKey } from "./records.js";
+
+export async function seedTask(root: string, task: TaskId, checker: PinnedCheck) {
+  const checkSource = await readPinnedCheck(checker);
+  const project = await prepareDemo(root);
+  for (const [name, value] of Object.entries(tasks[task].files)) {
+    const path = join(project, name);
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, value);
+  }
+  await writeFile(join(project, "check.mjs"), checkSource);
+  await git(project, "add", ".");
+  await git(project, "-c", "user.name=Benchmark", "-c", "user.email=benchmark@localhost", "commit", "--no-gpg-sign", "-m", "Seed benchmark task");
+  return { project, sha: await git(project, "rev-parse", "HEAD") };
+}
+
+type RuntimeApi = typeof Api;
+export interface SampleOptions {
+  api: RuntimeApi;
+  root: string;
+  seed: Awaited<ReturnType<typeof seedTask>>;
+  key: SampleKey;
+  model: StoredModel;
+  signal: AbortSignal;
+  timeoutMs: number;
+  checker: PinnedCheck;
+  regressionChecker?: PinnedCheck;
+  onProgress?: (elapsedMs: number) => void;
+  soloHarness: string;
+  createFactory?: (config: ReturnType<RuntimeApi["serverConfig"]>, store: InstanceType<RuntimeApi["Store"]>) => InstanceType<RuntimeApi["AgentFactory"]>;
+}
+
+export async function runSample(options: SampleOptions): Promise<Sample> {
+  const { api, root, seed, key, model, signal } = options;
+  const row = emptySample(key);
+  await readPinnedCheck(options.checker);
+  if (key.task === "T03") {
+    if (!options.regressionChecker) throw new Error("T03 缺少固定的回归验收脚本。");
+    await readPinnedCheck(options.regressionChecker);
+  }
+  const solo = key.variant === "solo";
+  const project = join(root, "project");
+  await checkout(seed.project, seed.sha, project);
+  await readPinnedCheck(options.checker, join(project, "check.mjs"));
+  await git(project, "switch", "--quiet", "-C", "main");
+  const config = await isolatedConfig(api, project, root, solo ? options.soloHarness : undefined);
+  signal.throwIfAborted();
+
+  let store: InstanceType<RuntimeApi["Store"]> | undefined;
+  let runtime: InstanceType<RuntimeApi["Runtime"]> | undefined;
+  const acceptedBatches: string[][] = [];
+  let delegateCalls = 0;
+  try {
+    await configureModel(config.globalModelSettingsFile, model);
+    const taskStore = store = new api.Store(join(config.dataDir, "pidone.sqlite"));
+    const factory = options.createFactory?.(config, store) ?? new api.AgentFactory(config, store);
+    const create = factory.createActor.bind(factory);
+    factory.createActor = input => create({
+      ...input,
+      tools: input.tools.map(tool => tool.name !== "delegate_worker" ? tool : {
+        ...tool,
+        execute: async (...args) => {
+          delegateCalls++;
+          const result = await tool.execute(...args);
+          const content = result.content[0];
+          if (content?.type === "text") {
+            const receipt = JSON.parse(content.text) as { assignmentIds?: string[] };
+            if (Array.isArray(receipt.assignmentIds)) acceptedBatches.push(receipt.assignmentIds);
+          }
+          return result;
+        },
+      }),
+    });
+    runtime = new api.Runtime(config, store, factory);
+    const lead = await factory.resolveModel("taskLead");
+    row.window = lead.model.contextWindow;
+    const goal = taskGoal(key.task);
+    const main = store.sessions()[0]!;
+    const { questionId } = runtime.reviewTaskScope(main.id, goal.goal);
+    store.answerQuestion(main.id, questionId, "按此范围拟提案");
+    const plan = await runtime.prepareTaskPlan(main.id, questionId);
+    const artifacts = {
+      ".openspec.yaml": "schema: spec-driven\nskip_specs: true\n",
+      "proposal.md": "# Proposal\n\n" + goal.goal,
+      "design.md": "# Design\n\n" + goal.criteria.join("\n\n"),
+      "tasks.md": "# Tasks\n\n" + goal.criteria.map((criterion, i) => `- [ ] ${i + 1}. ${criterion}`).join("\n"),
+    };
+    for (const [file, content] of Object.entries(artifacts))
+      await writeFile(join(plan.writeDirectory, file), content + "\n");
+    const proposal = await runtime.publishTaskProposal(main.id, goal, questionId, plan.changeName);
+    signal.throwIfAborted();
+    const started = await runtime.confirm(main.id, proposal.proposalId);
+    if (!("id" in started)) throw new Error("没有创建正式 Benchmark Task。");
+    const id = row.taskId = started.id;
+    const timer = AbortSignal.timeout(options.timeoutMs);
+    const stop = AbortSignal.any([signal, timer]);
+    let nextProgressAt = 0;
+    while (!stop.aborted) {
+      const current = taskStore.task(id);
+      if (!["running", "queued", "pausing"].includes(current.status)) break;
+      if (taskStore.sessions().some(session => session.taskId === id && session.pendingQuestionId)) {
+        row.status = "awaiting_input";
+        break;
+      }
+      if (options.onProgress && current.status === "running" && performance.now() >= nextProgressAt) {
+        const elapsedMs = runningElapsed(current.elapsed, Date.now());
+        if (elapsedMs !== null) options.onProgress(elapsedMs);
+        nextProgressAt = performance.now() + 5000;
+      }
+      await delay(100, undefined, { signal: stop }).catch(error => { if (!stop.aborted) throw error; });
+    }
+    if (taskStore.task(id).status !== "completed" && row.status !== "awaiting_input") {
+      if (signal.aborted) row.status = "cancelled";
+      else if (timer.aborted) row.status = "timed_out";
+    }
+    if (["running", "queued"].includes(taskStore.task(id).status))
+      await runtime.pause(id, "Benchmark stopped before delivery");
+
+    const { delivery } = await runtime.monitor(id);
+    await runtime.close();
+    await clearModel(config.globalModelSettingsFile);
+    const task = taskStore.task(id);
+    const events = taskStore.taskExportEvents(id);
+    const observed = buildMonitorView(taskStore, task, delivery);
+    const summary = measure(task, events, observed, []);
+    const checks = taskStore.checks(id);
+    const members = readMembers(taskStore, id, task.goalRevision, events);
+    const workerCount = observed.executions.filter(e => e.role === "worker").length;
+    const team = coordination(key.task, solo, workerCount, members, acceptedBatches, delegateCalls);
+    const { usage } = observed;
+
+    Object.assign(row, {
+      base: task.baseSha, delivered: task.mergeSha, elapsedMs: summary.elapsedMs, calls: summary.calls, retries: summary.retries,
+      workers: workerCount, peak: team.peak, handoffsMs: team.handoffs.map(item => item.gapMs),
+      members: members.map((m, i) => ({
+        member: i + 1, started: m.start, ended: m.end, settled: m.settledAt, phase: m.status,
+      })),
+      tokens: usage && { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
+        total: usage.total, complete: completeTokenCoverage(observed, taskStore.monitorSnapshots(id)) },
+      phases: checks.flatMap(c => c.phase ? [{ id: c.id, kind: c.kind, phase: c.phase, code: c.codeSha, exitCode: c.exitCode }] : []),
+      thinking: observed.executions.map(e => ({ role: e.role, level: e.thinkingLevel ?? null })),
+    });
+    await writeFile(join(root, "coordination.json"), JSON.stringify({ acceptedBatches, members, ...team }, null, 2));
+    if (row.status !== "pending") return row;
+    const exactModel = `pidone-${model.id}/${model.modelId}`;
+    const usesModel = observed.executions.length > 0 && (options.createFactory ||
+      observed.executions.every(e => e.model === exactModel));
+    if (task.baseSha !== seed.sha || !usesModel) return fail(row, "model_mismatch");
+    if (!task.mergeSha || task.status !== "completed" || !summary.delivery) return fail(row, "formal_delivery");
+    const version = taskStore.currentDelivery(id)?.version;
+    if (!version || version.phase !== "completed" || version.candidateSha !== task.mergeSha || !version.synchronization)
+      return fail(row, "formal_delivery");
+    if (!team.passed) return fail(row, team.reason as Sample["reason"]);
+    if (key.task === "T07" && !checks.some(check => check.phase === "source" && check.exitCode !== 0 && check.command.includes("node check.mjs T07")))
+      return fail(row, "recovery_missing");
+
+    // Verify the batch digest again after all Agent processes stop. The actual
+    // integrated checkout is the input to the verifier, never its source.
+    const verified = join(root, "verified");
+    try {
+      await checkout(project, task.mergeSha, verified);
+      await readPinnedCheck(options.checker, join(verified, "check.mjs"));
+      const { stdout } = await runPinnedVerifier(options.checker, verified,
+        [key.task, ...(tasks[key.task].web ? ["--browser"] : [])], signal, 90_000);
+      if (!stdout.trimEnd().endsWith(key.task + " passed")) return fail(row, "independent_check");
+      if (key.task === "T03" && options.regressionChecker) {
+        const regression = join(verified, "regression.test.mjs");
+        if (!(await lstat(regression)).isFile()) return fail(row, "independent_check");
+        const regressionSeed = join(root, "regression-seed");
+        await checkout(seed.project, seed.sha, regressionSeed);
+        await cp(regression, join(regressionSeed, "regression.test.mjs"));
+        await runPinnedVerifier(options.regressionChecker, verified, [verified, regressionSeed], signal, 50_000);
+      }
+    } catch (error) {
+      if (signal.aborted) return { ...row, status: "cancelled" };
+      await writeFile(join(root, "verification.log"), error instanceof Error ? error.message : "Independent check failed");
+      return fail(row, "independent_check");
+    }
+    return { ...row, status: "passed" };
+  } catch (error) {
+    if (!row.taskId || !store) throw error;
+    const task = store.task(row.taskId);
+    row.base = task.baseSha;
+    row.delivered = task.mergeSha;
+    row.elapsedMs = task.elapsed?.state === "recorded" ? task.elapsed.accumulatedMs : null;
+    await writeFile(join(root, "driver.log"), redactError(error, model));
+    return signal.aborted ? { ...row, status: "cancelled" } : fail(row, "driver_error");
+  } finally {
+    try { await runtime?.close(); }
+    finally {
+      store?.close();
+      await clearModel(config.globalModelSettingsFile);
+    }
+  }
+}
+
+async function runPinnedVerifier(checker: PinnedCheck, project: string, args: string[], signal: AbortSignal, timeout: number) {
+  // Keep dependency resolution relative to the pinned verifier, and make
+  // only the benchmarked files relative to the integrated checkout.
+  const source = `process.chdir(${JSON.stringify(project)});\n${(await readPinnedCheck(checker)).toString("utf8")}`;
+  return node(process.execPath, ["--input-type=module", "--eval", source, "--", checker.path, ...args],
+    { cwd: dirname(checker.path), signal, timeout });
+}
+
+async function isolatedConfig(api: RuntimeApi, project: string, root: string, soloHarness?: string) {
+  const config = api.serverConfig(project, join(root, "data"), await freePort());
+  config.appRoot = join(root, "global");
+  config.globalMemoryFile = join(config.appRoot, "memory.sqlite");
+  config.globalSkillsDir = join(config.appRoot, "skills");
+  config.globalModelSettingsFile = join(config.appRoot, "models.sqlite");
+  config.piDir = join(root, "pi");
+  const settings = await api.loadSettings(config);
+  settings.roles.taskLead.thinkingLevel = "low";
+  if (soloHarness) settings.roles.taskLead.harness = soloHarness;
+  await writeFile(config.settingsFile, JSON.stringify(settings));
+  return config;
+}
+
+async function clearModel(path: string) {
+  await Promise.all(["", "-wal", "-shm", "-journal"].map(suffix => rm(path + suffix, { force: true })));
+}
+
+export function redactError(error: unknown, model: StoredModel) {
+  const message = error instanceof Error ? error.message : "Benchmark driver failed";
+  return [model.apiKey, model.baseUrl].reduce((text, value) => value ? text.replaceAll(value, "[redacted]") : text, message);
+}
+
+export async function verifyHarnessLoads(api: RuntimeApi, root: string, model: StoredModel, soloHarness?: string) {
+  const project = join(root, "project");
+  await mkdir(project, { recursive: true });
+  const config = await isolatedConfig(api, project, root, soloHarness);
+  const store = new api.Store(join(config.dataDir, "pidone.sqlite"));
+  const factory = new api.AgentFactory(config, store);
+  try {
+    await configureModel(config.globalModelSettingsFile, model);
+    const session = store.createSession("Benchmark preflight");
+    for (const role of soloHarness ? ["taskLead"] as const : ["main", "taskLead", "worker"] as const) {
+      const actor = await factory.createActor({
+        role, taskId: null, sessionId: session.id, cwd: project, name: role, tools: [],
+      });
+      actor.dispose();
+    }
+  } catch (error) {
+    throw new Error(redactError(error, model), { cause: error });
+  } finally {
+    factory.modelSettingsStore.close();
+    await factory.modelTransport.close();
+    await factory.resources.close();
+    store.close();
+    await clearModel(config.globalModelSettingsFile);
+  }
+}
+
+function fail(row: Sample, reason: Sample["reason"]): Sample {
+  return { ...row, status: "failed", reason };
+}
+
+export function sampleDirectory(root: string, key: SampleKey) {
+  return join(root, "samples", `${key.task}-${key.repeat}-${key.variant}`);
+}

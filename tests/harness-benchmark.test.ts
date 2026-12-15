@@ -1,0 +1,486 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import Database from "better-sqlite3";
+import { afterEach, expect, it } from "vitest";
+import * as api from "../scripts/comparison-runtime.js";
+import { suites, tasks, type TaskId } from "../benchmarks/harness/tasks.js";
+import { taskGoal } from "../benchmarks/harness/goal.js";
+import type { MonitorModelAttempt, TaskMonitorView } from "../src/shared/contracts.js";
+import { checkout, hash as computeDigest, node, git, pinCheck, readPinnedCheck, prepareBuild, runtimeForSample, writeJson } from "../scripts/harness-benchmark/checkout.js";
+import { type MemberEvidence, completeTokenCoverage, coordination, runningElapsed } from "../scripts/harness-benchmark/evidence.js";
+import { modelCatalog, selectModel } from "../scripts/harness-benchmark/models.js";
+import { publish } from "../scripts/harness-benchmark/publish.js";
+import { emptySample, planRuns, runRecord, type RunRecord } from "../scripts/harness-benchmark/records.js";
+import { runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
+import { compare, renderReport } from "../scripts/harness-benchmark/scores.js";
+import { controlledFactory, invoke, toolData } from "./fakes.js";
+import { tempDir } from "./helpers.js";
+import { anthropicTextResponse } from "./model-http.js";
+
+const checker = resolve("benchmarks/harness/check.mjs");
+const pinnedChecker = { path: checker, digest: computeDigest(readFileSync(checker)) };
+const regressionPath = resolve("benchmarks/harness/check-regression.mjs");
+const regressionChecker = { path: regressionPath, digest: computeDigest(readFileSync(regressionPath)) };
+const soloHarness = resolve("benchmarks/harness/solo");
+const secret = "model-secret-fixture";
+const model = { id: "MC-fixture", modelId: "fixture-model", protocol: "anthropic" as const,
+  baseUrl: "http://127.0.0.1:9/private", apiKey: secret };
+
+const cleanup: string[] = [];
+afterEach(async () => { for (const dir of cleanup.splice(0)) await rm(dir, { recursive: true, force: true }); });
+async function directory() {
+  const path = await tempDir();
+  cleanup.push(path);
+  return path;
+}
+
+it("lists the saved identities without selecting credentials for display and resolves explicit connections", async () => {
+  const root = await directory();
+  const path = join(root, "models.sqlite");
+  const db = new Database(path);
+  db.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)");
+  db.prepare("INSERT INTO settings VALUES (1, ?)").run(JSON.stringify({ models: [
+    model, { ...model, id: "MC-other" }, { ...model, id: "MC-sol", modelId: "gpt-6.2-sol" },
+  ] }));
+  db.close();
+  const before = await readFile(path);
+  expect(modelCatalog(path)).toEqual([
+    { id: model.id, modelId: model.modelId, protocol: model.protocol },
+    { id: "MC-other", modelId: model.modelId, protocol: model.protocol },
+    { id: "MC-sol", modelId: "gpt-6.2-sol", protocol: model.protocol },
+  ]);
+  expect(selectModel(model.id, path)).toEqual(model);
+  expect(selectModel("gpt-6.2-sol", path).id).toBe("MC-sol");
+  expect(() => selectModel(model.modelId, path)).toThrow(/多个连接/);
+  expect(() => selectModel("unknown", path)).toThrow(/没有找到/);
+  expect(await readFile(path)).toEqual(before);
+});
+
+it("keeps the original MVP fixtures in both modes and expands baseline, repeat, and full plans", () => {
+  expect(suites.mvp).toEqual(["T01", "T04", "T05", "T06"]);
+  expect(planRuns(suites.mvp, 1, false)).toHaveLength(8);
+  expect(planRuns(suites.full, 1, false)).toHaveLength(16);
+  const paired = planRuns(suites.mvp, 2, true);
+  expect(paired).toHaveLength(24);
+  expect(paired.filter(row => row.task === "T01").map(row => row.variant))
+    .toEqual(["solo", "baseline", "team", "team", "baseline", "solo"]);
+  for (const task of suites.full) {
+    expect(taskGoal(task).goal).toContain(`node check.mjs ${task}`);
+    expect(Object.keys(tasks[task].files).length).toBeGreaterThan(0);
+  }
+});
+
+const fixes: Record<TaskId, Record<string, string>> = {
+  T01: { "index.html": tasks.T01.files["index.html"]!.replace("position: fixed; left: 300px; top: 12px", "position: absolute; left: 0; top: 100%") },
+  T02: {
+    "cli.mjs": "import {report} from './report.mjs';\nconsole.log(report(JSON.parse(process.argv[2]), process.argv.includes('--active')));",
+    "report.mjs": "import {select} from './select.mjs';\nexport function report(rows, active) {return select(rows, active).map(row => row.name).join('\\n');}",
+    "select.mjs": "export function select(rows, active) {return active ? rows.filter(row => row.active === true) : rows;}",
+  },
+  T03: {
+    "controller.mjs": "import {display} from './render.mjs';\nexport function createController(fetchDetail,onDetail) {let revision=0;return async value=>{const id=++revision;await display(fetchDetail(value),result=>{if(id===revision)onDetail(result);});};}",
+    "regression.test.mjs": `import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createController} from './controller.mjs';
+test('a slow older selection cannot overwrite the later one', async () => {
+  const old = Promise.withResolvers(), latest = Promise.withResolvers();
+  let current;
+  const select = createController(value => value === 'A' ? old.promise : latest.promise, value => { current = value; });
+  const a = select('A'), b = select('B');
+  latest.resolve('B'); await b;
+  old.resolve('A'); await a;
+  assert.equal(current, 'B');
+});
+`,
+  },
+  T04: {
+    "units.mjs": "export function formatBytes(v) { if (!Number.isInteger(v) || v < 0) throw new RangeError(); return v < 1024 ? v+' B' : v < 1048576 ? (v/1024).toFixed(1)+' KiB' : (v/1048576).toFixed(1)+' MiB'; }",
+    "slug.mjs": String.raw`export function slug(v) { return v.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }`,
+    "labels.mjs": "export function formatLabels(values) { const seen=new Set(); return values.map(v=>v.trim()).filter(v=>{const k=v.toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true;}).join(', '); }",
+  },
+  T05: {
+    "contract.mjs": "export function normalize(row) {const name=row.name.trim();if(!name||!Number.isInteger(row.cents)||row.cents<0)throw new RangeError();return {name,cents:row.cents};}",
+    "summary.mjs": "import {normalize} from './contract.mjs';export function summary(rows){return {count:rows.length,totalCents:rows.map(normalize).reduce((a,b)=>a+b.cents,0)};}",
+    "detail.mjs": "import {normalize} from './contract.mjs';export function detail(rows){return rows.map(normalize);}",
+    "index.mjs": "import {summary} from './summary.mjs';import {detail} from './detail.mjs';export function buildReport(rows){return {summary:summary(rows),detail:detail(rows)};}",
+  },
+  T06: {
+    "config.json": JSON.stringify({ timeoutSeconds: 45, maxRetries: 4, mode: "safe",
+      help: { timeout: "After 45 seconds", retries: "At most 4 retries", status: "Read-only" } }),
+    "docs/usage.md": "Set timeoutSeconds to 45 and maxRetries to 4, for example in config.json.",
+  },
+  T07: {
+    "parser.mjs": `export function parseRecord(line) {
+  const fields=[]; let current="", quoted=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(c==='"'){if(quoted&&line[i+1]==='"'){current+='"';i++;}else quoted=!quoted;}
+    else if(c===","&&!quoted){fields.push(current);current="";}
+    else current+=c;
+  }
+  return [...fields,current];
+}`,
+  },
+  T08: Object.fromEntries(tasks.T08.work!.map(({ id }) => [`${id}.json`, JSON.stringify({
+    label: id[0]!.toUpperCase() + id.slice(1), enabled: true, source: id,
+  })])),
+};
+
+async function populate(dir: string, files: Record<string, string>) {
+  for (const [path, value] of Object.entries(files)) {
+    await mkdir(join(dir, path, ".."), { recursive: true });
+    await writeFile(join(dir, path), value);
+  }
+}
+
+it.each(suites.full)("independent verification rejects the seed and accepts the repaired %s", async task => {
+  const dir = await directory();
+  const args = [checker, task, ...(task === "T01" ? ["--browser"] : [])];
+  await populate(dir, tasks[task].files);
+  await expect(node(process.execPath, args, { cwd: dir })).rejects.toThrow(task === "T01" ? "Tooltip must follow" : "AssertionError");
+  await populate(dir, fixes[task]);
+  await expect(node(process.execPath, args, { cwd: dir })).resolves.toMatchObject({ stdout: expect.stringContaining("passed") });
+  if (task === "T06") {
+    await writeFile(join(dir, "config.json"), fixes.T06["config.json"]!.replace('"maxRetries":4', '"maxRetries":2'));
+    await expect(node(process.execPath, args, { cwd: dir })).rejects.toThrow("AssertionError");
+  }
+});
+
+function member(item: string, paths: string[], start: number, end: number, after: string[] = []): MemberEvidence {
+  return { item, paths, after, start, end, startSeq: start, settledSeq: end, settledAt: end, status: "completed" };
+}
+
+it("checks runtime overlap, settlement order, write contention and slot refill", () => {
+  const t04 = tasks.T04.work!.map((item, i) => member(item.id, item.paths, i * 2, i * 2 + 9));
+  expect(coordination("T04", false, 3, t04, [t04.map(x => x.item)], 1)).toMatchObject({ passed: true, peak: 3 });
+  expect(coordination("T04", false, 3, t04.map((m, i) => ({ ...m, start: i * 20, end: i * 20 + 9 })), [t04.map(x => x.item)], 1).reason).toBe("parallelism_missing");
+  const a = member("A", ["config.json"], 1, 9), b = member("B", a.paths, 9, 20), c = member("C", ["docs/usage.md"], 2, 10);
+  expect(coordination("T06", false, 3, [a, b, c], [["A", "B", "C"]], 1).passed).toBe(true);
+  expect(coordination("T06", false, 3, [a, b, c], [["A", "C"], ["B"]], 2).reason).toBe("missing_common_batch");
+  expect(coordination("T06", false, 3, [a, { ...b, start: 5 }, c], [["A", "B", "C"]], 1).reason).toBe("write_contention");
+  const dag = tasks.T05.work!.map((item, i) => member(item.id, item.paths, i * 10 + 1, i * 10 + 9, item.after));
+  expect(coordination("T05", false, 4, dag, [["A", "B", "C", "D"]], 1)).toMatchObject({ passed: true, handoffs: [
+    { item: "B", gapMs: 2 }, { item: "C", gapMs: 12 }, { item: "D", gapMs: 2 },
+  ] });
+  dag[0]!.settledSeq = 13;
+  expect(coordination("T05", false, 4, dag, [["A", "B", "C", "D"]], 1).reason).toBe("dependency_order");
+  const refill = tasks.T08.work!.map((item, i) => member(item.id, item.paths, i < 3 ? 1 : 11, i < 3 ? 10 : 20));
+  expect(coordination("T08", false, refill.length, refill, [refill.map(x => x.item)], 1)).toMatchObject({ passed: true, peak: 3 });
+  expect(coordination("T08", false, refill.length, refill.map(m => ({ ...m, start: 1 })), [refill.map(x => x.item)], 1).reason).toBe("queue_refill");
+  expect(coordination("T01", true, 0, [], [], 1).reason).toBe("solo_delegated");
+});
+
+const sha = "a".repeat(40), hash = "b".repeat(64);
+function batch(id = "20261215T100000Z-00000001", fields: Partial<RunRecord> = {}): RunRecord {
+  const definition = {
+    format: 1, id, origin: "live", state: "finished", suite: "mvp", suiteDigest: hash, tasks: [...suites.mvp],
+    startedAt: "2026-12-15T10:00:00Z", finishedAt: "2026-12-15T11:00:00Z", repeats: 1, model: { id: "sol", protocol: "openai", label: null },
+    environment: { node: "v24.2.0", platform: "linux", arch: "x64", git: "2.52.0", browser: "123.0.0.0" },
+    settings: { thinking: "low", autoCompact: true, thresholdPercent: 80, defaultWindow: 256000 },
+    candidate: sha, runtime: hash, teamHarness: hash, soloHarness: hash, baselineHarness: null, baseline: null, ...fields,
+  };
+  const runs = planRuns(definition.tasks, definition.repeats, definition.baseline != null).map(key => {
+    const total = key.variant === "team" ? 130000 : 100000;
+    return { ...emptySample(key), status: "passed", taskId: "T-task", base: sha, delivered: sha,
+      elapsedMs: key.variant === "team" ? 80000.5 : 100000.625,
+      tokens: { input: total - 8, output: 8, cacheRead: 0, cacheWrite: 0, total, complete: true } };
+  });
+  return runRecord.parse({ ...definition, runs: fields.runs ?? runs });
+}
+
+it("scores paired medians equally across tasks and preserves missing data and failures", () => {
+  const example = batch(undefined, { repeats: 3 });
+  expect(compare(example, "solo", example, "team", true)).toMatchObject({ time: 20, tokens: -30 });
+  example.runs.find(r => r.task === "T01" && r.variant === "team" && r.repeat === 1)!.elapsedMs = 10;
+  expect(compare(example, "solo", example, "team", true)?.time).toBeCloseTo(20);
+  example.runs[1]!.tokens!.complete = false;
+  expect(compare(example, "solo", example, "team", true)).toMatchObject({ time: 20, tokens: null });
+  example.runs[0]!.elapsedMs = 0;
+  expect(compare(example, "solo", example, "team", true)?.time).toBeNull();
+  example.runs[0]!.status = "timed_out";
+  expect(renderReport(example)).toContain("timed_out");
+});
+
+it("publishes selected live batches once, strips private fields and keeps the fixed reference per cohort", async () => {
+  const root = await directory();
+  const local = join(root, "local"), output = join(root, "public");
+  const ref = batch();
+  const terra = batch("20261215T100001Z-00000002", { model: { id: "terra", protocol: "openai", label: "v1" } });
+  terra.runs.forEach(row => { row.elapsedMs! -= 1000; });
+  terra.runs[1]!.status = "failed";
+  const different = batch("20261215T100002Z-00000003", { suite: "full", tasks: [...suites.full] });
+  const alternative = batch("20261215T100004Z-00000005");
+  const newer = batch("20261215T100005Z-00000006", { candidate: "c".repeat(40), teamHarness: "d".repeat(64), baseline: sha, baselineHarness: hash });
+  const controlled = batch("20261215T100003Z-00000004", { origin: "controlled" });
+  for (const run of [ref, terra, different, controlled, alternative, newer]) {
+    const dir = join(local, run.id);
+    await mkdir(dir, { recursive: true });
+    await writeJson(join(dir, "run.json"), {
+      ...run, secret, url: model.baseUrl, localPath: "/home/test/private",
+      runs: run.runs.map(row => ({ ...row, rawLog: "INTERNAL MESSAGE", rawArg: secret })),
+    });
+  }
+  await expect(publish(local, output, controlled.id)).rejects.toThrow(/真实模型批次/);
+  await expect(publish(local, output, different.id, ref.id)).rejects.toThrow();
+  await publish(local, output, ref.id, ref.id);
+  await publish(local, output, terra.id);
+  await publish(local, output, different.id);
+  const board = join(output, "LEADERBOARD.md");
+  const previous = await readFile(board, "utf8");
+  await publish(local, output, terra.id);
+  expect(await readFile(board, "utf8")).toBe(previous);
+  expect(previous).toContain("Reference · `sol`");
+  expect(previous).toContain("Reference pending");
+  expect(previous).toContain("terra (v1)");
+  expect(previous).toContain("3/4");
+  await publish(local, output, newer.id, newer.id);
+  const pinned = Object.values(JSON.parse(await readFile(join(output, "results", "references.json"), "utf8")));
+  expect(pinned.filter(id => id === ref.id)).toHaveLength(2);
+  expect(pinned.filter(id => id === newer.id)).toHaveLength(1);
+  expect((await readFile(board, "utf8")).match(/Reference · `sol`/g)).toHaveLength(3);
+  await expect(publish(local, output, alternative.id, alternative.id)).rejects.toThrow(/已有固定参照/);
+  const target = join(output, "results", terra.id);
+  for (const file of await readdir(target)) {
+    const content = await readFile(join(target, file), "utf8");
+    expect(content).not.toMatch(/model-secret-fixture|\/private|INTERNAL MESSAGE/);
+    expect(content).toContain("failed");
+  }
+});
+
+it("runs formal delivery in both modes and uses the captured task and worker evidence", async () => {
+  const root = await directory();
+  const cases = [{ task: "T04", variant: "solo" }, { task: "T04", variant: "team" }, { task: "T07", variant: "solo" }, { task: "T03", variant: "solo" }] as const;
+  for (const { task, variant } of cases) {
+    const seed = await seedTask(join(root, `seed-${task}-${variant}`), task, pinnedChecker);
+    const configBefore = await git(seed.project, "status", "--porcelain");
+    assert.equal(configBefore, "");
+    const folder = join(root, `${task}-${variant}`);
+    const materialPath = task === "T04" ? "units.mjs" : task === "T03" ? "regression.test.mjs" : "parser.mjs";
+    await mkdir(folder);
+    const progress: number[] = [];
+    const result = await runSample({
+      api, key: { task, variant, repeat: 1 }, root: folder, seed, model, checker: pinnedChecker, soloHarness,
+      timeoutMs: 35_000, signal: new AbortController().signal, regressionChecker,
+      onProgress: value => progress.push(value),
+      createFactory: (config, store) => controlledFactory(config, store, async (input, text, signal) => {
+        if (input.role === "main") return "";
+        if (input.role === "worker") {
+          const item = JSON.parse(text).workItem as { id: string; ownedPaths: string[] };
+          await delay(180, undefined, { signal });
+          const path = item.ownedPaths[0]!;
+          await populate(input.cwd, { [path]: fixes.T04[path]! });
+          return JSON.stringify({ status: "completed", summary: "Verified " + item.id });
+        }
+        expect(Boolean(input.preparedModel?.profile.harness)).toBe(variant === "solo");
+        const event = JSON.parse(text).event;
+        const prepared = store.currentDelivery(input.taskId!)?.version;
+        const call = async <T>(name: string, args: unknown) => toolData<T>(await invoke(input, name, args, signal));
+        const check = () => call<{ id: string; exitCode: number; phase: string }>("run_check", { name: `Check ${task}`, command: `node check.mjs ${task}` + (task === "T03" ? " && node --test regression.test.mjs" : ""), outputs: [] });
+        const evidence = (id: string, kind: "test" | "document" = "test") => ({
+          title: `${task} results`, description: "Verified benchmark output",
+          ...(kind === "test" ? { kind, checkRef: id } : { kind, materialRef: id }),
+        });
+        if (prepared?.synchronization) {
+          const verified = await check();
+          expect(verified).toMatchObject({ exitCode: 0, phase: "integrated" });
+          const { materialId } = await call<{ materialId: string }>("register_delivery_material", { path: materialPath });
+          await call("submit_delivery", { evidence: [evidence(verified.id), evidence(materialId, "document")] });
+          return "integrated";
+        }
+        const tracked = store.task(input.taskId!);
+        if (event === "task_start") {
+          if (variant === "team") {
+            await call("delegate_worker", { workItems: tasks.T04.work!.map(item => ({
+              id: item.id, name: item.id, objective: "Implement and verify " + item.id, assignment: "Implement " + item.id,
+              thinkingLevel: "low", dependencies: [], acceptanceCriteria: ["Verify behavior"], ownedPaths: item.paths,
+              expectedArtifacts: item.paths,
+            })) });
+            return "delegated";
+          }
+          if (task === "T07") expect((await check()).exitCode).not.toBe(0);
+          await populate(input.cwd, fixes[task]);
+        }
+        if (variant === "team" && store.workItemOutcomes(tracked.id, tracked.goalRevision).some(item => item.status !== "completed")) return "wait";
+        const tasksPath = join(tracked.changeRoot!, "tasks.md");
+        await writeFile(tasksPath, (await readFile(tasksPath, "utf8")).replaceAll("- [ ]", "- [x]"));
+        expect((await check()).exitCode).toBe(0);
+        await call("prepare_delivery", { message: "fix(benchmark): implement sample formatters" });
+        const candidate = await check();
+        expect(candidate).toMatchObject({ exitCode: 0, phase: "candidate" });
+        const { materialId } = await call<{ materialId: string }>("register_delivery_material", { path: materialPath });
+        await call("submit_delivery", { summary: "Implemented benchmark task", usage: `Run node check.mjs ${task}`, limitations: [], unverified: [],
+          evidence: [evidence(candidate.id), evidence(materialId, "document")] });
+        return "submitted";
+      }).factory,
+    });
+    expect(result).toMatchObject({ status: "passed", workers: variant === "solo" ? 0 : 3, peak: variant === "solo" ? 0 : 3 });
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.every(value => value >= 0)).toBe(true);
+    expect(result.phases.map(check => check.phase)).toEqual(task === "T07"
+      ? ["source", "source", "candidate", "integrated"] : ["source", "candidate", "integrated"]);
+    if (task === "T07") {
+      expect(result.phases[0]?.exitCode).not.toBe(0);
+      expect(result.phases.slice(1).every(check => check.exitCode === 0)).toBe(true);
+    }
+    expect(await git(seed.project, "status", "--porcelain")).toBe(configBefore);
+    expect(await readdir(join(folder, "global"))).not.toContain("models.sqlite");
+  }
+}, 75_000);
+
+it.each(["awaiting_input", "timed_out", "cancelled", "failed"] as const)("retains %s samples without a false pass", async expected => {
+  const root = await directory();
+  const seed = await seedTask(join(root, "seed"), "T06", pinnedChecker);
+  const folder = join(root, "run");
+  await mkdir(folder);
+  const controller = new AbortController();
+  const result = await runSample({
+    api, key: { task: "T06", variant: "solo", repeat: 1 }, root: folder, seed, model, checker: pinnedChecker, soloHarness,
+    timeoutMs: expected === "timed_out" ? 140 : 3500, signal: controller.signal,
+    createFactory: (config, store) => controlledFactory(config, store, async (input, _text, signal) => {
+      if (input.role === "main") return "";
+      if (expected === "awaiting_input") {
+        await invoke(input, "ask_user", { question: "Should I change the expected result?", kind: "text" }, signal);
+        return "";
+      }
+      if (expected === "failed") throw new Error("controlled failure");
+      if (expected === "cancelled") setTimeout(() => controller.abort(), 80);
+      await delay(5000, undefined, { signal });
+      return "";
+    }).factory,
+  });
+  expect(result.status).toBe(expected);
+  expect(result.taskId).toMatch(/^T-/);
+  expect(await readdir(join(folder, "global"))).not.toContain("models.sqlite");
+});
+
+it("uses distinct Git Harness revisions with one isolated Runtime and rejects invalid refs", async () => {
+  const root = await directory();
+  const repo = resolve(".");
+  const baseline = await git(repo, "rev-parse", "HEAD");
+  const inputs = join(root, "inputs");
+  await checkout(repo, baseline, inputs);
+  await symlink(join(repo, "node_modules"), join(inputs, "node_modules"), "junction");
+  await mkdir(join(inputs, "benchmarks/harness"), { recursive: true });
+  await cp(soloHarness, join(inputs, "benchmarks/harness/solo"), { recursive: true });
+  const role = "src/harness/task-lead/instructions.md";
+  const instructions = await readFile(join(inputs, role), "utf8");
+  await writeFile(join(inputs, role), instructions + "\nBenchmark candidate revision.\n");
+  await git(inputs, "add", "--", role);
+  await git(inputs, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--no-gpg-sign", "-m", "Test a candidate Harness revision");
+  const build = await prepareBuild(inputs, join(root, "valid"), "HEAD^");
+  expect(build.candidate).toBe(await git(inputs, "rev-parse", "HEAD"));
+  expect(build.baseline).toBe(baseline);
+  expect(build.baselineHarness).not.toBe(build.teamHarness);
+  const baselineDirectory = join(root, "old-roles");
+  const candidateDirectory = join(root, "new-roles");
+  const oldRuntime = await runtimeForSample(build, baselineDirectory, true);
+  const newRuntime = await runtimeForSample(build, candidateDirectory, false);
+  expect(await readFile(join(baselineDirectory, "dist/harness/task-lead/instructions.md"), "utf8")).toBe(instructions);
+  expect(await readFile(join(candidateDirectory, "dist/harness/task-lead/instructions.md"), "utf8")).toContain("Benchmark candidate revision.");
+  await verifyHarnessLoads(oldRuntime, baselineDirectory, model);
+  await verifyHarnessLoads(newRuntime, candidateDirectory, model);
+  await verifyHarnessLoads(newRuntime, join(root, "solo-harness"), model, soloHarness);
+  await expect(prepareBuild(inputs, join(root, "invalid"), "refs/missing-fixture-ref")).rejects.toThrow();
+}, 45_000);
+
+it("reads a local Anthropic connection, captures SDK usage, and preserves its cancelled task", async () => {
+  const controller = new AbortController();
+  const calls: Array<{ model: string; key: string | string[] | undefined }> = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    calls.push({ model: JSON.parse(body).model, key: request.headers["x-api-key"] });
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end(anthropicTextResponse("This controlled request did not complete the benchmark task."));
+    if (calls.length === 1) setTimeout(() => controller.abort(), 250);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  try {
+    const root = await directory();
+    const seed = await seedTask(join(root, "seed"), "T06", pinnedChecker);
+    const folder = join(root, "run");
+    await mkdir(folder);
+    const result = await runSample({
+      api, key: { task: "T06", variant: "solo", repeat: 1 }, root: folder, seed, checker: pinnedChecker, soloHarness,
+      model: { ...model, baseUrl: `http://127.0.0.1:${address.port}` },
+      timeoutMs: 5000, signal: controller.signal,
+    });
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(call => call.model === model.modelId && call.key === model.apiKey)).toBe(true);
+    expect(result).toMatchObject({ status: "cancelled", workers: 0, tokens: { total: expect.any(Number) }, calls: expect.any(Number) });
+    expect(result.tokens!.total).toBeGreaterThan(0);
+    expect(await readdir(join(folder, "global"))).not.toContain("models.sqlite");
+    expect(JSON.stringify(result)).not.toContain(secret);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}, 20_000);
+
+it("treats a missing per-execution response report and an ambiguous failed response as partial usage", () => {
+  const responded: MonitorModelAttempt = {
+    id: 1, startedAt: "2026-12-15T10:00:00Z", sampledAt: "2026-12-15T10:00:01Z", endedAt: "2026-12-15T10:00:01Z",
+    elapsedMs: 1000, state: "ended", purpose: "background", retryOf: null, parentId: null, requests: 1,
+    responseHeadersAt: "2026-12-15T10:00:00Z", firstProgressAt: null, firstProgressKind: null,
+    lastProgressAt: null, lastProgressKind: null, outcome: "stop",
+  };
+  const view: Pick<TaskMonitorView, "coverage" | "executions"> = {
+    coverage: { recorded: 1, total: 1, complete: true },
+    executions: [{
+      id: "lead", taskId: "T-fixture", sessionId: "S-fixture", role: "taskLead", name: "TaskLead", model: "fixture/model",
+      thinkingLevel: "low", status: "completed", usageStatus: "recorded",
+      usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 0, inputTotal: 10, total: 11, hitRate: 0, reasoning: null },
+      context: null, compactions: 0, currentStep: null, elapsedMs: 1000, finishedAt: responded.endedAt, incomplete: false,
+      modelActivity: { collection: "recorded", attempts: [responded, { ...responded, id: 2 }], phases: [] },
+    }],
+  };
+  expect(completeTokenCoverage(view, [{ executionId: "lead", sources: 1 }])).toBe(false);
+  expect(completeTokenCoverage(view, [{ executionId: "lead", sources: 2 }])).toBe(true);
+  view.executions[0]!.modelActivity!.attempts[1]!.outcome = "error";
+  expect(completeTokenCoverage(view, [{ executionId: "lead", sources: 2 }])).toBe(false);
+  expect(view.executions[0]!.usage?.total).toBe(11);
+});
+
+it("projects elapsed task time without treating queue time or stopped time as running time", () => {
+  const since = "2026-12-15T10:00:05Z";
+  const now = Date.parse(since) + 3000;
+  expect(runningElapsed({ state: "not-started", revision: 0 }, now)).toBeNull();
+  const elapsed = { state: "recorded" as const, revision: 2, accumulatedMs: 750.25, runningSince: since };
+  expect(runningElapsed(elapsed, now)).toBe(3750.25);
+  expect(runningElapsed({ ...elapsed, runningSince: null }, now)).toBe(750.25);
+});
+
+it("keeps one checker digest across samples and rejects a changed copy before reseeding", async () => {
+  const dir = await directory();
+  const path = join(dir, "check.mjs");
+  const pinned = await pinCheck(checker, path);
+  const seed = await seedTask(join(dir, "first"), "T04", pinned);
+  expect(await readPinnedCheck(pinned, join(seed.project, "check.mjs"))).toEqual(await readFile(checker));
+  await rm(path);
+  await writeFile(path, "// changed checker");
+  await expect(seedTask(join(dir, "second"), "T04", pinned)).rejects.toThrow(/摘要不一致/);
+});
+
+it("requires T03 to deliver an effective regression test", async () => {
+  const root = await directory();
+  const before = join(root, "seed"), after = join(root, "repair");
+  await populate(before, tasks.T03.files);
+  await populate(after, { ...tasks.T03.files, "controller.mjs": fixes.T03["controller.mjs"]! });
+  const path = "regression.test.mjs";
+  const run = () => node(process.execPath, [regressionPath, after, before]);
+  await expect(run()).rejects.toThrow(/ENOENT/);
+  await populate(after, { [path]: "import test from 'node:test';test.skip('skipped',()=>{});" });
+  await expect(run()).rejects.toThrow(/run a passing test/);
+  for (const directory of [before, after]) await populate(directory, { [path]: "import test from 'node:test';test('empty check',()=>{});" });
+  await expect(run()).rejects.toThrow(/must fail on the seed/);
+  for (const directory of [before, after]) await populate(directory, { [path]: fixes.T03[path]! });
+  await expect(run()).resolves.toMatchObject({ stdout: expect.stringContaining("T03 regression passed") });
+});

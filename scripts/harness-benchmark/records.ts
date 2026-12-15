@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { suites, type TaskId } from "../../benchmarks/harness/tasks.js";
+
+const sha = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+export const runId = z.string().regex(/^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$/);
+const publicID = z.string().regex(/^[\w.-]+$/).max(100);
+const taskId = z.enum(suites.full);
+const count = z.number().int().nonnegative();
+const variant = z.enum(["solo", "team", "baseline"]);
+const timestamp = z.iso.datetime();
+const settings = z.object({ thinking: z.literal("low"), autoCompact: z.boolean(), thresholdPercent: count, defaultWindow: count });
+const status = z.enum(["pending", "passed", "failed", "timed_out", "cancelled", "awaiting_input", "not_run"]);
+const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,59}$/);
+export const modelLabel = label;
+const modelId = z.string().max(150).regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/)
+  .refine(id => !id.includes("://") && !id.includes("..") && !/^[A-Za-z]:\//.test(id));
+const scope = z.object({
+  started: count.nullable(), ended: count.nullable(), settled: count.nullable(),
+  member: count, phase: z.enum(["completed", "failed", "blocked", "cancelled", "queued", "claimed", "interrupted", "running", "cancelling"]),
+});
+const row = z.object({
+  task: taskId, variant, repeat: count.positive(), status,
+  reason: z.enum(["formal_delivery", "independent_check", "model_mismatch", "solo_delegated", "missing_worker",
+    "work_items_mismatch", "dependency_order", "missing_common_batch", "write_contention",
+    "queue_refill", "parallelism_missing", "driver_error", "recovery_missing"]).nullable(),
+  taskId: publicID.nullable(), base: sha.nullable(), delivered: sha.nullable(), elapsedMs: z.number().nonnegative().nullable(),
+  tokens: z.object({ input: count, output: count, cacheRead: count, cacheWrite: count, total: count, complete: z.boolean() }).nullable(),
+  calls: count.nullable(), retries: count.nullable(), workers: count.nullable(), peak: count.nullable(),
+  handoffsMs: z.array(z.number().int().nullable()),
+  members: z.array(scope),
+  phases: z.array(z.object({ id: publicID, kind: z.enum(["test", "spec", "browser"]), phase: z.enum(["source", "candidate", "integrated"]),
+    code: sha, exitCode: z.number().int() })),
+  thinking: z.array(z.object({ role: z.enum(["taskLead", "worker"]), level: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).nullable() })),
+  window: count.nullable(),
+});
+export const runRecord = z.object({
+  format: z.literal(1), id: runId, origin: z.enum(["live", "controlled"]), state: z.enum(["running", "finished", "interrupted"]),
+  suite: z.enum(["mvp", "full"]), suiteDigest: digest, tasks: z.array(taskId).min(1),
+  startedAt: timestamp, finishedAt: timestamp.nullable(), repeats: count.positive(),
+  model: z.object({ id: modelId, protocol: z.enum(["anthropic", "openai"]), label: label.nullable() }),
+  environment: z.object({ node: z.string().regex(/^v[0-9.]+$/), platform: publicID, arch: publicID,
+    git: z.string().regex(/^[0-9.]+(?:[A-Za-z0-9.-]+)?$/), browser: z.string().regex(/^[0-9.]+$/) }),
+  settings, candidate: sha, baseline: sha.nullable(), runtime: digest, teamHarness: digest, soloHarness: digest, baselineHarness: digest.nullable(),
+  runs: z.array(row),
+}).superRefine((batch, ctx) => {
+  const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null);
+  if (batch.tasks.join() !== suites[batch.suite].join() || batch.runs.length !== expected.length ||
+      batch.runs.some((sample, i) => {
+        const plan = expected[i]!;
+        return sample.task !== plan.task || sample.repeat !== plan.repeat || sample.variant !== plan.variant;
+      })) ctx.addIssue({ code: "custom", message: "成绩记录和预定套件不匹配" });
+  if ((batch.baseline === null) !== (batch.baselineHarness === null) || (batch.state === "running") !== (batch.finishedAt === null))
+    ctx.addIssue({ code: "custom", message: "成绩批次状态或基线不完整" });
+});
+export type RunRecord = z.infer<typeof runRecord>;
+export type Sample = z.infer<typeof row>;
+export type Variant = z.infer<typeof variant>;
+export type SampleKey = Pick<Sample, "task" | "variant" | "repeat">;
+
+export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean): SampleKey[] {
+  return Array.from({ length: repeats }, (_, index) => {
+    const soloFirst = index % 2 === 0;
+    const variants: Variant[] = baseline
+      ? (soloFirst ? ["solo", "baseline", "team"] : ["team", "baseline", "solo"])
+      : (soloFirst ? ["solo", "team"] : ["team", "solo"]);
+    return tasks.flatMap(task => variants.map(variant => ({ task, variant, repeat: index + 1 })));
+  }).flat();
+}
+
+export function emptySample(key: SampleKey): Sample {
+  return {
+    ...key, status: "pending", reason: null, taskId: null, base: null, delivered: null, elapsedMs: null, tokens: null,
+    calls: null, retries: null, workers: null, peak: null, handoffsMs: [], members: [], phases: [], thinking: [], window: null,
+  };
+}

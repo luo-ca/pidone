@@ -308,6 +308,10 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 也可设置 `PIDONE_TEST_MODEL_ID` 为已保存连接的 ID（可从所属项目 `GET /api/projects/<ProjectID>/model-settings` 查看），三个角色会在本次验收中共用该连接。脚本以只读方式读取选定连接，并在进程内使用凭据。默认沿用 ccProfile。两种方式均需 Chromium 和前端构建。新验收在 `.pidone/harness-acceptance/<本次目录>/` 创建独立项目、任务数据及隔离模型库；传入已有验收目录的用法仅复核该目录的已完成 Task。
 
+### Harness Benchmark
+
+使用 `pnpm benchmark models` 选择本机已保存的模型，再运行 `pnpm benchmark run --model MODEL_ID`。默认执行四题双模式并保存报告。八题套件、旧版 Harness 配对、评分和手动导出流程见 [Harness Benchmark](../benchmarks/harness/README.md)。受控 SDK 用例用于核对接线和验收判定，公开成绩来自维护者选定的真实运行批次。
+
 ### 角色包与端到端配对
 
 [配对脚本](../scripts/verify-harness-pair.ts) 使用独立验证项目。两份源码树均需包含同一[验收入口](../scripts/comparison-runtime.ts)，安装锁定依赖，分别在各自根目录构建。基线树沿用相同的流恢复、诊断、Worker 调度与结果提交代码。脚本使用每棵树自身的 tsup 在临时目录重建，逐字节核对实际运行包，并从该次编译的源映射中提取策略摘要。摘要包括验收入口、Agent 接线、模型传输与流恢复、分工调度和报告模块，以及 Runtime 的 TaskLead 后台调度和调用用途转发、Worker 委派与执行、Store 结算方法。两侧的这些代码需一致。复制到隔离目录后再次核对运行包和角色资源摘要。每次给出新输出目录，模型连接取自只读本机库。使用已有交接脚本时其参数和同构建要求仍有效。

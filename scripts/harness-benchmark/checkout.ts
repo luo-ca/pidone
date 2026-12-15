@@ -1,0 +1,117 @@
+import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { cp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { runtimeDigest, runtimeEntry, harnessDigest } from "../harness-comparison.js";
+import { exec } from "../validation-process.js";
+
+export const node = promisify(execFile);
+const require = createRequire(import.meta.url);
+export const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+
+export interface PinnedCheck {
+  readonly path: string;
+  readonly digest: string;
+}
+
+export async function pinCheck(source: string, path: string): Promise<PinnedCheck> {
+  const bytes = await readFile(source);
+  await writeFile(path, bytes, { mode: 0o400, flag: "wx" });
+  return { path, digest: hash(bytes) };
+}
+
+export async function readPinnedCheck(check: PinnedCheck, path = check.path) {
+  const bytes = await readFile(path);
+  if (hash(bytes) !== check.digest) throw new Error("验收脚本与批次启动时的摘要不一致。");
+  return bytes;
+}
+
+export async function git(cwd: string, ...args: string[]) {
+  const result = await exec("git", args, { cwd });
+  return result.stdout.trimEnd();
+}
+
+export async function checkout(repository: string, commit: string, target: string) {
+  await git(repository, "clone", "--quiet", "--no-local", "--no-checkout", "--", repository, target);
+  await git(target, "remote", "remove", "origin");
+  await git(target, "checkout", "--quiet", "--detach", commit);
+  if (await git(target, "rev-parse", "HEAD") !== commit) throw new Error("检出的提交与指定引用不一致。");
+}
+
+async function checkRolePackages(directory: string) {
+  for (const role of ["main", "task-lead", "worker"]) {
+    const pkg = join(directory, role);
+    const manifest = JSON.parse(await readFile(join(pkg, "package.json"), "utf8"));
+    const extensions = manifest.pi?.extensions;
+    if (!Array.isArray(extensions) || !extensions.includes("./index.ts") || !(await readFile(join(pkg, "instructions.md"), "utf8")).trim())
+      throw new Error(`引用中的 ${role} 角色包缺少当前 Runtime 所需的入口。`);
+    await readFile(join(pkg, "index.ts"));
+  }
+}
+
+export async function prepareBuild(repo: string, root: string, baselineRef?: string) {
+  const candidate = await git(repo, "rev-parse", "--verify", "HEAD^{commit}");
+  const baseline = baselineRef ? await git(repo, "rev-parse", "--verify", "--end-of-options", `${baselineRef}^{commit}`) : null;
+  const candidateTree = join(root, "build");
+  await checkout(repo, candidate, candidateTree);
+  const dependencyFile = "pnpm-lock.yaml";
+  if (!(await readFile(join(candidateTree, dependencyFile))).equals(await readFile(join(repo, dependencyFile))))
+    throw new Error("当前依赖锁文件与 HEAD 不同。请用已提交版本和对应的依赖运行。");
+  const candidateRoles = join(candidateTree, "src/harness");
+  await checkRolePackages(candidateRoles);
+  let baselineRoles: string | null = null;
+  const comparisonDeps = ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"];
+  if (baseline) {
+    const baselineTree = join(root, "baseline");
+    await checkout(repo, baseline, baselineTree);
+    const dependencies = async (directory: string) => JSON.parse(await readFile(join(directory, "package.json"), "utf8")).dependencies;
+    const [current, previous] = await Promise.all([dependencies(candidateTree), dependencies(baselineTree)]);
+    if (comparisonDeps.some(dep => current?.[dep] !== previous?.[dep]))
+      throw new Error("基线使用了不同的 Pi SDK 依赖版本，无法与候选 Runtime 做角色包对照。");
+    baselineRoles = join(baselineTree, "src/harness");
+    await checkRolePackages(baselineRoles);
+    await cp(baselineRoles, join(baselineTree, "dist/harness"), { recursive: true });
+  }
+  const baselineHarness = baselineRoles ? await harnessDigest(join(root, "baseline")) : null;
+
+  const tsup = require.resolve("tsup/package.json");
+  const cli = join(dirname(tsup), require(tsup).bin.tsup);
+  await symlink(join(repo, "node_modules"), join(candidateTree, "node_modules"), "junction");
+  await node(process.execPath, [cli, "scripts/comparison-runtime.ts", "--format", "esm", "--target", "node24", "--out-dir", "dist/server"], { cwd: candidateTree });
+  const defaultRoles = join(candidateTree, "dist/harness");
+  await cp(candidateRoles, defaultRoles, { recursive: true });
+  const solo = join(root, "solo");
+  await cp(join(repo, "benchmarks/harness/solo"), solo, { recursive: true });
+  const soloFiles = await Promise.all((await readdir(solo)).sort().map(async name => [name, hash(await readFile(join(solo, name)))]));
+  const runtime = await runtimeDigest(candidateTree);
+  const teamHarness = await harnessDigest(candidateTree);
+  const soloHarness = hash(JSON.stringify(soloFiles));
+  return {
+    candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness, candidateTree, baselineRoles, defaultRoles, solo,
+  };
+}
+
+export type BenchmarkBuild = Awaited<ReturnType<typeof prepareBuild>>;
+
+export async function runtimeForSample(build: BenchmarkBuild, root: string, baseline: boolean) {
+  await mkdir(join(root, "dist/server"), { recursive: true });
+  await writeFile(join(root, "package.json"), '{"type":"module"}\n');
+  await cp(join(build.candidateTree, runtimeEntry), join(root, runtimeEntry));
+  const roles = baseline ? build.baselineRoles! : build.defaultRoles;
+  await cp(roles, join(root, "dist/harness"), { recursive: true });
+  await symlink(join(build.candidateTree, "node_modules"), join(root, "node_modules"), "junction");
+  if (await runtimeDigest(root) !== build.runtime ||
+      await harnessDigest(root) !== (baseline ? build.baselineHarness : build.teamHarness))
+    throw new Error("隔离构建的 Runtime 或角色包摘要发生变化。");
+  return await import(pathToFileURL(join(root, runtimeEntry)).href) as typeof import("../comparison-runtime.js");
+}
+
+export async function writeJson(path: string, data: unknown) {
+  const staging = path + "." + randomUUID() + ".tmp";
+  await writeFile(staging, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
+  try { await rename(staging, path); }
+  finally { await rm(staging, { force: true }); }
+}

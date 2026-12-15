@@ -141,6 +141,7 @@ TaskLead 在独立工作区核对计划、安排 Workers、复核成果。用户
 | 源码结构、开发命令与工程约束 | [AGENTS 开发指引](AGENTS.md) |
 | 角色方法、Harness package 与资源加载 | [Harness 维护指南](docs/harness.md) |
 | 自动检查、打包、真实模型验收与历史证据 | [验证指南](docs/validation.md) |
+| 本地模型跑分、Harness 前后对照、公开成绩 | [Harness Benchmark](benchmarks/harness/README.md) |
 | 模型与统一设置的历史验收记录 | [模型设置验收记录](docs/model-settings-validation.md) |
 | 正式产品行为要求 | [OpenSpec 规格](openspec/specs/) |
 
