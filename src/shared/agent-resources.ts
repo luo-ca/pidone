@@ -104,8 +104,10 @@ export const roleSkillSchema = z
     skillId: z.string().min(1),
     selected: z.boolean(),
     expectedVersion: z.number().int().nonnegative(),
+    replace: z.object({ skillId: z.string().min(1), expectedVersion: z.number().int().nonnegative() }).strict().optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => !value.replace || value.selected, { message: "替换仅用于启用 Skill" });
 export type RoleSkillInput = z.infer<typeof roleSkillSchema>;
 
 export const roleInstructionSchema = z
@@ -127,19 +129,43 @@ export interface ResourceFileNode {
   children?: ResourceFileNode[];
 }
 
+export type SkillSource = "pidone" | "claude" | "codex" | "shared" | "universal";
+export type SkillScope = "global" | "project";
+
 export interface ProjectSkillSummary {
   id: string;
   name: string;
   description: string;
+  ownership: "managed" | "external";
+  scope: SkillScope;
+  sources: SkillSource[];
+  directory: string;
+  available: boolean;
   /** Name of the folder the user selected when importing; empty for created Skills. */
   sourceDirectory: string;
   roles: Role[];
   /** Version of the role-selection metadata in `resource.json`. */
   selectionVersion: number;
   /** Content version of the whole Skill directory. */
-  contentVersion: string;
-  fileCount: number;
+  contentVersion?: string;
+  fileCount?: number;
 }
+
+export type GlobalSkillSummary = Omit<ProjectSkillSummary, "roles" | "selectionVersion">;
+export interface DiscoveredSkillsView {
+  skills: GlobalSkillSummary[];
+  loadedIds: string[];
+  revision: number;
+  scanStatus: "ready" | "partial" | "failed";
+}
+export interface GlobalSkillLoadResult extends DiscoveredSkillsView { addedCount: number; }
+export const externalSkillIdSchema = z.string().regex(/^S-x[0-9a-f]{64}$/);
+export const globalSkillLoadSchema = z.object({
+  ids: z.array(externalSkillIdSchema),
+  expectedRevision: z.number().int().nonnegative(),
+}).strict().refine(({ ids }) => new Set(ids).size === ids.length, { message: "重复的 Skill ID" });
+export type GlobalSkillLoadInput = z.infer<typeof globalSkillLoadSchema>;
+export interface GlobalSkillDetail extends GlobalSkillSummary { tree: ResourceFileNode; }
 
 export interface ProjectSkillDetail extends ProjectSkillSummary {
   tree: ResourceFileNode;

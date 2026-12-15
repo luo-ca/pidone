@@ -106,7 +106,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
     setPending("save");
     try {
       await accept(await serviceApi<ModelSettings>("/api/models", input));
-      if (editor?.first && onFirstSaved) onFirstSaved();
+      if (editor?.first && onFirstSaved) { setEditor(null); onFirstSaved(); }
       else {
         setEditor(null);
         focusLibrary(".model-settings-library-list button");

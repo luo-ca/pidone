@@ -10,9 +10,14 @@ import type { buildServer } from "../../src/server/app.js";
 const key = "journey-fake-key-never-return";
 const test = base.extend<{ service: { url: string; root: string; endpoint: string; starts: string[]; calls: string[]; runtimes: Map<string, Runtime> } }>({
   service: async ({}, use) => {
-    const [{ buildServer }, { serviceConfig }, { ServiceLogs }, { freePort }, { prepareServiceRoot, ProjectRegistry }, { ProjectRuntimeManager }, { Runtime }, { tempDir }] = await Promise.all([
-      import("../../src/server/app.js"), import("../../src/server/config.js"), import("../../src/server/logs.js"), import("../../src/server/preview.js"), import("../../src/server/project-registry.js"), import("../../src/server/project-runtime.js"), import("../../src/server/runtime.js"), import("../helpers.js"),
-    ]);
+    const { buildServer } = await import("../../src/server/app.js");
+    const { serviceConfig } = await import("../../src/server/config.js");
+    const { ServiceLogs } = await import("../../src/server/logs.js");
+    const { freePort } = await import("../../src/server/preview.js");
+    const { prepareServiceRoot, ProjectRegistry } = await import("../../src/server/project-registry.js");
+    const { ProjectRuntimeManager } = await import("../../src/server/project-runtime.js");
+    const { Runtime } = await import("../../src/server/runtime.js");
+    const { tempDir } = await import("../helpers.js");
     const root = await tempDir(), pi = join(root, "pi");
     const starts: string[] = [], calls: string[] = [], runtimes = new Map<string, Runtime>();
     const upstream = createServer((req, res) => { calls.push(req.url ?? ""); res.writeHead(500).end(); });
@@ -129,7 +134,9 @@ test("one service: empty home, shared library, and isolated project settings", a
   await settings.getByRole("tab", { name: "Agent", exact: true }).click();
   await settings.getByRole("button", { name: "为 Worker 选择 Skills" }).click();
   const select = page.getByRole("dialog", { name: /Worker · Skills/ });
-  await select.getByRole("checkbox", { name: "Worker 选择 journey-kit" }).check();
+  const journeyCheckbox = select.getByRole("checkbox", { name: "Worker 选择 journey-kit" });
+  await journeyCheckbox.click();
+  await expect(journeyCheckbox).toBeChecked();
   await select.getByRole("button", { name: "完成" }).click();
   await settings.getByRole("button", { name: "编辑 Worker 角色指令" }).click();
   const instruction = page.getByRole("dialog", { name: /Worker · 角色指令/ });

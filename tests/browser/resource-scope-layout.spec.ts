@@ -75,7 +75,9 @@ for (const language of ["zh", "en"] as const) {
       const chooseSkills = dialog.getByRole("button", { name: language === "zh" ? "为 Worker 选择 Skills" : "Select Skills for Worker" });
       await chooseSkills.click();
       const selection = page.getByRole("dialog", { name: /Worker · Skills/ });
-      await selection.getByRole("checkbox", { name: language === "zh" ? "Worker 选择 conflict-kit" : "Worker select conflict-kit" }).check();
+      const skillCheckbox = selection.getByRole("checkbox", { name: language === "zh" ? "Worker 选择 conflict-kit" : "Worker select conflict-kit" });
+      await skillCheckbox.click();
+      await expect(skillCheckbox).toBeChecked();
       await selection.getByRole("button", { name: language === "zh" ? "完成" : "Done", exact: true }).click();
       await expect(chooseSkills).toBeFocused({ timeout: 3000 });
       const roleInstructions = dialog.getByRole("button", { name: language === "zh" ? "编辑 Worker 角色指令" : "Edit Worker role instructions", exact: true });
@@ -93,7 +95,7 @@ for (const language of ["zh", "en"] as const) {
       await dialog.getByRole("button", { name: language === "zh" ? "全局设置" : "Global settings", exact: true }).click();
       await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
       await expect(dialog.locator(".ar-page-scope:visible")).toBeVisible();
-      const skillDirectory=dialog.getByRole("button",{name:"conflict-kit",exact:true});
+      const skillDirectory=dialog.locator(".ar-directory-name").filter({ hasText: "conflict-kit" });
       if(await skillDirectory.getAttribute("aria-expanded")!=="true")await skillDirectory.click();
       const referenceDirectory=dialog.getByRole("button",{name:"references",exact:true});
       if(await referenceDirectory.getAttribute("aria-expanded")!=="true")await referenceDirectory.click();

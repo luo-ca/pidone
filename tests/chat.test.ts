@@ -795,6 +795,8 @@ it.skipIf(process.getuid?.() === 0)(
     const f = await fixture();
     try {
       const before = await readFile(f.config.settingsFile, "utf8");
+      // Complete lazy resource initialization before denying writes to the settings directory.
+      await f.runtime.factory.resources.list();
       await chmod(f.config.dataDir, 0o500);
       const response = await f.request("POST", "/api/projects/P-000000000001/main/settings", {
         thinkingLevel: "high",

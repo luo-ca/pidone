@@ -191,6 +191,7 @@ export class ProjectRuntimeManager {
       const config = projectConfig(this.config, slot.record);
       await prepareData(config);
       await loadSettings(config);
+      await config.projectSkillCache?.read();
       store = new Store(join(config.dataDir, "pidone.sqlite"));
       store.markInterrupted();
       const runtime = this.createRuntime(config, store);

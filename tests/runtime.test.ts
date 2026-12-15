@@ -127,6 +127,7 @@ it("lists Worker candidates for TaskLead and rejects incomplete Skill delegation
     await writeFile(join(snapshot.skillDirs[snapshot.skillIds.indexOf(broken.id)]!, "SKILL.md"), "# Invalid Skill");
     await expect(delegate([workerSkill.id, broken.id])).rejects.toThrow(broken.id);
     const good = await resources.detail(workerSkill.id);
+    if (good.contentVersion === undefined) throw new Error("Expected managed Skill version");
     await resources.deleteSkill(workerSkill.id, good.contentVersion);
     await expect(delegate([workerSkill.id])).rejects.toThrow(workerSkill.id);
     expect(store.executions(task.id)).toHaveLength(0);
@@ -163,6 +164,7 @@ it("keeps accepted Skill materials for a queued WorkItem until it settles", asyn
     await waitFor(() => controlled.runs.some(run => run.input.name === "first"));
     expect(controlled.runs.some(run => run.input.name === "second")).toBe(false);
     const { selectionVersion, contentVersion } = await resources.detail(skill.id);
+    if (contentVersion === undefined) throw new Error("Expected managed Skill version");
     await resources.setRoleSkill("worker", skill.id, false, selectionVersion);
     await expect(resources.deleteSkill(skill.id, contentVersion)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
 

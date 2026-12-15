@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { join } from "node:path";
+import { mkdir, writeFile, rm, symlink } from "node:fs/promises";
+import { ExternalSkillCache } from "../src/server/external-skill-cache.js";
+import { ExternalSkillsDiscovery, externalRoots } from "../src/server/external-skills.js";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory } from "../src/server/agents.js";
 import { loadSettings } from "../src/server/config.js";
@@ -86,4 +89,46 @@ it("records only accepted task SDK prompt and successful managed main-file reads
   expect(store.raw.prepare("SELECT * FROM skill_usage WHERE taskId=?").all(task.id)).toEqual([]);
   expect(store.raw.prepare("SELECT * FROM skill_usage_collection WHERE taskId=?").all(task.id)).toEqual([]);
   actor.dispose(); store.close();
+});
+
+
+it("binds native SDK read evidence to selected external identity and accepted real target", async () => {
+  const root = await tempDir(), home = await tempDir(), data = await tempDir();
+  const dir = join(home, ".claude/skills/chosen"), other = join(home, ".codex/skills/other");
+  for (const path of [dir, other]) {
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, "SKILL.md"), "---\nname: same-name\ndescription: Evidence.\n---\nbody\n");
+  }
+  const config = { ...testConfig(root, data, 4310), globalSkillCache: new ExternalSkillCache(new ExternalSkillsDiscovery("global", externalRoots({ scope: "global", home, env: {} }))) };
+  const store = new Store(":memory:"); await loadSettings(config);
+  const models = await ModelRuntime.create({ refreshOnCreate: false });
+  models.registerProvider("offline", { baseUrl: "http://127.0.0.1:9", apiKey: "offline", api: "anthropic-messages", models: [{ id: "offline", name: "offline", reasoning: false, input: ["text"], contextWindow: 32000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+  let listener!: (event: AgentSessionEvent) => void;
+  const create: typeof createAgentSession = async options => {
+    const result = await createAgentSession(options);
+    vi.spyOn(result.session, "subscribe").mockImplementation(fn => { listener = fn; return () => {}; });
+    return result;
+  };
+  const factory = new AgentFactory(config, store, create, { models, provider: "offline", model: "offline" });
+  const found = await factory.resources.discovered(), selected = found.skills.find(s => s.directory === dir)!;
+  await factory.resources.loadGlobal(found.skills.map(s => s.id), found.revision);
+  const entry = (await factory.resources.list()).skills.find(s => s.id === selected.id)!;
+  await factory.resources.setRoleSkill("worker", selected.id, true, entry.selectionVersion);
+  const task = store.insertTask(taskFixture(store)), session = store.createSession("Task", task.id);
+  const actor = await factory.createActor({ role: "worker", taskId: task.id, sessionId: session.id, name: "Worker", cwd: root, tools: [] });
+  const read = (id: string, path: string) => {
+    listener({ type: "tool_execution_start", toolName: "read", toolCallId: id, args: { path } } as unknown as AgentSessionEvent);
+    const message = { role: "toolResult" as const, toolName: "read", toolCallId: id, content: [{ type: "text" as const, text: "body" }], isError: false, timestamp: Date.now() };
+    listener({ type: "message_end", message } as AgentSessionEvent); actor.sdk.sessionManager.appendMessage(message);
+  };
+  try {
+    read("other", join(other, "SKILL.md"));
+    read("selected", join(dir, "SKILL.md"));
+    await waitFor(() => store.skillUsage(task.id).records.length === 1);
+    expect(store.skillUsage(task.id).records).toEqual([expect.objectContaining({ skillId: selected.id, skillName: "same-name", source: "read" })]);
+    await rm(dir, { recursive: true }); await symlink(other, dir, "dir");
+    read("redirect", join(dir, "SKILL.md"));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(store.skillUsage(task.id).records).toHaveLength(1);
+  } finally { actor.dispose(); store.close(); }
 });

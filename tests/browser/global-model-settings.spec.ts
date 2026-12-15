@@ -30,17 +30,18 @@ const projectSettingsPath = (id: string) => `${projectPath(id)}/model-settings`;
 
 // The suite's existing pre-seeded project has a different model store. Use
 // the actual server and lifecycle manager with one shared, initially empty root.
+type ModelCall = { path: string | undefined; key: string | undefined; body: { model: string; max_tokens: number; messages: { role: string; content: { type: string; text: string }[] }[]; system: { text: string }[] } };
 const test = base.extend<{
   service: {
     url: string; root: string; piDir: string; endpoint: string;
-    calls: { path: string | undefined; key: string | undefined }[]; starts: string[];
+    calls: ModelCall[]; starts: string[];
     holdModelResponse(): { started: Promise<void>; isDisconnected(): boolean };
   };
 }>({
   service: async ({}, use) => {
     const root = await tempDir();
     const piDir = join(root, "pi");
-    const calls: { path: string | undefined; key: string | undefined }[] = [];
+    const calls: ModelCall[] = [];
     const starts: string[] = [];
     let held: { start(): void; disconnect(): void } | undefined;
     const holdModelResponse = () => {
@@ -52,9 +53,10 @@ const test = base.extend<{
     };
     const upstream = createServer(async (request, reply) => {
       try {
-        for await (const _chunk of request) { /* Consume real SDK input. */ }
+        let raw = "";
+        for await (const chunk of request) raw += chunk;
         const key = request.headers["x-api-key"] as string | undefined;
-        calls.push({ path: request.url, key });
+        calls.push({ path: request.url, key, body: JSON.parse(raw) });
         if (held) {
           const active = held;
           held = undefined;
@@ -176,6 +178,20 @@ async function openHome(page: Page) {
   return settings;
 }
 
+async function firstRunModel(page: Page) {
+  const dialog = homeDialog(page, "欢迎使用 PiDone");
+  await expect(dialog.getByRole("heading", { name: "加载全局 Skills" })).toBeVisible();
+  await dialog.getByRole("button", { name: "连接模型", exact: true }).click();
+  await expect(setup(dialog)).toBeVisible();
+  return dialog;
+}
+
+async function finishFirstRun(dialog: Locator) {
+  await expect(dialog.getByRole("heading", { name: "加载全局 Skills" })).toBeVisible();
+  await later(dialog).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 async function createRepo(root: string, name: string) {
   const path = join(root, name);
   await mkdir(join(path, "openspec"), { recursive: true });
@@ -204,19 +220,14 @@ test.beforeEach(async ({ context, service }) => {
     route.continue({ url: `${service.url}/api/project-directories?path=${encodeURIComponent(service.root)}` }));
 });
 
-test("first confirmed empty read opens only Models; Test is optional, skip persists, and the gear works by keyboard", async ({ page, request, service }, info) => {
+test("first confirmed empty read opens Skills before Models; Test is optional, skip persists, and the gear works by keyboard", async ({ page, request, service }, info) => {
   const paths: string[] = [];
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/api/")) paths.push(`${request.method()} ${path}`);
   });
   await openHome(page);
-  const dialog = homeDialog(page);
-  await expect(setup(dialog)).toBeVisible();
-  const category = dialog.getByRole("tab", { name: "模型", exact: true });
-  await expect(dialog.getByRole("tab")).toHaveCount(5);
-  await expect(category).toHaveAttribute("aria-selected", "true");
-  await expect(dialog.getByRole("tabpanel", { name: "模型", exact: true })).toBeVisible();
+  const dialog = await firstRunModel(page);
   await expect(keyInput(dialog)).toHaveAttribute("type", "password");
   await page.screenshot({ path: info.outputPath("01-first-setup-zh.png"), animations: "disabled" });
 
@@ -230,7 +241,7 @@ test("first confirmed empty read opens only Models; Test is optional, skip persi
   await keyInput(dialog).fill(apiKey);
   await testConnection(dialog).click();
   await expect(dialog.getByRole("status")).toHaveText("连接测试成功。当前输入尚未保存。");
-  expect(service.calls).toEqual([
+  expect(service.calls.map(({ path, key }) => ({ path, key }))).toEqual([
     { path: expect.stringMatching(/^\/v1\/messages/), key: otherKey },
     { path: expect.stringMatching(/^\/v1\/messages/), key: apiKey },
   ]);
@@ -242,7 +253,7 @@ test("first confirmed empty read opens only Models; Test is optional, skip persi
   await pending.started;
   await expect(saveDefault(dialog)).toBeDisabled();
   await later(dialog).click();
-  await expect(dialog).toHaveCount(0);
+  await finishFirstRun(dialog);
   await expect.poll(pending.isDisconnected, { timeout: 5_000 }).toBe(true);
   expect(await readModelSettings(request)).toEqual(before);
   const trigger = gear(page);
@@ -263,21 +274,22 @@ test("first confirmed empty read opens only Models; Test is optional, skip persi
   await expect(dialog).toHaveCount(0);
   await trigger.focus();
   await page.keyboard.press("Enter");
-  await expect(setup(dialog)).toBeVisible();
-  await expect(keyInput(dialog)).toHaveValue("");
-  await expect(modelId(dialog)).toHaveValue("");
-  await expect(dialog.locator(":focus")).toHaveCount(1);
+  const settingsDialog = homeDialog(page);
+  await expect(setup(settingsDialog)).toBeVisible();
+  await expect(keyInput(settingsDialog)).toHaveValue("");
+  await expect(modelId(settingsDialog)).toHaveValue("");
+  await expect(settingsDialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Tab");
-  await expect(dialog.locator(":focus")).toHaveCount(1);
+  await expect(settingsDialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  await expect(settingsDialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
   await connect(page).click();
-  await expect(setup(dialog)).toBeVisible();
-  await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await expect(setup(settingsDialog)).toBeVisible();
+  await settingsDialog.getByRole("button", { name: "关闭设置", exact: true }).click();
   await expect(connect(page)).toBeFocused();
-  expect(paths.filter(path => !["GET /api/projects", `GET ${settingsPath}`, `POST ${savePath}/test`].includes(path))).toEqual([]);
+  expect(paths.filter(path => !["GET /api/projects", "GET /api/skills/discovered", `GET ${settingsPath}`, `POST ${savePath}/test`].includes(path))).toEqual([]);
   expect(await (await request.get("/api/projects")).json()).toEqual([]);
   expect(service.starts).toEqual([]);
 
@@ -295,9 +307,10 @@ test("can dismiss and manage projects when writing the skip preference is unavai
     };
   }, skipKey);
   await openHome(page);
-  const dialog = homeDialog(page);
-  await expect(setup(dialog)).toBeVisible();
+  const first = await firstRunModel(page);
   await page.keyboard.press("Escape");
+  const dialog = homeDialog(page);
+  await expect(first).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(gear(page)).toBeFocused();
   expect(await page.evaluate(key => localStorage.getItem(key), skipKey)).toBeNull();
@@ -311,7 +324,7 @@ test("can dismiss and manage projects when writing the skip preference is unavai
   await later(dialog).click();
   await expect(connect(page)).toBeFocused();
   await page.reload();
-  await expect(setup(dialog)).toBeVisible();
+  await firstRunModel(page);
   expect(service.starts).toEqual([]);
 });
 
@@ -370,18 +383,18 @@ test("an existing local Pi model suppresses setup without a prior skip", async (
 
 test("saves without testing or opening a project, then shares edits, defaults and role overrides across entries", async ({ page, context, request, service }, info) => {
   await openHome(page);
-  const dialog = homeDialog(page);
-  await expect(setup(dialog)).toBeVisible();
-  await fill(dialog, service.endpoint);
+  const first = await firstRunModel(page);
+  await fill(first, service.endpoint);
   // Simulate a single transient save failure, without replacing the real write on retry.
   await page.route(`**${savePath}`, route => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE" } }), { times: 1 });
-  await saveDefault(dialog).click();
-  await expect(dialog.getByRole("alert")).toContainText("无法读取或保存模型配置");
-  await expect(modelId(dialog)).toHaveValue(firstModel);
-  await expect(keyInput(dialog)).toHaveValue(apiKey);
+  await saveDefault(first).click();
+  await expect(first.getByRole("alert")).toContainText("无法读取或保存模型配置");
+  await expect(modelId(first)).toHaveValue(firstModel);
+  await expect(keyInput(first)).toHaveValue(apiKey);
   expect((await readModelSettings(request)).revision).toBe(0);
-  await saveDefault(dialog).click();
-  await expect(dialog).toHaveCount(0);
+  await saveDefault(first).click();
+  await finishFirstRun(first);
+  const dialog = homeDialog(page);
   await expect(gear(page)).toBeFocused();
   const saved = await readModelSettings(request);
   expect(saved).toMatchObject({ revision: 1, source: "global", models: [{ modelId: firstModel, hasApiKey: true }], roles: { main: null, taskLead: null, worker: null } });
@@ -420,6 +433,11 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(aSettings.getByText(/当前项目还没有用量记录/)).toBeVisible();
   await aPage.keyboard.press("Escape");
   await aPage.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
+  const messagePosts: string[] = [];
+  aPage.on("request", req => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() === "POST" && /\/sessions\/[^/]+\/messages$/.test(path)) messagePosts.push(path);
+  });
   await aPage.getByRole("textbox", { name: "输入消息", exact: true }).fill("Check the inherited model and its project usage");
   await aPage.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(aPage.locator(".messages").getByText("OK", { exact: true })).toBeVisible();
@@ -427,7 +445,11 @@ test("saves without testing or opening a project, then shares edits, defaults an
     const response = await request.get(projectPath(a) + usagePath);
     expect(response.status()).toBe(200);
     return (await response.json() as ProjectModelUsage).total;
-  }).toBe(2);
+  }).toBe(4); // One input and one output token for each of chat and automatic title generation.
+  expect(messagePosts).toHaveLength(1);
+  expect(service.calls).toHaveLength(2);
+  expect(service.calls[0]!.body.messages).toMatchObject([{ role: "user", content: [{ type: "text", text: "Check the inherited model and its project usage" }] }]);
+  expect(service.calls[1]!.body).toMatchObject({ max_tokens: 80, messages: [{ role: "user", content: [{ type: "text", text: "User:\nCheck the inherited model and its project usage\n\nAssistant:\nOK" }] }], system: [{ text: expect.stringContaining("Name the conversation") }] });
   await openProjectSettings(aPage);
   await aSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);
@@ -492,15 +514,16 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(defaultPicker(dialog)).toHaveValue(nextDefault);
   await expect(rolePicker(dialog, "Worker")).toHaveValue("");
   expect(service.starts).toEqual([a, b]);
-  expect(service.calls).toEqual([{ path: expect.stringMatching(/^\/v1\/messages/), key: apiKey }]);
+  expect(messagePosts).toHaveLength(1);
+  expect(service.calls).toHaveLength(2);
+  for (const { path, key } of service.calls) expect({ path, key }).toEqual({ path: expect.stringMatching(/^\/v1\/messages/), key: apiKey });
   await expectNoStoredKeys(page);
   await expectNoStoredKeys(aPage);
 });
 
 test("a conflicting first save keeps the draft until explicitly discarded and preserves the valid configuration", async ({ page, request, service }) => {
   await openHome(page);
-  const dialog = homeDialog(page);
-  await expect(setup(dialog)).toBeVisible();
+  const dialog = await firstRunModel(page);
   await fill(dialog, service.endpoint, "stale-draft", otherKey);
   const concurrent = await request.post(savePath, { data: {
     protocol: "anthropic", modelId: firstModel, baseUrl: service.endpoint, apiKey, expectedRevision: 0,
@@ -536,21 +559,23 @@ for (const [locale, title, category, heading, save, skip, connectLabel, library,
     await page.setViewportSize({ width: 360, height: 780 });
     await page.addInitScript(locale => localStorage.setItem("pidone.language", locale), locale);
     await page.goto("/");
-    const dialog = homeDialog(page, title);
+    const dialog = homeDialog(page, locale === "en" ? "Welcome to PiDone" : "欢迎使用 PiDone");
+    await expect(dialog.getByRole("heading", { name: locale === "en" ? "Load global Skills" : "加载全局 Skills" })).toBeVisible();
+    await dialog.getByRole("button", { name: connectLabel, exact: true }).click();
     await expect(dialog.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-    await expect(dialog.getByRole("tab", { name: category, exact: true })).toHaveAttribute("aria-selected", "true");
     const saveButton = dialog.getByRole("button", { name: save, exact: true });
     await saveButton.scrollIntoViewIfNeeded();
     await expect(saveButton).toBeInViewport({ ratio: 0.99 });
-    const expectNoHorizontalOverflow = async () => {
-      await expect.poll(() => dialog.evaluate(element => ({
+    const expectNoHorizontalOverflow = async (target = dialog) => {
+      await expect.poll(() => target.evaluate(element => ({
         page: document.documentElement.scrollWidth - innerWidth,
         dialog: element.scrollWidth - element.clientWidth,
-        body: element.querySelector("[role=tabpanel]")!.scrollWidth - element.querySelector("[role=tabpanel]")!.clientWidth,
+        body: (element.querySelector(".first-run-body, [role=tabpanel]") as HTMLElement).scrollWidth - (element.querySelector(".first-run-body, [role=tabpanel]") as HTMLElement).clientWidth,
       }))).toEqual({ page: 0, dialog: 0, body: 0 });
     };
     await expectNoHorizontalOverflow();
     await page.screenshot({ path: info.outputPath(`05-first-setup-${locale}-360.png`), animations: "disabled" });
+    await dialog.getByRole("button", { name: skip, exact: true }).click();
     await dialog.getByRole("button", { name: skip, exact: true }).click();
     await expect(page.getByRole("button", { name: connectLabel, exact: true })).toBeVisible();
     const seed = await request.post(savePath, { data: {
@@ -558,9 +583,10 @@ for (const [locale, title, category, heading, save, skip, connectLabel, library,
     } });
     expect(seed.ok()).toBe(true);
     await gear(page, title).press("Space");
-    await expect(dialog.getByRole("heading", { name: library, exact: true })).toBeVisible();
-    await expect(dialog.getByRole("combobox", { name: worker, exact: true })).toBeVisible();
-    await expectNoHorizontalOverflow();
+    const settingsDialog = homeDialog(page, title);
+    await expect(settingsDialog.getByRole("heading", { name: library, exact: true })).toBeVisible();
+    await expect(settingsDialog.getByRole("combobox", { name: worker, exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(settingsDialog);
     await page.screenshot({ path: info.outputPath(`06-model-library-${locale}-360.png`), animations: "disabled" });
     await page.keyboard.press("Escape");
     await expect(gear(page, title)).toBeFocused();
@@ -570,10 +596,11 @@ for (const [locale, title, category, heading, save, skip, connectLabel, library,
 
 test("edits only the shared window and compaction policy without activating any project", async ({ page, request, service }, info) => {
   await openHome(page);
+  const first = await firstRunModel(page);
+  await fill(first, service.endpoint);
+  await saveDefault(first).click();
+  await finishFirstRun(first);
   const dialog = homeDialog(page);
-  await fill(dialog, service.endpoint);
-  await saveDefault(dialog).click();
-  await expect(dialog).toHaveCount(0);
   await gear(page).click();
   const edit = dialog.getByRole("button", { name: "编辑上下文设置" });
   await edit.click();

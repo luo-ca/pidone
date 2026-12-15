@@ -1,5 +1,6 @@
 import { it, expect, vi } from "vitest";
-import { existsSync } from "node:fs";
+import fs, { existsSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -25,6 +26,49 @@ import { waitFor } from "./fakes.js";
 import { tempDir, taskFixture, testConfig as serverConfig } from "./helpers.js";
 import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 import replay from "./fixtures/worker-review-replay.json";
+
+it("loads only explicitly selected Skill main files through the real SDK", async () => {
+  const root = await tempDir(), config = serverConfig(root, await tempDir(), 4310), store = new Store(":memory:");
+  await loadSettings(config);
+  const models = await ModelRuntime.create({ refreshOnCreate: false });
+  models.registerProvider("offline", { baseUrl: "http://127.0.0.1:9", apiKey: "offline", api: "anthropic-messages", models: [{ id: "offline", name: "offline", reasoning: false, input: ["text"], contextWindow: 32000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+  const factory = new AgentFactory(config, store, createAgentSession, { models, provider: "offline", model: "offline" });
+  const selected = await factory.resources.createSkill({ name: "selected", description: "Selected skill." });
+  const unselected = await factory.resources.createSkill({ name: "unselected", description: "Unselected skill." });
+  await factory.resources.setRoleSkill("main", selected.id, true, selected.selectionVersion);
+  const snapshot = await factory.resources.snapshot("main");
+  const main = join(snapshot.skillDirs[0]!, "SKILL.md");
+  const nested = join(snapshot.skillDirs[0]!, "nested", "SKILL.md");
+  const support = join(snapshot.skillDirs[0]!, "support.md");
+  await mkdir(dirname(nested), { recursive: true });
+  await writeFile(nested, "---\nname: nested\ndescription: Nested.\n---\nsecret");
+  await writeFile(support, "secret");
+  const defaultMain = join(config.piDir, "skills", "default", "SKILL.md");
+  await mkdir(dirname(defaultMain), { recursive: true });
+  await writeFile(defaultMain, "---\nname: default\ndescription: Default.\n---\nsecret");
+  const session = store.createSession("Main");
+  const spy = vi.spyOn(fs, "readFileSync");
+  syncBuiltinESMExports();
+  try {
+    const actor = await factory.createActor({ role: "main", taskId: null, sessionId: session.id, name: "Main", cwd: root, tools: [], resources: snapshot });
+    expect(actor.sdk.resourceLoader.getSkills().skills.map(skill => skill.name)).toEqual(["selected"]);
+    const paths = spy.mock.calls.map(call => String(call[0]));
+    expect(paths).toContain(main);
+    expect(paths).not.toContain(nested);
+    expect(paths).not.toContain(support);
+    expect(paths).not.toContain(defaultMain);
+    expect(paths.some(path => path.includes(unselected.id) && path.endsWith("SKILL.md"))).toBe(false);
+    actor.dispose();
+    spy.mockClear();
+    const empty = await factory.createActor({ role: "main", taskId: null, sessionId: session.id, name: "Main", cwd: root, tools: [], resources: { ...snapshot, skillDirs: [], skillIds: [] } });
+    expect(empty.sdk.resourceLoader.getSkills().skills).toEqual([]);
+    expect(spy.mock.calls.map(call => String(call[0]))).not.toContain(defaultMain);
+    expect(spy.mock.calls.map(call => String(call[0]))).not.toContain(main);
+    empty.dispose();
+  } finally {
+    spy.mockRestore(); syncBuiltinESMExports(); store.close();
+  }
+});
 
 it.each([
   ["start_preview", "ordinary"],

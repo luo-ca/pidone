@@ -4,6 +4,8 @@ import { resolve, join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { AppError } from "./store.js";
+import { ExternalSkillCache } from "./external-skill-cache.js";
+import { ExternalSkillsDiscovery, externalRoots } from "./external-skills.js";
 import {
   thinkingLevelSchema,
   type ThinkingLevel,
@@ -59,19 +61,23 @@ export interface ServerConfig {
   globalModelSettingsFile: string;
   globalMemoryFile?: string;
   globalSkillsDir?: string;
+  globalSkillCache?: ExternalSkillCache;
+  projectSkillCache?: ExternalSkillCache;
 }
 export interface ServiceConfig {
   readonly root: string;
   readonly port: number;
   readonly host: "127.0.0.1";
   readonly piDir: string;
+  readonly globalSkillCache?: ExternalSkillCache;
 }
 export function serviceConfig(
   port: number,
   root = join(homedir(), ".pidone"),
   piDir = join(homedir(), ".pi", "agent"),
 ): ServiceConfig {
-  return { root: resolve(root), port, host: "127.0.0.1", piDir: resolve(piDir) };
+  return { root: resolve(root), port, host: "127.0.0.1", piDir: resolve(piDir),
+    globalSkillCache: new ExternalSkillCache(new ExternalSkillsDiscovery("global", externalRoots({ scope: "global" }))) };
 }
 export const serviceModelSettingsFile = (service: ServiceConfig) => join(service.root, "model-settings.sqlite");
 export const serviceSkillsDir = (service: ServiceConfig) => join(service.root, "agent-resources");
@@ -90,6 +96,8 @@ export function projectConfig(
     globalModelSettingsFile: serviceModelSettingsFile(service),
     globalMemoryFile: join(service.root, "memory.sqlite"),
     globalSkillsDir: serviceSkillsDir(service),
+    globalSkillCache: service.globalSkillCache,
+    projectSkillCache: new ExternalSkillCache(new ExternalSkillsDiscovery("project", externalRoots({ scope: "project", projectRoot: project.root }), project.root)),
   };
 }
 export function serverConfig(
