@@ -239,7 +239,6 @@
 .ar-matrix-check span { display:none; }
 .ar-with-matrix .ar-directory-actions { width:84px; margin:0; justify-content:center; }
 .ar-directory-name small,.ar-directory-path { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ar-directory-name:focus-visible > span,.ar-directory-name:focus-visible small,.ar-directory-name:focus-visible .ar-directory-path { white-space:normal; overflow-wrap:anywhere; }
 @media(max-width:700px) {
   .ar-with-matrix .ar-matrix-head { display:none; }
   .ar-with-matrix .ar-directory-heading.ar-matrix-row { display:flex; flex-wrap:wrap; }

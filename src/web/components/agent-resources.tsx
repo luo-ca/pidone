@@ -164,7 +164,7 @@ function SkillInfo({ skill, detail }: { skill: GlobalSkillSummary; detail?: Glob
       <p>{skill.description}</p>
       <dl>
         <dt>{t(m, "source")}</dt>
-        <dd>{skill.sources.join(" + ")}<br />{skill.directory}</dd>
+        <dd>{skill.sources.map(sourceName).join(" + ")}<br />{skill.directory}</dd>
         <dt>{t(m, "files")}</dt>
         <dd>{t(m, "fileCount", { count: (detail?.fileCount ?? skill.fileCount ?? 0).toLocaleString(locale) })}</dd>
       </dl>
@@ -453,7 +453,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
                     setExpandedSkills((current) => ({ ...current, [skill.id]: !expanded }));
                   }}>
                   {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  <Folder size={14} /><span title={skill.directory}>{skill.name} <small>{skill.sources.map(sourceName).join(" + ")} · {t(m, skill.scope === "global" ? "globalScope" : "projectScope")} {skill.available ? "" : t(m, "unavailable")}<span className="ar-directory-path">{skill.directory}</span></small></span>
+                  <Folder size={14} /><span>{skill.name} <small>{skill.sources.map(sourceName).join(" + ")} · {t(m, skill.scope === "global" ? "globalScope" : "projectScope")} {skill.available ? "" : t(m, "unavailable")}<span className="ar-directory-path">{skill.directory}</span></small></span>
                   {modified && <i className="ar-draft-dot" aria-label={t(m, "unsavedDrafts") } />}
                 </button>
                 {projectName && projectLibrary.data && roleList.map(entry => <SkillRoleAssignment key={entry.id} skill={skill as ProjectSkillSummary} role={entry.id} library={projectLibrary.data!} projectName={projectName} />)}

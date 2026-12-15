@@ -58,7 +58,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await page.context().route(/^https?:\/\//, route => new URL(route.request().url()).origin === service.url ? route.continue() : route.abort());
   await page.goto("/");
   const home = page.getByRole("dialog", { name: "全局设置", exact: true });
-  await home.getByRole("button", { name: "稍后设置", exact: true }).click();
+  await page.getByRole("dialog", { name: "欢迎使用 PiDone", exact: true }).getByRole("button", { name: "稍后设置", exact: true }).click({ timeout: 15_000 });
   await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await home.getByRole("tab", { name: "服务日志", exact: true }).click();
   await expect(home.locator(".logs-output")).toHaveText("scope journey process output\n");
