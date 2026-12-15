@@ -82,12 +82,19 @@ const fixture = controlledFactory(
       return "Stopped";
     }
     if (input.role === "main") {
-      if (text.includes("fixture:deliver")) {
-        const task = store.listTasks()[0]!;
+      if (text === "fixture:deliver") {
+        // This legacy-notification scenario first creates a Task through the UI
+        // to exercise command routing. Model a pre-policy row only for that
+        // paused fixture, not a real delivery of the just-confirmed Task.
+        const task = store.listTasks().find((item) => item.originMainSessionId === input.sessionId &&
+          item.title === "工作台验收任务" && item.status === "paused" && item.baseSha);
+        if (!task || task.deliveryPolicy?.approval !== "auto" || store.currentDelivery(task.id) || store.deliveryList(task.id).versions.length)
+          throw new Error("Expected a paused workbench fixture with no delivery records");
+        store.raw.prepare("UPDATE tasks SET deliveryPolicy = NULL WHERE id = ?").run(task.id);
         const sha = task.baseSha!;
         store.patchTask(task.id, { commitSha: sha, mergeSha: sha });
         store.completeTask(task.id, {
-          summary: "Controlled UI fixture, not real Agent delivery evidence.",
+          summary: "Controlled legacy UI fixture, not real Agent delivery evidence.",
           url: `http://127.0.0.1:${port}/api/health`,
           commitSha: sha,
           mergeSha: sha,
@@ -1159,8 +1166,8 @@ async function cleanupChangeFixtures() {
   changeFixtureProjectDirs.clear();
 }
 
-// Existing empty-plan fixture, reused by the Change setup for the empty TODO
-// state. The file does not exist until a later stage writes it.
+// Existing legacy empty-plan fixture, reused by the Change setup for the empty
+// TODO state. The file does not exist until a later stage writes it.
 async function planFixture(title = "Test task") {
   const workspace = await tempDir();
   return store.insertTask(
@@ -1169,6 +1176,7 @@ async function planFixture(title = "Test task") {
       status: "running",
       phase: "制定计划中",
       worktree: workspace,
+      deliveryPolicy: undefined,
       artifacts: { tasks: [join(workspace, "tasks.md")] },
     }),
   );
@@ -1547,7 +1555,8 @@ async function setupElapsed() {
   });
   const failed = await addTask("失败后冻结计时任务", { status: "queued", phase: "等待执行" });
   store.patchTask(failed.id, { status: "running", implementationStarted: false, phase: "后台准备中" });
-  const done = await addTask("完成后冻结计时任务", { status: "queued", phase: "等待执行" });
+  // The old completion notification is enough to verify that its timer freezes.
+  const done = await addTask("完成后冻结计时任务", { status: "queued", phase: "等待执行", deliveryPolicy: undefined });
   store.patchTask(done.id, { status: "running", implementationStarted: false, phase: "后台准备中" });
 
   return {
@@ -2056,7 +2065,7 @@ app.post<{
   store.putExecution(execution);
   return execution;
 });
-// Deterministic board history, with update order deliberately opposite to delivery order.
+// Deterministic legacy board history, with update order deliberately opposite to delivery order.
 const completedBoardIds = new Set<string>();
 app.post("/__test/completed-board/cleanup", async () => {
   for (const id of completedBoardIds) {
@@ -2071,6 +2080,7 @@ app.post("/__test/completed-board/cleanup", async () => {
 app.post("/__test/completed-board/setup", async () => {
   const tasks = Array.from({ length: 6 }, (_, i) => store.insertTask(taskFixture(store, {
     title: `历史交付 ${i + 1}`,
+    deliveryPolicy: undefined,
     tags: i === 0 || i === 5 ? ["历史标签"] : [],
     status: i < 5 ? "completed" : "running",
     implementationStarted: true,

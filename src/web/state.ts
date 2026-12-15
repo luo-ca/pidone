@@ -11,6 +11,7 @@ export interface QuestionDraft {
   text: string;
 }
 export type ChatError = { kind: "raw"; value: unknown } | { kind: "ambiguous"; value: string } | { kind: "fileRead"; value: string } | { kind: "key"; value: "uiThisCommandMustBeRun" | "uiTheCurrentModelCannotAdjust" } | { kind: "files"; value: Array<{ name: string; reason: "uiOnlyImagesUTF8Text" | "uiAtMost5AttachmentsPer" | "uiImagesMustNotExceed5" | "uiTextFilesMustNotExceed" | "uiTotalAttachmentSizeMustNot" }> };
+export type TaskReviewEntry = { taskId: string; revision: number | undefined };
 interface UIState {
   view: "chat" | "board" | "evolution" | "files" | "memory";
   lastWork: "board" | "evolution" | "files" | "memory";
@@ -24,6 +25,8 @@ interface UIState {
   chatErrors: Record<string, { message: string | ChatError; code?: string }>;
   showSessions: boolean;
   selectedTask: string | null;
+  reviewEntry: TaskReviewEntry | null;
+  eventsConnected: boolean;
   streams: Record<string, string>;
   replyActivities: Record<string, ReplyActivity>;
   pendingReplyMessages: Record<string, Message | undefined>;
@@ -58,12 +61,14 @@ export const useUI = create<UIState>()(
       chatErrors: {},
       showSessions: false,
       selectedTask: null,
+      reviewEntry: null,
+      eventsConnected: false,
       streams: {},
       replyActivities: {},
       pendingReplyMessages: {},
       activeWorkers: null,
       notice: null,
-      set: (patch) => set(patch),
+      set: (patch) => set("selectedTask" in patch ? { reviewEntry: null, ...patch } : patch),
       notify: (text) => set({ notice: { id: Date.now(), text } }),
       draft: (id, value) =>
         set((state) => ({ drafts: { ...state.drafts, [id]: value } })),

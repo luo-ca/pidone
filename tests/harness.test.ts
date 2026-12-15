@@ -113,6 +113,8 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).toContain("## 任务标签");
         expect(system).toContain("通常 2–3 个");
         expect(system).toContain("set_task_tags");
+        expect(system).toContain("按提醒绑定的 Task 和交付版本引用");
+        expect(system).toContain("不使用原生命令、任务工具或目标变更代批");
         const mainRoot = process.env.PIDONE_TEST_HARNESS_ROOT
           ? join(process.env.PIDONE_TEST_HARNESS_ROOT, "main")
           : fileURLToPath(new URL("../src/harness/main", import.meta.url));
@@ -134,6 +136,8 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).toContain("提交完成结果并结束分工");
         expect(system).toContain("额外回归线索随摘要交给 TaskLead");
         expect(system).toContain("必需验证失败或证据被后续改动失效时");
+        expect(system).toContain("不替代 TaskLead 的正式验证");
+        expect(system).toContain("不修改候选、不自行复工");
         expect(system).not.toContain("ask_user");
       }
       else expect(system).toContain("ask_user");
@@ -146,6 +150,12 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).toContain("仍需等待时，指出后继真正缺少的证据");
         expect(system).toContain("按 cancel_work_item 的收尾规则改派");
         expect(system).toContain("ownedPaths");
+        expect(system).toContain("先用 run_check 验证任务来源，再用 prepare_delivery");
+        expect(system).toContain("用 submit_delivery 结构化提交");
+        expect(system).toContain("收到待审核回执立即结束自动推进");
+        expect(system).toContain("用本次真实用户消息作为反馈");
+        expect(system).toContain("普通聊天、通用问题回答、认可、要求合并、已读或继续均不授权合并");
+        expect(system).toContain("也不能复用候选通过记录充当正式复验");
         const path = process.env.PIDONE_TEST_HARNESS_ROOT
           ? join(process.env.PIDONE_TEST_HARNESS_ROOT, "task-lead/instructions.md")
           : new URL("../src/harness/task-lead/instructions.md", import.meta.url);

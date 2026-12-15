@@ -269,7 +269,7 @@ test("360px keeps the total readable and the board, evolution and detail unclipp
   await page.goto(`/projects/P-000000000001?chat=${f.session}`);
   await page.getByRole("button", { name: "任务看板", exact: true }).click();
   await expectNoDocumentOverflow(page, 360);
-  await expect(page.locator(".board > .column")).toHaveCount(3);
+  await expect(page.locator(".board > .column")).toHaveCount(4);
 
   const card = boardCard(page, f.timed);
   await card.scrollIntoViewIfNeeded();
@@ -393,7 +393,7 @@ test("Chat split keeps the board, evolution and detail readable while seconds ti
   await expect(split).toBeVisible();
   await expect(chat).toBeVisible();
   await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
-  await expect(page.locator(".board > .column")).toHaveCount(3);
+  await expect(page.locator(".board > .column")).toHaveCount(4);
 
   const card = boardCard(page, f.timed);
   const cardElapsed = compactReadout(card);

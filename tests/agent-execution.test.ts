@@ -269,12 +269,13 @@ it.each([false, true])("cancels initialization without executing old work and ac
   } finally { release(); await f.close(); }
 });
 
-it("queries the current delivery and checks its entry from another Main with older context", async () => {
+it("queries the current legacy delivery and checks its entry from another Main with older context", async () => {
   const f = await fixture();
   try {
     const a = f.store.sessions()[0]!, b = f.store.createSession("Independent Main B");
     const task = f.store.insertTask(taskFixture(f.store, {
-      status: "running", originMainSessionId: a.id, worktree: f.config.project,
+      // The old URL result has no versioned policy or review history.
+      deliveryPolicy: undefined, status: "running", originMainSessionId: a.id, worktree: f.config.project,
     }));
     f.store.message(a.id, "assistant", "Private conversation A note");
     await f.request(`/api/projects/P-000000000001/sessions/${b.id}/messages`, { content: `fixture:latest:${task.id}` });
@@ -287,6 +288,7 @@ it("queries the current delivery and checks its entry from another Main with old
     await f.request(`/api/projects/P-000000000001/sessions/${b.id}/messages`, { content: `fixture:latest:${task.id}` });
     await waitFor(() => f.store.messages(b.id).some((message) => message.content === `Current status: completed; url: ${f.entryUrl}`), 15_000);
     expect(f.entryChecks()).toBe(1);
+    expect(f.store.deliveryList(task.id)).toEqual({ currentRevision: null, versions: [] });
     expect(f.store.eventList().some((event) => event.sessionId === b.id && event.data.output?.includes("ENTRY_STATUS=200"))).toBe(true);
     expect(f.store.messages(b.id).some((message) => message.content.includes("Private conversation A note"))).toBe(false);
     expect(f.store.messages(b.id).some((message) => message.delivery !== null)).toBe(false);

@@ -30,7 +30,7 @@ function recorded(elapsed: TaskElapsed | undefined) {
   return elapsed;
 }
 
-async function runtimeFixture(path: string) {
+async function runtimeFixture(path: string, { legacyDelivery = false } = {}) {
   const root = await tempDir();
   const config = testConfig(root, await tempDir(), 4310);
   await loadSettings(config);
@@ -43,6 +43,7 @@ async function runtimeFixture(path: string) {
       status: "paused",
       worktree: root,
       changeRoot: null,
+      deliveryPolicy: legacyDelivery ? undefined : { evidenceRequired: true, approval: "auto" },
       elapsed: { state: "not-started", revision: 0 },
     }),
   );
@@ -305,8 +306,8 @@ it("counts one Task interval with parallel Workers and settles failure only once
   }
 });
 
-it("settles delivery once and keeps the frozen total", async () => {
-  const f = await runtimeFixture(":memory:");
+it("settles legacy delivery once and keeps the frozen total", async () => {
+  const f = await runtimeFixture(":memory:", { legacyDelivery: true });
   const delivery: Delivery = {
     summary: "done",
     url: "http://127.0.0.1:4000",
@@ -331,6 +332,7 @@ it("settles delivery once and keeps the frozen total", async () => {
     f.time.advance(4_000);
     expect(f.store.completeTask(f.task.id, delivery).elapsed).toEqual(completed.elapsed);
     expect(f.store.task(f.task.id).elapsed).toEqual(completed.elapsed);
+    expect(f.store.deliveryList(f.task.id)).toEqual({ currentRevision: null, versions: [] });
   } finally {
     await f.runtime.close();
     f.store.close();

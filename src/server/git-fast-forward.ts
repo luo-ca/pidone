@@ -320,11 +320,17 @@ async function undoCheckout(
   return [...edits].map(path => Buffer.from(path, "latin1").toString());
 }
 
+export interface BranchWriteGuard {
+  recheck(): Promise<void>;
+  assertCurrent(): void;
+}
+
 /** privateGitDir belongs to a detached worktree at oldSha. Git uses its
  * detached HEAD for checkout, so the only real branch write is the CAS below. */
 export async function applyToBranch(
   cwd: string, privateGitDir: string, branch: string, oldSha: string, newSha: string, signal: AbortSignal,
   env?: NodeJS.ProcessEnv,
+  guard?: BranchWriteGuard,
 ) {
   const gitEnv = { ...env };
   let prepareSignal: AbortSignal | undefined = signal;
@@ -371,6 +377,8 @@ export async function applyToBranch(
         await closed;
         throw new Error(gitDiagnostic(diagnostic) || "无法锁定目标版本");
       }
+      await guard?.recheck();
+      guard?.assertCurrent();
       if (await git(["symbolic-ref", "-q", "HEAD"]).catch(() => "") !== ref) throw new CheckoutChanged();
       // A missing tracked file or an ignored file with the candidate bytes
       // must not later be mistaken for a partial write by this checkout.
@@ -396,6 +404,7 @@ export async function applyToBranch(
       signal.throwIfAborted();
       let indexPublished = false;
       let checkoutFinished = false;
+      guard?.assertCurrent();
       try {
         for (const update of filtered?.updates ?? []) await installFiltered(update);
         // Git can run filters during checkout. Keep it cancellable while the
@@ -404,11 +413,18 @@ export async function applyToBranch(
           "--ff-only", "--no-autostash", "--no-overwrite-ignore", newSha],
           checkoutEnv);
         checkoutFinished = true;
+        await guard?.recheck();
         signal.throwIfAborted();
+        guard?.assertCurrent();
+        // Once the commit is dispatched, settle the actual ref outcome even
+        // when the caller stops. Until then, the rollback below still owns
+        // the private checkout and can restore an already published index.
         releaseSignal();
         prepareSignal = undefined;
         await rename(nextIndex, index);
         indexPublished = true;
+        signal.throwIfAborted();
+        guard?.assertCurrent();
         tx.stdin.end("commit\n");
         if (await closed !== 0) throw new Error(gitDiagnostic(diagnostic) || "无法确认目标版本更新");
       } catch (error) {

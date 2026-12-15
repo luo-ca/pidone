@@ -1,7 +1,7 @@
 import { registerPrototypeRoutes } from "./prototype-routes.js";
 import { registerMemoryRoutes } from "./memory-routes.js";
 import { listProjectFiles, readProjectFile, searchProjectFiles } from "./project-files.js";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -38,11 +38,107 @@ import {
   targetDeleteSchema,
 } from "../shared/agent-resources.js";
 import { roleSchema } from "../shared/contracts.js";
+import { projectIdSchema } from "../shared/projects.js";
+import {
+  deliveryDecisionInputSchema, deliveryEvidenceParamsSchema, deliveryRequestInputSchema, deliveryVersionParamsSchema,
+} from "../shared/delivery.js";
+import { DeliveryDecisionCredentials, currentDeliveryReview } from "./delivery-credentials.js";
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9-]+$/) });
+const deliveryPath = "/tasks/:id/deliveries";
+const listDeliveryParams = z.strictObject({ projectId: projectIdSchema, id: deliveryVersionParamsSchema.shape.id });
+const versionDeliveryParams = deliveryVersionParamsSchema.extend({ projectId: projectIdSchema });
+const evidenceDeliveryParams = deliveryEvidenceParamsSchema.extend({ projectId: projectIdSchema });
+const emptyQuery = z.strictObject({});
+const evidenceQuery = z.strictObject({ download: z.literal("1").optional() });
+
+function deliveryInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  // Never reflect a malformed credential (including as an extra property name).
+  if (!result.success) throw new AppError(400, "INVALID_INPUT", "验收请求格式不正确");
+  return result.data;
+}
+
+function assertWorkbenchOrigin(request: FastifyRequest) {
+  // app.ts has already validated the local Host. The supported HTTPS proxy maps
+  // its own trusted origin to this exact upstream Host; never trust forwarded headers.
+  if (request.headers.origin !== `http://${request.headers.host}`)
+    throw new AppError(403, "INVALID_ORIGIN", "验收操作仅接受同源工作台请求");
+}
+
+function registerDeliveryRoutes(app: FastifyInstance) {
+  const credentials = new DeliveryDecisionCredentials();
+  const decisionScope = (request: FastifyRequest, projectId: string, taskId: string, revision: number) => {
+    const { runtime, runtimeId } = projectLease(request);
+    const identity = currentDeliveryReview(runtime.store, taskId, revision);
+    return identity && { ...identity, projectId, runtimeId, taskId, revision };
+  };
+  const noStore = "private, no-store";
+  const workbenchOnly = {
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header("Cache-Control", noStore);
+      assertWorkbenchOrigin(request);
+    },
+    errorHandler: (error: Error & { code?: string }, request: FastifyRequest, reply: FastifyReply) => {
+      if (error.code === "FST_ERR_CTP_INVALID_JSON_BODY" || error.code === "FST_ERR_CTP_EMPTY_JSON_BODY")
+        return reply.code(400).send({ code: "INVALID_INPUT", message: "验收请求格式不正确" });
+      return app.errorHandler(error, request, reply);
+    },
+  };
+  app.get(deliveryPath, (request, reply) => {
+    reply.header("Cache-Control", noStore);
+    const { id } = deliveryInput(listDeliveryParams, request.params);
+    deliveryInput(emptyQuery, request.query);
+    return projectRuntime(request).deliveryList(id);
+  });
+  app.get(`${deliveryPath}/:revision`, { exposeHeadRoute: false }, async (request, reply) => {
+    reply.header("Cache-Control", noStore);
+    if (request.headers.origin !== undefined) assertWorkbenchOrigin(request);
+    const { projectId, id, revision } = deliveryInput(versionDeliveryParams, request.params);
+    deliveryInput(emptyQuery, request.query);
+    const { version, current, review } = await projectRuntime(request).deliveryDetail(id, revision);
+    const scope = current && review && decisionScope(request, projectId, id, revision);
+    return { version, current, review: scope && review ? {
+      canApprove: review.canApprove,
+      canRequestChanges: review.canRequestChanges,
+      canRequest: review.canRequest,
+      blockedReason: review.blockedReason,
+      decisionToken: review.canApprove || review.canRequestChanges ? credentials.issue(scope) : null,
+    } : null };
+  });
+  app.get(`${deliveryPath}/:revision/evidence/:evidenceId`, async (request, reply) => {
+    reply.header("Cache-Control", noStore);
+    const { id, revision, evidenceId } = deliveryInput(evidenceDeliveryParams, request.params);
+    const { download } = deliveryInput(evidenceQuery, request.query);
+    const { bytes, headers } = await projectRuntime(request).readDeliveryEvidence(id, revision, evidenceId, download === "1");
+    return reply.type(headers["content-type"])
+      .header("Content-Disposition", headers["content-disposition"])
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "sandbox; default-src 'none'")
+      .send(bytes);
+  });
+  app.post(`${deliveryPath}/:revision/decision`, workbenchOnly, async (request, reply) => {
+    const { projectId, id, revision } = deliveryInput(versionDeliveryParams, request.params);
+    deliveryInput(emptyQuery, request.query);
+    const body = deliveryInput(deliveryDecisionInputSchema, request.body);
+    const assertToken = () => credentials.require(body.decisionToken, decisionScope(request, projectId, id, revision));
+    assertToken();
+    // Only a typed action crosses into Runtime. Never pass the HTTP credential
+    // to state, tools or conversation code. Runtime calls assertToken at its CAS.
+    const action = body.decision === "approve" ? { decision: body.decision } : { decision: body.decision, feedback: body.feedback };
+    return reply.code(202).send(await projectRuntime(request).deliveryDecision(id, revision, action, assertToken));
+  });
+  app.post(`${deliveryPath}/:revision/request`, workbenchOnly, async (request, reply) => {
+    const { id, revision } = deliveryInput(versionDeliveryParams, request.params);
+    deliveryInput(emptyQuery, request.query);
+    const input = deliveryInput(deliveryRequestInputSchema, request.body);
+    return reply.code(202).send(await projectRuntime(request).deliveryRequest(id, revision, input));
+  });
+}
 export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAccess) {
   registerPrototypeRoutes(app);
   registerMemoryRoutes(app);
+  registerDeliveryRoutes(app);
   const projectWorktrees = (runtime: Runtime) => [...runtime.store.listTasks(), ...runtime.store.listTrash()]
     .flatMap(task => task.worktree ? [task.worktree] : []);
   app.get("/project/files", (request, reply) => {
@@ -217,7 +313,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     const runtime = projectRuntime(request);
     const { id } = idParams.parse(request.params),
       body = confirmInput.parse(request.body);
-    const result = await runtime.confirm(id, body.proposalId, body.action);
+    const result = await runtime.confirm(id, body.proposalId, body.action, body.approval);
     return reply.code(202).send(result);
   });
   app.post("/sessions/:id/answers", async (request, reply) => {
@@ -466,7 +562,9 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       })
       .parse(request.params);
     const check = store.checks(id).find((value) => value.id === checkId);
-    if (!check) throw new AppError(404, "CHECK_NOT_FOUND", "找不到该验证结果");
+    // Phase-bound materials only use the versioned, integrity-checked reader.
+    // Keep the old report interface for unclassified legacy records.
+    if (!check || check.phase) throw new AppError(404, "CHECK_NOT_FOUND", "找不到该验证结果");
     if (check.kind !== "browser" || check.exitCode !== 0)
       return reply.type("text/plain").send(check.output);
     const root = join(runtime.config.dataDir, "reports", id);

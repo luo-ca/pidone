@@ -1,6 +1,8 @@
 import { it, expect } from "vitest";
 import { join } from "node:path";
-import { Store, now, type TaskElapsedClock } from "../src/server/store.js";
+import { rm } from "node:fs/promises";
+import { Store, newId, now, type TaskElapsedClock } from "../src/server/store.js";
+import type { DeliveryEvidenceTarget } from "../src/server/delivery-evidence.js";
 import type { Delivery, TaskElapsed } from "../src/shared/contracts.js";
 import { taskFixture, tempDir } from "./helpers.js";
 
@@ -124,12 +126,13 @@ it("starts timing only on running and settles pause, resume and completion once"
   }
 });
 
-it("records a real zero duration and freezes completion without double counting", () => {
+it("records a real zero duration and freezes legacy completion without double counting", () => {
   const time = manualClock();
   const store = new Store(":memory:", time.clock);
   try {
+    // Inserting without a persisted policy models a row from before versioned delivery.
     const task = store.insertTask(
-      taskFixture(store, { elapsed: { state: "not-started", revision: 0 } }),
+      taskFixture(store, { deliveryPolicy: undefined, elapsed: { state: "not-started", revision: 0 } }),
     );
     store.patchTask(task.id, { status: "running" });
     const paused = store.patchTask(task.id, { status: "paused" });
@@ -154,6 +157,7 @@ it("records a real zero duration and freezes completion without double counting"
     time.advance(10_000);
     store.completeTask(task.id, delivery);
     expect(store.task(task.id).elapsed).toEqual(completed.elapsed);
+    expect(store.deliveryList(task.id)).toEqual({ currentRevision: null, versions: [] });
   } finally {
     store.close();
   }
@@ -266,6 +270,68 @@ it("keeps only confirmed time across a crash and continues when explicitly resum
     });
   } finally {
     store.close();
+  }
+});
+
+it.each(["approve", "request_changes"] as const)("freezes elapsed in review across reopen and resumes on %s", async (decision) => {
+  const directory = await tempDir();
+  const path = join(directory, "review.sqlite");
+  const time = manualClock();
+  let store = new Store(path, time.clock);
+  try {
+    const task = store.insertTask(taskFixture(store, {
+      verification: "non_application", deliveryPolicy: { evidenceRequired: true, approval: "human" },
+      worktree: join(directory, "source"), baseBranch: "main", elapsed: { state: "not-started", revision: 0 },
+    }));
+    store.patchTask(task.id, { status: "running" });
+    const sha = "a".repeat(40);
+    const control = () => store.deliveryControlRevision(task.id);
+    // This is a Store lifecycle test: supply scoped records that Engineering would produce.
+    const record = store.savePreparedDelivery({
+      taskId: task.id, sourceWorktree: task.worktree!, baseBranch: task.baseBranch!,
+      sourceFingerprint: "source", locator: "candidate",
+      repository: { root: directory, gitDir: join(directory, ".git"), commonDir: join(directory, ".git"), fingerprint: "repo" },
+      integration: { goalRevision: task.goalRevision, verifiedSha: "b".repeat(40), sourceSha: "c".repeat(40),
+        candidate: { targetSha: "d".repeat(40), mergeSha: sha, archiveName: "elapsed-review" } },
+    }, control());
+    const scope: DeliveryEvidenceTarget = {
+      taskId: task.id, goalRevision: task.goalRevision, codeSha: sha, phase: "candidate",
+      candidateId: record.candidateId, deliveryRevision: record.revision,
+    };
+    time.advance(2_500);
+    const check = store.check({ ...scope, id: newId("check"), kind: "test", name: "Report check",
+      command: "check report", exitCode: 0, output: "ok", createdAt: time.iso() }, control());
+    const evidenceId = newId("evidence");
+    const version = store.submitDelivery(task.id, record.revision, control(), {
+      summary: "Report", usage: "Open the report", limitations: [], unverified: [],
+      evidence: [{ id: evidenceId, phase: scope.phase, kind: "test", title: check.name, description: "Checks the report",
+        createdAt: check.createdAt, check: { checkRef: check.id, command: check.command, exitCode: check.exitCode, output: check.output, truncated: false } }],
+      provenance: { [evidenceId]: { scope, checkRef: check.id } },
+    });
+    const frozen = { state: "recorded", revision: 2, accumulatedMs: 2_500, runningSince: null };
+    expect(store.task(task.id)).toMatchObject({ status: "pending_review", elapsed: frozen });
+    store.close();
+    const restarted = manualClock(Date.parse(time.iso()) + 3_600_000);
+    store = new Store(path, restarted.clock);
+    store.markInterrupted();
+    restarted.advance(60_000);
+    store.checkpointElapsed();
+    expect(store.task(task.id)).toMatchObject({ status: "pending_review", elapsed: frozen });
+    expect(store.deliveryVersion(task.id, version.revision)).toEqual(version);
+
+    const next = store.decideDelivery(task.id, version.revision, control(), decision === "approve"
+      ? { decision, source: "workbench" }
+      : { decision, source: "workbench", feedback: "Correct the report" });
+    expect(next.phase).toBe(decision === "approve" ? "authorized" : "changes_requested");
+    expect(store.task(task.id)).toMatchObject({ status: "running", elapsed: {
+      ...frozen, revision: 3, runningSince: restarted.iso(),
+    } });
+    restarted.advance(1_500);
+    store.checkpointElapsed();
+    expect(store.task(task.id).elapsed).toEqual({ ...frozen, revision: 3, accumulatedMs: 4_000, runningSince: restarted.iso() });
+  } finally {
+    store.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

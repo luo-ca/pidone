@@ -58,14 +58,17 @@
 .proposal-markdown table { width: max-content; max-width: none; }
 .proposal-footer { flex: none; padding: 8px 16px; }
 .proposal-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.proposal-actions p { color: var(--aw-muted); font-size: 12px; }
-.proposal-actions > div { display: flex; flex: none; gap: 6px; }
+.proposal-policy { min-width: 0; }
+.proposal-policy p { color: var(--aw-muted); font-size: 12px; margin: 4px 0 0; }
+.proposal-policy-option { display: inline-flex; align-items: center; gap: 8px; min-height: var(--aw-field-height); font-weight: 600; cursor: pointer; }
+.proposal-policy-option input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--aw-action); }
+.proposal-policy-option input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.proposal-action-buttons { display: flex; flex: none; gap: 6px; }
 .proposal-actions .btn { min-height: 34px; padding: 5px 11px; font-weight: 600; }
 .proposal-error { color: var(--aw-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 .proposal-footer > .proposal-error { margin-block: 1px 7px; }
 @media (max-width: 640px) {
   .proposal-footer { padding-inline: 10px; }
   .proposal-actions { flex-wrap: wrap; }
-  .proposal-actions p { margin: 0; }
-  .proposal-actions > div { margin-inline-start: auto; }
+  .proposal-action-buttons { margin-inline-start: auto; }
 }

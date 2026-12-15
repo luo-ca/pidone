@@ -139,8 +139,26 @@ let recheckProcess: ReturnType<typeof spawn> | undefined;
 async function verifyCompletion(taskId: string, applicationUrl?: string) {
   const task = store.task(taskId);
   if (task.status !== "completed" || !task.result) throw new Error("Task not delivered");
+  const result = task.result;
+  if (!existing || result.deliveryRevision !== undefined) {
+    if (result.kind !== "web" || result.deliveryRevision === undefined)
+      throw new Error("A new Web Harness delivery must have a verified delivery revision");
+    const { version } = await runtime.deliveryDetail(taskId, result.deliveryRevision);
+    expect(version).toMatchObject({ phase: "completed", candidateSha: result.mergeSha,
+      decision: { kind: "approved", source: "policy" }, synchronization: { syncedAt: expect.any(String) } });
+    expect(version.evidenceCount).toBeGreaterThan(0);
+    const checks = store.checks(taskId);
+    for (const phase of ["candidate", "integrated"] as const) for (const kind of ["test", "browser"] as const) {
+      const check = checks.findLast(item => item.phase === phase && item.kind === kind && item.goalRevision === task.goalRevision &&
+        item.deliveryRevision === result.deliveryRevision && item.codeSha === result.mergeSha);
+      expect(check).toMatchObject({ exitCode: 0 });
+      expect(result.checks.includes(check!.id)).toBe(phase === "integrated");
+    }
+    evidence.deliveryVersion = version;
+  }
   await runtime.scope(taskId).job;
-  await wait(() => store.messages(main.id).some(m => m.type === "completion" && m.delivery?.url === task.result!.url), "Main delivery publication");
+  await wait(() => store.messages(main.id).some(m => m.type === "completion" && m.taskId === taskId && m.delivery?.mergeSha === result.mergeSha &&
+    m.delivery?.deliveryRevision === result.deliveryRevision), "Main delivery publication");
   await wait(() => !runtime.snapshot().busySessionIds.includes(main.id), "Main completion report");
   const deliveryEvent = store.eventList(taskId).find(event => event.kind === "delivery");
   expect(deliveryEvent).toBeDefined();
@@ -186,7 +204,9 @@ async function verifyCompletion(taskId: string, applicationUrl?: string) {
   evidence.actions = allActions.map(event => ({ actorId: event.actorId, role: event.role, toolName: event.data.toolName, summary: event.summary }));
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
-  await page.goto(applicationUrl ?? task.result.url);
+  const runningUrl = applicationUrl ?? task.result.url;
+  if (!runningUrl) throw new Error("The Web Harness demo did not provide an application URL");
+  await page.goto(runningUrl);
   await expect(page).toHaveTitle("Harness Demo");
   await page.getByRole("button", { name: "增加", exact: true }).click();
   await expect(page.getByText("1", { exact: true })).toBeVisible();

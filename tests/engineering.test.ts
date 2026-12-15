@@ -11,7 +11,7 @@ import {
 } from "../src/server/engineering.js";
 import { Store, newId, now } from "../src/server/store.js";
 import { exec, gitProject, integrationInput, taskFixture, tempDir, testConfig, testConfig as serverConfig, writeFixturePlan } from "./helpers.js";
-import { controlledFactory, invoke, waitFor } from "./fakes.js";
+import { controlledFactory, invoke, toolData, waitFor } from "./fakes.js";
 import { Runtime } from "../src/server/runtime.js";
 import { applyToBranch } from "../src/server/git-fast-forward.js";
 
@@ -322,8 +322,12 @@ async function checkedIntegration({ updatesReadme = false } = {}) {
 }
 
 async function prepareCheckedTask(store: Store, runner: CommandRunner, engineering: Engineering,
-  signal: AbortSignal, { capability = "validation-page", filename = "page.txt", updatesReadme = false } = {}) {
-  let task = store.insertTask(taskFixture(store, { status: "running" }));
+  signal: AbortSignal, { capability = "validation-page", filename = "page.txt", updatesReadme = false, protectedDelivery = false } = {}) {
+  let task = store.insertTask(taskFixture(store, { status: "running", ...(protectedDelivery ? {
+    implementationStarted: true,
+    verification: "non_application" as const,
+    deliveryPolicy: { evidenceRequired: true, approval: "auto" },
+  } : {}) }));
   task = await engineering.prepare(task, signal);
   const root = task.changeRoot!;
   await mkdir(join(root, "specs", capability), { recursive: true });
@@ -349,22 +353,21 @@ async function prepareCheckedTask(store: Store, runner: CommandRunner, engineeri
     "Verify integration fixture",
     signal,
   );
-  const check = await runner.exec(task.id, task.worktree!, process.execPath, [
-    "-e",
-    "process.exit(0)",
-  ]);
-  store.check({
-    id: newId("test"),
-    taskId: task.id,
-    name: "Fixture verification",
-    kind: "test",
-    command: check.command,
-    codeSha: sha,
-    goalRevision: 1,
-    exitCode: check.exitCode,
-    output: check.output,
-    createdAt: now(),
-  });
+  if (!protectedDelivery) {
+    const check = await runner.exec(task.id, task.worktree!, process.execPath, ["-e", "process.exit(0)"]);
+    store.check({
+      id: newId("test"),
+      taskId: task.id,
+      name: "Fixture verification",
+      kind: "test",
+      command: check.command,
+      codeSha: sha,
+      goalRevision: 1,
+      exitCode: check.exitCode,
+      output: check.output,
+      createdAt: now(),
+    });
+  }
   return { task, root, sha };
 }
 
@@ -1185,38 +1188,92 @@ it.each(["verified", "candidate", "write boundary"])("keeps the Task and scratch
   } finally { writes.mockRestore(); await runner.close(); store.close(); }
 });
 
-it.each(["checkout collision", "local deletion", "index lock"])("stops on a task %s after publication and resumes only the pending sync", async blocker => {
-  const { project, store, runner, engineering, task, data } = await checkedIntegration();
+const fixtureGit = async (cwd: string, ...args: string[]) => (await exec("git", args, { cwd })).stdout.trim();
+const indexLockAt = (cwd: string) => fixtureGit(cwd, "rev-parse", "--path-format=absolute", "--git-path", "index.lock");
+const continueMessage = "请继续同步已经合入的交付版本";
+
+async function protectedDeliveryFixture() {
+  const project = await gitProject(), data = await tempDir();
+  const store = new Store(join(data, "project.sqlite"));
   const config = testConfig(project, data, 4310);
-  const observed: Record<string, unknown>[] = [];
-  const controlled = controlledFactory(config, store, async (input, _text, signal) => {
-    if (input.role !== "taskLead") return "已报告下一步";
-    const call = async () => {
-      const response = await invoke(input, "integrate", integrationInput, signal);
-      const first = response.content[0];
-      if (first?.type !== "text") throw new Error("Missing integration result");
-      return JSON.parse(first.text);
-    };
-    const result = await call();
-    observed.push(result);
-    if (result.blocked) {
-      observed.push(await call());
-      return "我会保留本地编辑，准备兼容方案并同步已交付版本。";
+  const submission = new AbortController();
+  const mainEvents: { sessionId: string; event: string; error?: string }[] = [];
+  const leadEvents: string[] = [];
+  const continued = vi.fn();
+  let taskId: string;
+  const controlled = controlledFactory(config, store, async (input, text, signal) => {
+    if (input.role === "main") {
+      if (text === continueMessage) {
+        const result = invoke(input, "resume_task", { taskId }, signal).then(response => toolData(response));
+        continued(result);
+        await result;
+      } else {
+        const { event, error } = JSON.parse(text);
+        mainEvents.push({ sessionId: input.sessionId, event, error });
+      }
+      return "";
     }
-    // Hold the resumed turn at the next real delivery step for inspection.
-    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    if (input.role !== "taskLead") return "";
+    const event = JSON.parse(text);
+    const phase = event.delivery?.event === "delivery_synchronized" || event.event === "delivery_synchronized" ? "integrated" : "source";
+    leadEvents.push(phase === "integrated" ? "delivery_synchronized" : event.event);
+    const check = async (expected: string) => {
+      const result = toolData(await invoke(input, "run_check", { name: `Read ${expected} file`,
+        command: `node -e "if(require('node:fs').readFileSync('page.txt','utf8').trim()!=='validation page')process.exit(1)"` }, signal));
+      expect(result).toMatchObject({ phase: expected, exitCode: 0 });
+    };
+    const evidence = async () => {
+      const { materialId } = toolData<{ materialId: string }>(await invoke(input, "register_delivery_material", { path: "page.txt" }, signal));
+      return [{ kind: "document", materialRef: materialId, title: "Validation page", description: "Actual text artifact" }];
+    };
+    if (phase === "integrated") {
+      await check("integrated");
+      await invoke(input, "submit_delivery", { evidence: await evidence() }, signal);
+    } else {
+      expect(event.event).toBe("task_start");
+      await check("source");
+      await invoke(input, "prepare_delivery", integrationInput, signal);
+      await check("candidate");
+      await invoke(input, "submit_delivery", { summary: "Delivered the validation page", usage: "Open page.txt", limitations: [],
+        unverified: [], evidence: await evidence() }, AbortSignal.any([signal, submission.signal]));
+    }
     return "";
   });
   const runtime = new Runtime(config, store, controlled.factory);
-  const path = join(task.worktree!, "README.md");
-  const lock = (await exec("git", ["rev-parse", "--path-format=absolute", "--git-path", "index.lock"], { cwd: task.worktree! })).stdout.trim();
+  const close = async () => {
+    await runtime.close();
+    store.close();
+    await rm(project, { recursive: true, force: true });
+    await rm(data, { recursive: true, force: true });
+  };
+  try {
+    const { task, sha } = await prepareCheckedTask(store, runtime.runner, runtime.engineering, new AbortController().signal, { protectedDelivery: true });
+    taskId = task.id;
+    store.patchTask(task.id, { status: "paused" });
+    const waitStatus = (status: string) => waitFor(() => {
+      const current = store.task(task.id);
+      if (current.status === "failed" && status !== "failed") throw new Error(current.pauseReason ?? current.phase);
+      return current.status === status && !runtime.scope(task.id).job;
+    }, 15_000);
+    return { project, data, task, sha, store, runtime, close, waitStatus, submission, leadEvents, mainEvents, continued,
+      version: () => store.deliveryVersion(task.id, 1) };
+  } catch (error) { await close(); throw error; }
+}
+
+it.each(["checkout collision", "local deletion", "index lock"])("stops on a task %s after protected publication and resumes only the pending sync", async blocker => {
+  const f = await protectedDeliveryFixture();
+  const { project, data, store, runtime, task } = f;
+  const worktree = task.worktree!, path = join(worktree, "README.md");
+  const localBackup = join(data, "local-note.txt");
+  const lock = await indexLockAt(worktree);
+  const sync = vi.spyOn(runtime.engineering, "syncPreparedDelivery");
   try {
     await writeFile(join(project, "README.md"), "new project version\n");
-    await exec("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-am", "Project edit"], { cwd: project });
+    await fixtureGit(project, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-am", "Project edit");
     const apply = runtime.runner.applyBranch.bind(runtime.runner);
     let inject = true;
     const publish = vi.spyOn(runtime.runner, "applyBranch").mockImplementation(async (...args) => {
-      if (inject && args[1] === task.worktree) {
+      if (inject && args[1] === worktree) {
         inject = false;
         if (blocker === "index lock") await writeFile(lock, "held by fixture", { flag: "wx" });
         else if (blocker === "local deletion") await rm(path);
@@ -1224,49 +1281,67 @@ it.each(["checkout collision", "local deletion", "index lock"])("stops on a task
       }
       return apply(...args);
     });
-    const syncCount = () => publish.mock.calls.filter(([, cwd]) => cwd === task.worktree).length;
-    store.patchTask(task.id, { status: "paused" });
+    const syncCount = () => publish.mock.calls.filter(([, cwd]) => cwd === worktree).length;
+    const failures = () => f.mainEvents.filter(item => item.event === "task_failed");
     await runtime.resume(task.id);
-    await waitFor(() => store.task(task.id).status === "failed");
-    await runtime.scope(task.id).job;
-    expect(observed[0]).toMatchObject({
-      blocked: true, code: "INTEGRATION_SYNC_BLOCKED",
+    await f.waitStatus("failed");
+    await expect(sync.mock.results[0]!.value).rejects.toMatchObject({
+      code: "INTEGRATION_SYNC_BLOCKED",
       diagnostic: expect.stringContaining(blocker === "index lock" ? "index.lock" : "README.md"),
       ...(blocker === "index lock" ? { nextStep: expect.stringContaining("通过 Main 明确继续") } : {}),
     });
-    expect(observed[1]).toEqual(observed[0]);
-    expect(syncCount()).toBe(1);
-    expect(controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
-      .toEqual(["task_start"]);
-    expect(store.task(task.id)).toMatchObject({ mergeSha: null, pauseReason: expect.stringContaining("项目已更新") });
-    const published = await engineering.git(task.id, project, ["rev-parse", "HEAD"]);
-    expect(store.latestIntegration(task.id, 1)?.candidate.mergeSha).toBe(published);
+    const published = await fixtureGit(project, "rev-parse", "HEAD");
+    const reflog = await fixtureGit(project, "reflog", "--format=%H", "main");
+    const assertBlocked = async (attempts: number) => {
+      await waitFor(() => failures().length >= attempts);
+      expect(failures()).toEqual(Array.from({ length: attempts }, () => ({ sessionId: task.originMainSessionId,
+        event: "task_failed", error: expect.stringContaining("项目已更新") })));
+      expect(syncCount()).toBe(attempts);
+      expect(f.leadEvents).toEqual(["task_start"]);
+      expect(f.mainEvents.some(item => item.event === "task_delivered")).toBe(false);
+      expect(store.task(task.id)).toMatchObject({ mergeSha: published, commitSha: f.sha, result: null });
+      expect(f.version()).toMatchObject({ phase: "blocked", application: { status: "applied", mergeSha: published },
+        synchronization: null, blockedReason: expect.stringContaining("项目已更新") });
+      expect(await fixtureGit(worktree, "rev-parse", "HEAD")).toBe(f.sha);
+    };
+    const continueViaMain = async (attempt: number) => {
+      // Main requires a user message strictly later than the Task's last update.
+      await waitFor(() => now() > store.task(task.id).updatedAt);
+      await runtime.send(task.originMainSessionId, continueMessage);
+      await waitFor(() => f.continued.mock.calls.length === attempt);
+      await expect(f.continued.mock.calls[attempt - 1]![0]).resolves.toEqual({ taskId: task.id, accepted: true });
+    };
+    await assertBlocked(1);
     if (blocker === "index lock") {
-      await runtime.resume(task.id);
-      await waitFor(() => observed.length === 4 && store.task(task.id).status === "failed");
-      await runtime.scope(task.id).job;
-      expect(syncCount()).toBe(2);
-      expect(observed[3]).toEqual(observed[2]);
+      await continueViaMain(1);
+      await f.waitStatus("failed");
+      await assertBlocked(2);
       expect(await readFile(lock, "utf8")).toBe("held by fixture");
       await rm(lock);
     } else {
       if (blocker === "local deletion") expect(await exists(path)).toBe(false);
       else {
         expect(await readFile(path, "utf8")).toBe("local task edits\n");
-        await writeFile(join(task.worktree!, "local-note.txt"), await readFile(path));
+        // Save the user's bytes before restoring the synchronized checkout;
+        // a new untracked file there would prevent formal verification.
+        await writeFile(localBackup, await readFile(path));
       }
-      await exec("git", ["restore", "README.md"], { cwd: task.worktree! });
+      await fixtureGit(worktree, "restore", "README.md");
     }
     const attempts = syncCount();
-    await runtime.resume(task.id);
-    await waitFor(() => store.task(task.id).mergeSha === published);
-    expect(store.task(task.id).mergeSha).toBe(published);
+    await continueViaMain(blocker === "index lock" ? 2 : 1);
+    await f.waitStatus("completed");
     expect(publish.mock.calls.filter(([, cwd]) => cwd === project)).toHaveLength(1);
+    expect(await fixtureGit(project, "reflog", "--format=%H", "main")).toBe(reflog);
     expect(syncCount()).toBe(attempts + 1);
+    expect(f.leadEvents).toEqual(["task_start", "delivery_synchronized"]);
+    expect(await fixtureGit(worktree, "rev-parse", "HEAD")).toBe(published);
+    expect(await readFile(path, "utf8")).toBe("new project version\n");
+    expect(f.version()).toMatchObject({ phase: "completed", synchronization: { syncedAt: expect.any(String) } });
+    expect(store.checks(task.id).map(c => [c.phase, c.codeSha])).toEqual([["source", f.sha], ["candidate", published], ["integrated", published]]);
     if (blocker === "checkout collision")
-      expect(await readFile(join(task.worktree!, "local-note.txt"), "utf8")).toBe("local task edits\n");
-    await runtime.pause(task.id);
-  } finally { await runtime.close(); await runner.close(); store.close(); }
+      expect(await readFile(localBackup, "utf8")).toBe("local task edits\n");
+  } finally { await f.close(); }
 });
 
 it.each(["modified", "deleted", "staged"])("protects a locally %s tracked file from an integration that changes it", async state => {
@@ -1471,31 +1546,13 @@ it("snapshots and installs a reviewed draft using the committed custom schema", 
   } finally { await runner.close(); store.close(); }
 });
 
-it("retains confirmed project publication when only the Task sync tool is cancelled", async () => {
-  const { project, store, runner, task, data } = await checkedIntegration();
-  const config = testConfig(project, data, 4310);
-  const toolController = new AbortController();
-  const observed: Record<string, unknown>[] = [];
-  const controlled = controlledFactory(config, store, async (input, _text, signal) => {
-    if (input.role !== "taskLead") return "已记录";
-    const response = await invoke(input, "integrate", integrationInput, observed.length ? signal : toolController.signal);
-    const result = response.content[0];
-    if (result?.type !== "text") throw new Error("Missing integration result");
-    const outcome = JSON.parse(result.text);
-    observed.push(outcome);
-    if (outcome.blocked) {
-      expect(await invoke(input, "integrate", integrationInput, signal)).toEqual(response);
-      return "已说明同步进度";
-    }
-    await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-    return "";
-  });
-  const runtime = new Runtime(config, store, controlled.factory);
+it("a cancelled submission tool no longer owns Task sync after protected publication", async () => {
+  const f = await protectedDeliveryFixture();
+  const { project, data, task, store, runtime } = f;
   const publish = vi.spyOn(runtime.runner, "applyBranch");
-  const hook = join(data, "reference-transaction");
-  const release = join(data, "release-sync");
+  const hook = join(data, "reference-transaction"), release = join(data, "release-sync");
   try {
-    // The named Task ref reaches prepare only after the project publication has been confirmed.
+    // The named Task ref reaches prepare only after project publication is recorded.
     await writeFile(hook, [
       "#!/bin/sh",
       `if test "$1" = prepared && grep -q " refs/heads/pidone/${task.id.toLowerCase()}$"; then`,
@@ -1503,54 +1560,70 @@ it("retains confirmed project publication when only the Task sync tool is cancel
       '  while ! test -e "$(dirname "$0")/release-sync"; do sleep 0.05; done',
       "fi",
     ].join("\n") + "\n", { mode: 0o755 });
-    await exec("git", ["config", "core.hooksPath", data], { cwd: project });
-    store.patchTask(task.id, { status: "paused" });
+    await fixtureGit(project, "config", "core.hooksPath", data);
     await runtime.resume(task.id);
     await vi.waitFor(async () => expect(await exists(join(data, "sync-started"))).toBe(true), { timeout: 10000 });
-    const published = (await exec("git", ["rev-parse", "HEAD"], { cwd: project })).stdout.trim();
-    expect(store.latestIntegration(task.id, task.goalRevision)?.candidate.mergeSha).toBe(published);
-    toolController.abort();
+    const published = await fixtureGit(project, "rev-parse", "HEAD");
+    expect(f.version()).toMatchObject({ phase: "syncing", application: { status: "applied", mergeSha: published }, synchronization: null });
+    expect(store.task(task.id)).toMatchObject({ mergeSha: published, commitSha: f.sha, result: null });
+    f.submission.abort();
     await writeFile(release, "");
-    await waitFor(() => store.task(task.id).status === "failed");
-    await runtime.scope(task.id).job;
-    expect(observed).toHaveLength(1);
-    expect(observed[0]).toMatchObject({ blocked: true, code: "INTEGRATION_SYNC_BLOCKED" });
-    expect(store.task(task.id).pauseReason).toMatch(/项目已(?:更新|合入).*同步结果待核对/);
-    expect(store.task(task.id).mergeSha).toBeNull();
-    expect(controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
-      .toEqual(["task_start"]);
+    await f.waitStatus("completed");
+    expect(f.version()).toMatchObject({ phase: "completed", candidateSha: published });
+    expect(await fixtureGit(project, "rev-parse", "HEAD")).toBe(published);
+    expect(await fixtureGit(task.worktree!, "rev-parse", "HEAD")).toBe(published);
+    expect(publish.mock.calls.map(([, cwd]) => cwd)).toEqual([project, task.worktree]);
+    expect(f.leadEvents).toEqual(["task_start", "delivery_synchronized"]);
+    expect(f.mainEvents.some(item => item.event === "task_failed")).toBe(false);
+  } finally { await writeFile(release, ""); await f.close(); }
+});
 
+it("ignores a late synchronization response after stop and re-observes both refs on continue", async () => {
+  const f = await protectedDeliveryFixture();
+  const { project, task, store, runtime } = f;
+  const sync = runtime.engineering.syncPreparedDelivery.bind(runtime.engineering);
+  const writes = vi.spyOn(runtime.runner, "applyBranch");
+  let release!: () => void, acknowledged = false;
+  const withheld = new Promise<void>(resolve => { release = resolve; });
+  const delayed = vi.spyOn(runtime.engineering, "syncPreparedDelivery").mockImplementationOnce(async (...args) => {
+    const paths = await sync(...args);
+    acknowledged = true;
+    await withheld;
+    return paths;
+  });
+  try {
     await runtime.resume(task.id);
-    await waitFor(() => store.task(task.id).mergeSha === published);
-    expect((await exec("git", ["rev-parse", "HEAD"], { cwd: project })).stdout.trim()).toBe(published);
-    expect(publish.mock.calls.filter(([, cwd]) => cwd === project)).toHaveLength(1);
-  } finally {
-    await writeFile(release, "");
-    await runtime.close();
-    await runner.close();
-    store.close();
-  }
+    await waitFor(() => acknowledged || store.task(task.id).status === "failed");
+    expect(acknowledged).toBe(true);
+    const published = await fixtureGit(project, "rev-parse", "HEAD");
+    expect(await fixtureGit(task.worktree!, "rev-parse", "HEAD")).toBe(published);
+    const stopped = runtime.stopSession(store.sessions().find(session => session.taskId === task.id)!.id);
+    await waitFor(() => store.task(task.id).status === "pausing");
+    release();
+    await stopped;
+    expect(store.task(task.id)).toMatchObject({ status: "paused", mergeSha: published, commitSha: f.sha, result: null });
+    expect(f.version()).toMatchObject({ phase: "syncing", application: { status: "applied", mergeSha: published }, synchronization: null });
+    expect(f.leadEvents).toEqual(["task_start"]);
+    expect(f.mainEvents.some(item => item.event === "task_delivered")).toBe(false);
+    await runtime.resume(task.id);
+    await f.waitStatus("completed");
+    expect(delayed).toHaveBeenCalledTimes(2);
+    expect(writes.mock.calls.map(([, cwd]) => cwd)).toEqual([project, task.worktree]);
+    expect(f.version()).toMatchObject({ phase: "completed", candidateSha: published });
+    expect(f.leadEvents).toEqual(["task_start", "delivery_synchronized"]);
+  } finally { release(); await f.close(); }
 });
 
 it.each([
   ["task pause", "existing"],
-  ["tool cancellation", "existing"],
+  ["runner cancellation", "existing"],
   ["task pause", "added"],
-  ["tool cancellation", "added"],
+  ["runner cancellation", "added"],
 ] as const)("stops a running Task checkout filter on %s for an %s file before releasing the index lock", async (reason, fileKind) => {
-  const { project, data, task, store, runner, sha } = await checkedIntegration();
-  const config = testConfig(project, data, 4310);
-  const controller = new AbortController();
-  let resuming = false;
-  const controlled = controlledFactory(config, store, async (input, _text, signal) => {
-    if (input.role === "taskLead") {
-      await invoke(input, "integrate", integrationInput, resuming || reason === "task pause" ? signal : controller.signal);
-      if (resuming && !signal.aborted)
-        await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
-    }
-    return "已处理本次工具结果";
-  });
-  const runtime = new Runtime(config, store, controlled.factory);
+  const f = await protectedDeliveryFixture();
+  const { project, data, task, store, runtime, sha } = f;
+  const writes = vi.spyOn(runtime.runner, "applyBranch");
+  const sync = vi.spyOn(runtime.engineering, "syncPreparedDelivery");
   const worktree = task.worktree!;
   const asset = fileKind === "added" ? "zz-assets/delivery.asset" : "README.md";
   const earlierPath = "a-published.txt";
@@ -1575,17 +1648,24 @@ it.each([
     await exec("git", ["config", "filter.slow.smudge", driver], { cwd: project });
     await exec("git", ["config", "filter.slow.clean", "cat"], { cwd: project });
     await exec("git", ["config", "filter.slow.required", "true"], { cwd: project });
-    store.patchTask(task.id, { status: "paused" });
     await runtime.resume(task.id);
     await vi.waitFor(async () => expect(await exists(heartbeat)).toBe(true), { timeout: 10000 });
     expect(await exists(lock)).toBe(true);
-    const version = (await exec("git", ["rev-parse", "HEAD"], { cwd: project })).stdout.trim();
-    expect(store.latestIntegration(task.id, task.goalRevision)?.candidate.mergeSha).toBe(version);
-    const stop = reason === "task pause" ? runtime.pause(task.id) : controller.abort();
-    await Promise.all([stop, vi.waitFor(() =>
-      expect(store.task(task.id).status).toBe(reason === "task pause" ? "paused" : "failed"), { timeout: 5000 })]);
-    if (reason === "task pause") expect(await exists(join(data, "terminated"))).toBe(true);
-    else expect(store.task(task.id).pauseReason).toMatch(/项目已更新.*同步结果待核对/);
+    const version = await fixtureGit(project, "rev-parse", "HEAD");
+    expect(f.version()).toMatchObject({ phase: "syncing", application: { status: "applied", mergeSha: version } });
+    // Post-submission sync has no tool signal: cancel the actual checkout
+    // independently of the Task, or stop all Task activity through pause.
+    const pausing = reason === "task pause";
+    await (pausing ? runtime.pause(task.id) : runtime.runner.abort(task.id));
+    await f.waitStatus(pausing ? "paused" : "failed");
+    if (pausing) expect(await exists(join(data, "terminated"))).toBe(true);
+    else {
+      await expect(sync.mock.results[0]!.value).rejects.toMatchObject({ code: "INTEGRATION_SYNC_BLOCKED" });
+      expect(f.version()).toMatchObject({ phase: "blocked", blockedReason: expect.stringContaining("同步") });
+    }
+    expect(f.version().synchronization).toBeNull();
+    expect(store.task(task.id)).toMatchObject({ mergeSha: version, commitSha: sha, result: null });
+    expect(f.leadEvents).toEqual(["task_start"]);
     expect(await exists(lock)).toBe(false);
     expect((await readdir(worktree)).filter(path => path.startsWith(".pidone-checkout-"))).toEqual([]);
     expect((await exec("git", ["rev-parse", "HEAD"], { cwd: worktree })).stdout.trim()).toBe(sha);
@@ -1599,36 +1679,23 @@ it.each([
     expect(await readFile(heartbeat, "utf8")).toBe(lastBeat);
     if (fileKind === "added") {
       await writeFile(release, "");
-      resuming = true;
       await runtime.resume(task.id);
-      await waitFor(() => store.task(task.id).mergeSha === version);
-      expect((await exec("git", ["rev-parse", "HEAD"], { cwd: project })).stdout.trim()).toBe(version);
+      await f.waitStatus("completed");
+      expect(f.version()).toMatchObject({ phase: "completed", candidateSha: version });
+      expect(writes.mock.calls.map(([, cwd]) => cwd)).toEqual([project, worktree, worktree]);
+      expect(await fixtureGit(project, "rev-parse", "HEAD")).toBe(version);
       expect(await readFile(join(worktree, asset), "utf8")).toBe("published version\n");
       expect(await readFile(join(worktree, earlierPath), "utf8")).toBe("another published file\n");
-      expect((await exec("git", ["status", "--porcelain"], { cwd: worktree })).stdout).toBe("");
+      expect(await fixtureGit(worktree, "status", "--porcelain")).toBe("");
     }
-  } finally {
-    await writeFile(release, "");
-    await runtime.close(); await runner.close(); store.close();
-  }
+  } finally { await writeFile(release, ""); await f.close(); }
 });
 
-it.each(["task pause", "tool cancellation"] as const)("reports files retained by checkout rollback on %s", async reason => {
-  const { project, data, task, store, runner, sha } = await checkedIntegration();
-  const config = testConfig(project, data, 4310);
-  const controller = new AbortController();
+it.each(["task pause", "runner cancellation"] as const)("reports files retained by checkout rollback on %s", async reason => {
+  const f = await protectedDeliveryFixture();
+  const { project, data, task, store, runtime, sha } = f;
   const pausing = reason === "task pause";
-  let outcome: unknown;
-  const controlled = controlledFactory(config, store, async (input, _text, signal) => {
-    if (input.role === "taskLead") {
-      const response = await invoke(input, "integrate", integrationInput, pausing ? signal : controller.signal);
-      const result = response.content[0];
-      if (result?.type !== "text") throw new Error("Missing integration result");
-      outcome = JSON.parse(result.text);
-    }
-    return "已处理本次工具结果";
-  });
-  const runtime = new Runtime(config, store, controlled.factory);
+  const sync = vi.spyOn(runtime.engineering, "syncPreparedDelivery");
   const worktree = task.worktree!;
   const retained = "a-generated.asset", pending = "zz-late.asset";
   const driver = join(data, "wait-for-release"), release = join(data, "release");
@@ -1652,30 +1719,23 @@ it.each(["task pause", "tool cancellation"] as const)("reports files retained by
     await git("config", "filter.late.clean", "cat");
     await git("config", "filter.late.required", "true");
 
-    store.patchTask(task.id, { status: "paused" });
     await runtime.resume(task.id);
-    await vi.waitFor(async () => expect(outcome !== undefined || await exists(join(data, "started"))).toBe(true), { timeout: 10000 });
-    expect(outcome).toBeUndefined();
+    await vi.waitFor(async () => expect(await exists(join(data, "started"))).toBe(true), { timeout: 10000 });
     const published = await git("rev-parse", "HEAD");
-    expect(store.latestIntegration(task.id, task.goalRevision)?.candidate.mergeSha).toBe(published);
-    if (pausing) await runtime.pause(task.id);
-    else {
-      controller.abort();
-      await waitFor(() => store.task(task.id).status === "failed");
-    }
-    expect(store.task(task.id).status).toBe(pausing ? "paused" : "failed");
+    expect(f.version()).toMatchObject({ phase: "syncing", application: { status: "applied", mergeSha: published } });
+    await (pausing ? runtime.pause(task.id) : runtime.runner.abort(task.id));
+    await f.waitStatus(pausing ? "paused" : "failed");
+    expect(f.version().synchronization).toBeNull();
+    expect(store.task(task.id)).toMatchObject({ mergeSha: published, commitSha: sha, result: null });
     expect(await readFile(join(worktree, retained), "utf8")).toBe("workspace-published version\n");
     expect(await exists(join(worktree, pending))).toBe(false);
     expect(await git("-C", worktree, "rev-parse", "HEAD")).toBe(sha);
     expect(await git("rev-parse", "HEAD")).toBe(published);
     const lock = await git("-C", worktree, "rev-parse", "--path-format=absolute", "--git-path", "index.lock");
     expect(await exists(lock)).toBe(false);
-    if (!pausing) expect(outcome).toMatchObject({
-      blocked: true, code: "INTEGRATION_SYNC_BLOCKED", diagnostic: expect.stringContaining(retained),
+    if (!pausing) await expect(sync.mock.results[0]!.value).rejects.toMatchObject({
+      code: "INTEGRATION_SYNC_BLOCKED", diagnostic: expect.stringContaining(retained),
     });
     expect(store.eventList(task.id).filter(event => event.kind === "system" && event.data.output === retained)).toHaveLength(1);
-  } finally {
-    await writeFile(release, "");
-    await runtime.close(); await runner.close(); store.close();
-  }
+  } finally { await writeFile(release, ""); await f.close(); }
 });

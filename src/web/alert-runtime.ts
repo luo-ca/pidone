@@ -5,8 +5,8 @@ import type {
   Message,
   TaskEvent,
 } from "../shared/contracts";
-import { MessageAlerts, alertSummary, alertTitle } from "./alerts";
-import { openSource } from "./message-navigation";
+import { MessageAlerts, alertSummary, alertTitle, reviewAlertEvidence } from "./alerts";
+import { openMessageTarget } from "./message-navigation";
 
 export type NotificationStatus =
   | "unsupported"
@@ -167,17 +167,29 @@ function deliverAlert(message: Message, sessionName: string) {
   if (!state.enabled) return;
   if (state.notification === "granted" && typeof Notification !== "undefined") {
     try {
+      const review = message.reviewAttention;
+      // Each callback holds the persisted notification identity, not the latest Task state.
+      const target = {
+        id: message.id,
+        sessionId: message.sessionId,
+        reviewAttention: review ? { taskId: review.taskId, revision: review.revision } : null,
+      };
+      const evidence = review ? reviewAlertEvidence(review) : "";
+      const body = review && evidence
+        ? `${alertSummary(review.summary, 112)} · ${alertSummary(evidence, 63)}`
+        : alertSummary(review?.summary ?? message.content, 180);
       const notification = new Notification(alertTitle(message, sessionName, alertProject), {
-        body: alertSummary(message.content, 180),
-        tag: currentProjectId ? currentProjectId + ":" + message.id : message.id,
+        body,
+        tag: currentProjectId ? currentProjectId + ":" + target.id : target.id,
         silent: true,
       });
       liveNotifications.add(notification);
       notification.onclick = () => {
+        const unavailable = () => window.dispatchEvent(new CustomEvent("message-source-unavailable", { detail: target.id }));
         window.focus();
-        void openSource(message.sessionId, message.id).then(found => {
-          if (!found) window.dispatchEvent(new CustomEvent("message-source-unavailable", { detail: message.id }));
-        }).catch(() => {});
+        void openMessageTarget(target).then(found => { if (!found) unavailable(); }).catch(error => {
+          if (review && !(error instanceof DOMException && error.name === "AbortError")) unavailable();
+        });
         liveNotifications.delete(notification);
         notification.close();
       };

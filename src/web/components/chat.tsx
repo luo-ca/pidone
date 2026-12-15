@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Copy,
   ChartNoAxesColumnIncreasing,
+  ClipboardCheck,
   FileText,
   PanelLeftOpen,
   PanelLeftClose,
@@ -46,11 +47,16 @@ import {
   ApiError,
   cacheSession,
   cacheAcceptedMessage,
+  refreshTaskDeliveries,
+  requestVersionedReview,
+  taskDeliveriesKey,
   useMainSettings,
   useMessages,
 } from "../api";
 import { useUI, type DraftFile } from "../state";
-import { messageTypeLabel } from "../alerts";
+import { messageTypeLabel, reviewAlertVersion } from "../alerts";
+import { openReviewAttention } from "../message-navigation";
+import { deliveryReviewShellMessages as reviewMessages } from "../i18n/delivery-review-shell.messages";
 import { useI18n } from "../i18n";
 import { chatUiMessages as uiMessages } from "../i18n/chat-ui.messages";
 import { chatMessages as m } from "../i18n/chat.messages";
@@ -60,6 +66,7 @@ import {
   attachmentLimits,
   imageMimeTypes,
 } from "../../shared/chat";
+import type { DeliveryDetail } from "../../shared/delivery";
 import type {
   Attachment,
   AttachmentInput,
@@ -788,14 +795,29 @@ function Attachments({
   );
 }
 
-export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; visible: boolean; source: { sessionId: string; messageId: string } | null; onSourceDone(ok: boolean): void }) {
+type EmbeddedReviewChat = {
+  taskId: string;
+  sessionId: string;
+  revision: number | null;
+  current: boolean;
+  canRequest: boolean;
+  isSelected(revision: number): boolean;
+};
+export function Chat({ data, visible, source, onSourceDone, review }: {
+  data: Snapshot;
+  visible: boolean;
+  source?: { sessionId: string; messageId: string } | null;
+  onSourceDone?(ok: boolean): void;
+  review?: EmbeddedReviewChat;
+}) {
   const { t, locale } = useI18n();
   const ui = useUI(),
     query = useQueryClient();
   const models = useModelConfiguration();
-  const session = ui.sessionId
-    ? data.sessions.find((row) => row.id === ui.sessionId)
-    : data.sessions[0];
+  const session = review
+    ? data.sessions.find(row => row.id === review.sessionId && row.target === "task" && row.taskId === review.taskId)
+    : ui.sessionId ? data.sessions.find(row => row.id === ui.sessionId) : data.sessions[0];
+  const showSessions = !review && ui.showSessions;
   const task = data.tasks.find((row) => row.id === session?.taskId),
     busy = !!session && data.busySessionIds.includes(session.id),
     taskRunning = !!task && ["running", "pausing"].includes(task.status);
@@ -826,6 +848,9 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
   const composing = useRef(false);
   const initiallyPositioned = useRef(false);
   const following = useRef(true);
+  const [reviewSending, setReviewSending] = useState(false);
+  const reviewInFlight = useRef(false);
+  const [reviewError, setReviewError] = useState<{ revision: number; error: unknown } | null>(null);
   const [sending, setSending] = useState(new Set<string>()),
     [creatingMain, setCreatingMain] = useState(false),
     [draggingFiles, setDraggingFiles] = useState(false);
@@ -875,19 +900,19 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
           target.dataset.landing = "true";
           target.addEventListener("blur", () => { delete target.dataset.landing; }, { once: true });
         }
-        onSourceDone(true);
-      } else onSourceDone(false);
+        onSourceDone?.(true);
+      } else onSourceDone?.(false);
       return;
     }
-    if (!source && !initiallyPositioned.current && visible && list && history.isSuccess) {
-      list.scrollTo({ top: list.scrollHeight, behavior: "instant" });
+    if (!source && visible && list && history.isSuccess && (!initiallyPositioned.current || (review && following.current))) {
+      list.scrollTop = list.scrollHeight;
       initiallyPositioned.current = true;
     }
-  }, [source, visible, history.isSuccess, sessionId, ui.showSessions]);
+  }, [source, visible, history.isSuccess, sessionId, showSessions]);
   useLayoutEffect(() => {
-    if (!source && following.current && messageList.current)
+    if (!source && following.current && messageList.current && visible)
       messageList.current.scrollTop = messageList.current.scrollHeight;
-  }, [source, messages.length, ui.streams[ui.replyActivities[sessionId]?.segment?.id ?? sessionId], ui.showSessions, sessionId]);
+  }, [source, visible, messages.length, ui.streams[ui.replyActivities[sessionId]?.segment?.id ?? sessionId], showSessions, sessionId]);
   useEffect(() => {
     if (session?.target === "main")
       void query.invalidateQueries({ queryKey: ["main-settings"] });
@@ -895,11 +920,12 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
   useEffect(() => {
     const onResize = () =>
       setViewport({ width: window.innerWidth, height: window.innerHeight });
+    if (review) return;
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
     };
-  }, [ui.set]);
+  }, [!!review]);
   const send = useMutation({
     mutationFn: async (value: {
       sessionId: string;
@@ -1005,7 +1031,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     void makeMain();
   });
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || review) return;
     const startComposing = () => { composing.current = true; };
     const endComposing = () => { composing.current = false; };
     document.addEventListener("compositionstart", startComposing, true);
@@ -1021,7 +1047,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
       window.removeEventListener("blur", endComposing);
       window.removeEventListener("keydown", shortcut);
     };
-  }, [visible]);
+  }, [visible, !!review]);
   if (!session) return null;
   const activity = ui.replyActivities[session.id],
     runningActivity = activity?.status === "running" ? activity : null,
@@ -1069,13 +1095,51 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
     if (accepted.length) ui.addFiles(session.id, accepted);
     setError(errors.length ? { kind: "files", value: errors } : "");
   };
+  const openTaskReview = () => {
+    if (!task) return;
+    ui.set({ selectedTask: task.id, reviewEntry: { taskId: task.id, revision: task.deliverySummary?.revision } });
+  };
+  const hasRichDraft = !!(references.length || files.length);
+  const submitReview = async () => {
+    if (!review?.canRequest || review.revision === null || !review.isSelected(review.revision) || !visible ||
+        reviewInFlight.current || !useUI.getState().eventsConnected) return;
+    const { taskId, revision } = review;
+    const state = useUI.getState();
+    const text = state.drafts[session.id] ?? "";
+    if (!text.trim() || text.trim().length > 50_000 || state.references[session.id]?.length || state.files[session.id]?.length) return;
+    const latestTask = query.getQueryData<Snapshot>(["snapshot"])?.tasks.find(row => row.id === taskId);
+    const detail = query.getQueryState<DeliveryDetail>([...taskDeliveriesKey(taskId), revision]);
+    if (state.selectedTask !== taskId || latestTask?.status !== "pending_review" || latestTask.deliverySummary?.revision !== revision || latestTask.deletedAt ||
+        detail?.status !== "success" || detail.fetchStatus !== "idle" || detail.isInvalidated ||
+        !detail.data?.current || !detail.data.review?.canRequest) return;
+    reviewInFlight.current = true;
+    setReviewSending(true);
+    setReviewError(null);
+    try {
+      const result = await requestVersionedReview(taskId, revision, { kind: "message", content: text.trim() });
+      if (result?.accepted !== true || result.revision !== revision) throw new Error();
+      ui.sent(session.id, text, []);
+    } catch (error) {
+      setReviewError({ revision, error });
+    } finally {
+      try {
+        // An unclear write is reconciled by reading; never replay or switch revision.
+        await Promise.allSettled([
+          refreshTaskDeliveries(query, taskId),
+          query.invalidateQueries({ queryKey: ["messages", session.id] }),
+          query.invalidateQueries({ queryKey: ["task", taskId] }),
+          query.invalidateQueries({ queryKey: ["snapshot"] }),
+        ]);
+      } finally { reviewInFlight.current = false; setReviewSending(false); }
+    }
+  };
   const submit = () => {
     const state = useUI.getState(),
       content = state.drafts[session.id] ?? "",
       pending = state.files[session.id] ?? [],
       refs = state.references[session.id] ?? [];
     if (
-      creatingMain ||
+      review || task?.status === "pending_review" || creatingMain ||
       inFlight.current.has(session.id) ||
       (!content.trim() && !pending.length)
     )
@@ -1174,11 +1238,13 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
   return (
     <section
       ref={deck}
-      className={cn("command-deck", "docked-chat", draggingFiles && "dragging-files")}
+      className={cn("command-deck", "docked-chat", review && "review-chat-deck", draggingFiles && "dragging-files")}
       data-session-target={session.target}
+      data-review-session={review ? session.id : undefined}
+      data-review-chat-version={review?.revision ?? undefined}
       aria-label={t(uiMessages, "uiChatConsole")}
       onDragOver={(event) => {
-        if (event.dataTransfer.types.includes("Files")) {
+        if (!review && event.dataTransfer.types.includes("Files")) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
           setDraggingFiles(true);
@@ -1194,12 +1260,12 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
       onDrop={(event) => {
         if (event.dataTransfer.files.length) {
           event.preventDefault();
-          addFiles(Array.from(event.dataTransfer.files));
+          if (!review) addFiles(Array.from(event.dataTransfer.files));
         }
         setDraggingFiles(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && ui.showSessions) {
+        if (event.key === "Escape" && showSessions) {
           closeSessions();
         }
       }}
@@ -1220,7 +1286,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
             </div>
           </div>
         </div>
-        <div className="deck-controls">
+        {!review && <><div className="deck-controls">
           {session.target === "main" && <SessionMemory key={session.id} sessionId={session.id} name={session.name} />}
           {viewport.width >= 970 && viewport.height >= 360 && (() => {
             const label = t(workspaceMessages, ui.view === "chat" ? (ui.lastWork === "memory" ? "splitMemory" : ui.lastWork === "files" ? "splitFiles" : ui.lastWork === "evolution" ? "splitEvolution" : "splitBoard") : "exitSplit");
@@ -1255,10 +1321,10 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
         </div>
         <span className="chat-focus-hint split-hint" aria-hidden="true">{t(workspaceMessages, ui.view === "chat" ? (ui.lastWork === "memory" ? "splitMemory" : ui.lastWork === "files" ? "splitFiles" : ui.lastWork === "evolution" ? "splitEvolution" : "splitBoard") : "exitSplit")}</span>
         <span className="chat-focus-hint new-main-hint" aria-hidden="true">{newMainHint}</span>
-        <span className="chat-focus-hint list-hint" aria-hidden="true">{t(uiMessages, "uiSessionList")}</span>
+        <span className="chat-focus-hint list-hint" aria-hidden="true">{t(uiMessages, "uiSessionList")}</span></>}
       </div>
         <div className="chat-body">
-          {ui.showSessions ? (
+          {showSessions ? (
             <SessionPicker
               session={session}
               sessions={data.sessions}
@@ -1270,7 +1336,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
               onSelect={chooseSession}
             />
           ) : (
-          <div ref={messageList} className="messages" aria-label={t(uiMessages, "uiChatMessages")} onScroll={event => { const node = event.currentTarget; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
+          <div ref={messageList} className="messages" tabIndex={review ? 0 : undefined} aria-label={t(uiMessages, "uiChatMessages")} onScroll={event => { const node = event.currentTarget; if (visible && node.clientHeight > 0) following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
             {history.isPending ? (
               <p className="chat-notice" role="status">
                 {t(uiMessages, "uiLoadingMessages")}
@@ -1300,8 +1366,9 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
                 key={message.id}
                 message={message}
                 senderName={targetName}
-                pending={session.target === "main" ? data.pendingMainActionIds.includes(message.id) : session.pendingProposal?.id === message.proposal?.id}
-                questionPending={session.target === "main" ? data.pendingMainActionIds.includes(message.id) : session.pendingQuestionId === message.id}
+                pending={!review && (session.target === "main" ? data.pendingMainActionIds.includes(message.id) : session.pendingProposal?.id === message.proposal?.id)}
+                questionPending={session.target === "main" ? data.pendingMainActionIds.includes(message.id)
+                  : session.pendingQuestionId === message.id && (review ? review.canRequest && !reviewSending : task?.status !== "pending_review")}
                 answer={answers.get(message.id)}
                 replyQuestion={
                   message.replyToQuestionId
@@ -1310,8 +1377,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
                 }
                 tasks={data.tasks}
                 showDelivery={
-                  message.role === "assistant" ||
-                  !assistantDeliveries.has(message.taskId)
+                  !review && (message.role === "assistant" || !assistantDeliveries.has(message.taskId))
                 }
                 onError={(value, code) => setError(value, message.sessionId, code)}
               />
@@ -1327,7 +1393,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
           </div>
           )}
         </div>
-      {error?.message && (
+      {!review && error?.message && (
         <div className="chat-error" role="alert">
           <span>{typeof error.message === "string" ? error.message : error.message.kind === "raw" ? presentError(locale, error.message.value) : error.message.kind === "ambiguous" ? `${t(m, "ambiguous")} ${error.message.value}` : error.message.kind === "fileRead" ? t(uiMessages, "fileReadFailed", { name: error.message.value }) : error.message.kind === "key" ? t(uiMessages, error.message.value) : error.message.value.map((item) => `${item.name}：${t(uiMessages, item.reason)}`).join("；")}</span>
           {isModelConfigurationError(error.code) && (
@@ -1340,7 +1406,26 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
           </Button>
         </div>
       )}
-      <form
+      {review ? (review.current && review.revision !== null ? <form className="composer review-chat-composer" onSubmit={event => { event.preventDefault(); void submitReview(); }}>
+        <label className="review-chat-version">{t(reviewMessages, "messageForVersion", { version: review.revision })}
+          <textarea aria-label={t(m, "input")} rows={2} maxLength={50_000} value={draft} readOnly={hasRichDraft}
+            onChange={event => ui.editDraft(session.id, event.currentTarget.value, [])}
+            onKeyDown={event => {
+              if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault(); void submitReview();
+              }
+            }} />
+        </label>
+        {reviewError?.revision === review.revision && <p role="alert" className="task-review-chat-status">
+          {reviewError.error instanceof ApiError && reviewError.error.status < 500 ? presentError(locale, reviewError.error) : t(m, "ambiguous")}
+        </p>}
+        <div className="review-chat-send">
+          <p className="task-review-chat-status" role="status">{t(reviewMessages, hasRichDraft ? "attachedDraft" : review.canRequest ? "messageHint" : "requestUnavailable")}</p>
+          <Button type="submit" variant="primary" aria-label={t(uiMessages, "uiSendMessage")} title={t(uiMessages, "uiEnterToSendShiftEnter")}
+            disabled={!review.canRequest || reviewSending || hasRichDraft || !draft.trim() || draft.trim().length > 50_000}><ArrowUp size={16} aria-hidden="true" /></Button>
+        </div>
+      </form> : <p className="task-review-chat-status review-chat-readonly">{t(reviewMessages, "readOnly")}</p>) : task?.status === "pending_review" ?
+        <div className="chat-notice review-chat-entry"><Button type="button" variant="outline" size="default" onClick={openTaskReview}>{t(reviewMessages, "openFromChat")}</Button></div> : <form
         className={cn("composer", inputExpanded && "input-expanded")}
         onPointerDown={(event) => {
           if (event.button !== 0 || !(event.target instanceof Element) ||
@@ -1433,7 +1518,7 @@ export function Chat({ data, visible, source, onSourceDone }: { data: Snapshot; 
                   : mainSettings?.reason}
             </div>
           )}
-      </form>
+      </form>}
       {draggingFiles && (
         <div className="file-drop-hint" aria-hidden="true">
           <Paperclip size={26} />
@@ -1486,7 +1571,8 @@ function ChatMessage({
     [confirming, setConfirming] = useState<"confirm" | "reject" | null>(null),
     proposal = message.role === "assistant" ? message.proposal : null,
     task = tasks.find((t) => t.id === message.taskId),
-    delivery = showDelivery ? (task?.result ?? message.delivery) : null,
+    sameDelivery = task?.result && message.delivery && task.result.deliveryRevision === message.delivery.deliveryRevision,
+    delivery = showDelivery ? (sameDelivery ? task.result : message.delivery) : null,
     typeLabel =
       message.role === "assistant" ? messageTypeLabel(message.type) : null;
   const ordinaryUser = message.role === "user" && !message.preview && !message.question && !message.proposal && !replyQuestion && !message.replyActivity;
@@ -1539,7 +1625,9 @@ function ChatMessage({
       {replyQuestion && (
         <div className="reply-reference">{t(m, "reply")}{replyQuestion.content}</div>
       )}
-      {message.preview ? <MessagePreview message={message} /> : message.question ? (
+      {message.reviewAttention && message.role === "assistant" && message.type === "attention" && message.taskId === message.reviewAttention.taskId
+        ? <ReviewAttentionCard attention={message.reviewAttention} />
+        : message.preview ? <MessagePreview message={message} /> : message.question ? (
         <UserQuestion
           message={message}
           question={message.question}
@@ -1557,7 +1645,7 @@ function ChatMessage({
       )}
       <Attachments files={message.attachments ?? []} />
       {proposal?.review ? (
-        <ProposalReviewCard sessionId={message.sessionId} proposal={proposal} pending={pending}>
+        <ProposalReviewCard key={`${message.sessionId}:${proposal.id}`} sessionId={message.sessionId} proposal={proposal} pending={pending}>
           <TaskTagList tags={proposal.tags} className="goal-tags" />
           <Attachments files={proposal.attachments ?? []} compact />
         </ProposalReviewCard>
@@ -1572,6 +1660,7 @@ function ChatMessage({
               <p className="question-hint">
                 {proposal.taskId ? t(m, "goalChange") : t(m, "deliveryGoal")}
               </p>
+              {proposal.taskId && <p className="question-hint">{t(uiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb")}</p>}
               <TaskTagList tags={proposal.tags} className="goal-tags" />
               <div className="task-summary">
                 <p>{proposal.goal}</p>
@@ -1628,6 +1717,27 @@ function ChatMessage({
     </div>
   );
 }
+function ReviewAttentionCard({ attention }: { attention: NonNullable<Message["reviewAttention"]> }) {
+  const { t, locale } = useI18n();
+  const [opening, setOpening] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const open = async () => {
+    setOpening(true); setMissing(false);
+    try { setMissing(!(await openReviewAttention(attention))); }
+    catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) setMissing(true); }
+    finally { setOpening(false); }
+  };
+  return <section className="review-attention" data-review-attention={attention.revision} data-review-task={attention.taskId}>
+    <div className="review-attention-head"><ClipboardCheck size={16} aria-hidden="true" /><strong>{attention.taskTitle}</strong><span>{reviewAlertVersion(attention.revision, locale)}</span></div>
+    <p>{attention.summary}</p>
+    {!!attention.keyEvidence.length && <ul>{attention.keyEvidence.map(item => <li key={item.id}>{item.title}</li>)}</ul>}
+    <div className="review-attention-actions">
+      <span>{t(reviewMessages, "evidenceCount", { count: attention.evidenceCount.toLocaleString(locale) })}</span>
+      <Button type="button" variant="outline" size="default" disabled={opening} onClick={() => void open()}>{t(reviewMessages, "open", { version: attention.revision })}</Button>
+    </div>
+    {missing && <p role="status">{t(reviewMessages, "unavailable")}</p>}
+  </section>;
+}
 function DeliveryView({
   delivery,
   taskId,
@@ -1643,24 +1753,26 @@ function DeliveryView({
         <strong>{t(m, "delivered")}</strong>
         <span>{t(m, "version", { version: delivery.mergeSha.slice(0, 8) })}</span>
       </div>
-      {delivery.previewStatus === "running" ? (
-        <a
-          href={delivery.url}
-          target="_blank"
-          rel="noreferrer"
-          className="open-delivery"
-        >
-          {t(m, "openApp")} <ArrowUpRight size={15} />
-        </a>
-      ) : (
-        <p>{t(m, "stoppedApp")}</p>
+      {delivery.kind !== "materials" && (
+        delivery.deliveryRevision === undefined && delivery.previewStatus === "running" ? (
+          <a
+            href={delivery.url}
+            target="_blank"
+            rel="noreferrer"
+            className="open-delivery"
+          >
+            {t(m, "openApp")} <ArrowUpRight size={15} />
+          </a>
+        ) : delivery.deliveryRevision === undefined ? (
+          <p>{t(m, "stoppedApp")}</p>
+        ) : null
       )}
       <small>{t(m, "checks", { count: delivery.checks.length.toLocaleString(locale) })}</small>
       {taskId && (
         <Button
           title={t(m, "viewTask")}
           aria-label={t(m, "viewDelivery")}
-          onClick={() => useUI.getState().set({ selectedTask: taskId })}
+          onClick={() => useUI.getState().set({ selectedTask: taskId, reviewEntry: { taskId, revision: delivery.deliveryRevision } })}
         >
           <List size={14} />
         </Button>

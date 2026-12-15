@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskElapsed } from "../src/shared/contracts";
 import { translate } from "../src/web/i18n";
 import { elapsedMessages } from "../src/web/i18n/elapsed.messages";
+import { boardColumn } from "../src/web/task-status";
 import {
   createTaskElapsedClock,
   elapsedClock,
@@ -85,6 +86,14 @@ describe("task elapsed presentation", () => {
     vi.advanceTimersByTime(1_000);
     expect(clock.getNow()).toBe(22_000);
     unsubscribe();
+  });
+
+  it("keeps the first-implementation boundary and treats review and completion as distinct columns", () => {
+    expect(boardColumn({ status: "running", implementationStarted: false })).toBe("queued");
+    expect(boardColumn({ status: "running", implementationStarted: true })).toBe("active");
+    expect(boardColumn({ status: "pending_review", implementationStarted: true })).toBe("pending_review");
+    expect(boardColumn({ status: "failed", implementationStarted: true })).toBe("active");
+    expect(boardColumn({ status: "completed", implementationStarted: true })).toBe("completed");
   });
 
   it("keeps the bilingual label and pause wording", () => {

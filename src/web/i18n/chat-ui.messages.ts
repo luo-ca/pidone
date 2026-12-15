@@ -2,6 +2,13 @@ import { defineMessages } from "./index";
 
 export const chatUiMessages = defineMessages({
   "uiOff": "关闭",
+  "proposalHumanReview": "合并前需要人工验收",
+  "proposalAutoMerge": "验证通过并提交证据后自动合并。",
+  "proposalHumanMerge": "验证通过并提交证据后，等你批准再合并。",
+  "proposalVerifyWeb": "核验要求：通过测试，实际运行应用并验证浏览器行为。",
+  "proposalVerifyMaterials": "核验要求：检查已确认的文件、报告或命令成果。",
+  "proposalPolicyUnchanged": "此变更不改变现有交付策略。",
+  "proposalChanging": "正在确认修改…",
   "uiMinimal": "极简",
   "uiLow": "低",
   "uiMedium": "中",
@@ -86,6 +93,13 @@ export const chatUiMessages = defineMessages({
   "shortcuts": "输入 / 查找命令，@ 查找文件，$ 查找 Skill。Enter 发送，Shift + Enter 换行，Ctrl 或 Cmd + Enter 也可发送；输入法确认候选词时不发送。"
 }, {
   "uiOff": "Off",
+  "proposalHumanReview": "Require human review before merge",
+  "proposalAutoMerge": "Merge automatically after verification passes and evidence is submitted.",
+  "proposalHumanMerge": "After verification passes and evidence is submitted, wait for your approval to merge.",
+  "proposalVerifyWeb": "Verification: pass tests, run the app, and check browser behavior.",
+  "proposalVerifyMaterials": "Verification: check the agreed files, reports, or command results.",
+  "proposalPolicyUnchanged": "This change keeps the existing delivery policy.",
+  "proposalChanging": "Confirming change…",
   "uiMinimal": "Minimal",
   "uiLow": "Low",
   "uiMedium": "Medium",

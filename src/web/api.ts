@@ -23,6 +23,7 @@ import type {
   ReplyActivity,
   EvolutionView,
 } from "../shared/contracts";
+import type { DeliveryList, DeliveryOperationAccepted, DeliveryRequestInput } from "../shared/delivery";
 import { useUI } from "./state";
 import { mergeChatHistory } from "./chat-history";
 import { projectApiPath, refreshProjectStatus } from "./project-context";
@@ -69,6 +70,13 @@ export async function api<T>(path: string, body?: unknown, options: { signal?: A
     throw error;
   }
 }
+export const taskDeliveriesKey = (taskId?: string) => taskId ? ["task-deliveries", taskId] as const : ["task-deliveries"] as const;
+const taskDeliveriesPath = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/deliveries`;
+export const readTaskDeliveries = (taskId: string, signal?: AbortSignal) =>
+  api<DeliveryList>(taskDeliveriesPath(taskId), undefined, { signal });
+export const requestVersionedReview = (taskId: string, revision: number, input: DeliveryRequestInput) =>
+  api<DeliveryOperationAccepted>(`${taskDeliveriesPath(taskId)}/${revision}/request`, input);
+
 export const useSnapshot = () =>
   useQuery({
     queryKey: ["snapshot"],
@@ -151,11 +159,12 @@ export const useSkillFile = (id: string | null, path: string) => useQuery({
   enabled: !!id && !!path,
   retry: false,
 });
+export const readTask = (id: string, signal?: AbortSignal) =>
+  api<TaskView>(`/api/tasks/${encodeURIComponent(id)}`, undefined, { signal });
 export const useTask = (id: string | null) =>
   useQuery({
     queryKey: ["task", id],
-    queryFn: ({ signal }) =>
-      api<TaskView>(`/api/tasks/${id}`, undefined, { signal }),
+    queryFn: ({ signal }) => readTask(id!, signal),
     enabled: !!id,
     structuralSharing: (previous, incoming) =>
       mergeTaskView(previous as TaskView | undefined, incoming as TaskView),
@@ -240,14 +249,19 @@ export function mergeSnapshotElapsed(
 ): Snapshot {
   for (const task of previous?.tasks ?? [])
     mergeTaskElapsed(task.id, task.elapsed);
+  for (const task of incoming.tasks)
+    mergeTaskElapsed(task.id, task.elapsed);
+  // Preserve a newer server snapshot (including resolved review actions) when
+  // an earlier request arrives late. Elapsed facts still have their own revision.
+  const snapshot = previous && previous.lastSeq > incoming.lastSeq ? previous : incoming;
   let changed = false;
-  const tasks = incoming.tasks.map((task) => {
+  const tasks = snapshot.tasks.map((task) => {
     const elapsed = mergeTaskElapsed(task.id, task.elapsed);
     if (elapsed === task.elapsed) return task;
     changed = true;
     return { ...task, elapsed };
   });
-  return replaceEqualDeep(previous, changed ? { ...incoming, tasks } : incoming);
+  return replaceEqualDeep(previous, changed ? { ...snapshot, tasks } : snapshot);
 }
 
 // Merge server query responses with newer SSE facts, including responses that
@@ -314,6 +328,19 @@ export function mergeTaskView(
     if (execution?.taskId === incoming.id && event.seq > incomingSeq)
       executions.set(execution.id, execution);
   }
+  // Delivery decisions change status and the associated version together. Use
+  // the newer task event's fields rather than comparing phase names or times.
+  const newerDelivery: Partial<Pick<Task, "deliverySummary" | "status" | "phase" | "pauseReason" | "result">> = {};
+  for (const event of events) {
+    if (event.seq <= incomingSeq) continue;
+    const patch = event.data.task as Partial<Task> | undefined;
+    if (patch?.id !== incoming.id || !("deliverySummary" in patch)) continue;
+    newerDelivery.deliverySummary = patch.deliverySummary;
+    if (patch.status !== undefined) newerDelivery.status = patch.status;
+    if (patch.phase !== undefined) newerDelivery.phase = patch.phase;
+    if ("pauseReason" in patch) newerDelivery.pauseReason = patch.pauseReason;
+    if ("result" in patch) newerDelivery.result = patch.result;
+  }
   const deletedAtFact = newerDeletedAt(events, incoming.id, incomingSeq),
     deletedAt =
       deletedAtFact !== undefined
@@ -325,6 +352,7 @@ export function mergeTaskView(
             : previous.deletedAt;
   return {
     ...incoming,
+    ...newerDelivery,
     // Revisions order timing facts independently of the bounded event window.
     elapsed: mergeTaskElapsed(
       incoming.id,
@@ -430,6 +458,32 @@ export function cacheSession(query: QueryClient, session: ChatSession) {
       : current,
   );
 }
+// Reads for the affected task only; invalidate list and all cached versions.
+// Cancel an in-flight older read, including the first load with no cached data.
+export async function refreshTaskDeliveries(query: QueryClient, taskId?: string) {
+  const queryKey = taskDeliveriesKey(taskId);
+  const cancelled = query.cancelQueries({ queryKey });
+  // Mark stale before yielding, so a still-rendered composer cannot act in
+  // the interval between a change event and its refetch.
+  void query.invalidateQueries({ queryKey, refetchType: "none" });
+  await cancelled;
+  await query.invalidateQueries({ queryKey });
+}
+
+export function deliveryRefreshTaskId(event: TaskEvent, sessions?: ChatSession[]) {
+  if (event.data.monitorChanged || event.data.teamChanged || event.data.logOnly) return;
+  if (event.taskId) {
+    const task = event.data.task as Partial<Task> | undefined;
+    const versionChanged = task?.id === event.taskId && ("deliverySummary" in task || "deletedAt" in task || "goalRevision" in task);
+    if (versionChanged || event.data.preview || event.data.previewUpdated || event.data.deliveryRevision || event.data.purged || event.kind === "test" || event.kind === "delivery")
+      return event.taskId;
+  }
+  // A system notification from an existing TaskLead session can mark the
+  // completion/cancellation of a conversation even without a Task patch.
+  if (event.kind === "system" && event.sessionId)
+    return sessions?.find(row => row.id === event.sessionId && row.target === "task")?.taskId ?? undefined;
+}
+
 // Keep hidden telemetry on the narrow team/monitor path, never TaskView.
 export function applyTeamNotification(query: QueryClient, event: TaskEvent): boolean {
   refreshTeamEvent(query, event);
@@ -443,8 +497,8 @@ export function useEvents(after: number | undefined, runtimeId: string) {
     const events = new EventSource(projectApiPath(`/api/events?after=${after}&runtimeId=${encodeURIComponent(runtimeId)}`));
     let closed = false;
     let openGeneration = 0;
-    const setElapsedConnected = (connected: boolean) => {
-      if (!closed) setTaskElapsedConnected(connected);
+    const setConnected = (connected: boolean) => {
+      if (!closed) useUI.getState().set({ eventsConnected: connected });
     };
     events.addEventListener("active-workers", (message) => {
       useUI.getState().set({ activeWorkers: JSON.parse(message.data) as ActiveWorkersEvent });
@@ -456,7 +510,8 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       openGeneration++;
       refreshProjectStatus();
       setEvolutionConnected(false);
-      setElapsedConnected(false);
+      setTaskElapsedConnected(false);
+      setConnected(false);
       const state = useUI.getState();
       const streams = { ...state.streams };
       for (const activity of Object.values(state.replyActivities)) {
@@ -470,6 +525,8 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       applyPurgeEvent(query, event);
       applyRecycleEvent(query, event);
       applyTaskEvent(query, event);
+      const reviewTask = deliveryRefreshTaskId(event, query.getQueryData<Snapshot>(["snapshot"])?.sessions);
+      if (reviewTask) void refreshTaskDeliveries(query, reviewTask);
       refreshEvolution(query, event);
       if (event.data.mainSettings)
         void query.invalidateQueries({ queryKey: ["main-settings"] });
@@ -525,6 +582,10 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       const state = useUI.getState();
       const previous = state.replyActivities[activity.sessionId];
       if (previous && previous.id !== activity.id && activity.status !== "running") return;
+      if (previous?.id !== activity.id || previous.status !== activity.status) {
+        const taskId = query.getQueryData<Snapshot>(["snapshot"])?.sessions.find(row => row.id === activity.sessionId && row.target === "task")?.taskId;
+        if (taskId) void refreshTaskDeliveries(query, taskId);
+      }
       if (previous?.segment && previous.segment.id !== activity.segment?.id) state.clearStream(previous.segment.id);
       if (activity.message || activity.status !== "running") state.clearStream(activity.segment?.id ?? activity.sessionId);
       state.set({
@@ -551,13 +612,16 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       // an older running fact cannot win over a newer stop or resume.
       const generation = ++openGeneration;
       const resume = () => {
-        if (generation === openGeneration) setElapsedConnected(true);
+        if (!closed && generation === openGeneration) setTaskElapsedConnected(true);
       };
       const timingReads = Promise.all([
         query.invalidateQueries({ queryKey: ["snapshot"] }),
         query.invalidateQueries({ queryKey: ["task"], refetchType: "active" }),
       ]);
       void timingReads.then(resume, resume);
+      void Promise.allSettled([timingReads, refreshTaskDeliveries(query)]).then(() => {
+        if (generation === openGeneration) setConnected(true);
+      });
       void query.invalidateQueries({ queryKey: ["messages"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["evolution"] });
       void query.invalidateQueries({ queryKey: ["task-team"], refetchType: "active" });
@@ -572,7 +636,7 @@ export function useEvents(after: number | undefined, runtimeId: string) {
       events.close();
       setEvolutionConnected(false);
       setTaskElapsedConnected(false);
-      useUI.getState().set({ activeWorkers: null });
+      useUI.getState().set({ activeWorkers: null, eventsConnected: false });
     };
   }, [after === undefined, query, runtimeId]);
 }

@@ -22,6 +22,7 @@ import type { RoleResources, RoleResourcesLease } from "./agent-resources.js";
 import { fileCandidates, readSkillMaterial, referencePrompt, roleSkillCatalog, skillCandidates } from "./chat-candidates.js";
 import {
   CommandRunner,
+  type PreparedDelivery,
   Engineering,
   IntegrationBlocked,
   exists,
@@ -34,6 +35,13 @@ import { buildMonitorView, deliveryEvidence } from "./monitor.js";
 import { teamSummary, executionDetail } from "./worker-observability.js";
 import { AppError, errorText, newId, now, Store } from "./store.js";
 import { changeFileDigest, changePathSegments, listTaskChangeDirectory, readChangeEntry, readTaskChangeFile } from "./change-reader.js";
+import { deliveryPolicySchema, deliveryVerificationSchema, submitDeliveryInputSchema,
+  type Delivery, type DeliveryDetail, type DeliveryEvidenceInput, type DeliveryList,
+  type DeliveryOperationAccepted, type DeliveryPolicy, type DeliveryRequestInput, type SubmitDeliveryInput } from "../shared/delivery.js";
+import type { DeliveryEvidenceTarget } from "./delivery-evidence.js";
+import { deliveryGitIdentity, type DeliveryRecord, type VerificationRecord } from "./delivery-store.js";
+import { deliveryChanged, deliveryTarget, isDeliveryDrift, notReady, reviewBusy, RuntimeDelivery } from "./runtime-delivery.js";
+import { matchesDeliveryScope, projectDeliveryVerification, type DeliveryVerificationContext } from "./delivery-verification.js";
 import type { ChangeDirectory, ChangeFile } from "../shared/change-reader.js";
 import { projectProtectedPaths } from "./project-files.js";
 import {
@@ -124,6 +132,9 @@ interface Scope {
   leadTurn?: { ready: Promise<void>; done: Promise<string> };
   job?: Promise<void>;
   stopping: boolean;
+  deliveryContinuation?: { revision: number; event: "delivery_authorized" | "delivery_changes_requested"; feedback?: string };
+  explicitResume?: true;
+  endDeliveryTurn?: boolean;
   mainWait?: MainWait;
   integrationBlock?: {
     error: IntegrationBlocked;
@@ -134,6 +145,7 @@ interface Scope {
     notified?: boolean;
     questionId?: string;
     plan?: string;
+    toolError?: AppError;
   };
   control?: GoalControl;
   leadPromise?: Promise<Actor>;
@@ -158,6 +170,15 @@ interface ConversationCall {
   actor?: Actor;
   done?: Promise<void>;
 }
+interface ReviewCall {
+  taskId: string;
+  revision: number;
+  controlRevision: number;
+  controller: AbortController;
+  sessionId: string;
+  kind: "run" | "message" | "answer";
+  userMessageId?: string;
+}
 interface QuestionWaiter {
   questionId: string;
   sessionId: string;
@@ -178,10 +199,13 @@ const messageSendInput = z.object({
   type: z.enum(["normal", "attention"]).default("normal"),
   content: z.string().trim().min(1).max(50_000),
 });
-const commandInput = z.object({
+const commandInput = z.strictObject({
   name: z.string().min(1).max(120),
   command: z.string().min(1).max(12_000),
+  phase: z.enum(["source", "candidate", "integrated"]).optional(),
+  outputs: z.array(z.string().min(1).max(1000)).max(20).optional(),
 });
+const submitOrAppendDeliveryInput = submitDeliveryInputSchema.partial().required({ evidence: true });
 const browserInput = z.object({
   name: z.string().min(1),
   steps: z
@@ -217,6 +241,13 @@ export class Runtime {
   readonly runner: CommandRunner;
   readonly engineering: Engineering;
   readonly previews: Previews;
+  private readonly delivery: RuntimeDelivery;
+  private readonly reviewCalls = new Map<string, ReviewCall>();
+  private readonly reviewTurn = new AsyncLocalStorage<ReviewCall>();
+  private readonly reviewInputs = new Set<string>();
+  private readonly leadInputs = new Map<string, number>();
+  private readonly decidingReviews = new Set<string>();
+  private readonly candidateCleanup = new Map<string, Promise<void>>();
   private closed = false;
   private closing?: Promise<void>;
   private detachedOperations = new Set<Promise<unknown>>();
@@ -235,6 +266,7 @@ export class Runtime {
   // not a durable operation queue: a normal restart leaves no pending removal.
   private removals = new Map<string, { kind: "delete" | "purge"; job: Promise<unknown> }>();
   private readonly elapsedCheckpoint: NodeJS.Timeout;
+  private readonly stopPreviewListener: () => void;
   constructor(
     readonly config: ServerConfig,
     readonly store: Store,
@@ -248,6 +280,16 @@ export class Runtime {
       this.runner = new CommandRunner(store);
       this.engineering = new Engineering(config, store, this.runner);
       this.previews = new Previews(store, config.dataDir);
+      this.delivery = new RuntimeDelivery(config.dataDir, store, this.engineering, this.runner, this.previews);
+      this.stopPreviewListener = store.onEvent(event => {
+        const preview = (event.data as { preview?: { instanceId: string; phase: string; deliveryRevision?: number } } | undefined)?.preview;
+        if (event.kind !== "system" || event.summary !== "成果应用进程已停止" || !event.taskId || preview?.phase !== "integrated") return;
+        const currentEntry = this.previews.get(event.taskId);
+        const task = store.task(event.taskId);
+        if (task.result?.kind === "web" && task.result.deliveryRevision === preview.deliveryRevision &&
+            task.result.previewStatus === "running" && (!currentEntry || currentEntry.instanceId === preview.instanceId))
+          store.patchTask(task.id, { result: { ...task.result, previewStatus: "stopped" } });
+      });
       if (!store.sessions().some((s) => s.target === "main"))
         store.createSession("Main · 新的讨论");
       this.elapsedCheckpoint = setInterval(() => {
@@ -325,6 +367,122 @@ export class Runtime {
       events: this.store.eventList(taskId),
       checks: this.store.checks(taskId),
     };
+  }
+  // HTTP owns project/origin and decision credentials. The credential is never
+  // read by an Agent tool. Only the final synchronous decision invokes assertToken.
+  deliveryList(taskId: string): DeliveryList {
+    return this.store.deliveryList(taskId);
+  }
+  async deliveryDetail(taskId: string, revision: number): Promise<DeliveryDetail> {
+    const original = this.store.deliveryVersion(taskId, revision);
+    const signal = AbortSignal.timeout(10_000);
+    const version = await this.delivery.versionWithAvailability(original, signal);
+    const latest = this.store.deliveryVersion(taskId, revision);
+    const current = this.store.deliveryList(taskId).currentRevision === revision;
+    const task = this.store.task(taskId);
+    const reviewable = current && task.status === "pending_review" && !task.deletedAt && latest.phase === "pending_review";
+    if (!reviewable) return { version: { ...latest, evidence: latest.evidence.map((item, index) => version.evidence[index]?.id === item.id ? version.evidence[index]! : item) }, current, review: null };
+    const target = deliveryTarget(this.store.deliveryRecord(taskId, revision)!, "candidate");
+    const preview = this.previews.get(taskId);
+    const reachable = preview?.ready && matchesDeliveryScope(target, preview)
+      ? await this.previews.reachable(taskId, preview.instanceId, signal) : undefined;
+    const readiness = projectDeliveryVerification(target, latest.verification,
+      { ...this.delivery.snapshot(target), evidence: version.evidence }, preview && {
+        ...preview, ready: !!reachable && this.previews.get(taskId)?.instanceId === preview.instanceId && preview.ready,
+      });
+    const busy = this.reviewIsBusy(taskId);
+    const damaged = version.evidence.some(item => item.kind === "comparison"
+      ? !item.before.material.available || !item.after.material.available : "material" in item && !item.material.available);
+    // If any awaited reads raced a decision or append, withhold controls until
+    // the next snapshot. The POST boundary verifies the real Git and bytes.
+    const stable = JSON.stringify(latest) === JSON.stringify(original) &&
+      JSON.stringify(latest) === JSON.stringify(this.store.deliveryVersion(taskId, revision)) && this.store.task(taskId).status === "pending_review";
+    return { version, current: stable, review: !stable ? null : {
+      canApprove: !busy && !damaged && readiness.ready, canRequestChanges: !busy,
+      canRequest: !this.reviewIsBusy(taskId, true),
+      blockedReason: busy ? reviewBusy().message : damaged ? "证据文件缺失或已改变" : readiness.ready ? null : readiness.reason,
+      decisionToken: null,
+    } };
+  }
+  readDeliveryEvidence(taskId: string, revision: number, evidenceId: string, download = false) {
+    return this.delivery.files.read(this.store.deliveryVersion(taskId, revision), evidenceId, download);
+  }
+  private reviewRecord(taskId: string, revision: number) {
+    this.ensureNotRemoving(taskId);
+    const task = this.store.task(taskId);
+    const record = this.store.currentDelivery(taskId);
+    if (this.closed || this.mutations.has(taskId) || this.taskLayer.scopes.get(taskId)?.stopping || task.deletedAt || task.status !== "pending_review" ||
+        task.deliveryPolicy?.approval !== "human" || record?.revision !== revision ||
+        record.prepared.integration.goalRevision !== task.goalRevision || record.version?.phase !== "pending_review" || record.version.decision)
+      throw deliveryChanged("不是当前可操作的验收版本");
+    return record;
+  }
+  private reviewIsBusy(taskId: string, permitQuestion = false, own = false) {
+    const scope = this.scope(taskId);
+    const session = this.store.sessions().find(s => s.taskId === taskId);
+    return scope.stopping || !!scope.job || !!scope.leadTurn || !!scope.lead?.sdk.pendingMessageCount || !!scope.lead?.hasHeldInputs ||
+      scope.workers.size > 0 || scope.workerJobs.size > 0 ||
+      this.reviewCalls.has(taskId) || this.reviewInputs.has(taskId) || this.leadInputs.has(taskId) || (!own && this.decidingReviews.has(taskId)) ||
+      !!session && (this.conversations.has(session.id) || !permitQuestion && (!!session.pendingQuestionId || !!this.questionWaiterFor(session.id)));
+  }
+  async deliveryDecision(taskId: string, revision: number, input: { decision: "approve" } | { decision: "request_changes"; feedback: string },
+    assertToken: () => void): Promise<DeliveryOperationAccepted> {
+    const record = this.reviewRecord(taskId, revision);
+    if (this.reviewIsBusy(taskId)) throw reviewBusy();
+    this.decidingReviews.add(taskId);
+    const scope = this.scope(taskId);
+    const control = this.store.deliveryControlRevision(taskId);
+    const signal = scope.controller.signal;
+    const assertDecision = () => {
+      signal.throwIfAborted();
+      this.reviewRecord(taskId, revision);
+      if (this.store.deliveryControlRevision(taskId) !== control) throw deliveryChanged();
+      if (this.reviewIsBusy(taskId, false, true)) throw reviewBusy();
+    };
+    try {
+      await scope.workerJobs.exclusive(async () => {
+        if (input.decision === "request_changes") {
+          assertDecision();
+          assertToken();
+          this.store.decideDelivery(taskId, revision, control, { decision: "request_changes", source: "workbench", feedback: input.feedback });
+          scope.deliveryContinuation = { revision, event: "delivery_changes_requested", feedback: input.feedback };
+          await this.releaseCandidate(record.prepared);
+        } else {
+          const target = deliveryTarget(record, "candidate");
+          const observation = this.store.deliveryObservation(taskId, revision);
+          const ctx = await this.deliveryContext(taskId, record, "candidate", control, signal, assertDecision);
+          await this.delivery.verifier.withPassed(ctx, this.store.task(taskId).verification, () => this.delivery.snapshot(target), () => {
+            assertDecision();
+            assertToken();
+            this.store.decideDelivery(taskId, revision, control, { decision: "approve", source: "workbench" }, observation);
+            scope.deliveryContinuation = { revision, event: "delivery_authorized" };
+          });
+        }
+      });
+    } catch (error) {
+      // Invalid credentials are never permitted to cause a write, including
+      // invalidating a stale candidate. Authenticate again at that CAS.
+      if (isDeliveryDrift(error) && !signal.aborted) {
+        assertDecision();
+        assertToken();
+        this.store.invalidateDelivery(taskId, revision, control, errorText(error));
+        await this.releaseCandidate(record.prepared);
+      }
+      throw error;
+    } finally {
+      this.decidingReviews.delete(taskId);
+      this.schedule();
+    }
+    return { accepted: true, revision };
+  }
+  deliveryRequest(taskId: string, revision: number, input: DeliveryRequestInput): DeliveryOperationAccepted {
+    const record = this.reviewRecord(taskId, revision);
+    if (this.reviewIsBusy(taskId, true)) throw reviewBusy();
+    const task = this.store.task(taskId);
+    const session = this.store.createSession(task.title, taskId);
+    const message = this.store.message(session.id, "user", input.kind === "message" ? input.content : "请运行此版本", { taskId });
+    this.startReviewCall(task, record, session.id, input.kind, message.content, input.kind === "message" ? message.id : undefined);
+    return { accepted: true, revision };
   }
   private async changeReaderOptions() {
     const worktrees = [...this.store.listTasks(), ...this.store.listTrash()]
@@ -424,7 +582,12 @@ export class Runtime {
       const scope = args.view ? this.compactScope(taskId, true) : {
         ...this.readScope(taskId), workItems: this.scope(taskId).workerJobs.outcomes(current, this.store),
       };
-      return { ...scope, task: { ...scope.task, artifacts }, todos, workerSkills };
+      const record = this.store.currentVerification(taskId);
+      const delivery = record && {
+        revision: record.revision, ...(record.prepared && { candidateId: record.candidateId }),
+        codeSha: deliveryGitIdentity(record).mergeSha, version: record.version,
+      };
+      return { ...scope, task: { ...scope.task, artifacts }, todos, workerSkills, delivery };
     };
     return tool("read_scope",
       "读取此 Task 的目标、工件及共享证据。view=summary 取概览，result 配 workerId、check 配 checkId 取详情。无参数取完整公开范围",
@@ -454,6 +617,7 @@ export class Runtime {
     const proposal: Proposal = {
       ...goal,
       ...change,
+      verification: deliveryVerificationSchema.parse(goal.verification),
       ...(prototypes.length
         ? { prototypes, prototypeDigests: this.prototypeDigests(prototypes) }
         : {}),
@@ -722,6 +886,7 @@ export class Runtime {
     sessionId: string,
     proposalId: string,
     action: "confirm" | "reject" = "confirm",
+    approval?: DeliveryPolicy["approval"],
   ) {
     const session = this.store.session(sessionId),
       proposal = session.pendingProposal;
@@ -733,6 +898,8 @@ export class Runtime {
       );
     if (this.closed)
       throw new AppError(409, "TASK_CONFIRMATION_CANCELLED", "工作台正在关闭，请稍后重试");
+    if (approval !== undefined && (action !== "confirm" || proposal.taskId))
+      throw new AppError(400, "DELIVERY_POLICY_NOT_ALLOWED", "只可在确认创建新 Task 时选择交付策略");
     // A rejection only records the user's decision and hands the discussion
     // back to Main; it creates no Task and leaves the confirmed goal intact.
     if (action === "reject") {
@@ -758,8 +925,10 @@ export class Runtime {
     const checkModels = () => Promise.all([
       this.factory.resolveModel("taskLead"), this.factory.resolveModel("worker"),
     ]);
-    if (proposal.taskId && proposal.baseRevision) {
-      const taskId = proposal.taskId;
+    if (proposal.taskId) {
+      const { taskId, baseRevision } = proposal;
+      if (!baseRevision)
+        throw new AppError(409, "STALE_GOAL", "目标变更缺少有效版本，请重新确认");
       const accept = async (signal: AbortSignal) => {
         try {
           await this.selectGoalModels(taskId, signal, checkModels);
@@ -773,7 +942,7 @@ export class Runtime {
         this.store.message(sessionId, "user", "确认目标并执行", { proposal });
         this.store.patchSession(sessionId, { pendingProposal: null });
       };
-      const update = this.startGoalUpdate(sessionId, taskId, proposal.baseRevision, proposal, accept, proposal);
+      const update = this.startGoalUpdate(sessionId, taskId, baseRevision, proposal, accept, proposal);
       await update.authorization;
       void update.done.catch((error) => {
         this.tellMain(
@@ -783,18 +952,22 @@ export class Runtime {
       });
       return { taskId, accepted: true };
     }
-    if (!proposal.review)
+    const { review } = proposal;
+    if (!review)
       throw new AppError(409, "PROPOSAL_REVIEW_REQUIRED", "请在原 Main 会话确认 Explore 范围并审阅 OpenSpec 提案");
-    this.requireReviewedScope(sessionId, proposal.review.scopeId);
+    this.requireReviewedScope(sessionId, review.scopeId);
+    if (this.store.reviewedChangeWasCreated(review.changeName))
+      throw new AppError(409, "PROPOSAL_ALREADY_CREATED", "这个 change 已交接给 Task");
     if (this.taskConfirmations.has(proposalId))
       throw new AppError(409, "TASK_CONFIRMATION_IN_PROGRESS", "正在为该目标准备工作区，请等待确认结果");
+    const deliveryPolicy = deliveryPolicySchema.parse(approval === undefined ? undefined : { evidenceRequired: true, approval });
     const controller = new AbortController();
     const { signal } = controller;
     const done = checkModels().then(() => {
       signal.throwIfAborted();
       if (this.store.session(sessionId).pendingProposal?.id !== proposalId)
         throw new AppError(409, "PROPOSAL_CHANGED", "当前目标摘要已变化，请刷新后确认");
-      return this.createConfirmedTask(sessionId, proposal, proposal.review!, materials, signal);
+      return this.createConfirmedTask(sessionId, proposal, review, materials, deliveryPolicy, signal);
     });
     this.taskConfirmations.set(proposalId, { controller, done });
     try {
@@ -803,9 +976,13 @@ export class Runtime {
       this.taskConfirmations.delete(proposalId);
     }
   }
-  private async createConfirmedTask(sessionId: string, proposal: Proposal, review: ProposalReview, materials: Attachment[], signal: AbortSignal) {
+  private async createConfirmedTask(
+    sessionId: string, proposal: Proposal, review: ProposalReview, materials: Attachment[],
+    deliveryPolicy: DeliveryPolicy, signal: AbortSignal,
+  ) {
     // Retrying a pending proposal must target the same branch and checkout.
     const id = `T-${proposal.id.slice(2)}`;
+    const verification = deliveryVerificationSchema.parse(proposal.verification);
     const prepared = await this.engineering.prepareWorkspace(id, signal).catch((error: unknown) => {
       if (error instanceof AppError) throw error;
       throw new AppError(409, "WORKTREE_PREPARE_FAILED", `无法准备任务工作区。\n${errorText(error)}`);
@@ -823,6 +1000,8 @@ export class Runtime {
       implementationStarted: false,
       elapsed: { state: "not-started", revision: 0 },
       goalRevision: 1,
+      deliveryPolicy,
+      verification,
       status: "queued",
       phase: "目标已确认，等待启动",
       pauseReason: null,
@@ -1086,8 +1265,8 @@ export class Runtime {
       ),
       tool(
         "apply_confirmed_change",
-        "基于最新版本合并已经获用户确认的目标变更；只在语义兼容时调用",
-        goalSchema.extend({
+        "基于最新版本合并已经获用户确认的目标变更；只在语义及验证约束兼容时调用",
+        goalSchema.omit({ verification: true }).extend({
           taskId: z.string(),
           baseRevision: z.number().int().positive(),
           proposalId: z.string(),
@@ -1307,6 +1486,7 @@ export class Runtime {
           "TASK_PAUSING",
           "任务正在暂停，请稍后发送；草稿会保留",
         );
+      if (task.status === "pending_review") return this.sendReviewMessage(task, sessionId, content, inputs, references);
     }
     if (
       session.target === "main" &&
@@ -1318,6 +1498,19 @@ export class Runtime {
       )
     )
       return this.confirm(sessionId, session.pendingProposal.id);
+    if (session.taskId) this.leadInputs.set(session.taskId, (this.leadInputs.get(session.taskId) ?? 0) + 1);
+    try { return await this.sendNormal(session, content, inputs, references); }
+    finally {
+      if (session.taskId) {
+        const remaining = (this.leadInputs.get(session.taskId) ?? 1) - 1;
+        if (remaining) this.leadInputs.set(session.taskId, remaining);
+        else this.leadInputs.delete(session.taskId);
+        this.scope(session.taskId).wake?.();
+      }
+    }
+  }
+  private async sendNormal(session: ReturnType<Store["session"]>, content: string, inputs: AttachmentInput[], references: ChatReference[]) {
+    const sessionId = session.id;
     const files = await prepareAttachments(inputs);
     const validate = (model: ModelResolution["model"]) => {
       if (files.some((file) => imageMimeTypes.includes(file.mimeType)) && !model.input.includes("image"))
@@ -1341,6 +1534,7 @@ export class Runtime {
       }
       await saveAttachmentFiles(this.config.dataDir, files);
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
+      if (session.taskId && this.store.task(session.taskId).status === "pending_review") throw deliveryChanged();
       // Decide synchronously before inserting: concurrent sends cannot both be first.
       // A bound SDK file may contain earlier system-driven conversation even
       // when the UI has no user messages. Conservatively exclude it without
@@ -1399,6 +1593,89 @@ export class Runtime {
       });
     }
     return { accepted: true, message };
+  }
+  private async sendReviewMessage(task: Task, sessionId: string, content: string,
+    inputs: AttachmentInput[], references: ChatReference[]) {
+    const revision = this.store.currentDelivery(task.id)?.revision;
+    if (!revision) throw deliveryChanged();
+    const record = this.reviewRecord(task.id, revision);
+    if (this.reviewIsBusy(task.id, true)) throw reviewBusy();
+    this.reviewInputs.add(task.id);
+    const control = this.store.deliveryControlRevision(task.id);
+    let files: Awaited<ReturnType<typeof prepareAttachments>> = [];
+    let lease: ActorLease | undefined;
+    try {
+      files = await prepareAttachments(inputs);
+      lease = await this.acquireLead(task, model => {
+        if (files.some(file => imageMimeTypes.includes(file.mimeType)) && !model.input.includes("image"))
+          throw new AppError(400, "IMAGES_UNSUPPORTED", "当前会话模型不支持图片");
+      });
+      const material = references.length ? await referencePrompt(task.worktree ?? this.config.project, lease.slot.resources, content, references) : "";
+      await saveAttachmentFiles(this.config.dataDir, files);
+      this.reviewRecord(task.id, revision);
+      if (this.store.deliveryControlRevision(task.id) !== control) throw deliveryChanged();
+      const message = this.store.message(sessionId, "user", content, { taskId: task.id, attachments: files });
+      const text = materialPrompt(this.config.dataDir, content, message.attachments);
+      const images: ImageContent[] = files.filter(file => imageMimeTypes.includes(file.mimeType))
+        .map(file => ({ type: "image", mimeType: file.mimeType, data: file.bytes.toString("base64") }));
+      this.startReviewCall(task, record, sessionId, "message", material ? `${text}\n\n用户选择的参考资料：\n${material}` : text, message.id, lease, images);
+      lease = undefined;
+      return { accepted: true, message };
+    } catch (error) {
+      await removeAttachmentFiles(this.config.dataDir, files);
+      throw error;
+    } finally {
+      lease?.release();
+      this.reviewInputs.delete(task.id);
+    }
+  }
+  private requireReviewCall(review: ReviewCall) {
+    review.controller.signal.throwIfAborted();
+    if (this.reviewCalls.get(review.taskId) !== review || this.store.deliveryControlRevision(review.taskId) !== review.controlRevision)
+      throw deliveryChanged();
+    return this.reviewRecord(review.taskId, review.revision);
+  }
+  private startReviewCall(task: Task, record: DeliveryRecord, sessionId: string, kind: ReviewCall["kind"], text: string,
+    userMessageId?: string, preparedLease?: ActorLease, images?: ImageContent[]) {
+    const scope = this.scope(task.id);
+    const controller = new AbortController();
+    const review: ReviewCall = { taskId: task.id, revision: record.revision, controlRevision: this.store.deliveryControlRevision(task.id),
+      controller, sessionId, kind, userMessageId };
+    this.reviewCalls.set(task.id, review);
+    const cancel = () => controller.abort();
+    const taskSignal = scope.controller.signal;
+    taskSignal.addEventListener("abort", cancel, { once: true });
+    this.startConversation(sessionId, task.id, async call => {
+      let lease = preparedLease;
+      try {
+        const check = () => { this.requireReviewCall(review); };
+        check();
+        const checked = await this.engineering.verifyPreparedDelivery(record.prepared, controller.signal);
+        check();
+        lease ??= await this.acquireLead(task);
+        check();
+        const actor = await this.startLead(lease.slot, task);
+        call.actor = actor;
+        check();
+        const version = (await this.deliveryDetail(task.id, record.revision)).version;
+        check();
+        const event = JSON.stringify({ event: "delivery_review_request", kind, userMessageId, version,
+          candidateWorktree: checked.worktree, userRequest: text });
+        await this.reviewTurn.run(review, () => this.runLeadTurn(scope, actor, event, { images, check }));
+      } catch (error) {
+        if (!controller.signal.aborted && isDeliveryDrift(error)) {
+          this.requireReviewCall(review);
+          this.store.invalidateDelivery(task.id, record.revision, review.controlRevision, errorText(error));
+          await this.releaseCandidate(record.prepared);
+        }
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        lease?.release();
+        taskSignal.removeEventListener("abort", cancel);
+        this.reviewCalls.delete(task.id);
+        this.schedule();
+      }
+    });
   }
   private runLeadTurn(scope: Scope, actor: Actor, text: string, options: {
     images?: ImageContent[];
@@ -1514,7 +1791,10 @@ export class Runtime {
       .finally(() => {
         calls.delete(call);
         if (!calls.size) this.conversations.delete(sessionId);
-        if (taskId) this.taskLayer.scopes.get(taskId)?.wake?.();
+        if (taskId) {
+          this.taskLayer.scopes.get(taskId)?.wake?.();
+          this.schedule();
+        }
         this.store.event({
           sessionId,
           kind: "system",
@@ -1748,6 +2028,9 @@ export class Runtime {
         "问题已更新或失效，请读取当前问题",
       );
     const content = this.answerText(question, input);
+    const reviewing = session.taskId && this.store.task(session.taskId).status === "pending_review"
+      ? this.store.currentDelivery(session.taskId) : undefined;
+    const reviewControl = reviewing && this.store.deliveryControlRevision(session.taskId!);
     await this.factory.resolveModel(
       session.target === "main" ? "main" : "taskLead",
     );
@@ -1763,11 +2046,18 @@ export class Runtime {
           "Task 已在回收站，恢复后才能回答",
         );
     }
-    const message = this.store.answerQuestion(
-      sessionId,
-      input.questionId,
-      content,
-    );
+    if (session.taskId) {
+      const current = this.store.task(session.taskId);
+      if (current.status === "pending_review" || reviewing) {
+        if (!reviewing || reviewControl !== this.store.deliveryControlRevision(current.id)) throw deliveryChanged();
+        this.reviewRecord(current.id, reviewing.revision);
+        if (this.reviewIsBusy(current.id, true)) throw reviewBusy();
+        const message = this.store.answerQuestion(sessionId, input.questionId, content);
+        this.startReviewCall(current, reviewing, sessionId, "answer", this.answerPrompt(message, question));
+        return { accepted: true, message };
+      }
+    }
+    const message = this.store.answerQuestion(sessionId, input.questionId, content);
     const waiter = this.questionWaiters.get(input.questionId),
       owned = !!waiter && this.questionOwnerActive(waiter);
     if (waiter) {
@@ -1880,6 +2170,13 @@ export class Runtime {
         return this.pause(task.id);
     }
     const scope = session.taskId ? this.taskLayer.scopes.get(session.taskId) : undefined;
+    const review = session.taskId ? this.reviewCalls.get(session.taskId) : undefined;
+    if (session.taskId && this.store.task(session.taskId).status === "pending_review" &&
+        (review || this.reviewInputs.has(session.taskId) || this.decidingReviews.has(session.taskId))) {
+      const record = this.store.currentDelivery(session.taskId);
+      if (record) this.store.cancelDeliveryReviewRequest(session.taskId, record.revision, this.store.deliveryControlRevision(session.taskId));
+      review?.controller.abort();
+    }
     const actors = new Set<Actor>();
     for (const call of this.conversations.get(sessionId) ?? []) {
       call.cancelled = true;
@@ -1927,7 +2224,7 @@ export class Runtime {
     this.ensureNotRemoving(taskId);
     if (task.deletedAt)
       throw new AppError(409, "TASK_DELETED", "Task 已在回收站，不能执行工作");
-    if (task.status !== "running" || scope.stopping)
+    if (this.closed || task.status !== "running" || scope.stopping || (scope.endDeliveryTurn && scope.leadTurn) || this.reviewTurn.getStore()?.taskId === taskId)
       throw new AppError(409, "TASK_NOT_RUNNING", "Task 当前不允许执行工作");
     scope.controller.signal.throwIfAborted();
     return { task, scope };
@@ -1946,9 +2243,209 @@ export class Runtime {
   private addsPassingEvidence(check: Check) {
     if (check.exitCode !== 0) return false;
     const checks = this.store.checks(check.taskId).filter(previous =>
-      previous.goalRevision === check.goalRevision && previous.codeSha === check.codeSha && previous.kind === check.kind);
+      previous.goalRevision === check.goalRevision && previous.codeSha === check.codeSha && previous.kind === check.kind &&
+      previous.phase === check.phase && previous.deliveryRevision === check.deliveryRevision && previous.candidateId === check.candidateId);
     if (checks.pop()?.id !== check.id) return false;
     return checks.at(-1)?.exitCode !== 0 || checks.findLast(previous => previous.command === check.command)?.exitCode !== 0;
+  }
+  private rememberIntegrationBlock(taskId: string, error: IntegrationBlocked, toolError?: AppError) {
+    const { task, scope } = this.requireRunning(taskId);
+    const prior = scope.integrationBlock;
+    const unchanged = prior?.goalRevision === task.goalRevision && prior.error.code === error.code &&
+      prior.error.message === error.message && prior.error.diagnostic === error.diagnostic && prior.error.repair === error.repair;
+    const block = {
+      ...(unchanged ? prior : undefined), error, toolError, sourceSha: task.commitSha, goalRevision: task.goalRevision, retry: undefined,
+    };
+    scope.integrationBlock = block;
+    return block;
+  }
+  private preparationBlocked({ error, toolError, plan }: NonNullable<Scope["integrationBlock"]>) {
+    if (toolError) throw toolError;
+    return { blocked: true, code: error.code, reason: error.message, nextStep: plan ?? error.nextStep, diagnostic: error.diagnostic };
+  }
+  private requireDeliveryIdle(taskId: string, scope: Scope) {
+    const session = this.store.sessions().find(item => item.target === "task" && item.taskId === taskId);
+    if (scope.mainWait && !scope.mainWait.rechecking) throw notReady("任务正在等待 Main 决定");
+    if (session && (session.pendingQuestionId || this.questionWaiterFor(session.id))) throw notReady("当前会话的问题或答案尚未处理");
+    if (this.leadInputs.has(taskId) || scope.lead?.sdk.pendingMessageCount || scope.lead?.hasHeldInputs ||
+        session && (this.conversations.get(session.id)?.size ?? 0) > (this.scheduledLead.getStore()?.taskId === taskId ? 0 : 1))
+      throw notReady("当前会话还有在途输入");
+    if (this.closed || this.mutations.has(taskId) || scope.stopping) throw deliveryChanged();
+  }
+  private releaseCandidate(prepared: PreparedDelivery) {
+    const key = prepared.locator;
+    const active = this.candidateCleanup.get(key);
+    if (active) return active;
+    const cleanup = (async () => {
+      try {
+        const preview = this.previews.get(prepared.taskId);
+        const registered = preview?.deliveryRevision && this.store.deliveryRecord(prepared.taskId, preview.deliveryRevision);
+        if (preview?.phase === "candidate" && registered && registered.prepared.locator === key)
+          await this.previews.stop(prepared.taskId, preview.instanceId);
+        await this.engineering.releasePreparedDelivery(prepared, AbortSignal.timeout(15_000));
+      } catch (error) {
+        this.store.event({ taskId: prepared.taskId, kind: "error", summary: "候选工作区保留，清理未完成",
+          data: { error: errorText(error) } });
+      }
+    })().finally(() => { this.candidateCleanup.delete(key); });
+    this.candidateCleanup.set(key, cleanup);
+    return cleanup;
+  }
+  private async deliveryContext(taskId: string, record: VerificationRecord, phase: DeliveryEvidenceTarget["phase"],
+    control: number, signal: AbortSignal, admit: () => unknown): Promise<DeliveryVerificationContext<DeliveryEvidenceTarget>> {
+    const target = deliveryTarget(record, phase);
+    const local = () => {
+      signal.throwIfAborted();
+      admit();
+      const current = this.store.currentVerification(taskId);
+      if (this.store.deliveryControlRevision(taskId) !== control || current?.revision !== record.revision ||
+          current.candidateId !== record.candidateId || current.prepared?.locator !== record.prepared?.locator) throw deliveryChanged();
+      return this.store.task(taskId);
+    };
+    const open = async () => {
+      const task = local();
+      const result = phase === "candidate" && record.prepared ? await this.engineering.verifyPreparedDelivery(record.prepared, signal)
+        : await this.delivery.integratedWorkspace(task, record, signal);
+      local();
+      return result;
+    };
+    const { worktree } = await open();
+    return { scope: target, cwd: worktree, signal, actor: this.scope(taskId).lead?.record,
+      guard: async () => { if ((await open()).worktree !== worktree) throw deliveryChanged(); } };
+  }
+  private withVerification<T>(taskId: string, signal: AbortSignal | undefined,
+    action: (ctx: DeliveryVerificationContext<DeliveryEvidenceTarget>, control: number, record: VerificationRecord) => Promise<T>,
+    phase?: DeliveryEvidenceTarget["phase"]) {
+    const review = this.reviewTurn.getStore();
+    const scope = this.scope(taskId);
+    const admit = () => {
+      if (!review) return this.requireRunning(taskId);
+      if (review.taskId !== taskId) throw deliveryChanged();
+      return this.requireReviewCall(review);
+    };
+    admit();
+    return scope.workerJobs.exclusive(async () => {
+      const control = this.store.deliveryControlRevision(taskId);
+      const combined = AbortSignal.any([scope.controller.signal, ...(review ? [review.controller.signal] : []), ...(signal ? [signal] : [])]);
+      const record = this.store.currentVerification(taskId);
+      if (!record) throw notReady("请先准备交付候选");
+      if (!record.version?.synchronization && (record.applicationIntent?.state === "pending" || record.version?.application))
+        throw notReady("请先核对应用并完成同步");
+      const actual = record.version?.synchronization ? "integrated" : "candidate";
+      if (phase && phase !== actual) throw notReady("指定检查阶段与实际工作区不一致");
+      try {
+        const ctx = await this.deliveryContext(taskId, record, actual, control, combined, admit);
+        return await action(ctx, control, record);
+      } catch (error) {
+        if (record.prepared && !combined.aborted && actual === "candidate" && isDeliveryDrift(error)) {
+          admit();
+          this.store.invalidateDelivery(taskId, record.revision, control, errorText(error));
+          await this.releaseCandidate(record.prepared);
+        }
+        throw error;
+      }
+    });
+  }
+  private async prepareDelivery(taskId: string, message: string, signal?: AbortSignal) {
+    const { scope } = this.requireRunning(taskId);
+    return scope.workerJobs.exclusive(async () => {
+      const taskSignal = scope.controller.signal;
+      const combined = AbortSignal.any([taskSignal, ...(signal ? [signal] : [])]);
+      combined.throwIfAborted();
+      const control = this.store.deliveryControlRevision(taskId);
+      this.requireDeliveryIdle(taskId, scope);
+      const block = scope.integrationBlock;
+      if (block && !block.retry) return this.preparationBlocked(block);
+      const previous = this.store.currentVerification(taskId);
+      if (previous?.legacy || await this.inspectUnversionedDelivery(taskId, combined))
+        throw notReady("旧版已合入成果只允许同步及正式复验，不得重新准备或合并");
+      if (previous?.version && !previous.version.synchronization) throw notReady("此交付已提交，先等待或处理当前结果");
+      if (previous?.version?.synchronization && this.store.task(taskId).commitSha === previous.version.candidateSha)
+        throw notReady("未发现已通过来源验证的成果变更，请复验当前合入版本");
+      combined.throwIfAborted();
+      // This permits one preparation attempt, never submission or application.
+      if (block) block.retry = undefined;
+      let prepared: PreparedDelivery | undefined;
+      let cwd: string;
+      try {
+        prepared = await this.engineering.prepareDelivery(taskId, combined, message);
+        ({ worktree: cwd } = await this.engineering.verifyPreparedDelivery(prepared, combined));
+      } catch (error) {
+        if (prepared) await this.releaseCandidate(prepared);
+        taskSignal.throwIfAborted();
+        // Preserve the existing actionable plan errors returned by the tool.
+        const planError = error instanceof AppError && !(error instanceof IntegrationBlocked) &&
+          ["PLAN_NOT_READY", "TODOS_UNFINISHED"].includes(error.code) ? error : undefined;
+        return this.preparationBlocked(this.rememberIntegrationBlock(taskId, deliveryBlock(error, "准备交付候选"), planError));
+      }
+      let saved: ReturnType<Store["savePreparedDelivery"]>;
+      try {
+        combined.throwIfAborted();
+        this.requireDeliveryIdle(taskId, scope);
+        saved = this.store.savePreparedDelivery(prepared, control);
+      } catch (error) {
+        await this.releaseCandidate(prepared);
+        throw error;
+      }
+      if (previous?.prepared) await this.releaseCandidate(previous.prepared);
+      scope.integrationBlock = undefined;
+      if (scope.mainWait?.rechecking) scope.mainWait = undefined;
+      return { revision: saved.revision, candidateId: saved.candidateId, phase: "candidate" as const, worktree: cwd,
+        codeSha: prepared.integration.candidate.mergeSha };
+    });
+  }
+  private async freezeEvidence(ctx: DeliveryVerificationContext<DeliveryEvidenceTarget>, control: number,
+    record: VerificationRecord, evidence: DeliveryEvidenceInput[], submission?: SubmitDeliveryInput) {
+    const { scope: target, signal } = ctx;
+    const { taskId, deliveryRevision: revision } = target;
+    const previous = this.store.deliveryList(taskId).versions.find(item => item.revision < revision);
+    const source = record.prepared && { taskId, goalRevision: target.goalRevision, codeSha: record.prepared.integration.verifiedSha,
+      phase: "source" as const, candidateId: null, deliveryRevision: null };
+    const batch = await this.delivery.files.freeze(target, evidence, { signal,
+      before: previous ? this.store.deliveryVersion(taskId, previous.revision) : source });
+    try {
+      const observation = this.store.deliveryObservation(taskId, revision, target.phase);
+      const publish = () => {
+        const scope = this.scope(taskId);
+        this.requireDeliveryIdle(taskId, scope);
+        const version = this.store.submitDelivery(taskId, revision, control, { ...submission!, evidence: batch.evidence, provenance: batch.provenance }, observation);
+        scope.endDeliveryTurn = true;
+        scope.mainWait = undefined;
+        scope.integrationBlock = undefined;
+        scope.wake?.();
+        return version;
+      };
+      if (submission) return await this.delivery.verifier.withPassed(ctx, this.store.task(taskId).verification, () => {
+        const snapshot = this.delivery.snapshot(target);
+        return { ...snapshot, evidence: batch.evidence, provenance: batch.provenance };
+      }, publish);
+      await ctx.guard();
+      signal.throwIfAborted();
+      return this.store.appendDeliveryEvidence(taskId, revision, control, batch, target.phase);
+    } catch (error) {
+      await batch.discard();
+      throw error;
+    }
+  }
+  private async requestChangesFromChat(taskId: string, userMessageId: string) {
+    const review = this.reviewTurn.getStore();
+    if (!review || review.taskId !== taskId || review.kind !== "message" || review.userMessageId !== userMessageId)
+      throw deliveryChanged("只有本次验收调用中真实的用户消息可以交回退改");
+    const record = this.requireReviewCall(review);
+    const message = this.store.messages(review.sessionId).find(item => item.id === userMessageId && item.role === "user" && !item.replyToQuestionId);
+    if (!message?.content.trim() || message.taskId !== taskId) throw deliveryChanged("找不到本次验收的用户反馈");
+    const scope = this.scope(taskId);
+    return scope.workerJobs.exclusive(async () => {
+      this.requireReviewCall(review);
+      if (this.store.session(review.sessionId).pendingQuestionId) throw reviewBusy();
+      this.store.decideDelivery(taskId, record.revision, review.controlRevision, {
+        decision: "request_changes", source: "task_chat", feedback: message.content,
+      });
+      scope.endDeliveryTurn = true;
+      scope.deliveryContinuation = { revision: record.revision, event: "delivery_changes_requested", feedback: message.content };
+      await this.releaseCandidate(record.prepared);
+      return { revision: record.revision, phase: "changes_requested" };
+    });
   }
   private leadTools(
     sessionId: string,
@@ -1957,25 +2454,10 @@ export class Runtime {
   ) {
     // New work can justify a follow-up turn. Keep the handoff until delivery
     // actually advances so a subsequent idle turn can still settle.
-    const rememberBlock = (error: IntegrationBlocked) => {
-      const { task, scope } = this.requireRunning(taskId);
-      const block: NonNullable<Scope["integrationBlock"]> = {
-        error, sourceSha: task.commitSha, goalRevision: task.goalRevision,
-      };
-      scope.integrationBlock = block;
-      return block;
-    };
-    const work = async <T>(action: () => Promise<T>, succeeded?: (result: T) => boolean) => {
+    const checkWork = async <T extends { check: Check }>(action: () => Promise<T>) => {
       const scope = this.scope(taskId), wait = scope.mainWait;
-      let result: T;
-      try { result = await action(); }
-      catch (error) {
-        // A source-ownership refusal can occur in run_check before integrate.
-        if (error instanceof IntegrationBlocked && (!scope.integrationBlock || scope.integrationBlock.retry))
-          rememberBlock(error);
-        throw error;
-      }
-      if (wait?.rechecking && scope.mainWait === wait && (!succeeded || succeeded(result)))
+      const result = await action();
+      if (wait?.rechecking && scope.mainWait === wait && this.addsPassingEvidence(result.check))
         wait.advanced = true;
       return result;
     };
@@ -1985,8 +2467,8 @@ export class Runtime {
         if (call?.taskId === taskId) call.waitingForWorkers = true;
         return { ok: false, code: error.code, blockedBy: error.blockedBy, action: "wait_for_events" };
       }
-      if (error instanceof AppError && error.code === "INTEGRATION_REQUIRED")
-        return { ok: false, code: error.code, reason: error.message, action: "integrate" };
+      if (error instanceof IntegrationBlocked)
+        return { blocked: true, code: error.code, reason: error.message, nextStep: error.nextStep, diagnostic: error.diagnostic };
       throw error;
     };
     const contextTools = [
@@ -1997,7 +2479,10 @@ export class Runtime {
         z.object({ message: z.string().min(1), waitForDecision: z.boolean().optional() }),
         (args) => {
           const scope = this.scope(taskId);
-          if (!control && args.waitForDecision !== false && this.isScheduledLead(taskId, sessionId)) {
+          const review = this.reviewTurn.getStore();
+          if (review) this.requireReviewCall(review);
+          else this.requireWork(taskId, control);
+          if (!control && !review && args.waitForDecision !== false && this.isScheduledLead(taskId, sessionId)) {
             const request = args.message;
             const wait = scope.mainWait;
             if (!wait || (wait.notified && !wait.requests.has(request))) {
@@ -2017,6 +2502,9 @@ export class Runtime {
         "在当前 Task 会话发布一个结构化问题并结束本轮；用户回答后会收到 question_answer 事实",
         questionInputSchema,
         (args) => {
+          const review = this.reviewTurn.getStore();
+          if (review) this.requireReviewCall(review);
+          else this.requireWork(taskId, control);
           const question = this.publishQuestion(sessionId, taskId, control, args);
           const block = control ? undefined : this.scope(taskId).integrationBlock;
           if (block?.error.repair) block.questionId = question.questionId;
@@ -2046,7 +2534,11 @@ export class Runtime {
         "delegate_worker",
         "受理 Worker 委派并返回分工 ID 和目标版本。用 read_scope 查询结算。多个分工通过 workItems 一次提交，各自声明依赖、写入范围、thinkingLevel 和可选的 skillIds",
         delegationInput,
-        (params, signal) => this.delegate(taskId, delegation.parse(params), signal),
+        (params, signal) => {
+          const review = this.reviewTurn.getStore();
+          const args = delegation.parse(params);
+          return review ? this.delegateReview(review, taskId, args, signal) : this.delegate(taskId, args, signal);
+        },
       ),
       tool(
         "cancel_work_item",
@@ -2057,124 +2549,77 @@ export class Runtime {
           return scope.workerJobs.cancel(task, this.store, assignmentId, goalRevision);
         },
       ),
-      tool(
-        "run_check",
-        "真实运行测试命令；自动提交当前工作快照并关联目标/代码版本",
-        commandInput,
-        (args, signal) =>
-          work(() => this.runCheck(taskId, args.name, args.command, signal), check => this.addsPassingEvidence(check)).catch(gateResult),
-      ),
-      tool(
-        "integrate",
-        "验证 Spec 检查项与当前测试后归档并本地整合；随后必须再验证整合版本",
-        z.object({
-          message: z.string({ error: "请提供合并提交消息 message" })
-            .describe("纯文本 Conventional Commits 消息，例如 fix(storage): prevent deadlock。subject 最多 50 个字符，末尾无句号。正文和 footer 用空行分隔。")
-            .superRefine((message, context) => {
-              const problem = mergeCommitMessageProblem(message);
-              if (problem) context.addIssue({ code: "custom", message: problem });
-            }),
-        }),
-        async ({ message }, signal) => {
-          const { task, scope } = this.requireRunning(taskId);
-          return scope.workerJobs.exclusive(async () => {
-            const taskSignal = scope.controller.signal;
-            const combined = AbortSignal.any([taskSignal, ...(signal ? [signal] : [])]);
-            let block = scope.integrationBlock;
-            if (!block || block.retry) {
-              if (block) block.retry = undefined;
-              let step = "停止成果预览";
-              try {
-                combined.throwIfAborted();
-                await this.previews.stop(taskId);
-                combined.throwIfAborted();
-                step = "整合任务成果";
-                const result = await this.engineering.integrate(taskId, combined, message, taskSignal);
-                taskSignal.throwIfAborted();
-                scope.integrationBlock = undefined;
-                if (scope.mainWait?.rechecking) scope.mainWait = undefined;
-                return result;
-              } catch (error) {
-                // A paused or deleted Task has its own owner. A failed tool in a
-                // still-running Task must settle even if the error is unfamiliar.
-                taskSignal.throwIfAborted();
-                block = rememberBlock(deliveryBlock(error, step));
-                if (block.error.code === "PROJECT_ROOT" && !combined.aborted) {
-                  this.store.message(task.originMainSessionId, "system",
-                    `「${task.title}」无法整合。 ${block.error.message}`, { taskId });
-                  block.notified = true;
-                }
-              }
-            }
-            const { error, plan } = block;
-            return {
-              blocked: true, code: error.code, reason: error.message,
-              nextStep: plan ?? error.nextStep, diagnostic: error.diagnostic,
-            };
-          });
-        },
-      ),
-      tool(
-        "start_preview",
-        "启动前台成果命令，使用环境变量 PORT/HOST；返回真实运行入口",
-        z.object({ command: z.string().min(1).max(4000) }),
-        (args, signal) => work(async () => {
-          const { task, scope } = this.requireRunning(taskId);
-          return scope.workerJobs.exclusive(async () => {
-            if (!task.mergeSha)
-              throw new AppError(409, "INTEGRATION_REQUIRED", "请先完成本地整合");
-            const sha = await this.engineering.checkpoint(
-              task,
-              "Prepare running application",
-              scope.controller.signal,
-            );
-            if (sha !== task.mergeSha)
-              throw new AppError(
-                409,
-                "CODE_CHANGED",
-                "整合后代码已变化，需要重新验证和整合",
-              );
-            this.store.patchTask(taskId, { phase: "正在启动交付成果" });
-            return this.previews.start(
-              task,
-              args.command,
-              sha,
-              AbortSignal.any([
-                scope.controller.signal,
-                ...(signal ? [signal] : []),
-              ]),
-            );
-          });
-        }).catch(gateResult),
-      ),
-      tool(
-        "inspect_preview",
-        "读取实际运行页面的文本和控件，帮助选择真实验证步骤",
-        z.object({}),
-        async (_args, signal) => {
-          const { scope } = this.requireRunning(taskId);
-          return this.previews.inspect(
-            taskId,
-            AbortSignal.any([
-              scope.controller.signal,
-              ...(signal ? [signal] : []),
-            ]),
-          );
-        },
-      ),
-      tool(
-        "browser_check",
-        "在实际成果上执行交互及真实断言，每次使用独立浏览器上下文",
-        browserInput,
-        (args, signal) =>
-          work(() => this.browserCheck(taskId, args.name, args.steps, signal), check => this.addsPassingEvidence(check)),
-      ),
-      tool(
-        "finish_task",
-        "提交当前整合版本的完整交付，必须已有真实测试、浏览器验证和运行入口",
-        z.object({ summary: z.string().min(1).max(8000) }),
-        (args) => this.finish(taskId, args.summary),
-      ),
+      tool("run_check", "正式验证当前阶段。来源检查自动提交快照；候选和合入后固定版本。outputs 只能列出本次命令写入 PIDONE_DELIVERY_OUTPUT_DIR 的相对路径（仅候选及合入后）", commandInput,
+        (args, signal) => checkWork(async () => {
+          const review = this.reviewTurn.getStore();
+          const record = this.store.currentVerification(taskId);
+          if (args.phase === "source" || !record && !args.phase && !review) {
+            if (args.outputs?.length || review) throw notReady("此操作不能执行来源检查或登记来源命令输出");
+            return { check: await this.runCheck(taskId, args.name, args.command, signal), materialIds: [] as string[] };
+          }
+          return this.withVerification(taskId, signal, async (ctx, control) => {
+            const { check, materials } = await this.delivery.verifier.runCheck(ctx, args, this.delivery.writer(control));
+            if (ctx.scope.phase === "integrated" && check.exitCode !== 0)
+              this.store.recordDeliveryBlocked(taskId, ctx.scope.deliveryRevision, control, "已合并，正式测试未通过");
+            return { check, materialIds: materials.map(material => material.id) };
+          }, args.phase);
+        }).then(({ check: { id, phase, exitCode, output }, materialIds }) => ({ id, phase, exitCode, output, materialIds })).catch(gateResult)),
+      tool("prepare_delivery", "准备并登记真实隔离候选，不写目标分支。若在正式复验后修改成果，先用 run_check phase:source 重新检查。",
+        z.strictObject({ message: z.string().superRefine((message, context) => {
+          const problem = mergeCommitMessageProblem(message);
+          if (problem) context.addIssue({ code: "custom", message: problem });
+        }) }),
+        ({ message }, signal) => this.prepareDelivery(taskId, message, signal).catch(gateResult)),
+      tool("register_delivery_material", "登记当前候选或正式合入提交中的真实 tracked 文件；路径必须是仓库相对路径。命令输出用 run_check.outputs。",
+        z.strictObject({ path: z.string().min(1).max(1000) }), ({ path }, signal) => this.withVerification(taskId, signal, async (ctx, control, record) => {
+          const checked = ctx.scope.phase === "candidate" && record.prepared ? await this.engineering.verifyPreparedDelivery(record.prepared, ctx.signal)
+            : await this.delivery.integratedWorkspace(this.store.task(taskId), record, ctx.signal);
+          const material = await this.delivery.files.registerTracked(ctx.scope, checked.project, path, ctx.signal);
+          try {
+            await ctx.guard();
+            ctx.signal.throwIfAborted();
+            this.store.registerDeliveryMaterial(material.record, control);
+            return { materialId: material.record.id, phase: ctx.scope.phase };
+          } catch (error) {
+            await material.discard().catch(() => {});
+            throw error;
+          }
+        }).catch(gateResult)),
+      tool("submit_delivery", "首次提交须提供 summary、usage、limitations、unverified 和受管 evidence；待审补证或正式合入后用仅有 evidence 的对象追加，不能批准。",
+        submitOrAppendDeliveryInput, (args, signal) => this.withVerification(taskId, signal, async (ctx, control, record) => {
+          const review = this.reviewTurn.getStore();
+          const submission = record.version ? undefined : submitDeliveryInputSchema.parse(args);
+          if (!submission && Object.keys(args).length !== 1) throw notReady("此版本只能追加证据");
+          if (ctx.scope.phase === "candidate" && record.version && !review) throw notReady("仅当前用户验收请求可追加候选证据");
+          const version = await this.freezeEvidence(ctx, control, record, args.evidence, submission);
+          return { revision: version.revision, phase: version.phase, evidenceCount: version.evidenceCount };
+        }).catch(gateResult)),
+      tool("task_chat_feedback", "仅当前用户消息明确要求修改已确认范围内实现时，引用本次 userMessageId 交回原文。仅询问、通用问题回答或要求合并不得使用。",
+        z.strictObject({ userMessageId: z.string().min(1).max(128) }), ({ userMessageId }) => this.requestChangesFromChat(taskId, userMessageId)),
+      tool("start_preview", "在当前隔离候选或已同步正式版本启动真实前台服务，使用 PORT/HOST", z.strictObject({ command: z.string().min(1).max(4000) }),
+        ({ command }, signal) => this.withVerification(taskId, signal, async ctx => {
+          const { instanceId, url } = await this.delivery.verifier.startPreview(ctx, this.store.task(taskId), command);
+          return { instanceId, url, phase: ctx.scope.phase };
+        }).catch(gateResult)),
+      tool("inspect_preview", "读取当前版本受管页面中的真实文本和控件", z.strictObject({}),
+        (_args, signal) => this.withVerification(taskId, signal, async ctx => {
+          const preview = this.previews.get(taskId);
+          if (!preview?.ready || !matchesDeliveryScope(ctx.scope, preview)) throw notReady("当前阶段没有运行实例");
+          const found = await this.previews.inspect(taskId, ctx.signal, preview.instanceId);
+          await ctx.guard();
+          return found;
+        }).catch(gateResult)),
+      tool("browser_check", "在当前阶段实际受管运行实例中执行交互及断言", browserInput,
+        (args, signal) => checkWork(() => this.withVerification(taskId, signal, async (ctx, control) => {
+          const preview = this.previews.get(taskId);
+          if (!preview?.ready || !matchesDeliveryScope(ctx.scope, preview)) throw notReady("当前阶段没有运行实例");
+          const check = await this.delivery.verifier.browserCheck(ctx, { ...args, instanceId: preview.instanceId }, this.delivery.writer(control));
+          if (ctx.scope.phase === "integrated" && check.exitCode !== 0)
+            this.store.recordDeliveryBlocked(taskId, ctx.scope.deliveryRevision, control, "已合并，正式浏览器行为复验未通过");
+          return { check };
+        })).then(({ check: { id, instanceId, phase, exitCode, output } }) => ({ id, instanceId, phase, exitCode, output })).catch(gateResult)),
+      tool("finish_task", "仅以正式合入后最新独立验证完成当前交付；不准备、不授权、不合并",
+        z.strictObject({ summary: z.string().trim().min(1).max(8000) }), ({ summary }) => this.finish(taskId, summary).catch(gateResult)),
     ];
   }
   private acquireLead(task: Task, validate?: (model: ModelResolution["model"]) => void) {
@@ -2225,6 +2670,7 @@ export class Runtime {
       cwd: scope.leadCwd,
       tools: this.leadTools(session.id, task.id),
       endWorkerWaitTurn: () => {
+        if (scope.endDeliveryTurn) { scope.endDeliveryTurn = false; return true; }
         const call = this.scheduledLead.getStore();
         return call?.taskId === task.id && call.waitingForWorkers;
       },
@@ -2240,13 +2686,18 @@ export class Runtime {
   private schedule() {
     if (this.closed) return;
     for (const task of this.store.listTasks()) {
-      if (task.status !== "queued" || this.removals.has(task.id)) continue;
+      const existing = this.taskLayer.scopes.get(task.id);
+      if (this.removals.has(task.id) || task.status !== "queued" &&
+          (task.status !== "running" || !existing?.deliveryContinuation)) continue;
       const scope = this.scope(task.id);
-      if (scope.job) continue;
+      const session = this.store.sessions().find(item => item.taskId === task.id);
+      if (scope.job || this.reviewCalls.has(task.id) || this.decidingReviews.has(task.id) ||
+          session && this.conversations.has(session.id)) continue;
       const controller = new AbortController();
       scope.controller = controller;
       scope.stopping = false;
       scope.workerContinuation = 0;
+      scope.endDeliveryTurn = false;
       // Install the job before runTask publishes any state or accepts a stop.
       scope.job = Promise.resolve().then(() => {
         if (!controller.signal.aborted) return this.runTask(task.id);
@@ -2255,6 +2706,102 @@ export class Runtime {
         this.schedule();
       });
     }
+  }
+  private async advanceDelivery(taskId: string, signal: AbortSignal) {
+    const { scope } = this.requireRunning(taskId);
+    const first = this.store.currentDelivery(taskId);
+    if (!first?.version || first.version.decision?.kind !== "approved" || first.version.synchronization) return;
+    const { prepared, revision } = first;
+    return scope.workerJobs.exclusive(async () => {
+      this.requireDeliveryIdle(taskId, scope);
+      const control = this.store.deliveryControlRevision(taskId);
+      const assertCurrent = () => {
+        signal.throwIfAborted();
+        const task = this.requireRunning(taskId).task;
+        this.requireDeliveryIdle(taskId, scope);
+        const record = this.store.currentDelivery(taskId);
+        if (this.store.deliveryControlRevision(taskId) !== control || record?.revision !== revision ||
+            record.candidateId !== first.candidateId || record.prepared.locator !== prepared.locator ||
+            record.prepared.integration.goalRevision !== task.goalRevision || record.version?.decision?.kind !== "approved" ||
+            record.version.decision.source !== (task.deliveryPolicy?.approval === "human" ? "workbench" : "policy")) throw deliveryChanged();
+        return record;
+      };
+      try {
+        let record = assertCurrent();
+        if (record.applicationIntent?.state === "pending") {
+          const intent = record.applicationIntent;
+          const observed = await this.engineering.inspectPreparedApplication(prepared, signal, "pending");
+          assertCurrent();
+          if (observed.status === "unknown") {
+            this.store.recordDeliveryBlocked(taskId, revision, control, observed.diagnostic, true);
+            throw new IntegrationBlocked("INTEGRATION_UNCONFIRMED", observed.diagnostic, "先核对实际目标分支及未决应用记录");
+          }
+          if (observed.status === "applied") this.store.recordDeliveryApplied(taskId, revision, control, intent.id, observed.mergeSha);
+          else this.store.recordDeliveryNotApplied(taskId, revision, control, intent.id);
+          record = assertCurrent();
+        }
+        if (record.version?.application?.status !== "applied") {
+          const target = deliveryTarget(record, "candidate");
+          const ctx = await this.deliveryContext(taskId, record, "candidate", control, signal, assertCurrent);
+          const read = () => this.delivery.snapshot(target);
+          const observation = this.store.deliveryObservation(taskId, revision);
+          const intent = await this.delivery.verifier.withPassed(ctx, this.store.task(taskId).verification, read,
+            () => this.store.beginDeliveryApplication(taskId, revision, control, observation));
+          const authorize = () => {
+            assertCurrent();
+            return this.store.requireDeliveryApplication(taskId, revision, control, intent.id);
+          };
+          const applied = await this.engineering.applyPreparedDelivery(prepared, signal, {
+            assertCanWrite: authorize,
+            beforeApply: async () => {
+              const proof = await this.delivery.verifier.requirePassed(ctx, this.store.task(taskId).verification, read);
+              authorize();
+              if (proof.kind === "web") await this.previews.stop(taskId, proof.instanceId);
+              authorize();
+            },
+          });
+          assertCurrent();
+          if (applied.status === "unknown") {
+            this.store.recordDeliveryBlocked(taskId, revision, control, applied.diagnostic, true);
+            throw new IntegrationBlocked("INTEGRATION_UNCONFIRMED", applied.diagnostic, "先核对实际目标分支及未决应用记录");
+          }
+          if (applied.status === "not_applied") {
+            this.store.recordDeliveryNotApplied(taskId, revision, control, intent.id);
+            throw applied.problem ?? new IntegrationBlocked("INTEGRATION_APPLY_BLOCKED", "已核实目标分支未应用", "核对实际整合阻塞后继续");
+          }
+          this.store.recordDeliveryApplied(taskId, revision, control, intent.id, applied.mergeSha);
+          record = assertCurrent();
+        }
+        const application = record.version?.application;
+        if (application?.status !== "applied") throw notReady("尚未核实实际应用");
+        const paths = await this.engineering.syncPreparedDelivery(prepared, signal, () => {
+          const current = assertCurrent();
+          const fact = current.version?.application;
+          if (fact?.status !== "applied" || fact.mergeSha !== application.mergeSha) throw deliveryChanged();
+          return current.prepared;
+        });
+        assertCurrent();
+        this.store.recordDeliverySynchronized(taskId, revision, control, application.mergeSha, paths);
+        scope.integrationBlock = undefined;
+        scope.mainWait = undefined;
+        return { event: "delivery_synchronized", revision };
+      } catch (error) {
+        const current = assertCurrent();
+        const pending = current.applicationIntent?.state === "pending";
+        const applied = current.version?.application?.status === "applied";
+        if (!pending && !applied && isDeliveryDrift(error)) {
+          this.store.invalidateDelivery(taskId, revision, control, errorText(error));
+          await this.releaseCandidate(prepared);
+          return { event: "delivery_invalidated", revision, reason: errorText(error) };
+        }
+        if (current.version?.phase !== "blocked")
+          this.store.recordDeliveryBlocked(taskId, revision, control, errorText(error), pending);
+        if (!pending && !applied && error instanceof AppError &&
+            ["DELIVERY_NOT_READY", "DELIVERY_EVIDENCE_UNAVAILABLE"].includes(error.code))
+          return { event: "delivery_candidate_recheck_required", revision, reason: error.message };
+        throw error;
+      }
+    });
   }
   private waitForTaskChange(scope: Scope, signal: AbortSignal) {
     signal.throwIfAborted();
@@ -2269,7 +2816,7 @@ export class Runtime {
     });
   }
   private async waitForLeadConversation(scope: Scope, sessionId: string, signal: AbortSignal) {
-    while (scope.leadTurn || this.conversations.has(sessionId)) await this.waitForTaskChange(scope, signal);
+    while (scope.leadTurn || this.conversations.has(sessionId) || this.leadInputs.has(scope.taskId)) await this.waitForTaskChange(scope, signal);
     signal.throwIfAborted();
   }
   private async runScheduledLead(scope: Scope, actor: Actor, prompt: string | (() => string | undefined), signal: AbortSignal, images?: ImageContent[], accepted?: () => void) {
@@ -2277,7 +2824,7 @@ export class Runtime {
     do {
       await this.waitForLeadConversation(scope, sessionId, signal);
       if (!actor.sdk.isIdle) await actor.sdk.waitForIdle();
-    } while (scope.leadTurn || this.conversations.has(sessionId) || !actor.sdk.isIdle);
+    } while (scope.leadTurn || this.conversations.has(sessionId) || this.leadInputs.has(scope.taskId) || !actor.sdk.isIdle);
     signal.throwIfAborted();
     const text = typeof prompt === "string" ? prompt : prompt();
     if (text === undefined) return;
@@ -2305,15 +2852,23 @@ export class Runtime {
     const signal = scope.controller.signal;
     try {
       this.ensureNotRemoving(taskId);
-      this.store.patchTask(taskId, {
-        status: "running",
-        phase: "正在准备工程工作区",
-        pauseReason: null,
-      });
-      let task = this.store.task(taskId);
+      const deliveryStart = scope.deliveryContinuation;
+      const explicitResume = scope.explicitResume;
+      scope.deliveryContinuation = undefined;
+      scope.explicitResume = undefined;
+      if (this.store.task(taskId).status === "queued") {
+        const phase = this.store.currentVerification(taskId)?.version?.phase;
+        this.store.patchTask(taskId, {
+          status: "running", phase: phase === "verifying" ? "已合并并同步，等待正式复验" : "正在准备工程工作区", pauseReason: null,
+        });
+      }
+      let task = this.requireRunning(taskId).task;
+      const legacyRecovery = await this.recoverLegacyDelivery(taskId, signal, explicitResume === true);
+      task = this.requireRunning(taskId).task;
       if (!task.worktree || !task.changeRoot)
         task = await this.engineering.prepare(task, scope.controller.signal);
       scope.controller.signal.throwIfAborted();
+      scope.endDeliveryTurn = false;
       if (scope.lead) {
         await scope.lead.abort();
         scope.lead.dispose();
@@ -2321,15 +2876,22 @@ export class Runtime {
       }
       scope.leadSlot = undefined;
       scope.leadResources = undefined;
+      const resumeDelivery = this.deliveryCheckCursor(taskId) ? await this.advanceDelivery(taskId, signal) : undefined;
+      task = this.store.task(taskId);
+      const historical = !this.store.currentDelivery(taskId) ? this.store.deliveryList(taskId).versions[0] : undefined;
+      const decision = historical?.phase === "changes_requested" ? this.store.deliveryVersion(taskId, historical.revision).decision : undefined;
+      const restartFeedback = decision?.kind === "changes_requested" ? { revision: historical!.revision, event: "delivery_changes_requested", feedback: decision.feedback } : undefined;
+      const deliveryEvent = legacyRecovery ?? resumeDelivery ?? deliveryStart ?? restartFeedback;
       const handoff = scope.mainWait;
       const mainDecision = handoff?.rechecking ? { request: [...handoff.requests].join("\n"), decision: handoff.decision } : undefined;
       const initialScope = await this.scopeWithTodos(taskId, scope.controller.signal);
-      this.store.patchTask(taskId, { phase: task.implementationStarted === false
+      if (!deliveryEvent && !this.store.currentDelivery(taskId)?.version) this.store.patchTask(taskId, { phase: task.implementationStarted === false
         ? initialScope.todos.length ? "计划就绪，等待实施" : "制定计划中"
         : "TaskLead 正在组织交付" });
       let input: string | undefined;
       let cursor: { actor: Actor; seq: number } | undefined;
       let continuation = false;
+      let attemptedEvidence = resumeDelivery?.event === "delivery_candidate_recheck_required" ? this.deliveryCheckCursor(taskId) : undefined;
       const isCurrentRun = () => {
         const current = this.store.task(taskId);
         return !signal.aborted && scope.controller.signal === signal &&
@@ -2349,7 +2911,7 @@ export class Runtime {
             const start = compact ? this.compactScope(taskId, true) : initialScope;
             const facts = { ...start, task: { ...start.task, artifacts: initialScope.task.artifacts }, todos: initialScope.todos };
             accepted = () => { cursor = { actor: lead, seq }; };
-            return JSON.stringify({ event: "task_start", scope: facts, mainDecision });
+            return JSON.stringify({ event: "task_start", scope: facts, mainDecision, delivery: deliveryEvent });
           });
           if (continuation) {
             // A foreground conversation may have started while we acquired the Actor.
@@ -2377,6 +2939,7 @@ export class Runtime {
           if (handoff) handoff.decision = undefined;
           await this.runScheduledLead(scope, lead, prompt, signal, undefined, () => accepted?.());
         } finally { lease.release(); }
+        scope.endDeliveryTurn = false;
         if (!isCurrentRun()) break;
         const answer = await this.waitForTaskAdvance(
           scope,
@@ -2385,16 +2948,37 @@ export class Runtime {
         );
         if (!isCurrentRun()) break;
         if (!answer && !scope.workerJobs.size) {
+          const cursor = this.deliveryCheckCursor(taskId);
+          if (cursor !== undefined && cursor !== attemptedEvidence && !this.leadInputs.has(taskId) && (!scope.mainWait || scope.mainWait.rechecking)) {
+            const event = await this.advanceDelivery(taskId, signal).catch(error => {
+              if (error instanceof WorkersActive || error instanceof AppError &&
+                  (error.code === "WORKTREE_BUSY" || error.code === "DELIVERY_NOT_READY" && this.leadInputs.has(taskId))) return undefined;
+              throw error;
+            });
+            if (event) attemptedEvidence = cursor;
+            if (event) {
+              if (event.event === "delivery_candidate_recheck_required") attemptedEvidence = this.deliveryCheckCursor(taskId);
+              input = JSON.stringify({ ...event, scope: this.readScope(taskId) });
+              continuation = false;
+              continue;
+            }
+          }
           const block = scope.integrationBlock;
           if (scope.mainWait?.rechecking && block && !block.retry) scope.mainWait = undefined;
           if (!block && (!scope.mainWait || scope.mainWait.rechecking)) {
             try {
-              await this.finish(taskId, `已完成已确认目标：${this.store.task(taskId).title}。工程验证、整合和运行行为检查均已通过。`,
+              const summary = this.store.currentVerification(taskId)?.version?.summary ?? this.store.task(taskId).title;
+              await this.finish(taskId, summary,
                 () => !scope.leadTurn && !this.conversations.has(lead.record.sessionId));
               break;
             } catch (error) {
               if (!(error instanceof AppError) ||
                 !["DELIVERY_NOT_READY", "WORKERS_ACTIVE", "WORKTREE_BUSY"].includes(error.code)) throw error;
+              const recorded = this.store.currentVerification(taskId)?.version;
+              if (recorded?.phase === "blocked" && recorded.blockedReason && error.code === "DELIVERY_NOT_READY")
+                throw new AppError(409, "DELIVERY_NOT_READY", recorded.blockedReason);
+              if (legacyRecovery && error.code === "DELIVERY_NOT_READY")
+                throw new AppError(409, "DELIVERY_NOT_READY", `已合并，旧版正式复验尚未完成：${error.message}`);
             }
           }
           const wait = scope.mainWait;
@@ -2431,14 +3015,16 @@ export class Runtime {
       if (
         !scope.stopping &&
         !this.closed &&
-        this.store.task(taskId).status !== "completed"
+        this.store.task(taskId).status === "running"
       ) {
         scope.controller.abort();
         await scope.workerJobs.drain();
-        if (scope.stopping || this.closed) return;
+        if (scope.stopping || this.closed || this.store.task(taskId).status !== "running") return;
+        const delivery = this.store.currentVerification(taskId)?.version;
+        const applied = delivery?.application?.status === "applied";
         this.store.patchTask(taskId, {
           status: "failed",
-          phase: "执行需要处理",
+          phase: applied ? "已合并，交付受阻" : delivery?.phase === "blocked" ? "整合受阻" : "执行需要处理",
           pauseReason: errorText(error),
         });
         if (scope.mainWait && !scope.mainWait.notified) this.forwardMainRequest(taskId, scope.mainWait);
@@ -2450,6 +3036,63 @@ export class Runtime {
       this.cancelQuestionWaitsForTask(taskId);
     }
   }
+  private async inspectUnversionedDelivery(taskId: string, signal: AbortSignal) {
+    const metadata = this.store.legacyDeliveryMetadata(taskId);
+    if (metadata) return this.engineering.classifyLegacyDelivery(metadata.task, metadata.integration, signal);
+  }
+  private async recoverLegacyDelivery(taskId: string, signal: AbortSignal, explicitResume: boolean) {
+    const old = this.store.currentVerification(taskId);
+    if (old?.prepared || !old && !this.store.legacyDeliveryMetadata(taskId)) return;
+    const { scope } = this.requireRunning(taskId);
+    return scope.workerJobs.exclusive(async () => {
+      const control = this.store.deliveryControlRevision(taskId);
+      const assertRunning = () => {
+        signal.throwIfAborted();
+        const task = this.requireRunning(taskId).task;
+        if (this.store.deliveryControlRevision(taskId) !== control || scope.controller.signal !== signal) throw deliveryChanged();
+        this.requireDeliveryIdle(taskId, scope);
+        return task;
+      };
+      assertRunning();
+      const identity = old?.legacy ?? await this.inspectUnversionedDelivery(taskId, signal);
+      const task = assertRunning();
+      if (!identity) return; // Proven not applied: use the entirely new candidate path.
+      if (!explicitResume) throw notReady("确认要继续后，才能补办旧版合入的同步和正式复验");
+      const record = old?.legacy ? old : this.store.recordLegacyApplication(identity, control);
+      const assertCurrent = () => {
+        const currentTask = assertRunning();
+        const current = this.store.currentVerification(taskId);
+        if (!current?.legacy || current.revision !== record.revision || current.candidateId !== record.candidateId ||
+            currentTask.mergeSha !== identity.mergeSha || currentTask.goalRevision !== identity.goalRevision ||
+            currentTask.worktree !== identity.sourceWorktree || currentTask.baseBranch !== identity.baseBranch) throw deliveryChanged();
+      };
+      try {
+        if (!record.version.synchronization) {
+          const paths = await this.engineering.syncLegacyDelivery(task, identity, signal, assertCurrent);
+          assertCurrent();
+          this.store.recordDeliverySynchronized(taskId, record.revision, control, identity.mergeSha, paths);
+        }
+        // Check the same identity again even for a previously synchronized Task.
+        const current = this.store.currentVerification(taskId)!;
+        await this.delivery.integratedWorkspace(this.store.task(taskId), current, signal);
+        assertCurrent();
+        scope.integrationBlock = undefined;
+        scope.mainWait = undefined;
+        return { event: "delivery_synchronized", revision: record.revision, legacyRecovery: true,
+          instruction: "旧版已合入，仅对同一正式版本重新验证并追加正式复验证据；不准备候选、不合并，不复用旧检查。" };
+      } catch (error) {
+        assertCurrent();
+        this.store.recordDeliveryBlocked(taskId, record.revision, control, errorText(error));
+        throw error;
+      }
+    });
+  }
+  private deliveryCheckCursor(taskId: string) {
+    const record = this.store.currentDelivery(taskId);
+    if (!record?.version || record.version.decision?.kind !== "approved" || record.version.synchronization) return;
+    const preview = this.previews.get(taskId);
+    return JSON.stringify([record.revision, this.store.deliveryObservation(taskId, record.revision), preview?.instanceId, preview?.ready]);
+  }
   private taskAnswerPrompt(scope: Scope, { answer, question }: { answer: Message; question?: Message }) {
     const block = scope.integrationBlock;
     if (block?.questionId && block.questionId === answer.replyToQuestionId) {
@@ -2457,6 +3100,53 @@ export class Runtime {
       block.retry = "once";
     }
     return this.answerPrompt(answer, question);
+  }
+  private async delegateReview(review: ReviewCall, taskId: string, args: Delegation, toolSignal?: AbortSignal) {
+    if (review.taskId !== taskId) throw deliveryChanged();
+    const record = this.requireReviewCall(review);
+    // No implementation work items or write claims in a one-off review. The
+    // controlled operation waits for settlement before returning to its owner.
+    if ("workItems" in args || args.skillIds?.length)
+      throw new AppError(400, "DELIVERY_REVIEW_WORKER", "验收期间仅可委派不声明写入或 Skill 的单项临时检查");
+    const scope = this.scope(taskId);
+    const signal = AbortSignal.any([review.controller.signal, ...(toolSignal ? [toolSignal] : [])]);
+    const { worktree } = await this.engineering.verifyPreparedDelivery(record.prepared, signal);
+    const task = this.store.task(taskId);
+    const checkCurrent = () => { signal.throwIfAborted(); this.requireReviewCall(review); };
+    const admission = await scope.workerJobs.dispatch({
+      task: { ...task, worktree }, args, store: this.store, taskSignal: signal,
+      prepare: async () => { await this.engineering.verifyPreparedDelivery(record.prepared, signal); }, checkCurrent,
+      execute: async (assignment, workerSignal, started) => {
+        checkCurrent();
+        const actor = await this.factory.createActor({ role: "worker", name: assignment.name, taskId, sessionId: review.sessionId,
+          cwd: worktree, publicAssignment: assignment.objective, thinkingLevel: assignment.thinkingLevel,
+          tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
+        const cancel = () => { void actor.abort().catch(() => {}); };
+        workerSignal.addEventListener("abort", cancel, { once: true });
+        scope.workers.set(actor.record.id, actor);
+        try {
+          workerSignal.throwIfAborted();
+          checkCurrent();
+          started(actor.record.id);
+          const result = await actor.run(JSON.stringify({ event: "delivery_review_worker", revision: review.revision,
+            assignment: assignment.assignment, scope: this.compactScope(taskId, false) }));
+          await this.engineering.verifyPreparedDelivery(record.prepared, workerSignal);
+          checkCurrent();
+          return { workerId: actor.record.id, result };
+        } finally {
+          workerSignal.removeEventListener("abort", cancel);
+          scope.workers.delete(actor.record.id);
+          await actor.dispose();
+        }
+      },
+      onChange: () => {},
+    }, signal);
+    await scope.workerJobs.drain();
+    checkCurrent();
+    await this.engineering.verifyPreparedDelivery(record.prepared, signal);
+    checkCurrent();
+    const ids = new Set(admission.assignmentIds);
+    return { ...admission, outcomes: scope.workerJobs.outcomes(task, this.store).filter(item => ids.has(item.id)) };
   }
   private delegate(taskId: string, args: Delegation, signal?: AbortSignal) {
     const { task, scope } = this.requireRunning(taskId);
@@ -2664,22 +3354,33 @@ export class Runtime {
         scope.controller.signal,
         ...(signal ? [signal] : []),
       ]);
-      const codeSha = await this.engineering.checkpoint(
-        task,
-        "Checkpoint for verification",
-        combined,
-      );
+      const control = this.store.deliveryControlRevision(taskId);
+      const old = this.store.currentVerification(taskId);
+      if (old?.legacy || await this.inspectUnversionedDelivery(taskId, combined)) throw notReady("旧版已合入成果只接受正式复验");
+      if (old?.version && !old.version.synchronization && old.version.decision?.kind === "approved")
+        throw notReady("当前候选已授权，请核对应用或失效后再修改来源");
+      const gitOptions = { GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1" };
+      // Record source-ownership refusals both before and after the command,
+      // while this check still holds the worktree reservation.
+      const rejectSource = (error: unknown): never => {
+        combined.throwIfAborted();
+        if (error instanceof IntegrationBlocked && (!scope.integrationBlock || scope.integrationBlock.retry))
+          this.rememberIntegrationBlock(taskId, error);
+        throw error;
+      };
+      const codeSha = await this.engineering.checkpoint(task, "Checkpoint for verification", combined).catch(rejectSource);
       const result = await this.runner.run(taskId, task.worktree!, command, {
         signal: combined,
         actor: scope.lead?.record,
       });
-      const [currentSha, dirty] = await Promise.all([
+      const [currentSha, dirty, index] = await Promise.all([
         this.engineering.taskTip(task, combined),
-        this.engineering.git(taskId, task.worktree!, ["status", "--porcelain"], combined),
-      ]);
+        this.engineering.git(taskId, task.worktree!, ["-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"], combined, gitOptions),
+        this.engineering.git(taskId, task.worktree!, ["ls-files", "-v", "-z"], combined, gitOptions),
+      ]).catch(rejectSource);
       if (
         currentSha !== codeSha ||
-        dirty ||
+        dirty || index.split("\0").some(entry => /^[a-zS] /.test(entry)) ||
         this.store.task(taskId).goalRevision !== task.goalRevision
       )
         throw new AppError(
@@ -2690,25 +3391,24 @@ export class Runtime {
       this.ensureNotRemoving(taskId);
       if (this.store.task(taskId).deletedAt)
         throw new AppError(409, "TASK_DELETED", "Task 已移入回收站，结果未记录");
+      combined.throwIfAborted();
+      this.requireRunning(taskId);
       const evidence = this.store.check({
-        id: newId("check"),
-        taskId,
-        name,
-        kind: "test",
-        command,
-        codeSha,
-        goalRevision: task.goalRevision,
-        exitCode: result.exitCode,
-        output: result.output.slice(-32_000),
-        createdAt: now(),
-      });
+        id: newId("check"), taskId, name, kind: "test", phase: "source", command, codeSha,
+        goalRevision: task.goalRevision, exitCode: result.exitCode, output: result.output.slice(-32_000),
+        outputTruncated: result.truncated === true || result.output.length > 32_000, createdAt: now(),
+      }, control);
+      if (old && !old.version && old.prepared.integration.verifiedSha !== codeSha) {
+        this.store.invalidateDelivery(taskId, old.revision, control, "已验证来源已变化，须重新准备候选");
+        await this.releaseCandidate(old.prepared);
+      }
       const block = scope.integrationBlock;
       if (evidence.exitCode === 0 && block) {
         let resolved = block.error.code === "CHECK_REQUIRED" || block.error.code === "TASK_SOURCE_CHANGED" ||
           (block.error.repair === "task-source" && codeSha !== block.sourceSha);
         if (block.error.code === "TODOS_UNFINISHED" || block.error.code === "PLAN_NOT_READY") {
           try {
-            await this.engineering.checkIntegrationPlan(this.store.task(taskId), combined);
+            await this.engineering.checkIntegrationPlan(this.store.task(taskId), combined, { persist: false });
             resolved = true;
           } catch {
             // The successful test remains evidence even when the plan is still unreadable.
@@ -2725,161 +3425,37 @@ export class Runtime {
       return evidence;
     });
   }
-  private async browserCheck(
-    taskId: string,
-    name: string,
-    steps: BrowserStep[],
-    signal?: AbortSignal,
-  ) {
-    const { task, scope } = this.requireRunning(taskId);
-    return scope.workerJobs.exclusive(async () => {
-      const codeSha = await this.engineering.git(
-        taskId,
-        task.worktree!,
-        ["rev-parse", "HEAD"],
-        scope.controller.signal,
-      );
-      const preview = this.previews.get(taskId);
-      if (
-        !preview?.ready ||
-        preview.codeSha !== codeSha ||
-        preview.goalRevision !== task.goalRevision
-      )
-        throw new AppError(
-          409,
-          "PREVIEW_STALE",
-          "运行成果与当前目标或代码版本不一致，请重新启动",
-        );
-      const id = newId("browser");
-      let exitCode = 0,
-        output: string;
-      try {
-        output = JSON.stringify(
-          await this.previews.verify(
-            taskId,
-            steps,
-            id,
-            AbortSignal.any([
-              scope.controller.signal,
-              ...(signal ? [signal] : []),
-            ]),
-          ),
-        );
-      } catch (error) {
-        exitCode = 1;
-        output = errorText(error);
-      }
-      this.ensureNotRemoving(taskId);
-      if (this.store.task(taskId).deletedAt)
-        throw new AppError(409, "TASK_DELETED", "Task 已移入回收站，结果未记录");
-      return this.store.check({
-        id,
-        taskId,
-        name,
-        kind: "browser",
-        command: JSON.stringify(steps),
-        codeSha,
-        goalRevision: task.goalRevision,
-        exitCode,
-        output,
-        createdAt: now(),
-      });
-    });
-  }
   async finish(taskId: string, summary: string, canComplete: () => boolean = () => true) {
-    const { task, scope } = this.requireRunning(taskId);
-    if (scope.mainWait && !scope.mainWait.rechecking)
-      throw new AppError(409, "DELIVERY_NOT_READY", "任务正在等待 Main 对齐决定");
-    if (scope.workers.size || scope.workerJobs.size)
-      throw new AppError(409, "WORKERS_ACTIVE", "还有 Worker 未结束");
-    scope.workerJobs.requireAvailableWorktree();
-    const notReady = new AppError(
-      409,
-      "DELIVERY_NOT_READY",
-      "当前目标/整合版本缺少真实测试、浏览器行为检查、运行入口或已完成工件；请读取事实并继续处理",
-    );
-    const preview = this.previews.get(taskId);
-    if (
-      !task.worktree || !task.commitSha || !task.mergeSha ||
-      !preview?.ready ||
-      preview.codeSha !== task.mergeSha ||
-      preview.goalRevision !== task.goalRevision
-    ) throw notReady;
-    const taskSignal = scope.controller.signal;
-    const admission = this.store.latestWorkItemAdmission(taskId, task.goalRevision);
-    const codeSha = await this.engineering.git(
-      taskId,
-      task.worktree,
-      ["rev-parse", "HEAD"],
-      taskSignal,
-    );
-    const dirty = await this.engineering.git(
-      taskId,
-      task.worktree,
-      ["status", "--porcelain"],
-      taskSignal,
-    );
-    const todos = await this.engineering.todos(task);
-    // Reads above yield to pause, goal updates and Worker initialization.
-    // Recheck their authority before committing the delivery synchronously.
-    const current = this.requireRunning(taskId).task;
-    if (scope.workers.size || scope.workerJobs.size)
-      throw new AppError(409, "WORKERS_ACTIVE", "还有 Worker 未结束");
-    if (scope.mainWait && !scope.mainWait.rechecking) throw notReady;
-    scope.workerJobs.requireAvailableWorktree();
-    // Select only after the asynchronous reads so a newer failure is visible.
-    const currentChecks = this.store
-      .checks(taskId)
-      .filter(
-        (check) =>
-          check.codeSha === task.mergeSha &&
-          check.goalRevision === task.goalRevision,
-      );
-    const test = currentChecks.findLast((check) => check.kind === "test");
-    const browser = currentChecks.findLast((check) => check.kind === "browser");
-    if (scope.lead && (this.store.session(scope.lead.record.sessionId).pendingQuestionId ||
-      this.questionWaiterFor(scope.lead.record.sessionId)))
-      throw new AppError(409, "DELIVERY_NOT_READY", "当前会话的用户问题或回答尚未处理，暂不能完成 Task");
-    if (
-      !canComplete() ||
-      scope.controller.signal !== taskSignal ||
-      this.store.latestWorkItemAdmission(taskId, task.goalRevision) !== admission ||
-      dirty ||
-      test?.exitCode !== 0 || browser?.exitCode !== 0 ||
-      task.mergeSha !== codeSha ||
-      current.goalRevision !== task.goalRevision ||
-      current.mergeSha !== task.mergeSha ||
-      current.commitSha !== task.commitSha ||
-      this.previews.get(taskId) !== preview || !preview.ready ||
-      !todos.length ||
-      todos.some((t) => !t.done)
-    ) throw notReady;
-    const result = {
-      summary,
-      url: preview.url,
-      commitSha: task.commitSha!,
-      mergeSha: task.mergeSha,
-      checks: [test.id, browser.id],
-      deliveredAt: now(),
-      previewStatus: "running" as const,
-    };
-    this.ensureNotRemoving(taskId);
-    if (this.store.task(taskId).deletedAt)
-      throw new AppError(409, "TASK_DELETED", "Task 已移入回收站，交付未记录");
-    this.store.completeTask(taskId, result);
-    scope.mainWait = undefined;
-    this.store.event({
-      taskId,
-      sessionId: task.originMainSessionId,
-      kind: "delivery",
-      summary: "真实运行成果已完成交付",
-      data: { result },
-    });
-    this.notify(
-      taskId,
-      "task_delivered", { result },
-    );
-    return result;
+    const { scope } = this.requireRunning(taskId);
+    return this.withVerification(taskId, undefined, async (ctx, control, record) => {
+      const task = this.store.task(taskId);
+      const target = ctx.scope;
+      const assertFinish = () => {
+        ctx.signal.throwIfAborted();
+        this.requireDeliveryIdle(taskId, scope);
+        if (!canComplete()) throw notReady("当前会话还有在途输入");
+      };
+      assertFinish();
+      const todos = await this.engineering.todos(task, ctx.signal);
+      if (!todos.some(item => item.text) || todos.some(item => !item.done)) throw notReady("OpenSpec 检查项尚未全部完成");
+      if (record.legacy && !record.version.evidence.some(item => item.phase === "integrated"))
+        throw notReady("请追加本次正式复验的可查证据；旧检查不计入");
+      const observation = this.store.deliveryObservation(taskId, record.revision, target.phase);
+      return this.delivery.verifier.withPassed(ctx, task.verification, () => this.delivery.snapshot(target), proof => {
+        assertFinish();
+        const base = { summary, commitSha: target.codeSha, mergeSha: target.codeSha, checks: proof.checks,
+          deliveryRevision: record.revision, deliveredAt: now() };
+        const result: Delivery = proof.kind === "web" ? { ...base, kind: "web", url: proof.url, previewStatus: "running" }
+          : { ...base, kind: "materials" };
+        this.store.completeTask(taskId, result, control, observation);
+        scope.mainWait = undefined;
+        scope.endDeliveryTurn = true;
+        scope.wake?.();
+        if (record.prepared) this.trackOperation(this.releaseCandidate(record.prepared));
+        this.notify(taskId, "task_delivered", { result });
+        return result;
+      });
+    }, "integrated");
   }
   // Shared by pause and deletion: stop every activity owned by the task and
   // confirm the old work cannot keep writing. Completed tasks keep their
@@ -2897,6 +3473,7 @@ export class Runtime {
         pauseReason: reason,
       });
     this.cancelQuestionWaitsForTask(taskId);
+    this.reviewCalls.get(taskId)?.controller.abort();
     const calls = this.cancelConversationsForTask(taskId);
     if (scope.leadPromise) await scope.leadPromise.catch(() => {});
     await Promise.all([
@@ -3068,6 +3645,7 @@ export class Runtime {
       );
     return this.guardedRemoval(taskId, "purge", async () => {
       await this.stopTaskForRemoval(taskId, "彻底删除任务");
+      for (const prepared of this.store.deliveryPreparedCandidates(taskId)) await this.releaseCandidate(prepared);
       this.store.purgeTaskRecords(taskId);
       this.cancelQuestionWaitsForTask(taskId);
       this.taskLayer.scopes.delete(taskId);
@@ -3090,6 +3668,15 @@ export class Runtime {
     const task = this.store.task(taskId);
     this.assertResumable(task);
     const scope = this.scope(taskId);
+    const review = this.store.currentDelivery(taskId);
+    if (task.status === "paused" && review?.version?.phase === "pending_review" && !decision) {
+      this.ensureNotRemoving(taskId);
+      if (task.deletedAt) this.store.setTaskDeleted(taskId, null);
+      this.store.resumeDeliveryReview(taskId, review.revision, this.store.deliveryControlRevision(taskId));
+      scope.controller = new AbortController();
+      scope.stopping = false;
+      return { taskId, accepted: true };
+    }
     const wait = scope.mainWait?.goalRevision === task.goalRevision ? scope.mainWait : undefined;
     const wasWaiting = task.phase === mainDecisionPhase || task.phase === mainDecisionReceivedPhase;
     const requests = wait?.requests ?? (wasWaiting && task.pauseReason ? new Set([task.pauseReason]) : undefined);
@@ -3110,7 +3697,7 @@ export class Runtime {
       };
     }
     if (task.deletedAt) this.store.setTaskDeleted(taskId, null);
-    return this.queueTask(taskId);
+    return this.queueTask(taskId, true);
   }
   private assertResumable(task: Task) {
     if (!["paused", "failed"].includes(task.status))
@@ -3126,7 +3713,7 @@ export class Runtime {
         "请先通过 Main 完成工件整理，不能按混合要求恢复",
       );
   }
-  private queueTask(taskId: string) {
+  private queueTask(taskId: string, explicitResume?: true) {
     const task = this.store.task(taskId);
     this.ensureNotRemoving(taskId);
     if (task.deletedAt)
@@ -3144,6 +3731,7 @@ export class Runtime {
       phase: "等待继续执行",
       pauseReason: null,
     });
+    scope.explicitResume = explicitResume;
     this.schedule();
     return { taskId, accepted: true };
   }
@@ -3204,6 +3792,13 @@ export class Runtime {
             "STALE_GOAL",
             `目标已更新到版本 ${task.goalRevision}，请读取后判断兼容性`,
           );
+        const currentVerification = deliveryVerificationSchema.parse(task.verification);
+        const verification = card ? deliveryVerificationSchema.parse(card.verification) : currentVerification;
+        // An old approved card may be rebased for a compatible goal, not used
+        // to change the current verification requirement without a new review.
+        if (card && !authorize && verification !== currentVerification)
+          throw new AppError(409, "VERIFICATION_CHANGED", "验证约束与当前目标不一致，请提交新提案并重新确认");
+        const reviewedGoal = { ...goal, verification };
         const materials = this.goalMaterials(sessionId, goal, taskId);
         const prototypeRefs = card ? (card.prototypes ?? []) : this.goalPrototypes(sessionId, goal, taskId);
         const digests =
@@ -3213,8 +3808,13 @@ export class Runtime {
         // A user-approved goal change restores the task before execution
         // starts; it still follows the original authorization and artifacts.
         if (task.deletedAt) this.store.setTaskDeleted(taskId, null);
+        const oldDelivery = this.store.currentDelivery(taskId);
         await this.pauseExecution(taskId, "Main 已明确目标变更，正在整理工件");
         signal.throwIfAborted();
+        if (this.store.currentDelivery(taskId)?.applicationIntent?.state === "pending")
+          throw new AppError(409, "DELIVERY_APPLICATION_UNKNOWN", "请先继续原交付并核实实际合入结果，再修改目标");
+        if (this.store.currentVerification(taskId)?.legacy || await this.inspectUnversionedDelivery(taskId, signal))
+          throw notReady("旧版已合入，请先继续原交付的同步及正式复验；不要修改旧合入，范围变更应另开 Task");
         this.store.patchTask(taskId, { phase: "正在更新计划" });
         this.ensureNotRemoving(taskId);
         task = this.store.task(taskId);
@@ -3241,7 +3841,7 @@ export class Runtime {
         this.ensureNotRemoving(taskId);
         const turn = new AbortController();
         const control: GoalControl = {
-          signal: AbortSignal.any([signal, turn.signal]), goal,
+          signal: AbortSignal.any([signal, turn.signal]), goal: reviewedGoal,
           attachments: materialReferences(this.config.dataDir, materials),
         };
         const validateGoalPlan = () => this.engineering.cli(
@@ -3307,7 +3907,7 @@ export class Runtime {
             this.config.dataDir,
             JSON.stringify({
               event: "goal_update",
-              goal,
+              goal: reviewedGoal,
               ...(prototypeRefs.length
                 ? { prototypes: this.prototypePaths(prototypeRefs) }
                 : {}),
@@ -3374,6 +3974,7 @@ export class Runtime {
                     ? {}
                     : { tags: normalizeTagList(goal.tags) }),
                   goalRevision: task.goalRevision + 1,
+                  verification,
                   mergeSha: null,
                   result: null,
                   phase: "目标工件已更新",
@@ -3383,6 +3984,8 @@ export class Runtime {
               ),
           );
           updating = false;
+          if (oldDelivery) await this.releaseCandidate(oldDelivery.prepared);
+          scope.deliveryContinuation = undefined;
         } finally {
           control.signal.removeEventListener("abort", cancel);
           turn.abort();
@@ -3515,7 +4118,8 @@ export class Runtime {
     // A late-started job must not leave an unconfirmed tail after shutdown.
     this.store.freezeElapsed();
     await this.runner.close();
-    await this.previews.close();
+    try { await this.previews.close(); }
+    finally { this.stopPreviewListener(); }
     await this.factory.resources.close();
     await this.factory.modelTransport.close();
     this.factory.modelSettingsStore.close();

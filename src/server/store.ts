@@ -7,6 +7,12 @@ import Database from "better-sqlite3";
 import { MemoryHistory } from "./memory-history.js";
 import { ModelActivityStore } from "./model-activity-store.js";
 import { recoverLegacyChatOrder } from "./legacy-chat-order.js";
+import { DeliveryStore, appendEvidence, deliveryConflict, deliveryGitIdentity, requiredDeliveryChecks, sameEvidenceScope, type DeliveryEvidenceBatch,
+  type DeliveryObservation, type DeliveryRecord, type DeliveryReviewDecision, type DeliverySubmission, type VerificationRecord } from "./delivery-store.js";
+import { defaultDeliveryPolicy, deliveryPolicySchema, deliveryVerificationSchema, type DeliveryList,
+  type DeliveryPolicy, type DeliveryVerification, type DeliveryVersion, type ReviewAttention } from "../shared/delivery.js";
+import type { LegacyAppliedDelivery, PreparedDelivery } from "./engineering.js";
+import type { DeliveryEvidenceCheck, DeliveryEvidenceScope, DeliveryEvidenceTarget, FrozenEvidenceSource, RegisteredDeliveryMaterial } from "./delivery-evidence.js";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
@@ -36,7 +42,7 @@ import type {
 
 interface CenterRow {
   id: string; sessionId: string; createdAt: string; content: string; type: string;
-  proposal: string | null; question: string | null;
+  proposal: string | null; question: string | null; reviewAttention?: string | null;
 }
 function centerItem(row: CenterRow, sessionName: string, pending: boolean): MessageCenterItem {
   const proposal: Proposal | null = row.proposal ? JSON.parse(row.proposal) : null;
@@ -44,8 +50,10 @@ function centerItem(row: CenterRow, sessionName: string, pending: boolean): Mess
   const kind = question ? (question.purpose === "task-scope" ? "scope" : "question")
     : proposal ? (proposal.taskId ? "goal" : "proposal")
     : row.type === "completion" ? "completion" : "attention";
+  const reviewAttention: ReviewAttention | undefined = row.reviewAttention ? JSON.parse(row.reviewAttention) : undefined;
   return { id: row.id, sessionId: row.sessionId, sessionName, createdAt: row.createdAt, kind,
-    summary: (proposal?.title || row.content).replace(/\s+/g, " ").trim().slice(0, 240), pending };
+    summary: (reviewAttention ? `${reviewAttention.taskTitle} · ${reviewAttention.summary}` : proposal?.title || row.content)
+      .replace(/\s+/g, " ").trim().slice(0, 240), pending, ...(reviewAttention && { reviewAttention }) };
 }
 function centerOrder(a: MessageCenterItem, b: MessageCenterItem) {
   return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
@@ -74,8 +82,10 @@ const tasks = sqliteTable("tasks", {
   relatedTaskId: text(),
   implementationStarted: integer({ mode: "boolean" }),
   goalRevision: integer().notNull(),
+  deliveryPolicy: text({ mode: "json" }).$type<DeliveryPolicy>(),
+  verification: text().$type<DeliveryVerification>(),
   status: text({
-    enum: ["queued", "running", "pausing", "paused", "failed", "completed"],
+    enum: ["queued", "running", "pending_review", "pausing", "paused", "failed", "completed"],
   }).notNull(),
   phase: text().notNull(),
   pauseReason: text(),
@@ -119,6 +129,7 @@ const messages = sqliteTable("messages", {
   replyToQuestionId: text(),
   anchorUserMessageId: text(),
   delivery: text({ mode: "json" }).$type<Delivery>(),
+  reviewAttention: text({ mode: "json" }).$type<ReviewAttention>(),
   taskId: text(),
   createdAt: text().notNull(),
 });
@@ -207,6 +218,12 @@ const checks = sqliteTable("checks", {
   command: text().notNull(),
   codeSha: text().notNull(),
   goalRevision: integer().notNull(),
+  phase: text().$type<Check["phase"]>(),
+  candidateId: text(),
+  deliveryRevision: integer(),
+  instanceId: text(),
+  browserReport: text({ mode: "json" }).$type<DeliveryEvidenceCheck["browserReport"]>(),
+  outputTruncated: integer({ mode: "boolean" }),
   exitCode: integer().notNull(),
   output: text().notNull(),
   createdAt: text().notNull(),
@@ -286,6 +303,7 @@ export class Store {
   readonly modelActivity: ModelActivityStore;
   readonly raw: Database.Database;
   readonly db: ReturnType<typeof drizzle>;
+  private readonly deliveries: DeliveryStore;
   private listeners = new Set<(event: TaskEvent) => void>();
   private deltaListeners = new Set<(event: TextDelta) => void>();
   private replyActivityListeners = new Set<(event: ReplyActivity) => void>();
@@ -399,6 +417,7 @@ export class Store {
           if (version === 0) this.raw.pragma("user_version = 1");
         }).immediate();
       }
+      this.deliveries = new DeliveryStore(this.raw);
       this.db = drizzle(this.raw);
       this.modelActivity = new ModelActivityStore(this.raw);
     } catch (error) {
@@ -661,26 +680,30 @@ export class Store {
   }
   // Normal collections, scheduling and statistics read only tasks outside the
   // recycle bin. `task(id)` stays the access path for details and Main.
-  private publicTaskRow(row: typeof tasks.$inferSelect): Task {
-    return { ...row, elapsed: row.elapsed ?? undefined };
+  private publicTaskRow(row: typeof tasks.$inferSelect, summary = this.deliveries.summary(row.id)): Task {
+    return { ...row, elapsed: row.elapsed ?? undefined,
+      deliveryPolicy: row.deliveryPolicy ?? defaultDeliveryPolicy, verification: row.verification ?? "web",
+      deliverySummary: summary };
   }
   listTasks(): Task[] {
+    const summaries = this.deliveries.summaries();
     return this.db
       .select()
       .from(tasks)
       .where(isNull(tasks.deletedAt))
       .orderBy(desc(tasks.createdAt))
       .all()
-      .map((row) => this.publicTaskRow(row));
+      .map((row) => this.publicTaskRow(row, summaries.get(row.id) ?? null));
   }
   listTrash(): Task[] {
+    const summaries = this.deliveries.summaries();
     return this.db
       .select()
       .from(tasks)
       .where(isNotNull(tasks.deletedAt))
       .orderBy(desc(tasks.deletedAt))
       .all()
-      .map((row) => this.publicTaskRow(row));
+      .map((row) => this.publicTaskRow(row, summaries.get(row.id) ?? null));
   }
   // Session selection follows task visibility: Main sessions always remain,
   // task sessions remain only while their task still exists outside the bin.
@@ -696,7 +719,7 @@ export class Store {
     const rows = this.raw.prepare(
       "SELECT json_extract(data, '$.task.mergeSha') AS id FROM events WHERE taskId = ? AND kind = 'task' AND json_type(data, '$.task.mergeSha') = 'text' GROUP BY id ORDER BY MIN(seq)",
     ).all(taskId) as { id: string }[];
-    return rows.map(row => row.id);
+    return [...new Set([...rows.map(row => row.id), ...this.deliveries.appliedShas(taskId)])];
   }
   latestIntegration(taskId: string, goalRevision: number): IntegrationRecord | undefined {
     const row = this.raw.prepare(
@@ -708,6 +731,407 @@ export class Store {
     const row = this.db.select().from(tasks).where(eq(tasks.id, id)).get();
     if (!row) throw new AppError(404, "TASK_NOT_FOUND", "找不到这个 Task");
     return this.publicTaskRow(row);
+  }
+  /** Capture before awaiting Git, a check, or evidence I/O; supply it at the write boundary. */
+  deliveryControlRevision(taskId: string): number {
+    const row = this.raw.prepare("SELECT deliveryControlRevision FROM tasks WHERE id = ?").get(taskId) as
+      { deliveryControlRevision: number } | undefined;
+    if (!row) throw new AppError(404, "TASK_NOT_FOUND", "找不到这个 Task");
+    return row.deliveryControlRevision;
+  }
+  private advanceDeliveryControl(taskId: string) {
+    this.raw.prepare("UPDATE tasks SET deliveryControlRevision = deliveryControlRevision + 1 WHERE id = ?").run(taskId);
+  }
+  private requireDeliveryTask(taskId: string, controlRevision: number, ...allowed: TaskStatus[]) {
+    const task = this.task(taskId);
+    if (task.deletedAt || !allowed.includes(task.status) || this.deliveryControlRevision(taskId) !== controlRevision)
+      throw deliveryConflict("任务已停止、恢复或发生变更，请重新读取");
+    return task;
+  }
+  /** Internal records contain repository/worktree identity. Never serialize them to clients or agents. */
+  currentVerification(taskId: string) {
+    return this.deliveries.read(taskId);
+  }
+  verificationRecord(taskId: string, revision: number) {
+    return this.deliveries.read(taskId, revision);
+  }
+  currentDelivery(taskId: string) {
+    const record = this.currentVerification(taskId);
+    return record?.prepared ? record : undefined;
+  }
+  deliveryRecord(taskId: string, revision: number) {
+    const record = this.verificationRecord(taskId, revision);
+    return record?.prepared ? record : undefined;
+  }
+  /** SQL NULL (not merely an auto policy in the public projection) identifies
+   * the pre-versioning Task format. New approvals can never enter recovery. */
+  legacyDeliveryMetadata(taskId: string) {
+    if (this.hasVersionedDelivery(taskId)) return;
+    const task = this.task(taskId);
+    if (task.status === "completed" || task.deletedAt || task.result) return;
+    const integration = this.latestIntegration(taskId, task.goalRevision);
+    if (task.mergeSha || integration) return { task, integration };
+  }
+  recordLegacyApplication(legacy: LegacyAppliedDelivery, controlRevision: number) {
+    return this.taskWrite(legacy.taskId, pending => {
+      const task = this.requireDeliveryTask(legacy.taskId, controlRevision, "running");
+      const metadata = this.legacyDeliveryMetadata(task.id);
+      if (!metadata || legacy.goalRevision !== task.goalRevision || legacy.sourceWorktree !== task.worktree ||
+          legacy.baseBranch !== task.baseBranch || (metadata.integration?.candidate.mergeSha ?? task.mergeSha) !== legacy.mergeSha ||
+          JSON.stringify(metadata.integration) !== JSON.stringify(legacy.integration))
+        throw deliveryConflict("旧整合的任务、目标或来源记录已变化");
+      const version: DeliveryVersion = {
+        taskId: task.id, goalRevision: task.goalRevision, revision: 1, candidateSha: legacy.mergeSha, legacyRecovery: true,
+        verification: task.verification ?? "web", summary: task.title,
+        usage: "查看正式复验的命令、浏览器行为与成果证据。",
+        limitations: ["本版仅对已在 Git 历史中的旧整合复验；未补造旧候选、合并决定或合并时间。"], unverified: [],
+        evidence: [], evidenceCount: 0, submittedAt: now(), phase: "syncing",
+        decision: null, application: { status: "applied", mergeSha: legacy.mergeSha, appliedAt: null },
+        synchronization: null, blockedReason: null, invalidation: null, attentionMessageId: null, completedAt: null,
+      };
+      const record = this.deliveries.insertLegacy(legacy, newId("DV"), version);
+      this.updateTask(task, { mergeSha: legacy.mergeSha, phase: "已合并，等待同步" }, pending);
+      return record;
+    });
+  }
+  /** Private locators for cleanup; captured before purge deletes the management records. */
+  deliveryPreparedCandidates(taskId: string) {
+    return this.deliveries.preparedRecords(taskId);
+  }
+  deliveryList(taskId: string): DeliveryList {
+    this.task(taskId);
+    return this.deliveries.publicList(taskId);
+  }
+  deliveryVersion(taskId: string, revision: number): DeliveryVersion {
+    this.task(taskId);
+    const version = this.deliveries.read(taskId, revision)?.version;
+    if (!version) throw new AppError(404, "DELIVERY_NOT_FOUND", "找不到这个交付版本");
+    return version;
+  }
+  private requireCurrentVerification(task: Task, revision: number) {
+    const record = this.deliveries.read(task.id, revision);
+    const identity = record && deliveryGitIdentity(record);
+    if (!record?.current || !identity || identity.goalRevision !== task.goalRevision ||
+        identity.sourceWorktree !== task.worktree || identity.baseBranch !== task.baseBranch)
+      throw deliveryConflict("不是当前任务的有效交付版本，请重新读取");
+    return record;
+  }
+  private requireCurrentDelivery(task: Task, revision: number): DeliveryRecord {
+    const record = this.requireCurrentVerification(task, revision);
+    if (!record.prepared) throw deliveryConflict("旧版已合入成果只能同步和正式复验");
+    return record;
+  }
+  private requirePublishedDelivery(task: Task, revision: number) {
+    const record = this.requireCurrentDelivery(task, revision);
+    if (!record.version) throw deliveryConflict("候选尚未提交交付");
+    return { record, version: record.version };
+  }
+  private retireDelivery(record: VerificationRecord, reason: string) {
+    const version = record.version;
+    return this.deliveries.update(record, version && (version.application?.status === "applied" ? version : {
+      ...version, phase: "invalidated", invalidation: { reason, at: now() },
+    }), { release: true });
+  }
+  savePreparedDelivery(prepared: PreparedDelivery, controlRevision: number) {
+    return this.taskWrite(prepared.taskId, pending => {
+      const task = this.requireDeliveryTask(prepared.taskId, controlRevision, "running");
+      if (prepared.integration.goalRevision !== task.goalRevision || prepared.sourceWorktree !== task.worktree || prepared.baseBranch !== task.baseBranch)
+        throw deliveryConflict("准备完成时任务目标、来源或目标分支已发生变化");
+      const old = this.deliveries.read(task.id);
+      if (old?.legacy) throw deliveryConflict("旧版已合入成果只能同步和正式复验");
+      if (old?.prepared.locator === prepared.locator) {
+        if (JSON.stringify(old.prepared) !== JSON.stringify(prepared)) throw deliveryConflict("候选工作区引用的身份已变化");
+        return old;
+      }
+      if (old) {
+        if (old.version && !old.version.synchronization)
+          throw deliveryConflict("须先处理当前已提交版本，才能保存新候选");
+        this.retireDelivery(old, "已准备新的候选");
+      }
+      const candidate = this.deliveries.insert(prepared, newId("DC"));
+      this.updateTask(task, { phase: "候选已准备，等待验证" }, pending);
+      return candidate;
+    });
+  }
+  private evidenceTarget(record: VerificationRecord, phase: "candidate" | "integrated"): DeliveryEvidenceTarget {
+    if (phase === "candidate" && record.legacy) throw deliveryConflict("旧版复验没有候选检查阶段");
+    const { taskId, goalRevision, mergeSha } = deliveryGitIdentity(record);
+    return { taskId, goalRevision, codeSha: mergeSha, phase, candidateId: record.candidateId, deliveryRevision: record.revision };
+  }
+  private latestDeliveryChecks(record: VerificationRecord, phase: "candidate" | "integrated") {
+    const scope = this.evidenceTarget(record, phase);
+    const predicate = and(eq(checks.taskId, scope.taskId), eq(checks.goalRevision, scope.goalRevision),
+      eq(checks.codeSha, scope.codeSha), eq(checks.phase, phase), eq(checks.candidateId, scope.candidateId),
+      eq(checks.deliveryRevision, scope.deliveryRevision));
+    const latest = (kind: Check["kind"]) => this.db.select({ id: checks.id, exitCode: checks.exitCode })
+      .from(checks).where(and(predicate, eq(checks.kind, kind))).orderBy(desc(checks.createdAt), sql`rowid DESC`).get();
+    return { test: latest("test"), browser: latest("browser"), spec: latest("spec") };
+  }
+  /** Capture with a version before rechecking asynchronous Git, bytes, or preview facts. */
+  deliveryObservation(taskId: string, revision: number, phase: "candidate" | "integrated" = "candidate"): DeliveryObservation {
+    const record = this.requireCurrentVerification(this.task(taskId), revision);
+    return { evidenceCount: record.version?.evidenceCount ?? 0, checkIds: Object.values(this.latestDeliveryChecks(record, phase)).map(check => check?.id ?? null) };
+  }
+  private requirePassedDeliveryChecks(task: Task, record: VerificationRecord, phase: "candidate" | "integrated", observation?: DeliveryObservation) {
+    const latest = this.latestDeliveryChecks(record, phase);
+    if (observation && (observation.evidenceCount !== (record.version?.evidenceCount ?? 0) ||
+      JSON.stringify(observation.checkIds) !== JSON.stringify(Object.values(latest).map(check => check?.id ?? null))))
+      throw deliveryConflict("证据或正式检查在核对期间改变，请刷新后重试");
+    if (!requiredDeliveryChecks(task.verification ?? "web").every(kind => latest[kind]?.exitCode === 0))
+      throw deliveryConflict("当前版本缺少本阶段最新通过的正式检查", "DELIVERY_NOT_READY");
+    return latest;
+  }
+  private requireEvidenceScope(scope: DeliveryEvidenceScope, controlRevision: number) {
+    const task = this.requireDeliveryTask(scope.taskId, controlRevision,
+      ...(scope.phase === "candidate" ? ["running", "pending_review"] as const : ["running"] as const));
+    if (scope.goalRevision !== task.goalRevision) throw deliveryConflict("检查或材料不属于当前目标");
+    if (scope.phase === "source") {
+      if (scope.candidateId !== null || scope.deliveryRevision !== null)
+        throw deliveryConflict("来源检查或材料不能绑定候选");
+      if (this.currentVerification(task.id)?.legacy) throw deliveryConflict("旧版已合入成果只接受正式复验");
+      return;
+    }
+    const record = this.requireCurrentVerification(task, scope.deliveryRevision!);
+    if (record.candidateId !== scope.candidateId || deliveryGitIdentity(record).mergeSha !== scope.codeSha ||
+        (scope.phase === "candidate" && (record.version?.application != null || record.applicationIntent?.state === "pending")) ||
+        (scope.phase === "integrated" && (!record.version?.synchronization || record.version.application?.status !== "applied")))
+      throw deliveryConflict("检查或材料不属于当前候选及阶段");
+  }
+  registerDeliveryMaterial(material: RegisteredDeliveryMaterial, controlRevision: number) {
+    return this.taskWrite(material.scope.taskId, () => {
+      this.requireEvidenceScope(material.scope, controlRevision);
+      return this.deliveries.register(material);
+    });
+  }
+  deliveryMaterial(scope: DeliveryEvidenceScope, id: string) {
+    return this.deliveries.material(scope, id);
+  }
+  private evidenceReferenceExists(source: FrozenEvidenceSource) {
+    if (!("scope" in source)) {
+      const version = this.deliveries.read(source.taskId, source.deliveryRevision)?.version;
+      return !!version?.evidence.some(item => item.id === source.evidenceId && "material" in item);
+    }
+    if ("materialRef" in source) return !!this.deliveryMaterial(source.scope, source.materialRef);
+    const check = this.deliveryCheck(source.scope.taskId, source.checkRef);
+    return !!check?.phase && sameEvidenceScope(source.scope, {
+      taskId: check.taskId, goalRevision: check.goalRevision, codeSha: check.codeSha, ...(
+        check.phase === "source" ? { phase: "source", candidateId: null, deliveryRevision: null } :
+          { phase: check.phase, candidateId: check.candidateId!, deliveryRevision: check.deliveryRevision! }),
+    }) && (source.instanceId === undefined || source.instanceId === check.instanceId);
+  }
+  /** Runtime verifies reachability, Git and frozen bytes before entering this transaction. */
+  submitDelivery(taskId: string, revision: number, controlRevision: number, input: DeliverySubmission, observation?: DeliveryObservation) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const record = this.requireCurrentDelivery(task, revision);
+      if (record.version) throw deliveryConflict("此版本已提交，请重新读取");
+      const summary = input.summary.trim(), usage = input.usage.trim();
+      if (!summary || summary.length > 5000 || !usage || usage.length > 2000 ||
+          [input.limitations, input.unverified].some(items => items.length > 20 || items.some(s => !s.trim() || s.length > 2000)))
+        throw deliveryConflict("交付摘要、用法或限制不符合要求", "DELIVERY_SUBMISSION_INVALID");
+      const { evidence, provenance } = appendEvidence(record, input, this.evidenceTarget(record, "candidate"), source => this.evidenceReferenceExists(source));
+      this.requirePassedDeliveryChecks(task, record, "candidate", observation);
+      const submittedAt = now();
+      const human = task.deliveryPolicy?.approval === "human";
+      const message = human ? this.newMessage(task.originMainSessionId, "assistant", `${task.title} · ${summary}`, {
+        taskId, type: "attention",
+      }) : null;
+      if (message) {
+        const session = this.session(task.originMainSessionId);
+        if (session.target !== "main") throw deliveryConflict("交付提醒必须属于任务发起 Main");
+        message.reviewAttention = { taskId, taskTitle: task.title, revision, summary, evidenceCount: evidence.length,
+          keyEvidence: evidence.slice(0, 3).map(({ id, kind, title }) => ({ id, kind, title })) };
+        pending.push(this.writeMessage(message, session.name, { role: "main" }));
+      }
+      const version: DeliveryVersion = {
+        taskId, goalRevision: task.goalRevision, revision, candidateSha: record.prepared.integration.candidate.mergeSha,
+        verification: task.verification ?? "web", summary, usage, limitations: input.limitations, unverified: input.unverified,
+        evidence, evidenceCount: evidence.length, submittedAt, phase: human ? "pending_review" : "authorized",
+        decision: human ? null : { kind: "approved", source: "policy", decidedAt: submittedAt },
+        application: null, synchronization: null, blockedReason: null, invalidation: null,
+        attentionMessageId: message?.id ?? null, completedAt: null,
+      };
+      this.deliveries.update(record, version, { provenance });
+      this.updateTask(task, { status: human ? "pending_review" : "running", pauseReason: null,
+        phase: human ? "等待验收" : "交付已提交，等待整合" }, pending);
+      return version;
+    });
+  }
+  appendDeliveryEvidence(taskId: string, revision: number, controlRevision: number, input: DeliveryEvidenceBatch,
+    phase: "candidate" | "integrated" = "candidate") {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, phase === "candidate" ? "pending_review" : "running");
+      const record = this.requireCurrentVerification(task, revision);
+      const version = record.version;
+      if (!version) throw deliveryConflict("交付版本尚未提交");
+      if (phase === "candidate" && (version.phase !== "pending_review" || version.decision))
+        throw deliveryConflict("此版本不在待审，不能追加候选证据");
+      const scope = this.evidenceTarget(record, phase);
+      this.requireEvidenceScope(scope, controlRevision);
+      const { evidence, provenance } = appendEvidence(record, input, scope, source => this.evidenceReferenceExists(source));
+      const next = { ...version, evidence, evidenceCount: evidence.length };
+      this.deliveries.update(record, next, { provenance });
+      this.updateTask(task, {}, pending);
+      return next;
+    });
+  }
+  /** Stops an in-flight review invocation without changing the version or its reminder. */
+  cancelDeliveryReviewRequest(taskId: string, revision: number, controlRevision: number) {
+    return this.taskWrite(taskId, () => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "pending_review");
+      const { version } = this.requirePublishedDelivery(task, revision);
+      if (version.phase !== "pending_review" || version.decision) throw deliveryConflict("该版本不再待审");
+      this.advanceDeliveryControl(taskId);
+      return this.deliveryControlRevision(taskId);
+    });
+  }
+  /** Runtime authenticates workbench decisions and consumes the actual chat request before calling this method. */
+  decideDelivery(taskId: string, revision: number, controlRevision: number, input: DeliveryReviewDecision, observation?: DeliveryObservation) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "pending_review");
+      const { record, version } = this.requirePublishedDelivery(task, revision);
+      if (task.deliveryPolicy?.approval !== "human" || version.phase !== "pending_review" || version.decision || version.invalidation)
+        throw deliveryConflict("交付版本已处理或无法决定");
+      const decidedAt = now();
+      let next: DeliveryVersion;
+      if (input.decision === "approve" && input.source === "workbench") {
+        this.requirePassedDeliveryChecks(task, record, "candidate", observation);
+        next = { ...version, phase: "authorized", decision: { kind: "approved", source: "workbench", decidedAt } };
+      } else if (input.decision === "request_changes" && (input.source === "workbench" || input.source === "task_chat")) {
+        const feedback = input.feedback.trim();
+        if (!feedback || feedback.length > 50_000) throw deliveryConflict("请提供有效的修改意见");
+        next = { ...version, phase: "changes_requested", decision: { kind: "changes_requested", source: input.source, decidedAt, feedback } };
+      } else throw deliveryConflict("人工批准只接受工作台明确决定");
+      this.deliveries.update(record, next, { release: next.phase === "changes_requested" });
+      this.updateTask(task, { status: "running", pauseReason: null,
+        phase: next.phase === "authorized" ? "验收通过，等待整合" : "已收到修改意见，继续实施" }, pending);
+      return next;
+    });
+  }
+  invalidateDelivery(taskId: string, revision: number, controlRevision: number, reason: string) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running", "pending_review", "paused");
+      // A mismatch in source or branch ownership can itself be the reason for invalidation.
+      const record = this.deliveries.read(taskId, revision);
+      if (!record?.prepared || !record.current || record.prepared.integration.goalRevision !== task.goalRevision || !reason.trim())
+        throw deliveryConflict("交付版本已处理或没有失效原因");
+      if (record.applicationIntent?.state === "pending" || record.version?.application?.status === "applied")
+        throw deliveryConflict("必须先核对应用事实，已应用版本不能作废", "DELIVERY_APPLICATION_UNKNOWN");
+      const next = this.retireDelivery(record, reason);
+      this.advanceDeliveryControl(taskId);
+      this.updateTask(task, task.status === "running" ? { phase: "候选已失效，需重新准备" } : {
+        status: "paused", pauseReason: reason, phase: "候选已失效，等待继续",
+      }, pending);
+      return next.version;
+    });
+  }
+  /** A paused review may only return to the same review, never authorize application. */
+  resumeDeliveryReview(taskId: string, revision: number, controlRevision: number) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "paused");
+      const { version } = this.requirePublishedDelivery(task, revision);
+      if (version.phase !== "pending_review" || version.decision || version.invalidation)
+        throw deliveryConflict("没有可恢复的待审版本");
+      return this.updateTask(task, { status: "pending_review", phase: "等待验收", pauseReason: null }, pending);
+    });
+  }
+  private requireAuthorizedDelivery(task: Task, revision: number) {
+    const result = this.requirePublishedDelivery(task, revision);
+    const { version } = result;
+    if (version.invalidation || version.completedAt || version.decision?.kind !== "approved" ||
+        version.decision.source !== (task.deliveryPolicy?.approval === "human" ? "workbench" : "policy"))
+      throw deliveryConflict("当前候选没有有效的合并授权", "DELIVERY_NOT_AUTHORIZED");
+    return result;
+  }
+  private requireAppliedVerification(task: Task, revision: number) {
+    const record = this.requireCurrentVerification(task, revision);
+    if (!record.legacy) return this.requireAuthorizedDelivery(task, revision);
+    const { version } = record;
+    if (!version.legacyRecovery || version.decision || version.invalidation || version.completedAt ||
+        version.application?.status !== "applied" || version.application.mergeSha !== record.legacy.mergeSha || task.mergeSha !== record.legacy.mergeSha)
+      throw deliveryConflict("旧版正式复验缺少已核实的合入事实");
+    return { record, version };
+  }
+  beginDeliveryApplication(taskId: string, revision: number, controlRevision: number, observation?: DeliveryObservation) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const { record, version } = this.requireAuthorizedDelivery(task, revision);
+      if (record.applicationIntent?.state === "pending" || version.application)
+        throw deliveryConflict("已有应用尝试，请先核对目标分支", "DELIVERY_APPLICATION_UNKNOWN");
+      this.requirePassedDeliveryChecks(task, record, "candidate", observation);
+      const intent = { id: newId("DA"), startedAt: now(), controlRevision, state: "pending" as const };
+      this.deliveries.update(record, { ...version, phase: "applying", blockedReason: null }, { intent });
+      this.updateTask(task, { phase: "正在整合获授权候选" }, pending);
+      return intent;
+    });
+  }
+  /** Synchronous guard for the Git write boundary. A blocked or ambiguous attempt cannot write again. */
+  requireDeliveryApplication(taskId: string, revision: number, controlRevision: number, intentId: string) {
+    const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+    const { record, version } = this.requireAuthorizedDelivery(task, revision);
+    if (record.applicationIntent?.id !== intentId || record.applicationIntent.state !== "pending" ||
+        record.applicationIntent.controlRevision !== controlRevision || version.phase !== "applying" || version.application)
+      throw deliveryConflict("应用意图不再可执行，请核对真实应用状态");
+    this.requirePassedDeliveryChecks(task, record, "candidate");
+    return record.prepared;
+  }
+  /** Record Git observations, including after re-opening an interrupted attempt. No writing is authorized by this call. */
+  recordDeliveryApplied(taskId: string, revision: number, controlRevision: number, intentId: string, mergeSha: string) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const { record, version } = this.requireAuthorizedDelivery(task, revision);
+      const intent = record.applicationIntent;
+      if (!intent || intent.id !== intentId || intent.state === "not_applied" || version.candidateSha !== mergeSha)
+        throw deliveryConflict("实际应用版本与持久授权的候选不匹配");
+      if (intent.state === "applied" && version.application?.status === "applied") return version;
+      const stamp = now();
+      const next: DeliveryVersion = { ...version, phase: "syncing", blockedReason: null,
+        application: { status: "applied", mergeSha, appliedAt: stamp } };
+      this.deliveries.update(record, next, { intent: { ...intent, state: "applied", resolvedAt: stamp } });
+      this.updateTask(task, { mergeSha, phase: "已合并，等待同步" }, pending);
+      return next;
+    });
+  }
+  recordDeliveryNotApplied(taskId: string, revision: number, controlRevision: number, intentId: string) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const { record, version } = this.requireAuthorizedDelivery(task, revision);
+      const intent = record.applicationIntent;
+      if (!intent || intent.id !== intentId || intent.state !== "pending" || version.application?.status === "applied")
+        throw deliveryConflict("应用意图已处理或该候选已经应用");
+      const next: DeliveryVersion = { ...version, phase: "authorized", application: null, blockedReason: null };
+      this.deliveries.update(record, next, { intent: { ...intent, state: "not_applied", resolvedAt: now() } });
+      this.updateTask(task, { phase: "已核实未合并，等待整合" }, pending);
+      return next;
+    });
+  }
+  recordDeliveryBlocked(taskId: string, revision: number, controlRevision: number, reason: string, applicationUnknown = false) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const { record, version } = this.requireAppliedVerification(task, revision);
+      if (!reason.trim() || applicationUnknown && (record.applicationIntent?.state !== "pending" || version.application?.status === "applied"))
+        throw deliveryConflict("此交付版本不能记录为应用未确认");
+      const next: DeliveryVersion = { ...version, phase: "blocked", blockedReason: reason,
+        application: applicationUnknown ? { status: "unknown", reason } : version.application };
+      this.deliveries.update(record, next);
+      this.updateTask(task, { phase: version.application?.status === "applied" ? "已合并，交付受阻" : "整合受阻" }, pending);
+      return next;
+    });
+  }
+  recordDeliverySynchronized(taskId: string, revision: number, controlRevision: number, mergeSha: string,
+    paths: Partial<Pick<Task, "artifacts" | "changeRoot">> = {}) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.requireDeliveryTask(taskId, controlRevision, "running");
+      const { record, version } = this.requireAppliedVerification(task, revision);
+      if (version.application?.status !== "applied" || version.application.mergeSha !== mergeSha || task.mergeSha !== mergeSha)
+        throw deliveryConflict("必须先确认实际应用，才能记录工作区同步");
+      if (version.synchronization) return version;
+      const next: DeliveryVersion = { ...version, phase: "verifying", blockedReason: null, synchronization: { syncedAt: now() } };
+      this.deliveries.update(record, next);
+      this.updateTask(task, { artifacts: paths.artifacts ?? task.artifacts, changeRoot: paths.changeRoot ?? task.changeRoot,
+        commitSha: mergeSha, phase: "已合并并同步，等待正式复验" }, pending);
+      return next;
+    });
   }
   private transitionElapsed(
     id: string,
@@ -845,13 +1269,18 @@ export class Store {
     })();
   }
   private writeNewTask(task: Task) {
-    this.db.insert(tasks).values(task).run();
+    const { deliverySummary: _summary, ...fields } = task;
+    if (fields.status === "pending_review") throw deliveryConflict("待审核必须来自交付提交");
+    this.db.insert(tasks).values({ ...fields,
+      deliveryPolicy: fields.deliveryPolicy && deliveryPolicySchema.parse(fields.deliveryPolicy),
+      verification: fields.verification && deliveryVerificationSchema.parse(fields.verification),
+    }).run();
     this.raw.prepare("INSERT INTO skill_usage_collection VALUES (?)").run(task.id);
     return this.insertEvent({
       taskId: task.id,
       kind: "task",
       summary: "目标已确认，Task 已创建",
-      data: { task },
+      data: { task: this.task(task.id) },
     });
   }
   insertTask(task: Task) {
@@ -869,89 +1298,113 @@ export class Store {
         `已创建 ${task.id} · ${task.title}，TaskLead 将自动推进。`, { taskId: task.id });
       return [
         this.writeMessage(confirmation, session.name, {}, { pendingProposal: null }),
-        this.writeNewTask(task),
+        this.writeNewTask({ ...task, deliveryPolicy: deliveryPolicySchema.parse(task.deliveryPolicy),
+          verification: deliveryVerificationSchema.parse(task.verification) }),
         this.writeSession(task.title, task.id).event,
         this.writeMessage(created, session.name),
       ];
     }, { behavior: "immediate" });
     for (const event of events) this.publish(event);
-    return task;
+    return this.task(task.id);
+  }
+  private taskWrite<T>(taskId: string, operation: (pending: TaskEvent[]) => T): T {
+    const anchor = this.elapsedAnchors.get(taskId);
+    const pending: TaskEvent[] = [];
+    let result: T;
+    try {
+      result = this.raw.transaction(() => operation(pending)).immediate();
+    } catch (error) {
+      if (anchor === undefined) this.elapsedAnchors.delete(taskId);
+      else this.elapsedAnchors.set(taskId, anchor);
+      throw error;
+    }
+    for (const event of pending) this.publish(event);
+    return result;
+  }
+  private updateTask(previous: Task, fields: Partial<Task>, pending: TaskEvent[]) {
+    const status = fields.status ?? previous.status;
+    const elapsed = this.transitionElapsed(previous.id, previous.elapsed, previous.status, status);
+    // The control generation changes at lifecycle/goal boundaries, not on evidence or cosmetic writes.
+    if (status !== previous.status || fields.goalRevision !== undefined && fields.goalRevision !== previous.goalRevision)
+      this.advanceDeliveryControl(previous.id);
+    this.db.update(tasks).set({ ...fields, status, elapsed, updatedAt: now() }).where(eq(tasks.id, previous.id)).run();
+    const snapshot = this.task(previous.id);
+    pending.push(this.insertEvent({ taskId: snapshot.id, kind: "task", summary: snapshot.phase, data: { task: snapshot } }));
+    return snapshot;
   }
   patchTask(id: string, patch: Partial<Omit<Task, "id" | "createdAt">>, beforeWrite?: () => void) {
-    const previous = this.task(id);
-    // Timing facts only move with lifecycle status; metadata cannot overwrite them.
-    const fields = { ...patch };
-    delete fields.elapsed;
-    const elapsed = this.transitionElapsed(
-      id,
-      previous.elapsed,
-      previous.status,
-      fields.status ?? previous.status,
-    );
-    if (
-      Object.entries(fields).every(
-        ([key, value]) =>
-          JSON.stringify(previous[key as keyof Task]) === JSON.stringify(value),
-      ) &&
-      JSON.stringify(previous.elapsed) === JSON.stringify(elapsed)
-    )
-      return previous;
-    const task: Task = { ...previous, ...fields, elapsed, id, updatedAt: now() };
-    let event: TaskEvent;
-    this.db.transaction(() => {
+    return this.taskWrite(id, pending => {
+      const previous = this.task(id);
+      const { elapsed: _elapsed, deliverySummary: _summary, deliveryPolicy, ...fields } = patch;
+      if (deliveryPolicy && deliveryPolicy.approval !== previous.deliveryPolicy?.approval)
+        throw deliveryConflict("交付策略在创建时固定", "DELIVERY_POLICY_NOT_ALLOWED");
+      if (fields.deletedAt !== undefined && fields.deletedAt !== previous.deletedAt)
+        throw deliveryConflict("回收或恢复请使用专用入口");
+      if (previous.status === "pending_review" && fields.status === "failed")
+        throw deliveryConflict("待审任务的执行回调不能标记任务失败");
+      if (fields.status === "pending_review" && previous.status !== "pending_review")
+        throw deliveryConflict("待审核必须来自交付提交或恢复");
+      const nextGoal = fields.goalRevision ?? previous.goalRevision;
+      if (fields.verification !== undefined && fields.verification !== previous.verification && nextGoal <= previous.goalRevision)
+        throw deliveryConflict("验证约束必须随确认的目标修订更新");
+      const record = this.deliveries.read(id);
+      if (record?.version?.phase === "pending_review" && nextGoal === previous.goalRevision &&
+          (fields.status === "running" || fields.status === "queued" || fields.status === "completed"))
+        throw deliveryConflict("待审版本须经审核决定、失效处理或明确恢复");
+      if (previous.status === "completed" && fields.status && fields.status !== "completed")
+        throw deliveryConflict("已完成的任务不能重新进入执行");
+      if (previous.status !== "completed" && (fields.status === "completed" || fields.result != null) &&
+          (fields.result?.deliveryRevision !== undefined || this.hasVersionedDelivery(id)))
+        throw deliveryConflict("完成状态须经正式完成入口");
+      if (nextGoal === previous.goalRevision && fields.mergeSha != null && fields.mergeSha !== previous.mergeSha &&
+          this.hasVersionedDelivery(id) && fields.mergeSha !== (record?.version?.application?.status === "applied" ? record.version.application.mergeSha : undefined))
+        throw deliveryConflict("合并结果只能作为已核实的应用事实记录");
+      if (Object.entries(fields).every(([key, value]) => JSON.stringify(previous[key as keyof Task]) === JSON.stringify(value)))
+        return previous;
       beforeWrite?.();
-      this.db.update(tasks).set(task).where(eq(tasks.id, id)).run();
-      event = this.insertEvent({
-        taskId: id,
-        kind: "task",
-        summary: task.phase,
-        data: { task },
-      });
+      const identityChanged = nextGoal !== previous.goalRevision ||
+        (fields.worktree !== undefined && fields.worktree !== previous.worktree) ||
+        (fields.baseBranch !== undefined && fields.baseBranch !== previous.baseBranch);
+      if (record && identityChanged) {
+        if (record.applicationIntent?.state === "pending")
+          throw deliveryConflict("应用结果尚未确认，请先核对目标分支", "DELIVERY_APPLICATION_UNKNOWN");
+        const reason = nextGoal !== previous.goalRevision ? "已确认目标修订变更" : "工作区或目标分支身份已变更";
+        if (previous.status === "pending_review" && (fields.status ?? previous.status) === "pending_review") {
+          fields.status = "paused";
+          fields.phase ??= "候选已失效，等待继续";
+          fields.pauseReason ??= reason;
+        }
+        this.retireDelivery(record, reason);
+        if (nextGoal === previous.goalRevision) this.advanceDeliveryControl(id);
+      }
+      return this.updateTask(previous, fields, pending);
     });
-    this.publish(event!);
-    return task;
   }
   // Metadata-only write: preserve updatedAt and every execution-control field
   // so tag edits cannot satisfy or invalidate the resume authorization check.
   setTaskTags(id: string, tags: string[]) {
-    const previous = this.task(id);
-    if (JSON.stringify(previous.tags) === JSON.stringify(tags)) return previous;
-    const task: Task = { ...previous, tags: [...tags] };
-    let event: TaskEvent;
-    this.db.transaction(() => {
+    return this.taskWrite(id, pending => {
+      const previous = this.task(id);
+      if (JSON.stringify(previous.tags) === JSON.stringify(tags)) return previous;
+      const task = { ...previous, tags: [...tags] };
       this.db.update(tasks).set({ tags: task.tags }).where(eq(tasks.id, id)).run();
-      event = this.insertEvent({
-        taskId: id,
-        kind: "task",
-        summary: "标签已更新",
-        data: { task, hideFromLog: true },
-      });
+      pending.push(this.insertEvent({ taskId: id, kind: "task", summary: "标签已更新", data: { task, hideFromLog: true } }));
+      return task;
     });
-    this.publish(event!);
-    return this.task(id);
   }
   // Recycle membership is metadata: it keeps updatedAt, status and every
   // execution-control field so a restored task keeps its resume authorization.
   setTaskDeleted(id: string, deletedAt: string | null) {
-    const previous = this.task(id);
-    if (previous.deletedAt === deletedAt) return previous;
-    const task: Task = { ...previous, deletedAt };
-    let event: TaskEvent;
-    this.db.transaction(() => {
-      this.db
-        .update(tasks)
-        .set({ deletedAt })
-        .where(eq(tasks.id, id))
-        .run();
-      event = this.insertEvent({
-        taskId: id,
-        kind: "task",
-        summary: deletedAt ? "Task 已移入回收站" : "Task 已恢复",
-        data: { task, hideFromLog: true },
-      });
+    return this.taskWrite(id, pending => {
+      const previous = this.task(id);
+      if (previous.deletedAt === deletedAt) return previous;
+      const task: Task = { ...previous, deletedAt };
+      this.advanceDeliveryControl(id);
+      this.db.update(tasks).set({ deletedAt }).where(eq(tasks.id, id)).run();
+      pending.push(this.insertEvent({ taskId: id, kind: "task",
+        summary: deletedAt ? "Task 已移入回收站" : "Task 已恢复", data: { task, hideFromLog: true } }));
+      return task;
     });
-    this.publish(event!);
-    return this.task(id);
   }
   // Permanent deletion removes only the task management records. Sessions,
   // messages, attachments and project files stay readable and untouched.
@@ -1131,7 +1584,17 @@ export class Store {
       const row = proposalCard.get(session.id, proposal.id) as CenterRow | undefined;
       if (row) result.push(centerItem(row, session.name, true));
     }
-    return result.sort(centerOrder);
+    const reviews = this.raw.prepare(`SELECT m.id, m.sessionId, m.createdAt, m.content, m.type, m.proposal, m.question,
+        json_set(m.reviewAttention, '$.evidenceCount', json_extract(d.version, '$.evidenceCount')) AS reviewAttention,
+        s.name AS sessionName
+      FROM task_deliveries d JOIN tasks t ON t.id = d.taskId
+      JOIN messages m ON m.id = json_extract(d.version, '$.attentionMessageId') AND m.sessionId = t.originMainSessionId
+      JOIN sessions s ON s.id = m.sessionId AND s.target = 'main'
+      WHERE d.isCurrent = 1 AND t.deletedAt IS NULL AND t.status = 'pending_review'
+        AND json_extract(d.version, '$.phase') = 'pending_review' AND json_extract(d.version, '$.goalRevision') = t.goalRevision`)
+      .all() as (CenterRow & { sessionName: string })[];
+    result.push(...reviews.map(row => centerItem(row, row.sessionName, true)));
+    return [...new Map(result.map(item => [item.id, item])).values()].sort(centerOrder);
   }
   messageCenter(cursor?: string): MessageCenterPage {
     let boundary: [string, string] | undefined;
@@ -1147,7 +1610,7 @@ export class Store {
     const exclusions = [...pendingIds];
     const where = exclusions.length ? `AND m.id NOT IN (${exclusions.map(() => "?").join(",")})` : "";
     const before = boundary ? "AND (m.createdAt < ? OR (m.createdAt = ? AND m.id < ?))" : "";
-    const rows = this.raw.prepare(`SELECT m.id, m.sessionId, m.createdAt, m.content, m.type, m.proposal, m.question, s.name AS sessionName
+    const rows = this.raw.prepare(`SELECT m.id, m.sessionId, m.createdAt, m.content, m.type, m.proposal, m.question, m.reviewAttention, s.name AS sessionName
       FROM messages m JOIN sessions s ON s.id = m.sessionId
       WHERE s.target = 'main' AND m.role = 'assistant' AND m.type IN ('attention', 'completion') ${where} ${before}
       ORDER BY m.createdAt DESC, m.id DESC LIMIT 31`).all(...exclusions, ...(boundary ? [boundary[0], boundary[0], boundary[1]] : [])) as (CenterRow & {sessionName: string})[];
@@ -1166,6 +1629,7 @@ export class Store {
       .all()
       .map((message) => ({
         ...message,
+        reviewAttention: message.reviewAttention ?? undefined,
         attachments: files.filter((file) => file.messageId === message.id),
       }));
   }
@@ -1764,7 +2228,7 @@ export class Store {
         .onConflictDoUpdate({ target: executions.id, set: value }).run();
       if (startsImplementation && value.taskId && value.role === "worker") {
         const changed = this.raw.prepare(
-          "UPDATE tasks SET implementationStarted = 1, phase = ?, updatedAt = ? WHERE id = ? AND implementationStarted IS NOT 1",
+          "UPDATE tasks SET implementationStarted = 1, phase = ?, updatedAt = ? WHERE id = ? AND implementationStarted IS NOT 1 AND status = 'running' AND deletedAt IS NULL",
         ).run("正在实施", now(), value.taskId);
         if (changed.changes) {
           const task = this.task(value.taskId);
@@ -1785,23 +2249,36 @@ export class Store {
     if (active !== this.activeWorkers.has(value.id)) this.publishActiveWorkers();
     for (const event of pending) this.publish(event);
   }
-  check(value: Check) {
-    this.db.insert(checks).values(value).run();
-    this.event({
-      taskId: value.taskId,
-      kind: "test",
-      summary: `${value.name} · ${value.exitCode === 0 ? "通过" : "失败"}`,
-      data: { check: value },
+  check(value: DeliveryEvidenceCheck, controlRevision?: number) {
+    return this.taskWrite(value.taskId, pending => {
+      if (value.phase) {
+        if (value.phase === "source" && (value.candidateId !== undefined || value.deliveryRevision !== undefined))
+          throw deliveryConflict("来源检查不能绑定候选");
+        const scope: DeliveryEvidenceScope = value.phase === "source"
+          ? { ...value, phase: "source", candidateId: null, deliveryRevision: null }
+          : { ...value, phase: value.phase, candidateId: value.candidateId!, deliveryRevision: value.deliveryRevision! };
+        this.requireEvidenceScope(scope, controlRevision ?? this.deliveryControlRevision(value.taskId));
+      }
+      const saved = value.phase ? { ...value, createdAt: now() } : value;
+      this.db.insert(checks).values(saved).run();
+      const { browserReport: _browserReport, outputTruncated: _outputTruncated, ...check } = saved;
+      pending.push(this.insertEvent({ taskId: saved.taskId, kind: "test",
+        summary: `${saved.name} · ${saved.exitCode === 0 ? "通过" : "失败"}`, data: { check } }));
+      return saved;
     });
-    return value;
+  }
+  private publicCheck(row: typeof checks.$inferSelect): Check {
+    const { browserReport: _browserReport, outputTruncated: _outputTruncated, phase, candidateId, deliveryRevision, instanceId, ...check } = row;
+    return { ...check, phase: phase ?? undefined, candidateId: candidateId ?? undefined,
+      deliveryRevision: deliveryRevision ?? undefined, instanceId: instanceId ?? undefined };
   }
   checks(taskId: string): Check[] {
-    return this.db
-      .select()
-      .from(checks)
-      .where(eq(checks.taskId, taskId))
-      .orderBy(asc(checks.createdAt))
-      .all();
+    return this.db.select().from(checks).where(eq(checks.taskId, taskId))
+      .orderBy(asc(checks.createdAt), sql`rowid`).all().map(row => this.publicCheck(row));
+  }
+  deliveryCheck(taskId: string, id: string): DeliveryEvidenceCheck | undefined {
+    const row = this.db.select().from(checks).where(and(eq(checks.taskId, taskId), eq(checks.id, id))).get();
+    return row && { ...this.publicCheck(row), browserReport: row.browserReport ?? undefined, outputTruncated: row.outputTruncated ?? undefined };
   }
   // Executions, snapshots and the bounded public log are read in one
   // transaction so a monitor query sees one consistent set of facts.
@@ -1903,83 +2380,60 @@ export class Store {
     );
     return value;
   }
-  completeTask(id: string, result: Delivery) {
-    const current = this.task(id);
-    if (current.status === "completed") return current;
-    const task: Task = {
-      ...current,
-      status: "completed",
-      phase: "已验证并交付",
-      result,
-      elapsed: this.transitionElapsed(id, current.elapsed, current.status, "completed"),
-      updatedAt: now(),
-    };
-    const message: Message = {
-      id: newId("msg"),
-      sessionId: task.originMainSessionId,
-      role: "system",
-      type: "normal",
-      content: `${task.title} 已通过验证并启动成果。`,
-      attachments: [],
-      proposal: null,
-      question: null,
-      replyToQuestionId: null,
-      delivery: result,
-      taskId: id,
-      createdAt: now(),
-    };
-    const pending: TaskEvent[] = [];
-    const sessionName = this.session(task.originMainSessionId).name;
-    this.db.transaction(() => {
-      this.db.update(tasks).set(task).where(eq(tasks.id, id)).run();
-      this.db.insert(messages).values(message).run();
-      pending.push(
-        this.insertEvent({
-          taskId: id,
-          kind: "task",
-          summary: task.phase,
-          data: { task },
-        }),
-      );
-      pending.push(
-        this.insertEvent({
-          taskId: id,
-          sessionId: message.sessionId,
-          kind: "message",
-          summary: message.content,
-          data: { message, sessionName },
-        }),
-      );
+  private hasVersionedDelivery(id: string) {
+    return !!this.raw.prepare("SELECT 1 FROM tasks WHERE id = ? AND deliveryPolicy IS NOT NULL").get(id) || this.deliveries.hasAny(id);
+  }
+  completeTask(id: string, result: Delivery, controlRevision?: number, observation?: DeliveryObservation) {
+    return this.taskWrite(id, pending => {
+      const current = this.task(id);
+      if (current.status === "completed") return current;
+      if (current.deletedAt) throw deliveryConflict("回收站内的 Task 不能完成");
+      const revision = result.deliveryRevision;
+      if (revision !== undefined) {
+        const task = this.requireDeliveryTask(id, controlRevision!, "running");
+        const { record, version } = this.requireAppliedVerification(task, revision);
+        if ((version.legacyRecovery && !version.evidence.some(item => item.phase === "integrated")) ||
+            version.application?.status !== "applied" || !version.synchronization ||
+            version.candidateSha !== result.mergeSha || task.mergeSha !== result.mergeSha ||
+            result.commitSha !== task.commitSha || result.commitSha !== result.mergeSha ||
+            result.kind !== (version.verification === "web" ? "web" : "materials") ||
+            (result.kind === "web" && result.previewStatus !== "running"))
+          throw deliveryConflict("尚未实际应用、同步并核验当前版本", "DELIVERY_NOT_READY");
+        const latest = this.requirePassedDeliveryChecks(task, record, "integrated", observation);
+        const relevant = this.checks(id).filter(check => check.goalRevision === task.goalRevision && check.codeSha === version.candidateSha &&
+          check.phase === "integrated" && check.deliveryRevision === revision && check.candidateId === record.candidateId);
+        if (!requiredDeliveryChecks(version.verification).every(kind => result.checks.includes(latest[kind]!.id)) ||
+            !result.checks.every(id => relevant.some(check => check.id === id && check.exitCode === 0)))
+          throw deliveryConflict("缺少本版合并后的最新通过检查", "DELIVERY_NOT_READY");
+        this.deliveries.update(record, { ...version, phase: "completed", blockedReason: null, completedAt: now() });
+      } else if (this.hasVersionedDelivery(id)) {
+        // Only tasks written by the legacy implementation can use the old result shape.
+        throw deliveryConflict("必须通过当前版本的正式交付流程完成", "DELIVERY_NOT_READY");
+      }
+      const task = this.updateTask(current, { status: "completed", phase: "已验证并交付", result }, pending);
+      const message = this.newMessage(task.originMainSessionId, "system", result.kind === "materials"
+        ? `${task.title} 已通过验证并交付成果材料。` : `${task.title} 已通过验证并启动成果。`, { taskId: id, delivery: result });
+      pending.push(this.writeMessage(message, this.session(task.originMainSessionId).name));
+      if (revision !== undefined) pending.push(this.insertEvent({ taskId: id, sessionId: message.sessionId,
+        kind: "delivery", summary: task.phase, data: { result, deliveryRevision: revision } }));
+      return task;
     });
-    for (const event of pending) this.publish(event);
-    return task;
   }
   private interruptTask(task: Task, reason: string) {
-    const interrupted: Task = {
-      ...task,
-      status: "paused",
-      phase: "执行已中断",
-      pauseReason: reason,
-      elapsed: this.stopElapsed(task.id, task.elapsed, "freeze"),
-      updatedAt: now(),
-    };
-    let event: TaskEvent;
-    this.db.transaction(() => {
-      this.db.update(tasks).set(interrupted).where(eq(tasks.id, task.id)).run();
-      event = this.insertEvent({
-        taskId: task.id,
-        kind: "task",
-        summary: interrupted.phase,
-        data: { task: interrupted },
-      });
+    return this.taskWrite(task.id, pending => {
+      const current = this.task(task.id);
+      if (current.deletedAt || !["running", "pausing", "queued"].includes(current.status)) return current;
+      const elapsed = this.stopElapsed(task.id, current.elapsed, "freeze");
+      return this.updateTask({ ...current, elapsed }, { status: "paused", phase: "执行已中断", pauseReason: reason }, pending);
     });
-    this.publish(event!);
-    return interrupted;
   }
   markInterrupted(reason = "Server 曾退出；请检查工作区后通过 Main 继续") {
-    for (const task of this.listTasks())
-      if (["running", "pausing", "queued"].includes(task.status))
-        this.interruptTask(task, reason);
+    const interruptedReviews = new Set(this.executions().flatMap(run =>
+      run.taskId && run.status === "running" ? [run.taskId] : []));
+    for (const task of this.listTasks()) {
+      if (["running", "pausing", "queued"].includes(task.status)) this.interruptTask(task, reason);
+      else if (task.status === "pending_review" && interruptedReviews.has(task.id)) this.advanceDeliveryControl(task.id);
+    }
     for (const run of this.executions())
       if (run.status === "running")
         this.putExecution({ ...run, status: "paused", updatedAt: now() });
