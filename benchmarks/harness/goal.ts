@@ -1,6 +1,8 @@
+import { efficiencyGoal, efficiencyTasks, type EfficiencyId } from "./efficiency.js";
 import { suites, tasks, type TaskId } from "./tasks.js";
 
 export function taskGoal(id: TaskId, neutral = false) {
+  if (id in efficiencyTasks) return efficiencyGoal(id as EfficiencyId);
   const task = tasks[id];
   const command = `node check.mjs ${id}` + (id === "T03" ? " && node --test regression.test.mjs" : "");
   if (task.browser) {

@@ -2,6 +2,7 @@ import { it, expect, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { evidence as scopeEvidence } from "../src/server/scope-evidence.js";
 import { BackgroundModelFailure } from "../src/server/agents.js";
 import { Runtime } from "../src/server/runtime.js";
 import { IntegrationBlocked } from "../src/server/engineering.js";
@@ -3938,6 +3939,32 @@ it.each(["pause", "close"])("drops an accepted Worker candidate on %s before com
   }
 });
 
+it("only projects new public settlements into a bounded continuation", async () => {
+  const f = await completionFixture();
+  try {
+    const { task, store } = f;
+    const changed = ["old","running","saved","a","b","c","d"];
+    const index = () => scopeEvidence(store,task,{changed,keys:["fake-secret"]}).summary.results;
+    for (const id of ["old","running","other","saved","a","b","c","d"]) {
+      const run = { id:"W-"+id, taskId:task.id, name:id, role:"worker" as const, model:"fixture",
+        sessionId:task.originMainSessionId, status:"completed" as const, assignment:"", thinkingLevel:null,
+        result:id==="saved" ? "Result fake-secret" : id+"x".repeat(800), createdAt:now(),updatedAt:now() };
+      store.putExecution(run);
+      store.event({taskId:task.id,kind:"task",actorId:run.id,summary:id,data:{
+        workItemId:id,goalRevision:id==="old" ? 0 : 1,
+        workItemStatus:id==="running" ? "running" : id==="saved" ? "blocked" : "completed",
+      }});
+    }
+    const rows=index();
+    expect(rows.slice(0,3).every(r=>!r.summary)).toBe(true);
+    expect(rows[3]).toMatchObject({summary:"Result [REDACTED]",summaryTruncated:true,workItemStatus:"blocked"});
+    expect(rows.slice(4).every(r=>r.summaryTruncated)).toBe(true);
+    expect(rows.reduce((n,r)=>n+(r.summary?.length??0),0)).toBeLessThanOrEqual(1536);
+    expect(JSON.stringify(scopeEvidence(store,task).summary)).not.toContain("fake-secret");
+    expect(scopeEvidence(store,{...task,goalRevision:2},{changed,keys:[]}).summary.results.every(r=>!r.summary)).toBe(true);
+  } finally { await f.close(); }
+});
+
 it("indexes only visible task evidence by exact ID and preserves its revision, bounds and legacy shape", async () => {
   const f = await completionFixture(), other = await completionFixture();
   try {
@@ -4133,12 +4160,45 @@ async function submitCombinedResult(call: ReturnType<typeof taskTools>["call"], 
     { evidence, summary: "Verified artifact", usage: "Open the artifact", limitations: [], unverified: [] } : { evidence });
 }
 
+it.each([true, false])("offers only applicable submission references when combined browser steps are known (%s)", async known => {
+  let verified = false;
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role !== "taskLead" || JSON.parse(text).event !== "task_start") return "";
+    const { call, browser } = taskTools(input, signal);
+    const reply = await call<{ instanceId: string; checks: { id:string }[];
+      submissionRefs: { kind:string; checkRef:string; instanceId?:string }[] }>("run_delivery",
+      { ...deliveryWebArgs, browser: known ? deliveryWebArgs.browser : undefined });
+    const [source, candidate, run] = reply.checks;
+    const refs = [{ kind:"test", checkRef:candidate!.id },
+      ...(known ? [{ kind:"run", checkRef:run!.id, instanceId:reply.instanceId }] : [])];
+    expect(reply.submissionRefs).toEqual(refs);
+    const evidence = refs.map(ref => ({ ...ref, title:"Result", description:"Counter behavior" }));
+    const draft = { summary:"Verified counter",usage:"Open preview",limitations:[],unverified:[] };
+    if (!known) {
+      const checked = await browser();
+      evidence.push({ kind:"run", checkRef:checked.id, instanceId:reply.instanceId, title:"Run", description:"Actual click" });
+    }
+    await expect(call("submit_delivery", { ...draft, evidence:[{...evidence[0],checkRef:source!.id},...evidence] }))
+      .rejects.toMatchObject({ code:"DELIVERY_EVIDENCE_REFERENCE" });
+    expect(f.store.currentDelivery(f.task.id)?.version).toBeFalsy();
+    await call("submit_delivery", { ...draft, evidence });
+    verified = true;
+    return "";
+  }, "web", "human");
+  try {
+    await f.runtime.resume(f.task.id);
+    await f.waitStatus("pending_review");
+    expect(verified).toBe(true);
+    expect(f.store.checks(f.task.id).map(c=>c.phase)).toEqual(["source","candidate","candidate"]);
+  } finally { await f.close(); }
+});
+
 it("combined delivery waits for workbench approval and checks the synchronized version independently", async () => {
   const f = await realDeliveryFixture(async (input, text, signal) => {
     const { call } = taskTools(input, signal);
     const context = JSON.parse(text);
     const event = context.delivery?.event ?? context.event;
-    type Receipt = { checks: { id: string; phase: string }[] };
+    type Receipt = { checks: { id: string; phase: string }[]; submissionRefs: { kind: string; checkRef: string }[] };
     const received = await call<Receipt>("run_delivery", deliveryArgs);
     if (event === "task_start") {
       expect(received, JSON.stringify(received)).toMatchObject({ ok: true, phase: "candidate", next: "submit_delivery", mergeSha: null,
@@ -4146,12 +4206,14 @@ it("combined delivery waits for workbench approval and checks the synchronized v
       expect(await call("run_delivery", deliveryArgs)).toMatchObject({ ok: false, code: "INTEGRATION_EXISTS", checks: [] });
       await expect(call("finish_task", { summary: "Candidate only" })).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
       expect(await gitHead(f.project)).toBe(f.base);
-      await submitCombinedResult(call, "candidate", received.checks[1]!.id);
+      expect(received.submissionRefs).toEqual([{ kind: "test", checkRef: received.checks[1]!.id }]);
+      await submitCombinedResult(call, "candidate", received.submissionRefs[0]!.checkRef);
     } else {
       expect(event).toBe("delivery_synchronized");
       expect(received, JSON.stringify(received)).toMatchObject({ ok: true, phase: "integrated", next: "submit_delivery",
         completed: ["mergedCheck"], checks: [{ phase: "integrated", codeSha: await gitHead(f.project) }] });
-      await submitCombinedResult(call, "integrated", received.checks[0]!.id);
+      expect(received.submissionRefs).toEqual([{ kind: "test", checkRef: received.checks[0]!.id }]);
+      await submitCombinedResult(call, "integrated", received.submissionRefs[0]!.checkRef);
     }
     return "Verification recorded";
   }, "non_application", "human");
@@ -4405,6 +4467,7 @@ it("retains the confirmed merge when a failed combined browser check is repaired
     const { call, browser } = taskTools(input, signal);
     const received = await call("run_delivery", deliveryWebArgs);
     expect(received).toMatchObject({ stage: "browser", code: "BROWSER_FAILED", mergeSha: await gitHead(f.project) });
+    expect(received).not.toHaveProperty("submissionRefs");
     expect(await browser()).toMatchObject({ phase: "integrated", exitCode: 0 });
     return "Verified the running version";
   }, "web");

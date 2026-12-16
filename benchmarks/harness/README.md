@@ -27,13 +27,43 @@ If a model ID appears more than once, pass the connection ID shown in the model 
 | `--suite strategy --auto` | T13–T18, 18 Tasks per repeat with fixed thinking |
 | `--worker-model ID` | Optional Worker connection for strategy. Main and TaskLead use `--model`. Omitting this option keeps one model for all roles |
 | `--auto` | Compare Solo, Team and Auto on modules or strategy with fixed thinking. Excludes old-revision baselines |
-| `--fixed-thinking medium` or `--fixed-thinking xhigh` | Fix Main, TaskLead and Worker levels for this batch. By default TaskLead uses low and chooses Worker levels |
+| `--fixed-thinking medium`, `high` or `xhigh` | Fix Main, TaskLead and Worker levels for this batch. By default TaskLead uses low and chooses Worker levels |
 | `--baseline OLD_REF` | Adds one old-Harness team run per question and repeat on the same Runtime. Use a compatible Git ref |
 | `--baseline OLD_REF --baseline-runtime` | Build and run the old team's Runtime and role packages together. The lockfile must match and both revisions must support the comparison entry point |
 | `--repeats 3` | Collects three samples of each planned combination. The order alternates between repeats |
 | `--timeout-seconds 900` | Limits time waiting for each formal Task. Interrupt with Ctrl+C to stop a batch |
 
 A Task starts from the fixed fixture in an isolated project. In the original paired experiment, Single Agent uses a benchmark-specific TaskLead package and must have zero Workers. Both modes go through formal PiDone delivery. A second verifier checks the integrated commit from a separate checkout. The team run also checks actual coordination where the question calls for it.
+
+## Auto versus Solo efficiency
+
+The [six frozen questions](efficiency/questions.json) exercise the production Auto decision against forced Solo. Both use the default TaskLead, the same saved connection for all actors, High thinking, three available slots, and identical acceptance checks. The order is Auto then Solo in round one and Solo then Auto in round two. Each model has 12 pairs. The tendencies below describe the earlier routing probes. They are excluded from the goal, criteria and plan.
+
+| ID | Request | Expected tendency | What the independent verifier exercises |
+| --- | --- | --- | --- |
+| D01 | Pause and resume the clock | Solo, one shared timer | Three displays, repeated transitions, refresh and restart |
+| D03 | Follow the delete button | Solo, one positioning rule | Moved container, 360 px viewport, confirmation |
+| D05 | Add whole seconds to CSV | Solo, one export path | Missing and zero durations, escaping, actual downloads |
+| D02 | Plan a project week | Team, separate views | Virtual scrolling, links, date boundaries, ICS, workload CSV and project switching |
+| D04b | Open an evidence bundle offline | Team, separate readers | Local file selection, annotations, 100k log entries, replay and image comparisons |
+| D06b | Import an offline archive | Team, distinct source formats | Jira hierarchy, Trello events, GitHub pagination, diagnostics, content hashes and repeatability |
+
+Use a clean committed checkout with Git object `c0c81b6`, tar, the locked dependencies, Node 24, OpenSpec and Chromium. The first three cases reuse T15, T13 and T17. The others use selected files from that commit with a self-contained preview or CLI contract. The two web previews exercise the same Panel component mounted in the application, with fixture data and callbacks. Independent verification also checks the mount and builds the app. These are sampled acceptance checks. They do not certify every possible interaction or production workload.
+
+```sh
+pnpm exec vitest run tests/harness-efficiency.test.ts tests/harness-benchmark.test.ts
+pnpm benchmark run --suite efficiency --model gpt-6.2-sol --fixed-thinking high --repeats 2
+pnpm benchmark run --suite efficiency --model gpt-6.1-terra --fixed-thinking high --repeats 2
+```
+
+Run the two model commands sequentially for comparable timing. For faster observations, use one command with `--alongside`. Each model processes one Task at a time. Both queues finish the current question and round before advancing. Shared API or host time is excluded from formal savings. Use `--task` for isolated diagnostics.
+
+```sh
+pnpm benchmark run --suite efficiency --model gpt-6.2-sol --alongside gpt-6.1-terra --fixed-thinking high --repeats 2 --timeout-seconds 1200
+pnpm benchmark run --suite efficiency --model gpt-6.1-terra --fixed-thinking high --task D03
+```
+
+Read the local report by model. Check all planned outcomes before comparing durations. Each direction uses the same question, round, seed and release. A pair needs formal delivery, independent verification and valid strategy evidence on both sides. Seconds saved equal Solo minus Auto. Cumulative savings equal 1 − ΣAuto/ΣSolo. Two rounds of 80/100 and 110/100 save 5% together. The full rate requires all 12 comparable pairs. Group by actual Single and Multi decisions, and check for positive overlap before attributing a gain to parallel work. Missing usage and partial usage are flagged independently. Export is explicit and omits strategy explanations.
 
 ## Everyday engineering examples
 

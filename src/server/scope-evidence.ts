@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Task } from "../shared/contracts.js";
+import { modelDiagnostic } from "./model-credentials.js";
 import { AppError, type Store } from "./store.js";
 
 export const scopeSelector = z.strictObject({
@@ -17,14 +18,25 @@ function goalState(task: Task, revision: number | null) {
 
 // Select within the exact same public window as the unfiltered tool. Never
 // retry a missing ID by name or fetch another task to explain its absence.
-export function evidence(store: Store, task: Task) {
+export function evidence(store: Store, task: Task, handoff?: { changed: readonly string[]; keys: string[] }) {
   const workers = store.executions(task.id).filter(e => e.role === "worker" && e.result).slice(-12);
   const checks = store.checks(task.id).slice(-12);
   const workItems = store.workItemsByWorker(task.id);
+  // One normal three-slot batch fits. Larger batches keep their indexes and
+  // explicit truncation markers instead of expanding every result.
+  let remaining = 1536;
   const results = workers.map(worker => {
     const item = workItems.get(worker.id);
     const goalRevision = item?.goalRevision ?? null;
+    let excerpt: { summary?: string; summaryTruncated: boolean } | undefined;
+    if (handoff && item && goalRevision === task.goalRevision && handoff.changed.includes(item.id)) {
+      const safe = modelDiagnostic(worker.result!, ...handoff.keys);
+      const summary = safe.slice(0, Math.min(512, remaining));
+      remaining -= summary.length;
+      excerpt = { summary: summary || undefined, summaryTruncated: safe !== worker.result || summary.length !== safe.length };
+    }
     return {
+      ...excerpt,
       workerId: worker.id, name: worker.name, model: worker.model, executionStatus: worker.status,
       workItemId: item?.id ?? null, workItemStatus: item?.status ?? null,
       createdAt: item?.createdAt ?? worker.updatedAt, goalRevision, goalState: goalState(task, goalRevision),

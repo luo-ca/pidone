@@ -310,9 +310,13 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 ### Harness Benchmark
 
+[Auto 与 Solo 六题对照](../benchmarks/harness/README.md#auto-versus-solo-efficiency)使用 `--suite efficiency --fixed-thinking high --repeats 2`。每个模型 24 项，按同题同轮配对。默认串行，`--alongside` 加入第二模型时按题同步两条队列，单队列内两组串行并在下一轮反序。共用上游与主机时只列观察秒数。`--task D03` 等定向运行不并入整套。保留自动选择偏离、失败与超时。
+
+先核对交付、复验和策略，再看 Solo 减 Auto 的秒数和实际 Single、Multi 子集。完整节省率用 `1 − ΣAuto / ΣSolo`。首响应取每次模型尝试开始到首次进展的中位数，覆盖数单列，包含排队、推理与传输。暂停从累计时间剔除。Worker 并集只计一次，重叠取至少两项在执行的时段。开工前包含调查，最后结算到后续正式检查包含复核。正式检查从首次 `run_delivery`、`run_check` 或 `prepare_delivery` 开始，重提从引用拒绝到下一次提交计。边界不明留空，分项不能直接相加。详情与摘要核对见 `run.json` 和 `report.md`，原始事件保留在本地。
+
 使用 `pnpm benchmark models` 选择本机已保存的模型，再运行 `pnpm benchmark run --model MODEL_ID`。默认执行四题双模式并保存报告。八题套件、多模块套件、旧版 Harness 配对、评分和手动导出流程见 [Harness Benchmark](../benchmarks/harness/README.md)。受控 SDK 用例用于核对接线和验收判定，公开成绩来自维护者选定的真实运行批次。
 
-多模块对照使用 `pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium`。将 `OLD_REF` 换成改动前的可信 Git 引用。旧版和当前团队各用自己的 Runtime 与角色包，单 Agent 使用当前 Runtime。省略 `--baseline-runtime` 时，两支团队共用当前 Runtime，适合单独比较角色包。两种口径分开解读。固定思考档位可选 `medium` 或 `xhigh`，供应商对请求档位的处理可能不同。
+多模块对照使用 `pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium`。将 `OLD_REF` 换成改动前的可信 Git 引用。旧版和当前团队各用自己的 Runtime 与角色包，单 Agent 使用当前 Runtime。省略 `--baseline-runtime` 时，两支团队共用当前 Runtime，适合单独比较角色包。两种口径分开解读。固定思考档位可选 `medium`、`high` 或 `xhigh`，供应商对请求档位的处理可能不同。
 
 T09–T12 的原多模块专项只测 Terra。使用包含待测实现的已提交版本，核实 `pnpm benchmark models` 中的连接，运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto`。与旧版对照分开执行。三组复用同一生产 TaskLead 基础认知和输入方式，Solo 强制 Single，Team 强制 Multi，Auto 自主判断。题面无分工暗示。每题按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 轮换，36 个 Task 串行执行，保留任务内部默认三槽。
 

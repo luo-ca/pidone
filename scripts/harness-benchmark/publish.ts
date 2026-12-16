@@ -40,6 +40,11 @@ function csv(batch: RunRecord) {
     const fields = { ...s, input: t?.input, output: t?.output, cacheRead: t?.cacheRead, cacheWrite: t?.cacheWrite,
       tokens: t?.total, tokenCoverage: t ? (t.complete ? "complete" : "partial") : "unknown" };
     const cells = keys.map(key => fields[key] ?? "");
+    if (batch.suite==="efficiency") {
+      const t=s.timing;
+      cells.push(...[t?.investigation,t?.workerUnion,t?.overlap,t?.review,t?.delivery,t?.submissions,t?.rejections.length,t?.sourceRejections,
+        t?.rejections.map(ms=>ms??"-").join(" "),t?.requests,t?.firstProgress,t?.progressSamples,t?.pauses,t?.attempts].map(v=>v??""));
+    }
     if (batch.schedule) cells.push(records.indexOf(s) + 1 < batch.schedule.parallelFrom ? "serial" : "parallel");
     if (batch.roles) {
       const observed = [...new Set(s.thinking.map(a =>
@@ -49,7 +54,7 @@ function csv(batch: RunRecord) {
     return cells.join(",");
   });
   const suffix = batch.roles ? ",leadModel,leadProtocol,workerModel,workerProtocol,observedRoles" : "";
-  return [keys.join(",") + (batch.schedule ? ",schedule" : "") + suffix, ...values, ""].join("\n");
+  return [keys.join(",") + (batch.suite==="efficiency" ? ",investigationMs,workerUnionMs,overlapMs,reviewMs,deliveryMs,submissions,rejections,sourceRejections,resubmitMs,requests,firstProgressMedianMs,progressSamples,pauses,formalCalls":"") + (batch.schedule ? ",schedule" : "") + suffix, ...values, ""].join("\n");
 }
 
 export async function publish(localRoot: string, publicRoot: string, id: string, referenceId?: string) {
@@ -130,8 +135,11 @@ async function exportRun(localRoot: string, publicRoot: string, id: string, refe
 const reportLink = (batch: RunRecord) => `[${batch.id}](results/${batch.id}/report.md)`;
 
 export function renderLeaderboard(batches: RunRecord[], pinned: Record<string, string>) {
-  const ordered = [...batches].sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
+  const ordered = batches.filter(b=>b.suite!=="efficiency").sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
   const lines = ["# PiDone Harness Benchmark results", "", "Time saved is the primary score. Token savings are shown separately. [Run and scoring guide](README.md).", ""];
+  const efficiency = batches.filter(b=>b.suite==="efficiency");
+  if (efficiency.length) lines.push("## Auto / Solo efficiency", "",
+    ...efficiency.map(b=>"- "+modelName(b.model)+" · "+(b.tasks.length===1?"diagnostic":b.schedule?"observations":"paired")+" · "+reportLink(b)), "");
   for (const mode of ["solo", "team", "auto"] as const) {
     const eligible = ordered.filter(batch => mode !== "auto" || batch.routing);
     if (mode === "auto" && !eligible.length) continue;

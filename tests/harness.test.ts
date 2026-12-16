@@ -145,6 +145,8 @@ it("loads each default Harness before its first real SDK model request without r
       else expect(system).toContain("ask_user");
       if (role === "taskLead") {
         expect(system).toContain("run_delivery");
+        expect(system).toContain("submissionRefs");
+        expect(system).toContain("summaryTruncated");
         expect(system.match(/## Execution Strategy Gate/g)).toHaveLength(1);
         expect(system).toContain("默认 Single");
         expect(system).toContain("收益不确定时用 Single");

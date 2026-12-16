@@ -17,6 +17,7 @@ import { configureModel, modelCatalog, selectModel, selectRoles } from "../scrip
 import { publish, renderLeaderboard } from "../scripts/harness-benchmark/publish.js";
 import { emptySample, planRuns, runRecord, validateModes, type RunRecord } from "../scripts/harness-benchmark/records.js";
 import { redactError, runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
+import { efficiencyPairs } from "../scripts/harness-benchmark/efficiency.js";
 import { compare, groupKey, renderReport, routingRegret, strategyOverview } from "../scripts/harness-benchmark/scores.js";
 import { controlledFactory, invoke, toolData } from "./fakes.js";
 import { tempDir } from "./helpers.js";
@@ -870,4 +871,56 @@ it("keeps serial and overlapping tasks separate when a batch changes scheduling"
   const csv = await readFile(join(dest,"runs.csv"),"utf8");
   expect(csv.split(",serial,")).toHaveLength(41);
   expect(csv.split(",parallel,")).toHaveLength(15);
+});
+
+it("uses cumulative paired times, actual routes, and excludes contested or incomplete observations",async()=>{
+  const ids=[...suites.efficiency];
+  const role={id:"sol",protocol:"openai" as const,window:256000};
+  const settings={...batch().settings,thinking:"high" as const};
+  const runs=planRuns(ids,2,false,true,true).map((k,i)=>{
+    const auto=k.variant==="auto", multi=auto && k.repeat===1;
+    const timing={start:i*150000,end:i*150000+120000,investigation:1000,workerUnion:0,overlap:0,review:null,delivery:200,
+      submissions:2,rejections:[],sourceRejections:0,requests:2,firstProgress:25,progressSamples:1,pauses:0,attempts:2};
+    const actors=multi?["taskLead","worker"] as const:["taskLead"] as const;
+    return {...emptySample(k),timing,status:"passed" as const,taskId:"T-"+i,base:sha,delivered:sha,window:role.window,
+      executionStrategy:multi?"multi" as const:"single" as const,sameResponse:true,delegateCalls:multi?1:0,workers:multi?1:0,
+      formal:true,independent:true,strategyValid:true,strategyReason:"private strategy reason",
+      thinking:actors.map(r=>({role:r,model:role,level:"high" as const})),
+      members:multi?[{member:1,started:10,ended:200,settled:201,phase:"completed" as const}]:[],
+      elapsedMs:auto?(multi?80000:110000):100000};
+  });
+  const b=batch(undefined,{suite:"efficiency",tasks:ids,repeats:2,runs,settings,
+    locks:{source:sha,dependency:hash,timeout:900,slots:3,seeds:ids.map(task=>({task,sha,checker:hash}))},
+    roles:{taskLead:role,worker:role},routing:{autoHarness:hash,commonHarness:hash,checker:hash}});
+  const scores=efficiencyPairs(b);
+  expect(scores).toMatchObject({full:5,multi:{percent:20},single:{percent:-10}});
+  expect([scores.pairs[0]!.delta,scores.pairs[6]!.delta]).toEqual([20000,-10000]);
+  expect(renderReport(b)).toContain("重叠的 Multi 为 0/6");
+  expect(renderReport(b)).not.toMatch(/Regret|private strategy/);
+  const parallel={...b,schedule:{parallelFrom:1,maxConcurrent:2}};
+  expect(efficiencyPairs(parallel)).toMatchObject({full:null,all:{percent:null}});
+  const diag=runRecord.parse({...b,tasks:[ids[0]],runs:b.runs.filter(r=>r.task===ids[0]),locks:{...b.locks,seeds:b.locks!.seeds.slice(0,1)}});
+  expect(efficiencyPairs(diag)).toMatchObject({full:null,all:{percent:5}});
+  expect(()=>runRecord.parse({...b,locks:undefined})).toThrow();
+  expect(()=>runRecord.parse({...b,roles:{taskLead:role,worker:{...role,id:"other"}}})).toThrow();
+  expect(()=>runRecord.parse({...b,runs:b.runs.slice(1)})).toThrow();
+  const dir=await tempDir(); cleanup.push(dir);
+  await mkdir(join(dir,b.id));
+  await writeJson(join(dir,b.id,"run.json"),parallel);
+  const output=await publish(dir,join(dir,"public"),b.id);
+  for(const file of ["summary.json","report.md","runs.csv"]) {
+    const body=await readFile(join(output,file),"utf8");
+    expect(body).not.toMatch(/private strategy|Regret|https?:/);
+  }
+  for(const patch of [{elapsedMs:0},{base:"e".repeat(40)},{formal:false},{independent:false},{status:"timed_out"},{sameResponse:false}]) {
+    const copy=structuredClone(b);
+    Object.assign(copy.runs[1]!,patch);
+    expect(efficiencyPairs(copy)).toMatchObject({full:null,all:{comparable:11}});
+  }
+  b.runs[1]!.timing!.start=1000;
+  expect(efficiencyPairs(b).full).toBeNull();
+  for(const r of b.runs) Object.assign(r,{workers:0,executionStrategy:"single",members:[],delegateCalls:0});
+  expect(renderReport(b)).toContain("实际 Multi 未覆盖");
+  b.runs[2]!.thinking[0]!.level="medium";
+  expect(()=>runRecord.parse(b)).toThrow();
 });

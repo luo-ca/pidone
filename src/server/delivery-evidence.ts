@@ -257,8 +257,12 @@ export class DeliveryEvidenceFiles {
     } finally { await handle.close(); }
   }
 
-  private formalCheck(scope: DeliveryEvidenceScope, checkRef: string) {
+  private formalCheck(scope: DeliveryEvidenceScope, checkRef: string, sourceSha?: string) {
     const check = this.sources.check(scope.taskId, id(checkRef));
+    if (scope.phase === "candidate" && sourceSha && check?.id === checkRef && check.kind === "test" &&
+        matches({ taskId: scope.taskId, goalRevision: scope.goalRevision, codeSha: sourceSha,
+          phase: "source", candidateId: null, deliveryRevision: null }, check))
+      throw error("DELIVERY_EVIDENCE_REFERENCE", "来源测试用于准备候选，提交时请使用本候选的测试引用（candidate）。", 404);
     if (!check || check.id !== checkRef || !matches(scope, check)) throw unknownRef();
     return check;
   }
@@ -371,6 +375,8 @@ export class DeliveryEvidenceFiles {
    * makes them addressable; discard this batch if the transaction fails. */
   async freeze(scope: DeliveryEvidenceTarget, input: DeliveryEvidenceInput[], options: {
     signal: AbortSignal;
+    /** Current verified source, only for diagnosing first-submission reference mistakes. */
+    sourceSha?: string;
     /** Trusted, explicit baseline: previous published version or checked source (e.g. target tip). */
     before?: PublishedVersion | Extract<DeliveryEvidenceScope, { phase: "source" }>;
   }) {
@@ -411,7 +417,7 @@ export class DeliveryEvidenceFiles {
             break;
           }
           case "command": case "test": {
-            const check = this.formalCheck(scope, item.checkRef);
+            const check = this.formalCheck(scope, item.checkRef, options.sourceSha);
             if (check.kind !== "test" && check.kind !== "spec") throw unknownRef();
             provenance[base.id] = { scope, checkRef: check.id };
             evidence.push({ ...base, kind: item.kind, createdAt: check.createdAt, check: checkResult(check, check.output) });

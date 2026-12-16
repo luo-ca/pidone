@@ -197,6 +197,8 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 ### Multi 的委派与续接
 
+默认 TaskLead 的增量 `task_continue` 在 `scope.results` 中仅为本次新结算、同一目标且仍可见的分工提供 `summary` 和 `summaryTruncated`。摘要每项最多 512 个字符，本轮合计 1536，沿用最近 12 条结果的索引窗口。缺失、截断或与现场不符时按 `workerId` 查证。没有可靠增量游标时使用原有索引。公开摘要不证明代码版本或交付通过，必须结合真实产物核对。普通读取、Worker 及自定义包不附加这些摘要。
+
 `delegate_worker` 校验并登记分工后返回 `accepted`、`assignmentIds` 和 `goalRevision`，Worker 结算由 Task 后台管理。自定义 TaskLead Harness 通过 `read_scope` 的 `workItems` 读取当前版本的分工状态、关联 Worker ID 和实际结果或失败原因。Multi 在首个实施 Worker 实际执行时才记录任务开工。普通 Worker 批次结算及单项撤销确认可以触发同一 TaskLead 续接，在途的聊天回合和有效答案沿用原会话处理。
 
 单项直接传 `name`、`objective`、`assignment`、`thinkingLevel` 和可选 `skillIds`。批量请求的顶层仅有 `workItems`，这些字段写在各个数组元素里。两种形式混用时 `MIXED_DELEGATION` 标出冲突字段，整批未受理，可修正后使用原分工 ID。
@@ -229,7 +231,9 @@ Runtime 在 TaskLead 整次调用正常结束、用户问题及回答已按原�
 2. 在实际候选上做正式检查。Web 使用真实测试、受管 `start_preview` / `inspect_preview` 和实际 `browser_check` 交互；非应用实际核实成品或执行结果。Worker 可交回真实材料和定向检查，注明来源、版本、环境和限制；这不能替代 TaskLead 的正式验证。工具报告 `WORKERS_ACTIVE` 时，结束自动调用，等待分工解除或有效复核事实。
 3. TaskLead 选择与目标相关且用户能核实的证据，用 `submit_delivery` 提交摘要、用法、真实限制、未验证项及非空证据。引用受管检查、预览或材料，不自行填造路径、记录或通过结果。原型仅用于目标对照，前后材料明确标注各自版本。业务取证方法在 Harness 中维护，Runtime 校验状态、版本、引用及可访问性，不替 Agent 判断证据对业务目标是否充分。
 
-后台 TaskLead 可以使用 `run_delivery` 连续验证来源、准备和验证隔离候选。传当前 `goalRevision`、来源及候选用的 `candidateCheck`、正式复验用的 `mergedCheck` 和合并 `message`。Web 提供 `preview.command`，已知页面操作可加 `browser` 的名称和断言。待观察时根据回执用 `inspect_preview` 和 `browser_check`。非应用省略预览和浏览器参数。回执给出当前阶段、版本、检查引用及下一步，TaskLead 仍用 `submit_delivery` 冻结证据。出现失败后根据当前记录用单步工具补缺。
+后台 TaskLead 可以使用 `run_delivery` 连续验证来源、准备和验证隔离候选。传当前 `goalRevision`、来源及候选用的 `candidateCheck`、正式复验用的 `mergedCheck` 和合并 `message`。Web 提供 `preview.command`，已知页面操作可加 `browser` 的名称和断言。待观察时根据回执用 `inspect_preview` 和 `browser_check`。非应用省略预览和浏览器参数。回执给出当前阶段、版本、检查引用及下一步，TaskLead 仍用 `submit_delivery` 冻结证据。
+
+`checks` 是操作记录。成功回执中的 `submissionRefs` 仅列本次适用引用，TaskLead 选取能证明成果的项并补上 `title` 和 `description`。例如来源测试 A、候选测试 B、浏览器检查 C 和对应实例 P，候选可用 `{"kind":"test","checkRef":"B"}` 和 `{"kind":"run","checkRef":"C","instanceId":"P"}`。仅预览无浏览器引用。误交来源 A 会整次拒绝，确认 B 和 C 仍有效后修正引用，不重做已有候选。正式同步后按 `integrated` 新结果追加证据。非应用成品、合法对比基线和单步检查仍按原规则使用，回执不授予批准或合并资格。出现失败后根据当前记录用单步工具补缺。
 
 ### 审核中的原会话
 

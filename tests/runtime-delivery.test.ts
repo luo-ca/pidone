@@ -75,13 +75,16 @@ async function createFixture(approval: "auto" | "human", reviewBehavior?: Behavi
       const source = await dataOf<{ id: string; phase: string }>(call("run_check", { name: "Read source", command: testCommand }));
       expect(source.phase).toBe("source");
       await call("prepare_delivery", integrationInput);
-      const candidate = await dataOf<{ phase: string }>(call("run_check", { name: "Read candidate", command: testCommand }));
+      const candidate = await dataOf<{ phase: string; id: string }>(call("run_check", { name: "Read candidate", command: testCommand }));
       expect(candidate.phase).toBe("candidate");
       const material = await dataOf<{ materialId: string }>(call("register_delivery_material", { path: artifact }));
       const draft = { summary: "Read the verified artifact", usage: `Open ${artifact}`, limitations: [], unverified: [] };
-      await expect(call("submit_delivery", { ...draft, evidence: [{ kind: "test", checkRef: source.id,
-        title: "Wrong phase", description: "Should not be accepted" }] })).rejects.toMatchObject({ code: "DELIVERY_EVIDENCE_REFERENCE" });
       const run = web ? await captureRun("candidate") : undefined;
+      await expect(call("submit_delivery", { ...draft, evidence: [
+        { kind: "test", checkRef: source.id, title: "Wrong phase", description: "Should not be accepted" },
+        { kind: "test", checkRef: candidate.id, title: "Candidate", description: "Valid evidence" }, ...(run ? [run] : []),
+      ] })).rejects.toMatchObject({ code: "DELIVERY_EVIDENCE_REFERENCE", message: expect.stringContaining("candidate") });
+      expect(store.currentDelivery(task.id)?.version).toBeFalsy();
       await call("submit_delivery", { ...draft, evidence: [{ kind: "document", materialRef: material.materialId,
         title: "Verified file", description: "Contents of the actual candidate" }, ...(run ? [run] : [])] });
       return "";

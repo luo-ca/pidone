@@ -1,3 +1,4 @@
+import { efficiencyReport } from "./efficiency.js";
 import { tasks } from "../../benchmarks/harness/tasks.js";
 import type { StrategyId } from "../../benchmarks/harness/strategy.js";
 import type { RunRecord, Sample, Variant } from "./records.js";
@@ -51,7 +52,7 @@ export function modeTotals(batch: RunRecord, mode: Variant) {
 }
 
 export function compare(reference: RunRecord, refMode: Variant, current: RunRecord, mode: Variant, paired: boolean) {
-  if (reference.suiteDigest !== current.suiteDigest || reference.suite !== current.suite || reference.format !== current.format)
+  if (current.suite==="efficiency" || reference.suiteDigest !== current.suiteDigest || reference.suite !== current.suite || reference.format !== current.format)
     return null;
   if (!paired && groupKey(reference, refMode) !== groupKey(current, mode)) return null;
   if (current.roles && JSON.stringify(reference.roles) !== JSON.stringify(current.roles)) return null;
@@ -209,6 +210,7 @@ function routingReport(batch: RunRecord) {
 }
 
 export function renderReport(batch: RunRecord) {
+  if (batch.suite==="efficiency") return efficiencyReport(batch);
   const rows = batch.runs.map(s => {
     const levels = [...new Set(s.thinking.map(item => `${item.role} ${item.level ?? "—"}` +
       (item.model ? ` · ${item.model.id} (${item.model.protocol}, ${item.model.window})` : "")))].join(", ");

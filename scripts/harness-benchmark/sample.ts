@@ -7,6 +7,8 @@ import { buildMonitorView } from "../../src/server/monitor.js";
 import { freePort } from "../../src/server/preview.js";
 import type { StoredModel } from "../../src/server/model-settings.js";
 import type * as Api from "../comparison-runtime.js";
+import { diagnostics } from "./timing.js";
+import { projectSnapshot, seedCommit } from "./fixtures.js";
 import { prepareDemo } from "../prepare-demo.js";
 import { measure } from "../harness-comparison.js";
 import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
@@ -17,6 +19,7 @@ import { emptySample, sameModel, type FixedThinking, type RoleIdentity, type Run
 export async function seedTask(root: string, task: TaskId, checker: PinnedCheck) {
   const checkSource = await readPinnedCheck(checker);
   const project = await prepareDemo(root);
+  if (task === "D02" || task === "D04b" || task === "D06b") await projectSnapshot(project, task);
   for (const [name, value] of Object.entries(tasks[task].files)) {
     const path = join(project, name);
     await mkdir(join(path, ".."), { recursive: true });
@@ -24,6 +27,7 @@ export async function seedTask(root: string, task: TaskId, checker: PinnedCheck)
   }
   await writeFile(join(project, "check.mjs"), checkSource);
   await git(project, "add", ".");
+  if (task.startsWith("D")) return { project, sha: await seedCommit(project) };
   await git(project, "-c", "user.name=Benchmark", "-c", "user.email=benchmark@localhost", "commit", "--no-gpg-sign", "-m", "Seed benchmark task");
   return { project, sha: await git(project, "rev-parse", "HEAD") };
 }
@@ -178,6 +182,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
       thinking: observed.executions.map(e => ({ role: e.role, level: e.thinkingLevel ?? null,
         ...(options.roles && { model: actualModels.get(e.id) }) })),
     });
+    if (key.task.startsWith("D")) row.timing = diagnostics(task, events, observed, members);
     const version = taskStore.currentDelivery(id)?.version;
     const formal = !!(task.mergeSha && task.status === "completed" && summary.delivery &&
       version?.phase === "completed" && version.candidateSha === task.mergeSha && version.synchronization);
@@ -214,8 +219,15 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     try {
       await checkout(project, task.mergeSha, verified);
       await readPinnedCheck(options.checker, join(verified, "check.mjs"));
+      if (key.task === "D02" || key.task === "D04b") {
+        const mount = key.task === "D02" ? "src/web/main.tsx" : "src/web/components/delivery-review.tsx";
+        for (const name of ["preview.html","preview.tsx","server.mjs",mount,"index.html","package.json","pnpm-lock.yaml"]) {
+          if (await git(verified,"rev-parse","HEAD:"+name) !== await git(seed.project,"rev-parse",seed.sha+":"+name))
+            throw Error("宿主或预览材料被改写");
+        }
+      }
       const { stdout } = await runPinnedVerifier(options.checker, verified,
-        [key.task, ...(tasks[key.task].web ? ["--browser"] : [])], signal, 90_000);
+        [key.task, ...(tasks[key.task].web ? ["--browser"] : key.task === "D06b" ? ["--independent"] : [])], signal, 90_000);
       if (!stdout.trimEnd().endsWith(key.task + " passed")) return fail(row, "independent_check");
       if (key.task === "T03" && options.regressionChecker) {
         const regression = join(verified, "regression.test.mjs");

@@ -960,7 +960,10 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
     if (custom === "worker") {
       expect(next.changedWorkItemIds.sort()).toEqual(["fix", "verify"]);
       expect(next.scope.workItems).toHaveLength(2);
-      expect(JSON.stringify(next)).not.toContain("fix-artifact");
+      expect(next.scope.results).toEqual(expect.arrayContaining(["fix", "verify"].map(workItemId =>
+        expect.objectContaining({ workItemId, summary: workItemId + "-artifact", summaryTruncated: false }))));
+      expect(JSON.stringify(next).match(/fix-artifact/g)).toHaveLength(1);
+      expect(JSON.stringify(start)).not.toContain("fix-artifact");
     } else {
       expect(next.changedWorkItemIds).toBeUndefined();
       expect(JSON.stringify(worker).match(/fix-artifact/g)).toHaveLength(1);

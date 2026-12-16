@@ -10,7 +10,7 @@ export const suiteName = z.enum(Object.keys(suites) as Suite[]);
 const count = z.number().int().nonnegative();
 const variant = z.enum(["solo", "team", "auto", "baseline"]);
 const timestamp = z.iso.datetime();
-export const fixedThinking = z.enum(["medium", "xhigh"]);
+export const fixedThinking = z.enum(["medium", "high", "xhigh"]);
 export type FixedThinking = z.infer<typeof fixedThinking>;
 const settings = z.object({ thinking: z.union([z.literal("low"), fixedThinking]), autoCompact: z.boolean(), thresholdPercent: count, defaultWindow: count });
 const status = z.enum(["pending", "passed", "failed", "timed_out", "cancelled", "awaiting_input", "not_run"]);
@@ -29,7 +29,14 @@ const scope = z.object({
   started: count.nullable(), ended: count.nullable(), settled: count.nullable(),
   member: count, phase: z.enum(["completed", "failed", "blocked", "cancelled", "queued", "claimed", "interrupted", "running", "cancelling"]),
 });
+const ms = z.number().nonnegative().nullable();
+const timing = z.object({
+  start: count.nullable(), end: count.nullable(), investigation: ms, workerUnion: ms, overlap: ms,
+  review: ms, delivery: ms, submissions: count, rejections: z.array(ms), sourceRejections: count,
+  requests: count.nullable(), firstProgress: ms, progressSamples: count, pauses: count, attempts: count,
+});
 const row = z.object({
+  timing: timing.optional(),
   task: taskId, variant, repeat: count.positive(), status,
   reason: z.enum(["formal_delivery", "independent_check", "model_mismatch", "thinking_mismatch", "solo_delegated", "missing_worker",
     "work_items_mismatch", "dependency_order", "missing_common_batch", "write_contention",
@@ -55,7 +62,9 @@ export const runRecord = z.object({
   startedAt: timestamp, finishedAt: timestamp.nullable(), repeats: count.positive(),
   model: z.object({ id: modelId, protocol, label: label.nullable() }),
   roles: z.object({ taskLead: identity, worker: identity }).optional(),
-  // An interrupted serial run may finish its remaining samples concurrently.
+  locks: z.object({ source: sha, dependency: digest, timeout: count.positive(), slots: z.literal(3),
+    seeds:z.array(z.object({task:taskId, sha, checker:digest})) }).optional(),
+  // From this position on, the run can share the upstream with another Task.
   schedule: z.object({ parallelFrom: count.positive(), maxConcurrent: count.min(2) }).optional(),
   environment: z.object({ node: z.string().regex(/^v[0-9.]+$/), platform: publicID, arch: publicID,
     git: z.string().regex(/^[0-9.]+(?:[A-Za-z0-9.-]+)?$/), browser: z.string().regex(/^[0-9.]+$/) }),
@@ -64,7 +73,15 @@ export const runRecord = z.object({
   routing: z.object({ autoHarness: digest, commonHarness: digest, checker: digest }).optional(),
   runs: z.array(row),
 }).superRefine((batch, ctx) => {
-  const strategy = batch.suite === "strategy";
+  const efficiency = batch.suite === "efficiency";
+  const strategy = batch.suite === "strategy" || efficiency;
+  const diagnostic = efficiency && batch.tasks.length === 1 && suites.efficiency.some(id=>id===batch.tasks[0]);
+  if (efficiency && (!batch.locks || !batch.roles || !sameModel(batch.roles.worker,batch.roles.taskLead) ||
+      batch.settings.thinking !== "high" || (!diagnostic && batch.repeats !== 2) ||
+      batch.locks.seeds.map(s=>s.task).join() !== batch.tasks.join() ||
+      batch.runs.some(r=>r.status==="passed" && (r.base !== batch.locks?.seeds.find(s=>s.task===r.task)?.sha ||
+        !r.delivered || !r.formal || !r.independent || !r.sameResponse || !r.strategyValid || !r.timing))))
+    ctx.addIssue({code:"custom",message:"效率套件的锁定版本、完整交付或 High 角色配置不符"});
   if (strategy !== !!batch.roles || strategy && !batch.routing ||
       batch.routing && (!strategy && batch.suite !== "modules" || batch.baseline || batch.settings.thinking === "low"))
     ctx.addIssue({ code: "custom", message: "自动策略对照要求固定档位、对应的角色配置与题库且无旧版基线" });
@@ -76,8 +93,8 @@ export const runRecord = z.object({
         !r.thinking.some(a => a.role === "taskLead") || (r.workers && !r.thinking.some(a => a.role === "worker")) ||
         r.thinking.some(a => a.level !== batch.settings.thinking || !sameModel(a.model, roles[a.role]))))))
     ctx.addIssue({ code: "custom", message: "通过样本的角色模型、档位或窗口与配置不一致" });
-  const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null, !!batch.routing);
-  if (batch.tasks.join() !== suites[batch.suite].join() || batch.runs.length !== expected.length ||
+  const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null, !!batch.routing, efficiency);
+  if ((!diagnostic && batch.tasks.join() !== suites[batch.suite].join()) || batch.runs.length !== expected.length ||
       batch.runs.some((sample, i) => {
         const plan = expected[i]!;
         return sample.task !== plan.task || sample.repeat !== plan.repeat || sample.variant !== plan.variant;
@@ -92,7 +109,12 @@ export type Sample = z.infer<typeof row>;
 export type Variant = z.infer<typeof variant>;
 export type SampleKey = Pick<Sample, "task" | "variant" | "repeat">;
 
-export function validateModes(options: { auto?: boolean; workerModel?: string; suite: string; baseline?: string; baselineRuntime?: boolean; fixedThinking?: FixedThinking }) {
+export function validateModes(options: { task?:string; alongside?:string; repeats?:number; auto?: boolean; workerModel?: string; suite: string; baseline?: string; baselineRuntime?: boolean; fixedThinking?: FixedThinking }) {
+  if (options.suite === "efficiency") {
+    if (options.auto || options.baseline !== undefined || options.baselineRuntime || options.workerModel ||
+        options.fixedThinking !== "high" || (options.task ? !suites.efficiency.some(id=>id===options.task) : options.repeats !== 2))
+      throw Error("efficiency requires --fixed-thinking high and --repeats 2 or --task <D-ID>, without --auto, --worker-model or a baseline");
+  } else if (options.task || options.alongside) throw Error("--task and --alongside require --suite efficiency");
   if (options.workerModel !== undefined && options.suite !== "strategy")
     throw new Error("--worker-model requires --suite strategy");
   if (options.suite === "strategy" && !options.auto) throw new Error("--suite strategy requires --auto");
@@ -101,11 +123,11 @@ export function validateModes(options: { auto?: boolean; workerModel?: string; s
     throw new Error("--auto requires --suite modules or strategy and --fixed-thinking, without --baseline or --baseline-runtime");
 }
 
-export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean, auto = false): SampleKey[] {
+export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean, auto = false, efficiency = false): SampleKey[] {
   return Array.from({ length: repeats }, (_, index) => {
     const soloFirst = index % 2 === 0;
     const modes: Variant[] = ["solo", "team", "auto"];
-    const variants: Variant[] = auto ? [...modes.slice(index % 3), ...modes.slice(0, index % 3)] : baseline
+    const variants: Variant[] = efficiency ? (soloFirst ? ["auto","solo"] : ["solo","auto"]) : auto ? [...modes.slice(index % 3), ...modes.slice(0, index % 3)] : baseline
       ? (soloFirst ? ["solo", "baseline", "team"] : ["team", "baseline", "solo"])
       : (soloFirst ? ["solo", "team"] : ["team", "solo"]);
     return tasks.flatMap(task => variants.map(variant => ({ task, variant, repeat: index + 1 })));

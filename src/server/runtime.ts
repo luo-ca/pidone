@@ -563,14 +563,16 @@ export class Runtime {
         .map((c) => ({ ...c, output: c.output.slice(-5000) })),
     };
   }
-  private compactScope(taskId: string, lead: boolean) {
+  private compactScope(taskId: string, lead: boolean, changed?: string[]) {
     const facts = this.scopeFacts(taskId);
     const { task } = facts;
     const workItems = lead ? this.scope(taskId).workerJobs.outcomes(task, this.store)
       .map(({ result, reason, ...item }) => ({
         ...item, reason: reason?.slice(0, 240), reasonTruncated: !!reason && reason.length > 240,
       })) : undefined;
-    return { ...facts, ...evidence(this.store, task).summary, workItems };
+    const handoff = lead && changed?.length
+      ? { changed, keys: this.factory.modelSettingsStore.savedKeysForExport() } : undefined;
+    return { ...facts, ...evidence(this.store, task, handoff).summary, workItems };
   }
   private async workerSkillIndex() {
     const resources = await this.factory.resources.snapshot("worker");
@@ -2428,7 +2430,7 @@ export class Runtime {
     const previous = this.store.deliveryList(taskId).versions.find(item => item.revision < revision);
     const source = record.prepared && { taskId, goalRevision: target.goalRevision, codeSha: record.prepared.integration.verifiedSha,
       phase: "source" as const, candidateId: null, deliveryRevision: null };
-    const batch = await this.delivery.files.freeze(target, evidence, { signal,
+    const batch = await this.delivery.files.freeze(target, evidence, { signal, sourceSha: submission ? source?.codeSha : undefined,
       before: previous ? this.store.deliveryVersion(taskId, previous.revision) : source });
     try {
       const observation = this.store.deliveryObservation(taskId, revision, target.phase);
@@ -2615,7 +2617,7 @@ export class Runtime {
         },
       ),
       {
-        ...tool("run_delivery", "后台交付按当前阶段执行。首次核对计划、验证来源和隔离候选，返回提交证据所需引用。获授权且同步后再次调用可独立复验正式版本。Web 提供预览命令和可选的浏览器断言。遇到阻塞后查看回执，用单步工具续办。",
+        ...tool("run_delivery", "后台交付按当前阶段执行。首次核对计划、验证来源和隔离候选。checks 是过程记录，submissionRefs 提供当前阶段可选的提交引用。获授权且同步后再次调用可独立复验正式版本。Web 提供预览命令和可选的浏览器断言。遇到阻塞后查看回执，用单步工具续办。",
           deliveryInput, (args, signal) => this.runDelivery(taskId, sessionId, args, signal).catch(gateResult)),
         prepareArguments: (params: unknown) => deliveryInput.parse(params),
       },
@@ -2650,7 +2652,7 @@ export class Runtime {
             throw error;
           }
         }).catch(gateResult)),
-      tool("submit_delivery", "首次提交须提供 summary、usage、limitations、unverified 和受管 evidence；待审补证或正式合入后用仅有 evidence 的对象追加，不能批准。",
+      tool("submit_delivery", "首次提交须提供 summary、usage、limitations、unverified 和本候选 evidence。可用 submissionRefs 中的引用，逐项附 title 和 description。source 测试不能作为候选证据。待审补证或正式合入后只传 evidence 追加，不能批准。",
         submitOrAppendDeliveryInput, (args, signal) => this.withVerification(taskId, signal, async (ctx, control, record) => {
           const review = this.reviewTurn.getStore();
           const submission = record.version ? undefined : submitDeliveryInputSchema.parse(args);
@@ -3028,7 +3030,7 @@ export class Runtime {
                 scope.workerJobs.acknowledgeReviews(workerReviews);
               };
               return JSON.stringify({ event: "task_continue",
-                scope: compact ? this.compactScope(taskId, true) : this.readScope(taskId),
+                scope: compact ? this.compactScope(taskId, true, changes) : this.readScope(taskId),
                 changedWorkItemIds: changes, ...(workerReviews.length ? { workerReviews } : {}) });
             };
           }
@@ -3501,6 +3503,20 @@ export class Runtime {
       let url: string | undefined;
       let instanceId: string | undefined;
       const receipt = () => ({ ...facts, revision, mergeSha: this.store.task(taskId).mergeSha, url, instanceId });
+      const success = (target: DeliveryEvidenceTarget, next: "browser_check" | "submit_delivery" | "finish_task") => {
+        const { checkIds } = this.store.deliveryObservation(taskId, target.deliveryRevision, target.phase);
+        const submissionRefs: { kind: "test" | "run"; checkRef: string; instanceId?: string }[] = [];
+        for (const check of checks) {
+          if (check.phase !== target.phase || check.exitCode !== 0 || !checkIds.includes(check.id)) continue;
+          if (check.kind === "test") submissionRefs.push({ kind: "test", checkRef: check.id });
+          if (check.kind === "browser" && check.instanceId && check.instanceId === instanceId) {
+            const preview = this.previews.get(taskId);
+            if (preview?.ready && preview.instanceId === instanceId && matchesDeliveryScope(target, preview))
+              submissionRefs.push({ kind: "run", checkRef: check.id, instanceId });
+          }
+        }
+        return { ...receipt(), ok: true, next, submissionRefs };
+      };
       const stop = (code: string, reason: string) => ({ ...receipt(), ok: false, stage, code, reason });
       const wait = scope.mainWait;
       const checked = (check: Check) => {
@@ -3545,17 +3561,17 @@ export class Runtime {
           const { check } = await this.runVersionCheck(verification, control,
             phase === "candidate" ? args.candidateCheck : args.mergedCheck);
           if (!checked(check)) return stop("CHECK_FAILED", "当前阶段的正式检查未通过");
-          if (!args.preview) return { ...receipt(), ok: true, next: "submit_delivery" };
+          if (!args.preview) return success(ctx.scope, "submit_delivery");
           stage = "preview";
           const preview = await this.startVersionPreview(verification, args.preview.command);
           current();
           ({ url, instanceId } = preview);
           completed.push(stage);
-          if (!args.browser) return { ...receipt(), ok: true, next: "browser_check" };
+          if (!args.browser) return success(ctx.scope, "browser_check");
           stage = "browser";
           const browser = await this.runVersionBrowserCheck(verification, control, args.browser);
           if (!checked(browser)) return stop("BROWSER_FAILED", "浏览器检查未通过");
-          return { ...receipt(), ok: true, next: phase === "candidate" ? "submit_delivery" : "finish_task" };
+          return success(ctx.scope, phase === "candidate" ? "submit_delivery" : "finish_task");
         }, phase);
       } catch (error) {
         combined.throwIfAborted();

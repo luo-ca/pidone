@@ -1,7 +1,9 @@
+import { efficiencyIds, efficiencyTasks } from "./efficiency.js";
 import { strategyIds, strategyTasks } from "./strategy.js";
 import { moduleTasks } from "./modules.js";
 
 export const suites = {
+  efficiency: efficiencyIds,
   strategy: strategyIds,
   modules: ["T09", "T10", "T11", "T12"],
   mvp: ["T01", "T04", "T05", "T06"],
@@ -29,6 +31,7 @@ const sections = ["title", "status", "owner", "date", "count", "note"].map(id =>
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 
 export const tasks: Record<TaskId, BenchmarkTask> = {
+  ...efficiencyTasks,
   ...strategyTasks,
   ...moduleTasks,
   T01: {
