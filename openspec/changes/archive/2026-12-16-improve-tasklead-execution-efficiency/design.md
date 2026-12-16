@@ -2,7 +2,7 @@
 
 ## Context
 
-[提案](proposal.md)以当前分支已实施的 [Worker 编排](../improve-worker-orchestration/proposal.md) 和 [Lead 故障隔离](../isolate-tasklead-failures/proposal.md) 为起点。两项尚未归档，合并规格时保留跨批依赖、原受理顺序、在途结算和故障轮次禁止交付。此次增量没有替换这两项变更所修改的同名要求。
+[提案](proposal.md)以当前分支已实施的 [Worker 编排](../2026-12-16-improve-worker-orchestration/proposal.md) 和 [Lead 故障隔离](../2026-12-16-isolate-tasklead-failures/proposal.md) 为起点。两项尚未归档，合并规格时保留跨批依赖、原受理顺序、在途结算和故障轮次禁止交付。此次增量没有替换这两项变更所修改的同名要求。
 
 2026-12-15 本机记录 `.pidone/orchestration/terra-deepseek-20261215/{tasks,lead-phases}.csv` 的新版为三槽，Runtime 与 Harness 摘要前缀分别为 `0cbdae92292e` 和 `ee6a2eceaa4d`。8 个小型样本全部交付。从确认到首个 Worker 开工合计 294.618 秒，Worker 阶段 344.081 秒，最后一项结算至交付 565.382 秒。对应 Lead 请求为 36、10、96 次，另有 8 次在交付后发出。阶段耗时也含工程操作和上游延迟，不能全部计作可节约时间。
 
