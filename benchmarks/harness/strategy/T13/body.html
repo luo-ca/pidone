@@ -1,0 +1,11 @@
+<h1>任务列表</h1>
+<section id="row"><span>周五发出版本说明</span>
+  <button id="remove" aria-describedby="tip">删除</button>
+  <span role="tooltip" id="tip" hidden>删除这条任务</span>
+</section>
+<p id="confirm" hidden>确定要删除吗？</p>
+<style>
+#row { display: flex; align-items: center; justify-content: space-between }
+#remove { background: #993328 }
+#tip { position: fixed; padding: 5px 9px; background: #263449; color: white; border-radius: 5px; white-space: nowrap }
+</style>

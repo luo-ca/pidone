@@ -6,7 +6,7 @@ Run a model through the same PiDone tasks with a single TaskLead and with a Task
 
 ## Run locally
 
-Use the repository's Node, pnpm and Git versions. Install the locked dependencies and Playwright Chromium. Save each model connection in PiDone's global model settings. The benchmark reads the local catalog and uses only the connection you select. The candidate Harness and Runtime come from your current Git `HEAD`. Commit Harness edits locally before measuring them.
+Use the repository's Node, pnpm and Git versions. Install the locked dependencies and Playwright Chromium. Save each model connection in PiDone's global model settings. The benchmark reads the local catalog and uses only the connections you select. The candidate Harness and Runtime come from your current Git `HEAD`. Commit Harness edits locally before measuring them.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -24,7 +24,9 @@ If a model ID appears more than once, pass the connection ID shown in the model 
 | Default, or `--suite mvp` | T01 tooltip, T04 independent parallel work, T05 DAG handoffs, T06 shared-file contention. Eight Tasks per model and repeat |
 | `--suite full` | Adds T02 multi-file change, T03 debugging, T07 recovery and T08 queueing. Sixteen Tasks per model and repeat |
 | `--suite modules` | Two task families at two scopes, T09 through T12. Eight Tasks per model and repeat, or twelve with a baseline |
-| `--auto` | Compare Solo, Team and Auto on `--suite modules` with fixed thinking. Excludes old-revision baselines |
+| `--suite strategy --auto` | T13–T18, 18 Tasks per repeat with fixed thinking |
+| `--worker-model ID` | Optional Worker connection for strategy. Main and TaskLead use `--model`. Omitting this option keeps one model for all roles |
+| `--auto` | Compare Solo, Team and Auto on modules or strategy with fixed thinking. Excludes old-revision baselines |
 | `--fixed-thinking medium` or `--fixed-thinking xhigh` | Fix Main, TaskLead and Worker levels for this batch. By default TaskLead uses low and chooses Worker levels |
 | `--baseline OLD_REF` | Adds one old-Harness team run per question and repeat on the same Runtime. Use a compatible Git ref |
 | `--baseline OLD_REF --baseline-runtime` | Build and run the old team's Runtime and role packages together. The lockfile must match and both revisions must support the comparison entry point |
@@ -32,6 +34,17 @@ If a model ID appears more than once, pass the connection ID shown in the model 
 | `--timeout-seconds 900` | Limits time waiting for each formal Task. Interrupt with Ctrl+C to stop a batch |
 
 A Task starts from the fixed fixture in an isolated project. In the original paired experiment, Single Agent uses a benchmark-specific TaskLead package and must have zero Workers. Both modes go through formal PiDone delivery. A second verifier checks the integrated commit from a separate checkout. The team run also checks actual coordination where the question calls for it.
+
+## Everyday engineering examples
+
+The [six examples and their acceptance checks](STRATEGY.md) explain in Chinese why a task might benefit from Solo or Team. These expectations are for readers only. The isolated applications and the [independent checker](check-strategy.mjs) contain no recommended assignments. All six require formal Web delivery and a separate browser check on the integrated commit.
+
+```sh
+pnpm benchmark run --suite strategy --auto --model gpt-6.2-sol \
+  --worker-model gpt-6.1-terra --fixed-thinking medium --repeats 3
+```
+
+This runs 54 serial Tasks using the same TaskLead (Sol) and Worker (Terra) connections in all three groups. Only actual delegations use the Worker connection. Each role retains its own context window. Ambiguous selectors require a connection ID from `pnpm benchmark models`. These runs measure the performance of this role assignment, including model differences. The earlier Terra-only modules comparison remains a separate cohort.
 
 ## Multi-module tasks
 

@@ -12,7 +12,7 @@ import { measure } from "../harness-comparison.js";
 import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
 import { configureModel } from "./models.js";
 import { completeTokenCoverage, coordination, readMembers, runningElapsed, strategyFailure } from "./evidence.js";
-import { emptySample, type FixedThinking, type Sample, type SampleKey } from "./records.js";
+import { emptySample, sameModel, type FixedThinking, type RoleIdentity, type RunRecord, type Sample, type SampleKey } from "./records.js";
 
 export async function seedTask(root: string, task: TaskId, checker: PinnedCheck) {
   const checkSource = await readPinnedCheck(checker);
@@ -35,6 +35,8 @@ export interface SampleOptions {
   seed: Awaited<ReturnType<typeof seedTask>>;
   key: SampleKey;
   model: StoredModel;
+  workerModel?: StoredModel;
+  roles?: RunRecord["roles"];
   signal: AbortSignal;
   timeoutMs: number;
   checker: PinnedCheck;
@@ -47,7 +49,8 @@ export interface SampleOptions {
 }
 
 export async function runSample(options: SampleOptions): Promise<Sample> {
-  const { api, root, seed, key, model, signal } = options;
+  const { api, root, seed, key, model, workerModel = model, signal } = options;
+  const actualModels = new Map<string, RoleIdentity>();
   const row = emptySample(key);
   await readPinnedCheck(options.checker);
   if (key.task === "T03") {
@@ -67,7 +70,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
   const acceptedBatches: string[][] = [];
   let delegateCalls = 0;
   try {
-    await configureModel(config.globalModelSettingsFile, model);
+    await configureModel(config.globalModelSettingsFile, model, workerModel);
     const taskStore = store = new api.Store(join(config.dataDir, "pidone.sqlite"));
     const factory = options.createFactory?.(config, store) ?? new api.AgentFactory(config, store);
     runtime = new api.Runtime(config, store, factory);
@@ -89,15 +92,18 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
         },
       });
       const thinkingLevel = options.fixedThinking;
-      if (!thinkingLevel) return create({ ...input, tools });
-      if (input.role !== "worker") return create({ ...input, tools, thinkingLevel });
-
-      // The SDK can clamp Worker xhigh to high. Reuse the Lead's capabilities
-      // on the same connection, preserving the Worker's own role package.
-      const worker = input.preparedModel ?? await factory.resolveModel("worker");
-      if (worker.model.id !== lead.model.id || worker.model.provider !== lead.model.provider)
-        throw new Error("Worker and TaskLead must use the same benchmark connection.");
-      return create({ ...input, tools, thinkingLevel, preparedModel: { ...worker, model: lead.model } });
+      let preparedModel = input.preparedModel;
+      if (input.role === "worker" && thinkingLevel) {
+        preparedModel ??= await factory.resolveModel("worker");
+        // Preserve the legacy xhigh override only on the same connection.
+        if (workerModel.id === model.id && thinkingLevel === "xhigh")
+          preparedModel = { ...preparedModel, model: lead.model };
+      }
+      const actor = await create({ ...input, tools, preparedModel, thinkingLevel: thinkingLevel ?? input.thinkingLevel });
+      if (options.roles && input.role !== "main" && actor.sdk.model) {
+        actualModels.set(actor.record.id, modelIdentity(actor.sdk.model));
+      }
+      return actor;
     };
     const goal = taskGoal(key.task, options.routing);
     const main = store.sessions()[0]!;
@@ -169,7 +175,8 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
       tokens: usage && { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
         total: usage.total, complete: completeTokenCoverage(observed, taskStore.monitorSnapshots(id)) },
       phases: checks.flatMap(c => c.phase ? [{ id: c.id, kind: c.kind, phase: c.phase, code: c.codeSha, exitCode: c.exitCode }] : []),
-      thinking: observed.executions.map(e => ({ role: e.role, level: e.thinkingLevel ?? null })),
+      thinking: observed.executions.map(e => ({ role: e.role, level: e.thinkingLevel ?? null,
+        ...(options.roles && { model: actualModels.get(e.id) }) })),
     });
     const version = taskStore.currentDelivery(id)?.version;
     const formal = !!(task.mergeSha && task.status === "completed" && summary.delivery &&
@@ -185,9 +192,13 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     }
     await writeFile(join(root, "coordination.json"), JSON.stringify({ acceptedBatches, members, ...team }, null, 2));
     if (row.status !== "pending") return row;
-    const exactModel = `pidone-${model.id}/${model.modelId}`;
-    const usesModel = observed.executions.length > 0 && (options.createFactory ||
-      observed.executions.every(e => e.model === exactModel));
+    const usesModel = observed.executions.some(e => e.role === "taskLead") &&
+      observed.executions.every(e => {
+        const expected = e.role === "worker" ? workerModel : model;
+        if (options.createFactory && !options.roles) return true;
+        return e.model === `pidone-${expected.id}/${expected.modelId}` &&
+          (!options.roles || sameModel(actualModels.get(e.id), options.roles[e.role === "worker" ? "worker" : "taskLead"]));
+      });
     if (options.fixedThinking && observed.executions.some(e => e.thinkingLevel !== options.fixedThinking))
       return fail(row, "thinking_mismatch");
     if (task.baseSha !== seed.sha || !usesModel) return fail(row, "model_mismatch");
@@ -230,7 +241,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     row.base = task.baseSha;
     row.delivered = task.mergeSha;
     row.elapsedMs = task.elapsed?.state === "recorded" ? task.elapsed.accumulatedMs : null;
-    await writeFile(join(root, "driver.log"), redactError(error, model));
+    await writeFile(join(root, "driver.log"), redactError(error, model, workerModel));
     return signal.aborted ? { ...row, status: "cancelled" } : fail(row, "driver_error");
   } finally {
     try { await runtime?.close(); }
@@ -241,7 +252,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
   }
 }
 
-async function runPinnedVerifier(checker: PinnedCheck, project: string, args: string[], signal: AbortSignal, timeout: number) {
+export async function runPinnedVerifier(checker: PinnedCheck, project: string, args: string[], signal: AbortSignal, timeout: number) {
   // Keep dependency resolution relative to the pinned verifier, and make
   // only the benchmarked files relative to the integrated checkout.
   const source = `process.chdir(${JSON.stringify(project)});\n${(await readPinnedCheck(checker)).toString("utf8")}`;
@@ -268,28 +279,44 @@ async function clearModel(path: string) {
   await Promise.all(["", "-wal", "-shm", "-journal"].map(suffix => rm(path + suffix, { force: true })));
 }
 
-export function redactError(error: unknown, model: StoredModel) {
-  const message = error instanceof Error ? error.message : "Benchmark driver failed";
-  return [model.apiKey, model.baseUrl].reduce((text, value) => value ? text.replaceAll(value, "[redacted]") : text, message);
+function modelIdentity(model: { id: string; api: string; contextWindow: number }): RoleIdentity {
+  return { id: model.id, protocol: model.api === "anthropic-messages" ? "anthropic" : "openai", window: model.contextWindow };
 }
 
-export async function verifyHarnessLoads(api: RuntimeApi, root: string, model: StoredModel, soloHarness?: string) {
+export function redactError(error: unknown, ...models: StoredModel[]) {
+  const message = error instanceof Error ? error.message : "Benchmark driver failed";
+  return models.flatMap(model => [model.apiKey, model.baseUrl]).sort((a, b) => b.length - a.length)
+    .reduce((text, value) => value ? text.replaceAll(value, "[redacted]") : text, message);
+}
+
+export async function verifyHarnessLoads(api: RuntimeApi, root: string, model: StoredModel, soloHarness?: string,
+  { worker = model, thinking }: { worker?: StoredModel; thinking?: FixedThinking } = {}) {
   const project = join(root, "project");
   await mkdir(project, { recursive: true });
-  const config = await isolatedConfig(api, project, root, soloHarness);
+  const config = await isolatedConfig(api, project, root, soloHarness, thinking);
   const store = new api.Store(join(config.dataDir, "pidone.sqlite"));
   const factory = new api.AgentFactory(config, store);
   try {
-    await configureModel(config.globalModelSettingsFile, model);
+    await configureModel(config.globalModelSettingsFile, model, worker);
+    const lead = await factory.resolveModel("taskLead");
+    const roles = { taskLead: modelIdentity(lead.model), worker: modelIdentity((await factory.resolveModel("worker")).model) };
     const session = store.createSession("Benchmark preflight");
     for (const role of soloHarness ? ["taskLead"] as const : ["main", "taskLead", "worker"] as const) {
+      const expected = role === "worker" ? worker : model;
+      const prepared = await factory.resolveModel(role);
+      if (role === "worker" && thinking === "xhigh" && model.id === worker.id) prepared.model = lead.model;
       const actor = await factory.createActor({
-        role, taskId: null, sessionId: session.id, cwd: project, name: role, tools: [],
+        role, taskId: null, sessionId: session.id, cwd: project, name: role, tools: [], thinkingLevel: thinking, preparedModel: prepared,
       });
-      actor.dispose();
+      try {
+        if (actor.record.model !== `pidone-${expected.id}/${expected.modelId}` || !actor.sdk.model ||
+            modelIdentity(actor.sdk.model).protocol !== expected.protocol || thinking && actor.sdk.thinkingLevel !== thinking)
+          throw new Error(`${role} 模型连接、协议或档位与实验设置不符`);
+      } finally { await actor.dispose(); }
     }
+    return roles;
   } catch (error) {
-    throw new Error(redactError(error, model), { cause: error });
+    throw new Error(redactError(error, model, worker));
   } finally {
     factory.modelSettingsStore.close();
     await factory.modelTransport.close();

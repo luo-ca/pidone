@@ -3,6 +3,13 @@ import { suites, tasks, type TaskId } from "./tasks.js";
 export function taskGoal(id: TaskId, neutral = false) {
   const task = tasks[id];
   const command = `node check.mjs ${id}` + (id === "T03" ? " && node --test regression.test.mjs" : "");
+  if (task.browser) {
+    return {
+      title: `${id} · ${task.title}`,
+      goal: `${task.title}。保留 check.mjs、服务入口和已有控件 ID。用 ${command} 检查来源、候选和正式版本。使用 node server.mjs 启动，在候选和正式版本实际验证：${task.browser}。按自动交付流程完成。`,
+      criteria: [...task.criteria], verification: "web" as const,
+    };
+  }
   if (suites.modules.some(key => key === id)) {
     const team = neutral ? "" : " In team mode delegate implementation to Workers and choose the decomposition based on the actual dependencies.";
     return {

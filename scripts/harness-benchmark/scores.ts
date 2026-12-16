@@ -1,3 +1,5 @@
+import { tasks } from "../../benchmarks/harness/tasks.js";
+import type { StrategyId } from "../../benchmarks/harness/strategy.js";
 import type { RunRecord, Sample, Variant } from "./records.js";
 
 const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
@@ -38,6 +40,7 @@ export function counts(records: Sample[]) {
 
 export function modeTotals(batch: RunRecord, mode: Variant) {
   const rows = samples(batch, mode);
+  if (batch.roles && routingRegret(batch).full === null) return { ms: null, tokens: null };
   const total = (metric: (s: Sample) => number | null) => {
     if (!rows.length || rows.some(s => s.status !== "passed")) return null;
     const values = batch.tasks.map(task => rows.filter(s => s.task === task).map(metric));
@@ -51,7 +54,11 @@ export function compare(reference: RunRecord, refMode: Variant, current: RunReco
   if (reference.suiteDigest !== current.suiteDigest || reference.suite !== current.suite || reference.format !== current.format)
     return null;
   if (!paired && groupKey(reference, refMode) !== groupKey(current, mode)) return null;
+  if (current.roles && JSON.stringify(reference.roles) !== JSON.stringify(current.roles)) return null;
+  const eligible = (batch: RunRecord) => new Set(routingRegret(batch).cases.map(c => c.task));
+  const left = reference.roles && eligible(reference), right = current.roles && eligible(current);
   const cases = current.tasks.map(task => {
+    if (left && !left.has(task) || right && !right.has(task)) return { task, time: null, tokens: null };
     const ref = samples(reference, refMode).filter(s => s.task === task).sort((a, b) => a.repeat - b.repeat);
     const measured = samples(current, mode).filter(s => s.task === task).sort((a, b) => a.repeat - b.repeat);
     return { task, time: metric(ref, measured, seconds, paired), tokens: metric(ref, measured, tokens, paired) };
@@ -71,7 +78,7 @@ export function groupKey(batch: RunRecord, mode: Variant) {
   const harness = mode === "solo" ? batch.soloHarness : mode === "team" ? batch.teamHarness : mode === "auto" ? batch.routing?.autoHarness : batch.baselineHarness;
   const runtime = mode === "baseline" ? batch.baselineRuntime ?? batch.runtime : batch.runtime;
   return JSON.stringify([batch.format, batch.suite, batch.suiteDigest, mode, harness, runtime,
-    batch.environment, batch.settings, ...(batch.routing ? [batch.routing.commonHarness, batch.routing.checker] : [])]);
+    batch.environment, batch.settings, ...(batch.roles ? [batch.roles] : []), ...(batch.routing ? [batch.routing.commonHarness, batch.routing.checker] : [])]);
 }
 
 export const percent = (value: number | null | undefined) =>
@@ -94,6 +101,69 @@ export function routingRegret(batch: RunRecord) {
   const reference = cases.reduce((sum, r) => sum + r.best, 0);
   const regret = reference ? (cases.reduce((sum, r) => sum + r.auto, 0) / reference - 1) * 100 : null;
   return { cases, full: cases.length === batch.tasks.length ? regret : null, regret };
+}
+
+// These annotations never enter the task fixture, criteria, or checker.
+const expectations: Record<StrategyId, [string, string]> = {
+  T13: ["Solo", "同一控件定位与回归"],
+  T14: ["Team", "三页各有稳定接口与验证入口"],
+  T15: ["Solo", "三个视图共享计时根因"],
+  T16: ["Team", "三个缺陷可分别复现与修复"],
+  T17: ["Solo", "沿用同一字段契约"],
+  T18: ["Team", "导入、导出和交互可分开验证"],
+};
+
+export function strategyOverview(batch: RunRecord) {
+  if (batch.suite !== "strategy" || !batch.roles) return [];
+  const { cases } = routingRegret(batch);
+  const automatic = samples(batch, "auto");
+  const successes = automatic.filter(row => batch.origin === "live" && row.status === "passed"
+    && row.formal && row.independent && row.strategyValid && row.sameResponse);
+  const coverage = (rows: Sample[]) => rows.map(r => r.task + " R" + r.repeat).join("、") || "未覆盖";
+  const wins = { Solo: [] as string[], Team: [] as string[] };
+  const lines = batch.tasks.map(id => {
+    const [expected, why] = expectations[id as StrategyId];
+    const rows = batch.runs.filter(r => r.task === id);
+    const mode = (name: Variant) => rows.filter(r => r.variant === name);
+    const auto = mode("auto");
+    const routes = auto.map(r => r.executionStrategy === "single" ? "Solo" : r.executionStrategy === "multi" ? "Team" : "—");
+    const choices = ["Solo","Team","—"].flatMap(label=>{
+      const n = routes.filter(r=>r===label).length;
+      return n ? [label+" "+n+"/"+auto.length] : [];
+    });
+    const pass = (["solo","team","auto"] as const).map(v=>counts(mode(v))).join(" · ");
+    const peaks = auto.map(r => r.peak ?? "—").join("/");
+    const measured = cases.find(c => c.task === id);
+    const prefix = `| ${id} ${tasks[id].title} | ${expected} · ${why} | ${choices.join("，")} | ${pass} | ${peaks} |`;
+    if (!measured) return prefix + " — | — | — | 不可比 | — |";
+    const {solo,team,auto:elapsed} = measured;
+    const fastest = solo === team ? "持平" : solo < team ? "Solo" : "Team";
+    const times = (name: Variant) => mode(name).map(r=>r.elapsedMs!);
+    const s = times("solo"), t = times("team");
+    const advantage = batch.repeats < 3 ? undefined : Math.max(...s) < Math.min(...t) ? "Solo"
+      : Math.max(...t) < Math.min(...s) ? "Team" : undefined;
+    const hits = advantage ? routes.filter(r=>r === advantage).length : 0;
+    if (advantage && batch.origin === "live") wins[advantage].push(id + " R1–R" + batch.repeats);
+    const verdict = advantage ? `${advantage} 有优势，选中 ${hits}/${auto.length}` : "优势未确定";
+    const delta = elapsed - measured.best;
+    return prefix + ` ${duration(solo)} | ${duration(team)} | ${duration(elapsed)} | ${fastest} · ${verdict} | ${delta > 0 ? "+" : ""}${duration(delta)} |`;
+  });
+  const describe = (m: typeof batch.roles.taskLead) => `${m.id} (${m.protocol}, ${m.window})`;
+  return [
+    "## 日常工程对照", "",
+    `TaskLead · ${describe(batch.roles.taskLead)}　Worker · ${describe(batch.roles.worker)}　Thinking · ${batch.settings.thinking}`, "",
+    "通过数按 Solo、Team、Auto 排列。峰值按轮次排列。用时为累计运行秒数的逐题中位数，差值为 Auto 减去较快参照，负值表示更快。", "",
+    "| 需求 | 预期与依据 | Auto 选择 | 通过数 | Auto 峰值 | Solo 秒 | Team 秒 | Auto 秒 | 较快参照与选择 | 差值秒 |",
+    "| --- | --- | --- | --- | --- | ---: | ---: | ---: | --- | ---: |",
+    ...lines, "",
+    "### 真实样本覆盖", "",
+    `- Auto 独立交付 · ${coverage(successes.filter(r=>r.executionStrategy === "single"))}`,
+    `- Auto 自主组队 · ${coverage(successes.filter(r=>r.executionStrategy === "multi"))}`,
+    `- Auto 实际并行 · ${coverage(successes.filter(r=>r.executionStrategy === "multi" && (r.peak ?? 0) >= 2))}`,
+    `- Solo 有明确用时优势 · ${wins.Solo.join("、") || "未覆盖"}`,
+    `- Team 有明确用时优势 · ${wins.Team.join("、") || "未覆盖"}`, "",
+    "实际并行要求 Worker 执行区间重叠。明确优势要求至少三轮且两组耗时区间不相交。预期只用于解释。失败原因和逐轮依据见下表。", "",
+  ];
 }
 
 function routingReport(batch: RunRecord) {
@@ -128,7 +198,8 @@ function routingReport(batch: RunRecord) {
 
 export function renderReport(batch: RunRecord) {
   const rows = batch.runs.map(s => {
-    const levels = [...new Set(s.thinking.map(item => `${item.role} ${item.level ?? "—"}`))].join(", ");
+    const levels = [...new Set(s.thinking.map(item => `${item.role} ${item.level ?? "—"}` +
+      (item.model ? ` · ${item.model.id} (${item.model.protocol}, ${item.model.window})` : "")))].join(", ");
     return `| ${s.task} | ${s.repeat} | ${s.variant} | ${s.status}${s.reason ? ` / ${s.reason}` : ""} | ${duration(s.elapsedMs)} | ${s.tokens?.total ?? "—"}${s.tokens && !s.tokens.complete ? " (partial)" : ""} | ${s.workers ?? "—"} | ${s.peak ?? "—"} | ${s.handoffsMs.map(gap => gap ?? "—").join(", ") || "—"} | ${levels || "—"} | ${s.window ?? "—"} |`;
   });
   const comparisons = [comparisonTable(batch, "solo", "team", "Team vs single Agent")];
@@ -144,7 +215,7 @@ export function renderReport(batch: RunRecord) {
     ...(batch.baselineRuntime ? [`- Baseline Runtime \`${batch.baselineRuntime}\``] : []),
     ...(batch.baselineHarness ? [`- Baseline Harness \`${batch.baselineHarness}\``] : []),
     `- Passes · single ${counts(samples(batch, "solo"))} · team ${counts(samples(batch, "team"))}${batch.routing ? ` · auto ${counts(samples(batch, "auto"))}` : ""}${batch.baseline ? ` · baseline ${counts(samples(batch, "baseline"))}` : ""}`,
-    "", ...routingReport(batch), "| Task | Repeat | Mode | Outcome | Seconds | Reported Tokens | Workers | Peak | Handoffs (ms) | Thinking | Window |",
+    "", ...strategyOverview(batch), ...routingReport(batch), "| Task | Repeat | Mode | Outcome | Seconds | Reported Tokens | Workers | Peak | Handoffs (ms) | Thinking | Window |",
     "| --- | ---: | --- | --- | ---: | ---: | ---: | ---: | --- | --- | ---: |", ...rows, "",
     ...comparisons, "",
   ].join("\n");

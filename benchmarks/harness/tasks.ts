@@ -1,6 +1,8 @@
+import { strategyIds, strategyTasks } from "./strategy.js";
 import { moduleTasks } from "./modules.js";
 
 export const suites = {
+  strategy: strategyIds,
   modules: ["T09", "T10", "T11", "T12"],
   mvp: ["T01", "T04", "T05", "T06"],
   full: ["T01", "T02", "T03", "T04", "T05", "T06", "T07", "T08"],
@@ -18,6 +20,7 @@ export interface BenchmarkTask {
   criteria: string[];
   files: Record<string, string>;
   web?: true;
+  browser?: string;
   work?: Work[];
 }
 
@@ -26,6 +29,7 @@ const sections = ["title", "status", "owner", "date", "count", "note"].map(id =>
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 
 export const tasks: Record<TaskId, BenchmarkTask> = {
+  ...strategyTasks,
   ...moduleTasks,
   T01: {
     title: "Repair tooltip positioning",

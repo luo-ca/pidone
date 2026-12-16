@@ -18,6 +18,13 @@ const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._+()-]{0,59}$/);
 export const modelLabel = label;
 const modelId = z.string().max(150).regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/)
   .refine(id => !id.includes("://") && !id.includes("..") && !/^[A-Za-z]:\//.test(id));
+const protocol = z.enum(["anthropic", "openai"]);
+const identity = z.object({ id: modelId, protocol, window: count.positive() });
+export type RoleIdentity = z.infer<typeof identity>;
+export function sameModel(actual: RoleIdentity | undefined, expected: RoleIdentity) {
+  return actual?.id === expected.id && actual.protocol === expected.protocol && actual.window === expected.window;
+}
+
 const scope = z.object({
   started: count.nullable(), ended: count.nullable(), settled: count.nullable(),
   member: count, phase: z.enum(["completed", "failed", "blocked", "cancelled", "queued", "claimed", "interrupted", "running", "cancelling"]),
@@ -39,14 +46,15 @@ const row = z.object({
   members: z.array(scope),
   phases: z.array(z.object({ id: publicID, kind: z.enum(["test", "spec", "browser"]), phase: z.enum(["source", "candidate", "integrated"]),
     code: sha, exitCode: z.number().int() })),
-  thinking: z.array(z.object({ role: z.enum(["taskLead", "worker"]), level: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).nullable() })),
+  thinking: z.array(z.object({ model: identity.optional(), role: z.enum(["taskLead", "worker"]), level: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).nullable() })),
   window: count.nullable(),
 });
 export const runRecord = z.object({
   format: z.literal(1), id: runId, origin: z.enum(["live", "controlled"]), state: z.enum(["running", "finished", "interrupted"]),
   suite: suiteName, suiteDigest: digest, tasks: z.array(taskId).min(1),
   startedAt: timestamp, finishedAt: timestamp.nullable(), repeats: count.positive(),
-  model: z.object({ id: modelId, protocol: z.enum(["anthropic", "openai"]), label: label.nullable() }),
+  model: z.object({ id: modelId, protocol, label: label.nullable() }),
+  roles: z.object({ taskLead: identity, worker: identity }).optional(),
   environment: z.object({ node: z.string().regex(/^v[0-9.]+$/), platform: publicID, arch: publicID,
     git: z.string().regex(/^[0-9.]+(?:[A-Za-z0-9.-]+)?$/), browser: z.string().regex(/^[0-9.]+$/) }),
   settings, candidate: sha, baseline: sha.nullable(), runtime: digest, teamHarness: digest, soloHarness: digest, baselineHarness: digest.nullable(),
@@ -54,8 +62,16 @@ export const runRecord = z.object({
   routing: z.object({ autoHarness: digest, commonHarness: digest, checker: digest }).optional(),
   runs: z.array(row),
 }).superRefine((batch, ctx) => {
-  if (batch.routing && (batch.suite !== "modules" || batch.baseline || batch.settings.thinking === "low"))
-    ctx.addIssue({ code: "custom", message: "自动策略对照要求固定档位、modules 题库且无旧版基线" });
+  const strategy = batch.suite === "strategy";
+  if (strategy !== !!batch.roles || strategy && !batch.routing ||
+      batch.routing && (!strategy && batch.suite !== "modules" || batch.baseline || batch.settings.thinking === "low"))
+    ctx.addIssue({ code: "custom", message: "自动策略对照要求固定档位、对应的角色配置与题库且无旧版基线" });
+  const roles = batch.roles;
+  if (roles && (batch.model.id !== roles.taskLead.id || batch.model.protocol !== roles.taskLead.protocol ||
+      batch.runs.some(r => r.status === "passed" && (
+        !r.thinking.some(a => a.role === "taskLead") || (r.workers && !r.thinking.some(a => a.role === "worker")) ||
+        r.thinking.some(a => a.level !== batch.settings.thinking || !sameModel(a.model, roles[a.role]))))))
+    ctx.addIssue({ code: "custom", message: "通过样本的角色模型、档位或窗口与配置不一致" });
   const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null, !!batch.routing);
   if (batch.tasks.join() !== suites[batch.suite].join() || batch.runs.length !== expected.length ||
       batch.runs.some((sample, i) => {
@@ -72,9 +88,13 @@ export type Sample = z.infer<typeof row>;
 export type Variant = z.infer<typeof variant>;
 export type SampleKey = Pick<Sample, "task" | "variant" | "repeat">;
 
-export function validateModes(options: { auto?: boolean; suite: string; baseline?: string; baselineRuntime?: boolean; fixedThinking?: FixedThinking }) {
-  if (options.auto && (options.suite !== "modules" || !options.fixedThinking || options.baseline !== undefined || options.baselineRuntime))
-    throw new Error("--auto requires --suite modules and --fixed-thinking, without --baseline or --baseline-runtime");
+export function validateModes(options: { auto?: boolean; workerModel?: string; suite: string; baseline?: string; baselineRuntime?: boolean; fixedThinking?: FixedThinking }) {
+  if (options.workerModel !== undefined && options.suite !== "strategy")
+    throw new Error("--worker-model requires --suite strategy");
+  if (options.suite === "strategy" && !options.auto) throw new Error("--suite strategy requires --auto");
+  if (options.auto && (!["modules", "strategy"].includes(options.suite) || !options.fixedThinking ||
+      options.baseline !== undefined || options.baselineRuntime))
+    throw new Error("--auto requires --suite modules or strategy and --fixed-thinking, without --baseline or --baseline-runtime");
 }
 
 export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean, auto = false): SampleKey[] {

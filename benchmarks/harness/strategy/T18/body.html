@@ -1,0 +1,12 @@
+<h1>任务数据</h1>
+<section><h2>导入</h2>
+<input id="file" type="file" accept=".json,.csv">
+<button id="example">载入示例</button>
+<button id="confirm" disabled>确认导入</button>
+<button id="cancel">取消</button>
+<pre id="preview"></pre><output id="status"></output></section>
+<p>已保存 <strong id="total">0</strong> 条</p>
+<section><h2>导出</h2>
+<label>范围 <select id="filter"><option value="all">全部</option><option value="completed">已完成</option></select></label>
+<label>列名 <input id="fields" value="id,title,status"></label>
+<button id="csv">导出 CSV</button> <button id="json">导出 JSON</button></section>

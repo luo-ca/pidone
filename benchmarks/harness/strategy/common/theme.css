@@ -1,0 +1,16 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #f4f6f8; color: #253247; font: 16px/1.6 system-ui, sans-serif }
+main { width: min(720px, 100%); margin: 5vh auto; padding: 24px; background: white; border: 1px solid #dae0e6; border-radius: 12px }
+h1, h2 { line-height: 1.25; margin-top: 0 }
+h1 { font-size: 24px }
+h2 { font-size: 18px }
+nav, section, form { margin-block: 20px }
+label { display: block; margin-block: 10px }
+button, input, select, textarea { font: inherit; color: inherit; background: white; border: 1px solid #b6c1ce; padding: 6px 10px; border-radius: 6px; max-width: 100% }
+button { cursor: pointer; background: #17395b; color: white }
+button:hover { background: #265782 }
+button:disabled { opacity: .45 }
+output { color: #185f52 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere }
+img { max-width: 72px }
+[hidden] { display: none !important }

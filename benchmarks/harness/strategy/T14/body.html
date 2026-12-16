@@ -1,0 +1,27 @@
+<h1>设置</h1>
+<nav><button id="tabProfile">个人资料</button> <button id="tabNotifications">通知</button> <button id="tabShortcuts">快捷键</button></nav>
+<section id="profile" hidden>
+<h2>个人资料</h2>
+<label>姓名 <input id="name"></label>
+<label>邮箱 <input id="email"></label>
+<label>头像 <input type="file" id="avatar" accept="image/*"></label>
+<img alt="头像预览" id="photo" hidden>
+<button id="saveProfile">保存资料</button> <output id="profileStatus"></output>
+</section>
+<section id="notifications" hidden>
+<h2>通知</h2>
+<label><input type="checkbox" id="mentions" checked> 提到我</label>
+<label><input type="checkbox" id="updates" checked> 任务变更</label>
+<label><input type="checkbox" id="mail" checked> 邮件</label>
+<label><input type="checkbox" id="desktop" checked> 桌面</label>
+<label>免打扰开始 <input id="start" value="22:00"></label>
+<label>免打扰结束 <input id="end" value="08:00"></label>
+<button id="saveNotifications">保存通知</button> <output id="notificationStatus"></output>
+</section>
+<section id="shortcuts" hidden>
+<h2>快捷键</h2>
+<label>搜索 <input id="search" value="Ctrl+K"></label>
+<label>新建 <input id="create" value="Ctrl+N"></label>
+<button id="saveShortcuts">保存快捷键</button> <button id="reset">恢复默认</button>
+<output id="shortcutStatus"></output><p id="executed"></p>
+</section>

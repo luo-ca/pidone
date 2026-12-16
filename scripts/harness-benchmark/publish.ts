@@ -26,7 +26,12 @@ async function readBatch(path: string) {
   return batch;
 }
 
-function csv(records: RunRecord["runs"]) {
+function assignment(batch: RunRecord) {
+  return modelName(batch.model) + (batch.roles ? " / Worker " + batch.roles.worker.id + " (" + batch.roles.worker.protocol + ")" : "");
+}
+
+function csv(batch: RunRecord) {
+  const records = batch.runs;
   const keys = ["task", "repeat", "variant", "status", "reason", "taskId", "base", "delivered", "elapsedMs",
     "input", "output", "cacheRead", "cacheWrite", "tokens", "tokenCoverage", "calls", "retries", "workers", "peak", "window",
     "formal", "independent", "executionStrategy", "sameResponse", "strategyValid", "strategyFailure", "delegateCalls"] as const;
@@ -34,9 +39,16 @@ function csv(records: RunRecord["runs"]) {
     const t = s.tokens;
     const fields = { ...s, input: t?.input, output: t?.output, cacheRead: t?.cacheRead, cacheWrite: t?.cacheWrite,
       tokens: t?.total, tokenCoverage: t ? (t.complete ? "complete" : "partial") : "unknown" };
-    return keys.map(key => fields[key] ?? "").join(",");
+    const cells = keys.map(key => fields[key] ?? "");
+    if (batch.roles) {
+      const observed = [...new Set(s.thinking.map(a =>
+        [a.role, a.model?.id, a.model?.protocol, a.level, a.model?.window].join(":")))].join(" ");
+      cells.push(batch.roles.taskLead.id, batch.roles.taskLead.protocol, batch.roles.worker.id, batch.roles.worker.protocol, observed);
+    }
+    return cells.join(",");
   });
-  return [keys.join(","), ...values, ""].join("\n");
+  const suffix = batch.roles ? ",leadModel,leadProtocol,workerModel,workerProtocol,observedRoles" : "";
+  return [keys.join(",") + suffix, ...values, ""].join("\n");
 }
 
 export async function publish(localRoot: string, publicRoot: string, id: string, referenceId?: string) {
@@ -99,7 +111,7 @@ async function exportRun(localRoot: string, publicRoot: string, id: string, refe
     try {
       await Promise.all([
         writeFile(join(staging, "report.md"), renderReport(record)),
-        writeFile(join(staging, "runs.csv"), csv(record.runs)),
+        writeFile(join(staging, "runs.csv"), csv(record)),
         writeJson(join(staging, "summary.json"), record),
       ]);
       await rename(staging, join(resultRoot, id));
@@ -128,14 +140,14 @@ export function renderLeaderboard(batches: RunRecord[], pinned: Record<string, s
       const group = ordered.filter(batch => cohort(batch, mode) === key);
       const example = group[0]!;
       lines.push(`### ${example.suite.toUpperCase()} · ${key.split(":")[1]!.slice(0, 10)}`, "",
-        ref ? `Reference · \`${modelName(ref.model)}\` · ${reportLink(ref)}` : "Reference pending. Results remain available by run.", "",
+        ref ? `Reference · \`${assignment(ref)}\` · ${reportLink(ref)}` : "Reference pending. Results remain available by run.", "",
         "| Model | Protocol | Run | n | Passes | Seconds | Tokens | Time saved | Tokens saved |",
         "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
       const rows = group.map(batch => ({ batch, score: ref ? compare(ref, mode, batch, mode, false) : null }));
       rows.sort((a, b) => (b.score?.time ?? -Infinity) - (a.score?.time ?? -Infinity));
       for (const { batch, score } of rows) {
         const total = modeTotals(batch, mode);
-        lines.push(`| \`${modelName(batch.model)}\` | ${batch.model.protocol} | ${reportLink(batch)} | ${batch.repeats} | ${counts(samples(batch, mode))} | ${duration(total.ms)} | ${total.tokens ?? "—"} | ${percent(score?.time)} | ${percent(score?.tokens)} |`);
+        lines.push(`| \`${assignment(batch)}\` | ${batch.model.protocol} | ${reportLink(batch)} | ${batch.repeats} | ${counts(samples(batch, mode))} | ${duration(total.ms)} | ${total.tokens ?? "—"} | ${percent(score?.time)} | ${percent(score?.tokens)} |`);
       }
       lines.push("");
     }
@@ -150,7 +162,7 @@ export function renderLeaderboard(batches: RunRecord[], pinned: Record<string, s
       ? `\`${batch.baseline.slice(0, 12)}\` (${batch.baselineRuntime ? "Runtime + Harness" : "Harness only"})`
       : "—";
     const baseline = batch.baseline ? compare(batch, "baseline", batch, "team", true) : null;
-    lines.push(`| \`${modelName(batch.model)}\` | ${batch.suite} | ${reportLink(batch)} | \`${batch.candidate.slice(0, 12)}\` | ${baselineLabel} | ${percent(team?.time)} | ${percent(team?.tokens)} | ${percent(baseline?.time)} | ${percent(baseline?.tokens)} |`);
+    lines.push(`| \`${assignment(batch)}\` | ${batch.suite} | ${reportLink(batch)} | \`${batch.candidate.slice(0, 12)}\` | ${baselineLabel} | ${percent(team?.time)} | ${percent(team?.tokens)} | ${percent(baseline?.time)} | ${percent(baseline?.tokens)} |`);
   }
   return [...lines, ""].join("\n");
 }

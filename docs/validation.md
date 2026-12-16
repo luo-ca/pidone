@@ -314,12 +314,26 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 多模块对照使用 `pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium`。将 `OLD_REF` 换成改动前的可信 Git 引用。旧版和当前团队各用自己的 Runtime 与角色包，单 Agent 使用当前 Runtime。省略 `--baseline-runtime` 时，两支团队共用当前 Runtime，适合单独比较角色包。两种口径分开解读。固定思考档位可选 `medium` 或 `xhigh`，供应商对请求档位的处理可能不同。
 
-执行策略专项只测 Terra。使用包含待测实现的已提交版本，核实 `pnpm benchmark models` 中的连接，运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto`。与旧版对照分开执行。三组复用同一生产 TaskLead 基础认知和输入方式，Solo 强制 Single，Team 强制 Multi，Auto 自主判断。题面无分工暗示。每题按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 轮换，36 个 Task 串行执行，保留任务内部默认三槽。
+T09–T12 的原多模块专项只测 Terra。使用包含待测实现的已提交版本，核实 `pnpm benchmark models` 中的连接，运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto`。与旧版对照分开执行。三组复用同一生产 TaskLead 基础认知和输入方式，Solo 强制 Single，Team 强制 Multi，Auto 自主判断。题面无分工暗示。每题按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 轮换，36 个 Task 串行执行，保留任务内部默认三槽。
 
 从 `.pidone/harness-benchmark/<run-id>/` 的 `run.json` 和 `report.md` 核实各组 12 项，检查实际身份、档位、构建、题库、起点、策略与首次动作同调用的证据（历史批次按原同回复标准）。分别看正式交付、整合版本独立复验与策略一致性。缺少策略或策略不符时保留质量结果，不计效率。区分委派次数、实际 Worker 数和峰值。耗时使用 Task 累计运行时长。每题取三轮中位数，离线计算 `Σ Auto / Σ min(Solo, Team) − 1`。例如每题择快后合计 210 秒、Auto 合计 220 秒，路由损失为 +4.76%。不完整时仅标明可比子集，费用无法归属时不可用。按[评分与导出说明](../benchmarks/harness/README.md#evaluate-execution-strategy)核对公开字段，不导出本地自由文本。
 
 T09 与 T10 比较交付证据校验和完整验收流程，T11 与 T12 比较请求面板和多模块工作区状态。四题各自从固定输入开始，按相同标准核实整合版本。判断分支收益时对比新旧团队。判断 OpenSpec 规划阶段是否值得分工时，分题对比当前团队与单 Agent，并核实独立产物、写入重叠、依赖路径和实际并发。题目规模和文件数量不能单独决定执行方式。
 
+
+### 日常开发场景的策略与时效
+
+[六题说明与测试示例](../benchmarks/harness/STRATEGY.md)按界面、缺陷、数据功能配对。T13–T18 都要通过正式 Web 验收和独立检出的浏览器检查。先用 `pnpm exec vitest run tests/harness-strategy.test.ts tests/harness-benchmark.test.ts tests/harness-comparison.test.ts` 核对起始版本、参考实现、局部修复、角色接线、验收器和统计。受控模拟的选择不计入自主选择覆盖。
+
+真实对照使用包含待测题库、验收器、Harness、Runtime 和脚本的同一已提交版本。准备 Node 24、pnpm 10、Git 和 Chromium。核对 `pnpm benchmark models`，重名时分别使用连接标识。运行会使用两条连接的额度。
+
+```sh
+pnpm benchmark run --suite strategy --auto --model gpt-6.2-sol --worker-model gpt-6.1-terra --fixed-thinking medium --repeats 3
+```
+
+TaskLead 和必要的 Main 使用 Sol，Worker 使用 Terra。未启用 Worker 时不会为其产生样本用量。每题三轮分别按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 换序，组间串行，任务内默认三槽。六题各九次，每组 18 项。核实实际模型及档位、按角色的上下文窗口、同一初始提交、三组基础认知与验收器摘要。计时覆盖 Task 开始运行至正式交付的累计运行时间，不含 Main 规划和评分器。
+
+从本机批次下的 `run.json` 和 `report.md` 分题核实预期、Auto 的每轮实际选择、首动作同调用证据、独立复验、并发峰值、三组中位用时和 Token。检查五项覆盖及可比题目，见[报告判读](../benchmarks/harness/STRATEGY.md#如何读报告)。保留失败和未覆盖实例，按实际版本解释旧批次，禁止将模型组合差异解读为纯粹的并行收益。显式导出前核查公开字段，保留原始记录在本机。
 
 ### TaskLead 执行效率对照
 

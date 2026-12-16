@@ -9,7 +9,7 @@ import { taskGoal } from "../benchmarks/harness/goal.js";
 import { initializeAgentProcessEnvironment } from "../src/server/agent-environment.js";
 import { defaultContext } from "../src/shared/model-settings.js";
 import { git, hash, pinCheck, prepareBuild, runtimeForSample, writeJson } from "./harness-benchmark/checkout.js";
-import { modelCatalog, selectModel } from "./harness-benchmark/models.js";
+import { modelCatalog, selectRoles } from "./harness-benchmark/models.js";
 import { publish } from "./harness-benchmark/publish.js";
 import { emptySample, fixedThinking, modelLabel, planRuns, runRecord, suiteName, validateModes, type FixedThinking, type RunRecord } from "./harness-benchmark/records.js";
 import { redactError, runSample, sampleDirectory, seedTask, verifyHarnessLoads } from "./harness-benchmark/sample.js";
@@ -35,8 +35,9 @@ program.command("models").description("List the locally saved model connections"
 
 program.command("run").description("Run a suite locally with the selected saved model")
   .requiredOption("--model <model-or-connection>", "choose a model from benchmark models")
+  .option("--worker-model <model-or-connection>", "Worker connection for the strategy suite (defaults to --model)")
   .option("--label <version>", "add a public version label, e.g. 1214")
-  .option("--auto", "compare Solo, Team and Auto on modules with a fixed thinking level")
+  .option("--auto", "compare Solo, Team and Auto on modules or strategy with fixed thinking")
   .option("--baseline <git-ref>", "compare a prior Harness on the same Runtime")
   .addOption(new Option("--fixed-thinking <level>", "fix the thinking level for all actors").choices(fixedThinking.options))
   .option("--baseline-runtime", "use the baseline Runtime with its own old Harness")
@@ -60,15 +61,15 @@ catch (error) {
 }
 
 async function run(opts: {
-  model: string; auto?: boolean; label?: string; baseline?: string; baselineRuntime?: boolean;
+  model: string; workerModel?: string; auto?: boolean; label?: string; baseline?: string; baselineRuntime?: boolean;
   fixedThinking?: FixedThinking; suite: keyof typeof suites; repeats: number; timeoutSeconds: number;
 }) {
   validateModes(opts);
   const { suite, repeats, fixedThinking: thinking } = opts;
   if (opts.baselineRuntime && !opts.baseline) throw new Error("--baseline-runtime requires --baseline <git-ref>");
-  const checkerSource = join(publicRoot, suite === "modules" ? "check-modules.mjs" : "check.mjs");
+  const checkerSource = join(publicRoot, suite === "strategy" ? "check-strategy.mjs" : suite === "modules" ? "check-modules.mjs" : "check.mjs");
   if (opts.timeoutSeconds > 4_294_967) throw new Error("Timeout exceeds the supported timer range.");
-  const selection = selectModel(opts.model);
+  const { lead: selection, worker } = selectRoles(opts.model, opts.workerModel);
   const model = { id: selection.modelId, protocol: selection.protocol, label: opts.label ? modelLabel.parse(opts.label) : null };
   const ids = [...suites[suite]];
   const planned = planRuns(ids, repeats, opts.baseline !== undefined, opts.auto);
@@ -97,11 +98,13 @@ async function run(opts: {
     const { candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness } = build;
     const preflight = join(root, "preflight");
     const activeApi = await runtimeForSample(build, join(preflight, "current"), false);
-    await verifyHarnessLoads(activeApi, join(preflight, "current"), selection);
+    const roleSettings = { worker, thinking };
+    const roles = await verifyHarnessLoads(activeApi, join(preflight, "current"), selection, undefined, roleSettings);
     if (opts.auto) {
       for (const mode of ["solo", "auto"] as const) {
         const directory = join(preflight, mode);
-        await verifyHarnessLoads(await runtimeForSample(build, directory, mode), directory, selection);
+        const actual = await verifyHarnessLoads(await runtimeForSample(build, directory, mode), directory, selection, undefined, roleSettings);
+        if (JSON.stringify(actual) !== JSON.stringify(roles)) throw new Error("角色模型预检结果不一致");
       }
     } else await verifyHarnessLoads(activeApi, join(preflight, "solo"), selection, build.solo);
     if (baseline) {
@@ -120,6 +123,7 @@ async function run(opts: {
     const digest = hash(JSON.stringify([ids.map(task => [task, tasks[task], taskGoal(task, opts.auto)]), checker.digest,
       ...(regressionChecker ? [regressionChecker.digest] : [])]));
     const batch: RunRecord = runRecord.parse({
+      roles: suite === "strategy" ? roles : undefined,
       format: 1, id, origin: "live", suite, suiteDigest: digest, tasks: ids, repeats, startedAt,
       state: "running", finishedAt: null, model, environment, settings: { ...defaultContext, thinking: thinking ?? "low" },
       routing: opts.auto ? { autoHarness: build.productionHarness, commonHarness: build.packages!.commonHarness, checker: checker.digest } : undefined,
@@ -127,6 +131,7 @@ async function run(opts: {
     });
     console.log(`Candidate ${candidate} · runtime ${runtime} · solo ${soloHarness} · team ${teamHarness}` +
       (batch.routing ? ` · auto ${batch.routing.autoHarness} · common ${batch.routing.commonHarness}` : ""));
+    if (batch.roles) console.log("Role models", batch.roles, "thinking", thinking);
     const reportPath = join(root, "report.md");
     const persist = async () => {
       await writeJson(join(root, "run.json"), runRecord.parse(batch));
@@ -149,13 +154,13 @@ async function run(opts: {
           }
           const api = await runtimeForSample(build, directory, key.variant);
           batch.runs[index] = await runSample({
-            api, root: directory, seed, key, model: selection, routing: opts.auto, fixedThinking: thinking, signal: controller.signal,
+            api, root: directory, seed, key, model: selection, workerModel: worker, roles: batch.roles, routing: opts.auto, fixedThinking: thinking, signal: controller.signal,
             timeoutMs: opts.timeoutSeconds * 1000, checker, regressionChecker, soloHarness: build.solo,
             onProgress: elapsedMs => console.log(`${prefix} · running · ${duration(elapsedMs)} s elapsed`),
           });
         } catch (error) {
           batch.runs[index] = { ...emptySample(key), status: controller.signal.aborted ? "cancelled" : "failed", reason: "driver_error" };
-          await writeFile(join(directory, "driver.log"), redactError(error, selection));
+          await writeFile(join(directory, "driver.log"), redactError(error, selection, worker));
         }
         const result = batch.runs[index]!;
         console.log(`${prefix} · ${result.status} · ${duration(result.elapsedMs)} s · ${result.tokens?.total ?? "—"} tokens`);

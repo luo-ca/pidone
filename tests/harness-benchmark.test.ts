@@ -13,14 +13,14 @@ import { taskGoal } from "../benchmarks/harness/goal.js";
 import type { MonitorModelAttempt, TaskMonitorView } from "../src/shared/contracts.js";
 import { checkout, hash as computeDigest, node, git, pinCheck, readPinnedCheck, prepareBuild, runtimeForSample, strategyPackages, writeJson } from "../scripts/harness-benchmark/checkout.js";
 import { type MemberEvidence, completeTokenCoverage, coordination, runningElapsed, strategyFailure } from "../scripts/harness-benchmark/evidence.js";
-import { modelCatalog, selectModel } from "../scripts/harness-benchmark/models.js";
+import { configureModel, modelCatalog, selectModel, selectRoles } from "../scripts/harness-benchmark/models.js";
 import { publish, renderLeaderboard } from "../scripts/harness-benchmark/publish.js";
 import { emptySample, planRuns, runRecord, validateModes, type RunRecord } from "../scripts/harness-benchmark/records.js";
-import { runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
-import { compare, renderReport, routingRegret } from "../scripts/harness-benchmark/scores.js";
+import { redactError, runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
+import { compare, groupKey, renderReport, routingRegret, strategyOverview } from "../scripts/harness-benchmark/scores.js";
 import { controlledFactory, invoke, toolData } from "./fakes.js";
 import { tempDir } from "./helpers.js";
-import { anthropicTextResponse } from "./model-http.js";
+import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
 const checker = resolve("benchmarks/harness/check.mjs");
 const pinnedChecker = { path: checker, digest: computeDigest(readFileSync(checker)) };
@@ -58,6 +58,22 @@ it("lists the saved identities without selecting credentials for display and res
   expect(selectModel("gpt-6.2-sol", path).id).toBe("MC-sol");
   expect(() => selectModel(model.modelId, path)).toThrow(/多个连接/);
   expect(() => selectModel("unknown", path)).toThrow(/没有找到/);
+  const pair = selectRoles("gpt-6.2-sol", model.id, path);
+  expect(pair.lead.id).toBe("MC-sol");
+  expect(pair.worker).toEqual(model);
+  expect(() => selectRoles(model.id, model.modelId, path)).toThrow(/Worker.*多个连接/);
+  expect(() => selectRoles("missing", model.id, path)).toThrow(/TaskLead/);
+  expect(() => selectRoles(model.id, "missing", path)).toThrow(/Worker/);
+  expect(selectRoles(model.id, undefined, path)).toEqual({ lead: model, worker: model });
+  for (const worker of [pair.lead, pair.worker]) {
+    const isolated = join(root, worker.id + ".sqlite");
+    await configureModel(isolated, pair.lead, worker);
+    const reader = new Database(isolated, { readonly: true });
+    const config = JSON.parse(reader.prepare("SELECT value FROM settings").pluck().get() as string);
+    reader.close();
+    expect(config.roles).toEqual({ main: "MC-sol", taskLead: "MC-sol", worker: worker.id });
+    expect(config.models).toHaveLength(worker === pair.lead ? 1 : 2);
+  }
   expect(await readFile(path)).toEqual(before);
 });
 
@@ -701,3 +717,137 @@ it.each(["single", "multi", "missing"] as const)("verifies Auto delivery indepen
   expect(result).toMatchObject({ formal: true, independent: true, strategyValid: route !== "missing",
     status: route === "missing" ? "failed" : "passed", reason: route === "missing" ? "missing_strategy" : null });
 }, 55_000);
+
+it.each(["solo", "team"] as const)("pins the actual SDK requests to two isolated role connections in %s", async variant => {
+  const root = await directory(), controller = new AbortController();
+  const calls: string[] = [];
+  const server = createServer(async (req, res) => {
+    let content = "";
+    for await (const chunk of req) content += chunk;
+    const who = JSON.parse(content).model;
+    const taskStart = JSON.stringify(JSON.parse(content).messages.at(-1)).includes("task_start");
+    calls.push([req.url?.split("/")[1], who, req.headers["x-api-key"]].join("/"));
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    if (taskStart) {
+      const firstAction = variant === "solo" ? { name: "write", args: { path: "gate-test.txt", content: "ok" } } :
+        { name: "delegate_worker", args: { name: "Checks", objective: "Verify files", thinkingLevel: "low", assignment: "Implement evidence checks" } };
+      res.end(anthropicToolResponse("report_progress", { executionStrategy: variant === "solo" ? "single" : "multi",
+        goalRevision: 1, summary: "Verify the artifacts", firstAction }));
+    } else if ((variant === "solo" && content.includes("report_progress") && content.includes("gate-test.txt")) || who === "terra") {
+      res.end(anthropicTextResponse("Recorded"));
+      setTimeout(() => controller.abort(), 100);
+    } else res.end(anthropicTextResponse("Waiting"));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const url = "http://127.0.0.1:" + address.port;
+  const lead = { ...model, modelId: "sol", baseUrl: url + "/lead", contextWindow: 64000 };
+  const worker = { ...model, id: "MC-worker", modelId: "terra", baseUrl: url + "/worker", apiKey: "worker-secret", contextWindow: 96000 };
+  try {
+    const roles = await verifyHarnessLoads(api, join(root, "preflight"), lead, undefined, { worker, thinking: "medium" });
+    expect(calls).toEqual([]);
+    expect(roles).toEqual({ taskLead: { id: "sol", protocol: "anthropic", window: 64000 },
+      worker: { id: "terra", protocol: "anthropic", window: 96000 } });
+    const folder = join(root, "run");
+    await mkdir(folder);
+    const result = await runSample({ api, key: { task: "T09", variant, repeat: 1 }, root: folder,
+      seed: await seedTask(join(root, "seed"), "T09", pinnedChecker), checker: pinnedChecker, model: lead, workerModel: worker,
+      roles, routing: true, fixedThinking: "medium", soloHarness, timeoutMs: 15000, signal: controller.signal });
+    expect(result.status).toBe("cancelled");
+    expect(calls[0]).toBe("lead/sol/" + secret);
+    expect(calls.every(call => call === "lead/sol/" + secret || call === "worker/terra/worker-secret")).toBe(true);
+    expect(calls.some(call => call.startsWith("worker/"))).toBe(variant === "team");
+    expect(result.thinking.some(a => a.role === "worker")).toBe(variant === "team");
+    for (const actor of result.thinking) expect(actor).toMatchObject({ level: "medium", model: roles[actor.role] });
+    expect(await readdir(join(folder, "global"))).not.toContain("models.sqlite");
+    expect(redactError(new Error([lead.apiKey, worker.apiKey, lead.baseUrl, worker.baseUrl].join(" ")), lead, worker))
+      .not.toMatch(/secret|127\.0\.0\.1/);
+  } finally { server.closeAllConnections(); server.close(); }
+}, 30000);
+
+function strategyBatch() {
+  const roles = {
+    taskLead: { id:"gpt-6.2-sol", protocol:"openai" as const, window:64000 },
+    worker: { id:"gpt-6.1-terra", protocol:"openai" as const, window:96000 },
+  };
+  const base = routingBatch();
+  const runs = planRuns(suites.strategy,3,false,true).map(key => {
+    const multi = key.variant === "team" || (key.variant === "auto" && key.task === "T14" && key.repeat !== 1);
+    const role = (name: keyof typeof roles) => ({ role:name, model:roles[name], level:"medium" as const });
+    const teamFast = key.task === "T14";
+    const slower = key.variant === "team" ? !teamFast : teamFast;
+    return { ...base.runs[0]!, ...key, elapsedMs: (slower ? 200 : 100) + key.repeat, workers: multi ? 2 : 0,
+      peak: multi ? key.repeat === 2 ? 1 : 2 : 0, window:64000, thinking:multi ? [role("taskLead"),role("worker"),role("worker")] : [role("taskLead")],
+      executionStrategy:multi ? "multi" as const : "single" as const };
+  });
+  return runRecord.parse({ ...base, model:{ id:roles.taskLead.id, protocol:"openai", label:null },
+    suite:"strategy", tasks:[...suites.strategy], roles, runs });
+}
+
+it("shows design expectations, mixed choices and actual overlap without a forced quota", () => {
+  const b = strategyBatch();
+  const report = strategyOverview(b).join("\n");
+  expect(report).toContain("Solo 1/3，Team 2/3");
+  expect(report).toContain("Team 有优势，选中 2/3");
+  expect(report).toContain("Auto 自主组队 · T14 R2、T14 R3");
+  expect(report).toContain("Auto 实际并行 · T14 R3");
+  expect(report).toContain("T16 修复草稿丢失、CSV 损坏和日期遗漏 | Team");
+  expect(report).toContain("Solo 有明确用时优势 · T13");
+  expect(report).toContain("Team 有明确用时优势 · T14");
+  expect(strategyOverview({ ...b,origin:"controlled" }).join("\n")).toContain("Auto 自主组队 · 未覆盖");
+  for (const r of b.runs) {
+    if (r.variant === "auto") { r.executionStrategy = "single"; r.workers = r.peak = 0; }
+    if (r.task === "T14" && r.variant === "team") r.elapsedMs = 200+r.repeat;
+    if (r.task === "T13" && r.variant === "team" && r.repeat === 1) r.elapsedMs = 99;
+  }
+  const solo = strategyOverview(b).join("\n");
+  expect(solo).toContain("Auto 自主组队 · 未覆盖");
+  expect(solo).toContain("Auto 实际并行 · 未覆盖");
+  expect(solo).toContain("Team 有明确用时优势 · 未覆盖");
+  expect(solo).toContain("持平 · 优势未确定");
+  expect(solo).toContain("Solo · 优势未确定");
+});
+
+it("keeps incomplete groups and mismatched role assignments out of comparative scores", () => {
+  const b = strategyBatch();
+  expect(routingRegret(b).full).not.toBeNull();
+  expect(groupKey(b,"auto")).not.toBe(groupKey(routingBatch(),"auto"));
+  const switched = { ...b, roles: { taskLead:b.roles!.worker,worker:b.roles!.taskLead } };
+  expect(compare(b,"team",switched,"team",false)).toBeNull();
+  expect(runRecord.safeParse(switched).success).toBe(false);
+  const w = b.runs.find(r=>r.variant==="team")!.thinking[1]!;
+  w.model = b.roles!.taskLead;
+  expect(runRecord.safeParse(b).success).toBe(false);
+  w.model = b.roles!.worker;
+  w.level = "low";
+  expect(runRecord.safeParse(b).success).toBe(false);
+  w.level = "medium";
+  b.runs[0]!.tokens!.complete = false;
+  expect(compare(b,"solo",b,"auto",true)?.tokens).toBeNull();
+  expect(routingRegret(b).full).not.toBeNull();
+  b.runs[0]!.status = "failed";
+  expect(routingRegret(b).cases).toHaveLength(5);
+  expect(compare(b,"team",b,"auto",true)?.time).toBeNull();
+  expect(renderReport(b)).toContain("coverage 5/6");
+  for (const row of b.runs) { row.status="failed"; row.strategyValid=false; }
+  expect(routingRegret(b).regret).toBeNull();
+  expect(strategyOverview(b).join("\n")).toContain("Auto 独立交付 · 未覆盖");
+});
+
+it("exports only public role identities and keeps the historical role-free format readable", async () => {
+  const root = await directory(), b = strategyBatch();
+  await mkdir(join(root,b.id));
+  await writeJson(join(root,b.id,"run.json"), { ...b, roles:{...b.roles, secret, endpoint:model.baseUrl} });
+  const published = await publish(root,join(root,"public"),b.id);
+  for (const file of ["summary.json","runs.csv","report.md"]) {
+    const contents = await readFile(join(published,file),"utf8");
+    expect(contents).toContain("gpt-6.2-sol");
+    expect(contents).toContain("gpt-6.1-terra");
+    expect(contents).not.toMatch(/INTERNAL MESSAGE|fixture-secret|model-secret-fixture|127\.0\.0\.1/);
+  }
+  const saved = runRecord.parse(JSON.parse(await readFile(join(published,"summary.json"),"utf8")));
+  expect(routingRegret(saved)).toEqual(routingRegret(b));
+  expect(runRecord.parse(batch()).roles).toBeUndefined();
+});

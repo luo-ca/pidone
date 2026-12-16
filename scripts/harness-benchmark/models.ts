@@ -39,7 +39,17 @@ export function selectModel(selector: string, path = serviceModelSettingsFile(se
   } finally { db.close(); }
 }
 
-export async function configureModel(path: string, model: StoredModel) {
+export function selectRoles(leadSelector: string, workerSelector?: string, path?: string) {
+  const resolve = (role: string, selector: string) => {
+    try { return selectModel(selector, path); }
+    catch (error) { throw new Error(role + " · " + (error instanceof Error ? error.message : "模型连接不可用")); }
+  };
+  const lead = resolve("TaskLead", leadSelector);
+  const worker = workerSelector === undefined ? lead : resolve("Worker", workerSelector);
+  return { lead, worker };
+}
+
+export async function configureModel(path: string, model: StoredModel, worker: StoredModel = model) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await writeFile(path, "", { mode: 0o600, flag: "wx" });
   const db = new Database(path);
@@ -47,8 +57,8 @@ export async function configureModel(path: string, model: StoredModel) {
     const configuration: Omit<ModelConfiguration, "revision"> = {
       context: defaultContext,
       defaultModelId: model.id,
-      models: [model],
-      roles: { main: model.id, taskLead: model.id, worker: model.id },
+      models: worker.id === model.id ? [model] : [model, worker],
+      roles: { main: model.id, taskLead: model.id, worker: worker.id },
     };
     db.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, value TEXT NOT NULL)");
     db.prepare("INSERT INTO settings VALUES (1,0,?)").run(JSON.stringify(configuration));
