@@ -10,6 +10,13 @@ function Project({project,locale,tasks,openTask,children}) {
     return [value,v=>{set(v);localStorage.setItem(project+key,v);}];
   };
   const [view,show]=state("view","board"), [tag,filter]=state("tag","");
+  const [zoom,setZoom]=useState({scale:1,offset:0});
+  function zoomAtCursor(event) {
+    const canvas=event.currentTarget;
+    const x=event.clientX-canvas.getBoundingClientRect().left+canvas.scrollLeft;
+    const factor=event.deltaY<0 ? 1.25 : 0.8;
+    setZoom(({scale,offset})=>({scale:scale*factor,offset:x-(x-offset)*factor}));
+  }
   const [fold,setFold]=useState(false), [top,scroll]=useState(0), [day,pick]=useState("2026-01-01");
   const [from,begin]=useState("2026-01-01"),[to,end]=useState("2026-01-01"),[selected,select]=useState("");
   const active=tasks.filter(t=>!t.deletedAt && (!tag || t.tags.includes(tag)));
@@ -32,10 +39,11 @@ function Project({project,locale,tasks,openTask,children}) {
     {view==="board" && children}
     {view==="gantt" && <>
       <select id="scale"><option>day</option><option>week</option><option>month</option></select>
-      <div id="canvas" style={{height:280,overflow:"auto"}} onScroll={e=>scroll(e.currentTarget.scrollTop)}
+      <div id="canvas" onWheel={zoomAtCursor} style={{height:280,overflow:"auto"}} onScroll={e=>scroll(e.currentTarget.scrollTop)}
         onMouseDown={e=>{drag.current=e.clientX+e.currentTarget.scrollLeft}} onMouseUp={()=>drag.current=null}
         onMouseMove={e=>{if(drag.current!=null)e.currentTarget.scrollLeft=drag.current-e.clientX;}}>
-        <div style={{position:"relative",height:childrenVisible.length*28,width:2400}}>
+        <div style={{position:"relative",height:childrenVisible.length*28,width:2400,
+          transformOrigin:"left",transform:`translateX(${zoom.offset}px) scaleX(${zoom.scale})`}}>
           <b id="todayLine">|</b>
           {childrenVisible.slice(offset,offset+14).map((t,i)=><div key={t.id} style={{position:"absolute",top:(i+offset)*28,left:124}}>
             <button data-fold={t.id} onClick={()=>setFold(!fold)}>+</button>

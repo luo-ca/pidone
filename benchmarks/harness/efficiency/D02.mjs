@@ -30,6 +30,7 @@ assert.equal(id,"D02");
   await page.mouse.wheel(0,-120);
   await page.waitForTimeout(180);
   const zoom = await bar("A").boundingBox();
+  assert.ok(zoom && Math.abs(zoom.width-a.width)>0.5,"wheel zoom must resize the task bar");
   assert.ok(Math.abs(zoom.x+zoom.width/2-x)<12,"zoom anchor");
   const before = await canvas.evaluate(el=>el.scrollLeft);
   await drag(box.x+box.width*.7,box.y+box.height*.8,-80,0);

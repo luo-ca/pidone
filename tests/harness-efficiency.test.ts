@@ -64,6 +64,14 @@ it.each(suites.efficiency)("distinguishes the %s seed, control, broken output an
       }
     }
     const body=await readFile(path,"utf8");
+    if(id==="D02") {
+      const noZoom=body.replace("onWheel={zoomAtCursor}","");
+      expect(noZoom).not.toBe(body);
+      await writeFile(path,noZoom);
+      await expect(verify()).rejects.toMatchObject({
+        stderr:expect.stringContaining("AssertionError [ERR_ASSERTION]: wheel zoom must resize the task bar"),
+      });
+    }
     const broken=id==="D02"?body.replace("times[Math.ceil(times.length/2)-1]","0"):
       id==="D04b"?body.replace("100*count","0*count"):id==="D06b"?body.replace('source==="trello"','false'):
       id==="D03"?"export function position(b){return {x:b.left,y:b.bottom}}":
