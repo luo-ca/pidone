@@ -40,6 +40,7 @@ function csv(batch: RunRecord) {
     const fields = { ...s, input: t?.input, output: t?.output, cacheRead: t?.cacheRead, cacheWrite: t?.cacheWrite,
       tokens: t?.total, tokenCoverage: t ? (t.complete ? "complete" : "partial") : "unknown" };
     const cells = keys.map(key => fields[key] ?? "");
+    if (batch.schedule) cells.push(records.indexOf(s) + 1 < batch.schedule.parallelFrom ? "serial" : "parallel");
     if (batch.roles) {
       const observed = [...new Set(s.thinking.map(a =>
         [a.role, a.model?.id, a.model?.protocol, a.level, a.model?.window].join(":")))].join(" ");
@@ -48,7 +49,7 @@ function csv(batch: RunRecord) {
     return cells.join(",");
   });
   const suffix = batch.roles ? ",leadModel,leadProtocol,workerModel,workerProtocol,observedRoles" : "";
-  return [keys.join(",") + suffix, ...values, ""].join("\n");
+  return [keys.join(",") + (batch.schedule ? ",schedule" : "") + suffix, ...values, ""].join("\n");
 }
 
 export async function publish(localRoot: string, publicRoot: string, id: string, referenceId?: string) {

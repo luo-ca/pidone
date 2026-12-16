@@ -55,6 +55,8 @@ export const runRecord = z.object({
   startedAt: timestamp, finishedAt: timestamp.nullable(), repeats: count.positive(),
   model: z.object({ id: modelId, protocol, label: label.nullable() }),
   roles: z.object({ taskLead: identity, worker: identity }).optional(),
+  // An interrupted serial run may finish its remaining samples concurrently.
+  schedule: z.object({ parallelFrom: count.positive(), maxConcurrent: count.min(2) }).optional(),
   environment: z.object({ node: z.string().regex(/^v[0-9.]+$/), platform: publicID, arch: publicID,
     git: z.string().regex(/^[0-9.]+(?:[A-Za-z0-9.-]+)?$/), browser: z.string().regex(/^[0-9.]+$/) }),
   settings, candidate: sha, baseline: sha.nullable(), runtime: digest, teamHarness: digest, soloHarness: digest, baselineHarness: digest.nullable(),
@@ -66,6 +68,8 @@ export const runRecord = z.object({
   if (strategy !== !!batch.roles || strategy && !batch.routing ||
       batch.routing && (!strategy && batch.suite !== "modules" || batch.baseline || batch.settings.thinking === "low"))
     ctx.addIssue({ code: "custom", message: "自动策略对照要求固定档位、对应的角色配置与题库且无旧版基线" });
+  if (batch.schedule && (!strategy || batch.schedule.parallelFrom > batch.runs.length))
+    ctx.addIssue({ code: "custom", message: "并行执行范围与策略题库不匹配" });
   const roles = batch.roles;
   if (roles && (batch.model.id !== roles.taskLead.id || batch.model.protocol !== roles.taskLead.protocol ||
       batch.runs.some(r => r.status === "passed" && (

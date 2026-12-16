@@ -851,3 +851,23 @@ it("exports only public role identities and keeps the historical role-free forma
   expect(routingRegret(saved)).toEqual(routingRegret(b));
   expect(runRecord.parse(batch()).roles).toBeUndefined();
 });
+
+it("keeps serial and overlapping tasks separate when a batch changes scheduling", async () => {
+  const original = strategyBatch();
+  const b = runRecord.parse({ ...original, schedule:{ parallelFrom:41, maxConcurrent:8 } });
+  expect(routingRegret(b).cases.map(t=>t.task)).toEqual(["T13"]);
+  expect(routingRegret(b).full).toBeNull();
+  expect(groupKey(original,"auto")).not.toBe(groupKey(b,"auto"));
+  expect(compare(original,"team",b,"team",false)).toBeNull();
+  expect(compare(b,"team",b,"auto",true)?.time).toBeNull();
+  expect(renderReport(b)).toContain("跨任务并行，仅供观察");
+  expect(renderReport(b)).toContain("Auto 自主组队 · T14 R2、T14 R3");
+  expect(renderReport(b)).toContain("Team 有明确用时优势 · 未覆盖");
+  const root = await directory();
+  await mkdir(join(root,b.id));
+  await writeJson(join(root,b.id,"run.json"),b);
+  const dest = await publish(root,join(root,"public"),b.id);
+  const csv = await readFile(join(dest,"runs.csv"),"utf8");
+  expect(csv.split(",serial,")).toHaveLength(41);
+  expect(csv.split(",parallel,")).toHaveLength(15);
+});

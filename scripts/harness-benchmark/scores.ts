@@ -78,7 +78,7 @@ export function groupKey(batch: RunRecord, mode: Variant) {
   const harness = mode === "solo" ? batch.soloHarness : mode === "team" ? batch.teamHarness : mode === "auto" ? batch.routing?.autoHarness : batch.baselineHarness;
   const runtime = mode === "baseline" ? batch.baselineRuntime ?? batch.runtime : batch.runtime;
   return JSON.stringify([batch.format, batch.suite, batch.suiteDigest, mode, harness, runtime,
-    batch.environment, batch.settings, ...(batch.roles ? [batch.roles] : []), ...(batch.routing ? [batch.routing.commonHarness, batch.routing.checker] : [])]);
+    batch.environment, batch.settings, ...(batch.schedule ? [batch.schedule] : []), ...(batch.roles ? [batch.roles] : []), ...(batch.routing ? [batch.routing.commonHarness, batch.routing.checker] : [])]);
 }
 
 export const percent = (value: number | null | undefined) =>
@@ -87,9 +87,15 @@ export const percent = (value: number | null | undefined) =>
 export const duration = (ms: number | null) => ms == null ? "—" : (ms / 1000).toFixed(3);
 export const modelName = (model: RunRecord["model"]) => model.id + (model.label ? ` (${model.label})` : "");
 
+function overlapsOtherTasks(batch: RunRecord, task: Sample["task"]) {
+  const schedule = batch.schedule;
+  return schedule && batch.runs.slice(schedule.parallelFrom - 1).some(row => row.task === task);
+}
+
 export function routingRegret(batch: RunRecord) {
   const cases = batch.tasks.flatMap(task => {
     const rows = batch.runs.filter(r => r.task === task);
+    if (overlapsOtherTasks(batch, task)) return [];
     if (!batch.routing || rows.length !== batch.repeats * 3 ||
         rows.some(r => r.status !== "passed" || !valid(r.elapsedMs) || !r.formal || !r.independent || !r.strategyValid) ||
         new Set(rows.map(r => r.base)).size !== 1 || new Set(rows.map(r => r.window)).size !== 1) return [];
@@ -135,7 +141,12 @@ export function strategyOverview(batch: RunRecord) {
     const peaks = auto.map(r => r.peak ?? "—").join("/");
     const measured = cases.find(c => c.task === id);
     const prefix = `| ${id} ${tasks[id].title} | ${expected} · ${why} | ${choices.join("，")} | ${pass} | ${peaks} |`;
-    if (!measured) return prefix + " — | — | — | 不可比 | — |";
+    if (!measured) {
+      if (!overlapsOtherTasks(batch, id)) return prefix + " — | — | — | 不可比 | — |";
+      const observed = (v: Variant) => mode(v).every(r => r.status === "passed" && valid(r.elapsedMs))
+        ? duration(median(mode(v).map(r => r.elapsedMs!))) : "—";
+      return prefix + ` ${observed("solo")} | ${observed("team")} | ${observed("auto")} | 跨任务并行，仅供观察 | — |`;
+    }
     const {solo,team,auto:elapsed} = measured;
     const fastest = solo === team ? "持平" : solo < team ? "Solo" : "Team";
     const times = (name: Variant) => mode(name).map(r=>r.elapsedMs!);
@@ -151,6 +162,7 @@ export function strategyOverview(batch: RunRecord) {
   const describe = (m: typeof batch.roles.taskLead) => `${m.id} (${m.protocol}, ${m.window})`;
   return [
     "## 日常工程对照", "",
+    ...(batch.schedule ? [`> 从第 ${batch.schedule.parallelFrom} 项起，最多同时运行 ${batch.schedule.maxConcurrent} 个 Task。含跨任务并行的题目只展示原始耗时，不参加正式时效、节省率和路由损失计算。任务内并发峰值仍只统计本任务 Worker。`, ""] : []),
     `TaskLead · ${describe(batch.roles.taskLead)}　Worker · ${describe(batch.roles.worker)}　Thinking · ${batch.settings.thinking}`, "",
     "通过数按 Solo、Team、Auto 排列。峰值按轮次排列。用时为累计运行秒数的逐题中位数，差值为 Auto 减去较快参照，负值表示更快。", "",
     "| 需求 | 预期与依据 | Auto 选择 | 通过数 | Auto 峰值 | Solo 秒 | Team 秒 | Auto 秒 | 较快参照与选择 | 差值秒 |",

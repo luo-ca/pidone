@@ -34,11 +34,24 @@
 ## 5. 整体验证与实测证据
 
 - [x] 5.1 执行 `pnpm typecheck`、`pnpm exec vitest run tests/harness-benchmark.test.ts tests/harness-comparison.test.ts` 及新增夹具用例、`pnpm test`、`pnpm build`。记录受控通过数、失败原因及浏览器实测范围，与真实模型证据分列。
-- [ ] 5.2 核对 `pnpm benchmark models` 和包含所有待测改动的候选提交。在隔离环境运行 `pnpm benchmark run --suite strategy --auto --model gpt-6.2-sol --worker-model gpt-6.1-terra --fixed-thinking medium --repeats 3`。核对实际角色身份、档位、默认三槽、六题起点及 54 项唯一计划与结果，保留失败和中断，不用旧批次或额外补跑替换。
-- [ ] 5.3 核对本机 `run.json` 与 `report.md`，按题复算交付、独立复验、选择分布、真实重叠、耗时和 Token。列出两类自主选择的成功实例、并行实例及两种固定策略各自较快的证据。核实 Regret 的可比范围与缺口，缺少实例时明确报告验证不充分，不自动导出或发布。
+- [x] 5.2 核对 `pnpm benchmark models` 和包含所有待测改动的候选提交。在隔离环境运行 `pnpm benchmark run --suite strategy --auto --model gpt-6.2-sol --worker-model gpt-6.1-terra --fixed-thinking medium --repeats 3`。核对实际角色身份、档位、默认三槽、六题起点及 54 项唯一计划与结果，保留失败和中断，不用旧批次或额外补跑替换。
+- [x] 5.3 核对本机 `run.json` 与 `report.md`，按题复算交付、独立复验、选择分布、真实重叠、耗时和 Token。列出两类自主选择的成功实例、并行实例及两种固定策略各自较快的证据。核实 Regret 的可比范围与缺口，缺少实例时明确报告验证不充分，不自动导出或发布。
 
 ## 验证记录
 
 - 受控检查使用 Node 24.2.0、pnpm 10.29.2、Git 2.52.0 和隔离临时目录。`pnpm typecheck`、`pnpm build`、`pnpm test --maxWorkers=5` 通过，94 个测试文件中 1,095 项通过、1 项跳过。
 - `pnpm exec vitest run tests/harness-benchmark.test.ts tests/harness-comparison.test.ts tests/harness-strategy.test.ts --reporter=verbose` 的 61 项通过。六个起始版本与局部修复均被拒绝，参考实现均通过 Chromium 行为复验。六题另以受控角色跑通正式交付、候选和整合版浏览器验证、独立检出验收。两条本地模拟连接验证实际 SDK 请求分配，受控结果不计为真实自主选择。
 - `pnpm benchmark run --help` 与 `pnpm benchmark models` 已核对。Node 24.20.0 隔离预检中 Sol、Terra 均支持 medium，窗口分别为 256,000、512,000。
+
+### 实测调度变更
+
+用户在第 39 项运行时要求加速。候选 `62b73a70978c3512fdaf997ae513ab320761bc46` 不变，第 40 项结束后从原计划切换为多个隔离进程。前 40 项按原顺序串行执行，第 41–54 项使用原批次相同的初始提交、构建、角色配置和验收器，最多同时运行 8 个正式 Task。第 41 项切换时原准备目录尚无正式 Task 或模型调用，保留目录后在新目录启动。没有补跑已执行的 Task。
+
+标准命令仍按原方案串行执行。仅本批次按用户要求调整，按原编号保留运行方式和并行时段。跨任务并行引入资源竞争，涉及这些样本的题目保留原始数据和行为覆盖，排除正式节省率、用时优势和全套路由损失。
+
+### 结果核对
+
+- 本机真实批次 `20261216T053047Z-550a577e`，Node 24.20.0。54 个计划位置与 54 个不同 Task 一一对应。逐项核对起始 SHA、构建与角色包、按角色实际模型及 medium、开工事件与并发峰值、用量和适用的整合版浏览器证据。首动作有记录的 53 次均为组合调用，53 次正式交付和独立复验通过。T18 第三轮强制 Team 上游模型流断开，未交付，保留失败。
+- Auto 18/18 通过，全部独立实施。直接读取每个 Auto 的首条策略事件得到 Single 18、Multi 0，任务开始运行到策略记录的中位时间约 58.9 秒。T13–T18 都有自主 Solo 成功样本。Auto 自主 Team 和实际并行均未覆盖。Solo 18/18 通过。强制 Team 17/18 通过，30 名实施 Worker，T14、T16 的三轮均有重叠。
+- 两轮完整串行记录（各组 12 次）累计用时为 Solo 2551.6 秒、Team 3229.6 秒、Auto 2695.9 秒，Token 分别为 3,716,137、5,023,436、4,088,296。仅用于诊断。54 项中所有 Auto 及 Solo 样本都有完整用量，Team 有 17 项完整。无真实账单，不估算费用。
+- 仅 T13 有完整的三轮串行对照，中位秒数 Solo 183.569、Team 193.350、Auto 245.249。两组参照区间重叠，两类明确优势均未覆盖。子集 Regret +33.60%（1/6），无全套分。原始记录与报告保留在本机，不自动导出。追加的混合调度报告用例与相关计分、导出用例 4 项通过，类型检查通过。
