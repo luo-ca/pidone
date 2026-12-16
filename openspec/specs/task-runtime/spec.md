@@ -1307,6 +1307,8 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 
 默认 TaskLead 的 task_start SHALL 同时提供当前项目 Worker 角色可用的 Skill 候选索引，与同一选择下的 read_scope 概览一致。候选仅含 ID、原生名称和描述。不可取得与确认为空 MUST 可区分。首次输入不授予使用资格，实际委派仍须重新校验目标、计划和资源。
 
+对可确认变化范围的默认 TaskLead 后台续接，系统 SHALL 附带当前目标版本内新结算且原本可读的公开分工结果短摘要，标明分工、执行归属与截断情况。摘要只用于定位，不能授予开工或交付资格。
+
 #### Scenario: Start and resume a task with evidence
 - **WHEN** 默认 TaskLead 开始一个有真实计划的任务，随后在 Worker 写入复核、分工结算或中断恢复后续接
 - **THEN** 首次任务输入保留实际计划与 TODO，续接可识别当前目标、已变分工、待复核写入和相关版本的证据状态
@@ -1333,6 +1335,16 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 #### Scenario: A continued task only needs changed evidence
 - **WHEN** 普通后台续接已有变化的分工索引，未重新开始 Task
 - **THEN** 沿用现有增量资料和按需查询能力，无需每次附上完整候选或历史输出，状态或选择变化时可取当前概览
+
+#### Scenario: Include only newly settled visible outcomes
+- **WHEN** 上次已接收输入后 A 和 B 在当前目标版本结算，C 仍在执行，D 的结果此前已交回
+- **THEN** 续接包含 A、B 各自可见的短摘要、真实状态、分工 ID 和对应执行 ID，若有缺口则明确标注。C 的在途状态和写入复核仍按原事实提供，不把 C 计作完成，不重复附带 D 的全文
+- **AND** 没有新结算时不添加空模板或唤醒模型，未被接收的续接不能提前消耗变化
+
+#### Scenario: Keep the evidence window and original ownership
+- **WHEN** 结果超过摘要范围、不可读、与当前版本不符，或新版本重用了先前的分工 ID
+- **THEN** 只在现有可见范围内提供带归属的线索，指明截断或不可用。详情仍按当前 Task 和真实执行身份获取，不从过期事件、其他版本或其他会话补造
+- **AND** 不泄露原始对话、私有推理、Skill 正文或凭据。不能确认变化范围时沿用原索引和按需读取，Worker、显式自定义包和既有详情调用契约保持不变
 
 ### Requirement: Scoped evidence reads preserve existing consumers
 
