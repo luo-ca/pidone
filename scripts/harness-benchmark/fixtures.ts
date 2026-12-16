@@ -26,8 +26,11 @@ export async function projectSnapshot(project: string, id: "D02" | "D04b" | "D06
   const archive = join(project, "input.tar");
   try {
     await node("git", ["archive", "--format=tar", "-o", archive, sourceCommit, "--",
-      "src/web", "src/server", "src/shared", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", "vitest.config.ts", "index.html",
-      "scripts/copy-harness.mjs", "tests/browser", "tests/monitor.test.ts", "tests/evolution-layout.test.ts",
+      "src", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", "vitest.config.ts", "index.html",
+      "scripts/copy-harness.mjs", "scripts/validation-process.ts", "scripts/https-preview-proxy.ts",
+      "scripts/isolated-playwright.ts", "playwright.config.ts", "tests/browser", "tests/e2e-server.ts",
+      "tests/e2e-ownership.ts", "tests/evolution-fixture.ts", "tests/project-server.ts", "tests/model-http.ts",
+      "tests/monitor.test.ts", "tests/evolution-layout.test.ts", "tests/i18n.test.ts",
       "tests/task-elapsed-store.test.ts", "tests/helpers.ts", "tests/fakes.ts"], {cwd:repo});
     await node("tar", ["-xf",archive], {cwd:project});
   } finally { await rm(archive,{force:true}); }

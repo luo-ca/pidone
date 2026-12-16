@@ -6,7 +6,7 @@ import { original } from "../benchmarks/harness/efficiency.js";
 import { taskGoal } from "../benchmarks/harness/goal.js";
 import { pinEfficiency } from "../scripts/harness-benchmark/fixtures.js";
 import { runSample,runPinnedVerifier,seedTask } from "../scripts/harness-benchmark/sample.js";
-import { readPinnedCheck } from "../scripts/harness-benchmark/checkout.js";
+import { node, readPinnedCheck } from "../scripts/harness-benchmark/checkout.js";
 import { planRuns,validateModes } from "../scripts/harness-benchmark/records.js";
 import * as api from "../scripts/comparison-runtime.js";
 import { controlledFactory,invoke,toolData } from "./fakes.js";
@@ -36,6 +36,12 @@ it.each(suites.efficiency)("distinguishes the %s seed, control, broken output an
     await symlink(resolve("node_modules"),join(root,"node_modules"),"junction");
     const check=await pinEfficiency(id,join(root,"pinned.mjs"));
     const {project,sha}=await seedTask(join(root,"project"),id,check);
+    if(id==="D02") {
+      // The original browser fixtures must resolve before any implementation work.
+      await node(process.execPath,[resolve("node_modules/typescript/bin/tsc"),"--noEmit"],{cwd:project});
+      await node(process.execPath,[resolve("node_modules/vitest/vitest.mjs"),"run","tests/i18n.test.ts"],{cwd:project});
+      await readFile(join(project,"src/harness/task-lead/instructions.md"));
+    }
     if(id==="D01") expect((await seedTask(join(root,"again"),id,check)).sha).toBe(sha);
     const verify=()=>runPinnedVerifier(check,project,[id,id==="D06b"?"--independent":"--browser"],new AbortController().signal,50000);
     await expect(verify()).rejects.toThrow();

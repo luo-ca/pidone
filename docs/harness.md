@@ -233,6 +233,8 @@ Runtime 在 TaskLead 整次调用正常结束、用户问题及回答已按原�
 
 后台 TaskLead 可以使用 `run_delivery` 连续验证来源、准备和验证隔离候选。传当前 `goalRevision`、来源及候选用的 `candidateCheck`、正式复验用的 `mergedCheck` 和合并 `message`。Web 提供 `preview.command`，已知页面操作可加 `browser` 的名称和断言。待观察时根据回执用 `inspect_preview` 和 `browser_check`。非应用省略预览和浏览器参数。回执给出当前阶段、版本、检查引用及下一步，TaskLead 仍用 `submit_delivery` 冻结证据。
 
+当定向检查已过、其余功能或验证仍未完成时，TaskLead 继续已确认的工作。遇到项目原有的检查失败，先分清与本次改动的关系，完成能独立推进的部分，再对缺少的授权、输入或范围决定请求澄清。仍未通过的验收项保持未完成。
+
 `checks` 是操作记录。成功回执中的 `submissionRefs` 仅列本次适用引用，TaskLead 选取能证明成果的项并补上 `title` 和 `description`。例如来源测试 A、候选测试 B、浏览器检查 C 和对应实例 P，候选可用 `{"kind":"test","checkRef":"B"}` 和 `{"kind":"run","checkRef":"C","instanceId":"P"}`。仅预览无浏览器引用。误交来源 A 会整次拒绝，确认 B 和 C 仍有效后修正引用，不重做已有候选。正式同步后按 `integrated` 新结果追加证据。非应用成品、合法对比基线和单步检查仍按原规则使用，回执不授予批准或合并资格。出现失败后根据当前记录用单步工具补缺。
 
 ### 审核中的原会话

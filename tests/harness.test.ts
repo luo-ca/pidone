@@ -147,6 +147,8 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).toContain("run_delivery");
         expect(system).toContain("submissionRefs");
         expect(system).toContain("summaryTruncated");
+        expect(system).toContain("部分功能或测试尚未完成时，沿用已确认目标继续补齐");
+        expect(system).toContain("不得以局部通过代替完整验收");
         expect(system.match(/## Execution Strategy Gate/g)).toHaveLength(1);
         expect(system).toContain("默认 Single");
         expect(system).toContain("收益不确定时用 Single");
