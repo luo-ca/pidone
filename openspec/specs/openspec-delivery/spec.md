@@ -84,23 +84,33 @@ Task Todos 的完成状态 MUST 来自 OpenSpec 实际追踪的检查项；当�
 
 ### Requirement: Shared writes and verification preserve evidence integrity
 
-默认 TaskLead SHALL 在同一 Worktree 核对 Main 交接的真实规划工件，按当前目标维护计划，并组织 Workers 在计划就绪后完成实现、测试和修复，协调修改以避免覆盖已有工作。TaskLead SHALL 复核真实成果并调用正式验证和交付控制工具。协作安排 MUST NOT 通过裁剪基础工具实现。验证 MUST 针对当前目标和实际代码执行，报告真实命令、结果及版本；执行中的普通失败 SHALL 由 TaskLead 安排 Worker 修复与复测，不因内置额度中断。等待人工验收期间发现问题仅报告事实、阻止批准，不擅自恢复开发。失败或证据不足 MUST NOT 标为完成。
+默认 TaskLead SHALL 在同一 Worktree 核对 Main 交接的真实规划工件，按当前目标维护计划，在计划就绪后按策略直接完成或组织 Workers 完成实现、测试和修复，协调修改以避免覆盖已有工作。TaskLead SHALL 复核真实成果并调用正式验证和交付控制工具。协作安排 MUST NOT 通过裁剪基础工具实现。验证 MUST 针对当前目标和实际代码执行，报告真实命令、结果及版本；执行中的普通失败 SHALL 由 TaskLead 按当前策略自行或安排 Worker 修复与复测，不因内置额度中断。等待人工验收期间发现问题仅报告事实、阻止批准，不擅自恢复开发。失败或证据不足 MUST NOT 标为完成。
 
 #### Scenario: Verification fails and work is corrected
 - **WHEN** 在实施或正式交付执行中，测试或行为检查发现未满足已确认目标
-- **THEN** 系统保留失败结果，TaskLead 安排 Worker 修复和复测并核对新证据，Task 保持未完成
+- **THEN** 系统保留失败结果，TaskLead 在 Single 自行修复和复测，在 Multi 委派 Worker 修复和复测，均须核对新证据，Task 保持未完成
 
 #### Scenario: Worker self-report is insufficient
-- **WHEN** Worker 仅声称实现或测试已通过，但缺少对应实际执行结果
+- **WHEN** TaskLead 或 Worker 仅声称实现或测试已通过，但缺少对应实际执行结果
 - **THEN** 系统不得据此推进到已完成
 
 #### Scenario: Work changes after an earlier successful check
 - **WHEN** 已有成功验证记录之后，同一目标下的代码再次发生修改
 - **THEN** 交付依据当前目标和实际代码重新核对证据，不将旧版本检查结果当作新代码已通过
 
+#### Scenario: Deliver without implementation Workers
+- **WHEN** Single 已完成非空 TODO 且没有 Worker，TaskLead 请求正式交付
+- **THEN** 零 Worker 不妨碍交付，也不豁免任何检查。仍按目标验证类型核对来源、隔离候选、提交证据、对应版本的自动或人工授权、受控应用和同步、实际整合版本上的独立复验及完成条件
+- **AND** 定向测试、策略说明和候选测试不能替代正式复验，缺少必需证据时任务保持未完成
+
+#### Scenario: Handle human feedback in Single
+- **WHEN** Single 的候选已送人工验收，用户仅要求检查或补证
+- **THEN** 只按原版受理请求核对和补证，不能擅自修复或批准，获准的临时验收检查不改变实施策略
+- **AND** 明确要求在原范围修正时先按既有退改规则使旧版失效，再由 TaskLead 在原工作区处理，验证和提交新版本，重新取得授权
+
 ### Requirement: Integration uses actual repository state
 
-交付 MUST 包含必要的 Spec 同步与归档、提交、本地受控整合和合入后验证证据。系统 SHALL 核对实际 Git 和 OpenSpec 状态，仅在能够保护已有内容时应用当前任务的成果。无关的已暂存、未暂存、未跟踪及被忽略内容 SHALL 保留原样，且 MUST NOT 被纳入交付提交。超时或中断 MUST NOT 被当作操作未发生的证明。TaskLead SHALL 组织整合与复核，项目实现冲突由 Worker 处理，涉及当前规划内容的冲突由 TaskLead 在确认范围内亲自处理。
+交付 MUST 包含必要的 Spec 同步与归档、提交、本地受控整合和合入后验证证据。系统 SHALL 核对实际 Git 和 OpenSpec 状态，仅在能够保护已有内容时应用当前任务的成果。无关的已暂存、未暂存、未跟踪及被忽略内容 SHALL 保留原样，且 MUST NOT 被纳入交付提交。超时或中断 MUST NOT 被当作操作未发生的证明。TaskLead SHALL 组织整合与复核，项目实现冲突按当前策略由 TaskLead 自行处理或交 Worker 处理，涉及当前规划内容的冲突由 TaskLead 在确认范围内亲自处理。
 
 #### Scenario: Local integration completes
 
@@ -181,7 +191,7 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 ### Requirement: Integration blockers stop automatic delivery retries
 
-系统在准备及应用候选时 SHALL 记录每次未确认成功的交付尝试，包括预览停止失败、未知工程异常及单次工具中断。系统 SHALL 保留已确认的应用状态和诊断。Task 的暂停、删除和服务关闭遵循各自的生命周期。TaskLead SHALL 说明原因、拟采取的做法及预期结果，并在确认范围内处理。需要用户取舍时，AI SHALL 用产品语言给出选项和推荐，接手用户选定后的工程操作。对状态未变的整合阻塞，系统 MUST 停止重复自动调用及同一整合尝试。既有用户回答、Worker 修复和交付验证规则 SHALL 继续生效。
+系统在准备及应用候选时 SHALL 记录每次未确认成功的交付尝试，包括预览停止失败、未知工程异常及单次工具中断。系统 SHALL 保留已确认的应用状态和诊断。Task 的暂停、删除和服务关闭遵循各自的生命周期。TaskLead SHALL 说明原因、拟采取的做法及预期结果，并在确认范围内处理。需要用户取舍时，AI SHALL 用产品语言给出选项和推荐，接手用户选定后的工程操作。对状态未变的整合阻塞，系统 MUST 停止重复自动调用及同一整合尝试。既有用户回答、按策略修复和交付验证规则 SHALL 继续生效。
 
 #### Scenario: A confirmed blocker remains at the end of a lead turn
 
@@ -205,8 +215,8 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 #### Scenario: Engineering work can resolve the problem within scope
 
-- **WHEN** Worker 能在确认范围内修复问题，或当前代码的验证失败需要修复和复测
-- **THEN** TaskLead 继续组织实际工作，并依据已修正的成果重新核对交付条件
+- **WHEN** TaskLead 或受委派的 Worker 能在确认范围内修复问题，或当前代码的验证失败需要修复和复测
+- **THEN** TaskLead 按原策略继续实施或组织分工，并依据已修正的成果重新核对交付条件
 - **AND** 缺少测试证据时，当前目标的同一提交补齐成功验证即可重新核对。兼容性修复以通过验证的新版本作为重试依据
 - **AND** 实际整合和验证证据齐备后，按既有完成规则交付
 
@@ -239,7 +249,7 @@ TaskLead 使用 `run_delivery`、`run_check`、`prepare_delivery`、`start_previ
 
 ### Requirement: Delivery includes a running verified application
 
-Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入口可访问并验证已确认用户行为。测试通过、产物存在或单次 HTTP 成功 MUST NOT 单独构成完成条件。TaskLead SHALL 组织 Worker 完成实际工作，并核对正式测试、预览及浏览器验证结果；Runtime SHALL 管理受管理的成果进程并如实表示入口可用性。
+Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入口可访问并验证已确认用户行为。测试通过、产物存在或单次 HTTP 成功 MUST NOT 单独构成完成条件。TaskLead SHALL 按当前策略直接实施或组织 Worker 完成实际工作，并核对正式测试、预览及浏览器验证结果；Runtime SHALL 管理受管理的成果进程并如实表示入口可用性。
 
 #### Scenario: The example app is actually usable
 - **WHEN** 待办应用进入最终交付检查
@@ -247,7 +257,7 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 
 #### Scenario: Preview cannot run or fails behavior checks
 - **WHEN** Web 成果无法启动、入口不可访问或任一验收行为未通过
-- **THEN** Task 保持未完成，不返回虚假入口。执行中由 TaskLead 安排 Worker 修复或向 Main 说明阻塞；待审按需检查只报告实际结果，不能擅自恢复开发
+- **THEN** Task 保持未完成，不返回虚假入口。执行中由 TaskLead 按当前策略自行修复、委派修复或向 Main 说明阻塞；待审按需检查只报告实际结果，不能擅自恢复开发
 
 ### Requirement: Verified delivery completes automatically
 

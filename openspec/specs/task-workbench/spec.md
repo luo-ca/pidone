@@ -16,7 +16,7 @@ Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 
 
 ### Requirement: Main conversations remain independent and correctly routed
 
-用户 SHALL 能创建和切换多路独立 Main 对话，各自连接使用 Main Harness 的完整 Agent。Main SHALL 负责需求理解、项目变更目标确认、创建 Task 及汇报，实施由 TaskLead 组织 Workers 完成。切换 SHALL 不停止后台对话或 Task。Task 进展、暂停原因和交付消息 MUST 仅自动投递给发起 Main。其他 Main 可主动查询当前事实。进展、运行和入口回复 SHALL 依据本次实际操作或查询。
+用户 SHALL 能创建和切换多路独立 Main 对话，各自连接使用 Main Harness 的完整 Agent。Main SHALL 负责需求理解、项目变更目标确认、创建 Task 及汇报，实施由 TaskLead 直接完成或组织 Workers 完成。切换 SHALL 不停止后台对话或 Task。Task 进展、暂停原因和交付消息 MUST 仅自动投递给发起 Main。其他 Main 可主动查询当前事实。进展、运行和入口回复 SHALL 依据本次实际操作或查询。
 
 用户明确要求运行既有项目或启停、重启指定服务时，Main SHALL 沿用当前会话的输入、反馈与回复路径，先说明将执行的操作，再直接执行并反馈实际状态及适用的访问入口。临时运行 SHALL 使用普通操作反馈，MUST NOT 添加模式选择、目标确认卡或任务卡，亦不得生成正式交付或替换原交付卡片。需要用户判断的修复目标或实际歧义 SHALL 依现有流程沟通。明确的运行指令无需再次确认。
 
@@ -43,7 +43,7 @@ Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 
 
 ### Requirement: Task conversations address their responsible lead
 
-选择 Task 会话 SHALL 将输入投递给同一个使用 TaskLead Harness 的完整 Agent；Task 状态 MUST NOT 导致基础工具降级。运行中确认范围内的实施请求 SHALL 由该 TaskLead 组织 Workers 处理；正式目标变更 SHALL 交 Main 明确并遵循既有版本规则。暂停或失败时 SHALL 先明确继续或变更意图，已完成后的新实施需求 SHALL 交 Main 确认关联 Task。普通对话不自动替换已确认目标或恢复后台交付。
+选择 Task 会话 SHALL 将输入投递给同一个使用 TaskLead Harness 的完整 Agent；Task 状态 MUST NOT 导致基础工具降级。运行中确认范围内的实施请求 SHALL 由该 TaskLead 按当前目标版本的执行策略处理；正式目标变更 SHALL 交 Main 明确并遵循既有版本规则。暂停或失败时 SHALL 先明确继续或变更意图，已完成后的新实施需求 SHALL 交 Main 确认关联 Task。普通对话不自动替换已确认目标或恢复后台交付。
 
 #### Scenario: Inspect and direct a running task
 - **WHEN** 用户从 Task 进入聊天并询问进展或调整范围内执行顺序
@@ -750,11 +750,11 @@ Main 和 Task Chat SHALL 在发送按钮旁提供独立的多行展开/收起按
 
 ### Requirement: Chat completes ordinary requests with actual results
 
-Main 与 Task Chat SHALL 沿用现有输入区承接需求，调查查询提供当前事实，项目实施及工程执行在目标确认后由 TaskLead 组织 Workers 完成。默认 Main SHALL 先理解并对齐目标与验收条件，不自行修改项目；已明确执行确认的同一目标不反复要求普通步骤许可。启动服务的实际执行 SHALL 根据当前项目与确认目标检查已有进程，复用有效入口或由 Worker 启动并验证；已运行成果的入口查询不创建 Task。结果 SHALL 依据实际操作或具体失败原因，普通工具成功不自动等于正式交付完成。
+Main 与 Task Chat SHALL 沿用现有输入区承接需求，调查查询提供当前事实，项目变更在目标确认和提案获准后由 TaskLead 按执行策略实施并交付。默认 Main SHALL 先理解并对齐目标与验收条件，不自行修改项目；已明确执行确认的同一目标不反复要求普通步骤许可。临时运行已有项目由 Main 沿用原会话处理。正式 Task 中的服务启动 SHALL 根据当前项目与确认目标检查已有进程，复用有效入口或按执行策略启动并验证；已运行成果的入口查询不创建 Task。结果 SHALL 依据实际操作或具体失败原因，普通工具成功不自动等于正式交付完成。
 
 #### Scenario: Start an existing service from Main
-- **WHEN** 用户在 Main 要求启动尚未运行的项目服务，并确认了明确的执行目标
-- **THEN** Main 创建 Task，TaskLead 组织 Worker 检查实际入口、启动服务并验证可访问性，随后由 Main 返回实际结果
+- **WHEN** 用户从 Main 确认并创建包含启动现有服务和验收要求的项目变更 Task，目标服务尚未运行
+- **THEN** TaskLead 按所选策略检查实际入口、启动服务并核对可访问性及正式行为验证结果，随后由 Main 返回实际结果
 - **AND** 不因每个普通执行步骤重复询问许可
 
 #### Scenario: Reuse an application that is already running
@@ -857,14 +857,14 @@ Chat SHALL 在现有会话入口打开分类列表，提供“Main 讨论”和�
 - **AND** 任务工具、Chat 与页面本身不会因列宽或日志长度而横向溢出
 
 #### Scenario: Planning is visible before implementation
-- **WHEN** 用户从有效提案创建 Task，首个实施 Worker 尚未实际开工
+- **WHEN** 用户从有效提案创建 Task，仍在准备、读取计划、判断策略或等待实际开工
 - **THEN** Card 位于「待开始」，创建后即显示实际的 TODO 数量，阶段反映已就绪计划及真实启动进度
-- **AND** 用户可以查看日志并暂停活动任务；委派被拒或首次初始化失败时仍归「待开始」并显示实际原因
+- **AND** 用户可以查看日志并暂停活动任务；首次实施准入被拒或首次初始化失败时仍归「待开始」并显示实际原因
 
 #### Scenario: Starting implementation moves the same card
-- **WHEN** 首个实施 Worker 完成初始化并真正开始执行所属分工
+- **WHEN** Single 的 TaskLead 开始获准的首个实施动作，或 Multi 的首个实施 Worker 完成初始化并真正开始执行所属分工
 - **THEN** 同一 Card 进入「进行中」，看板列计数随之更新，刷新及正常重启后能恢复该归列
-- **AND** 后续 Worker 结束或任务暂停、失败时保留已开工事实并显示真实状态
+- **AND** 后续执行者结束或任务暂停、失败时保留已开工事实并显示真实状态
 
 #### Scenario: Revising the goal of a started task
 - **WHEN** 已开工的同一 Task 因已确认的新目标暂停旧执行，TaskLead 在同一 change 修订计划
@@ -878,6 +878,11 @@ Chat SHALL 在现有会话入口打开分类列表，提供“Main 讨论”和�
 #### Scenario: Completed checklist awaits verified delivery
 - **WHEN** 所有 TODO 已勾选但正式交付仍在验证
 - **THEN** Card 留在「进行中」并显示实际进度；正式交付完成后进入「已完成」并关联已验证成果
+
+#### Scenario: Follow a TaskLead implementing alone
+- **WHEN** 用户在看板、任务详情及演进图查看正在实施的 Single 任务
+- **THEN** 三处沿用同一已开工事实、任务状态和累计运行时长，成员列表保留真实 TaskLead，不出现虚构的 Worker、头像、工作量或并发数
+- **AND** 仅存在真实版本关系时才按原规则绘制轨道，用户可在原入口查看执行证据或暂停任务
 
 ### Requirement: Tag surfaces preserve readable names and stable colors
 
