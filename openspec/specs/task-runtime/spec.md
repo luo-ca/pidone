@@ -35,13 +35,9 @@
 
 ### Requirement: Confirmed goals create stable tasks
 
-系统 MUST 在 Main 理解并与用户明确确认项目变更的执行目标后创建正式 Task。默认 Main SHALL 调查、澄清影响结果的需求并整理目标及验收条件，将新增功能、修改源码、修复功能及其他需要实施和交付的项目变更交给 Task 团队；讨论、确认事实和认可方案 MUST NOT 自动视为开始实施。明确执行确认 SHALL 对应当前目标。Task SHALL 具有稳定身份并唯一对应一个 Scope；切换会话、替换模型或重建上下文 MUST NOT 改变 Task 身份。确认范围内的实现、测试和修复 SHALL 由 TaskLead 组织 Workers 自动推进，无需逐步骤审批。
+系统 MUST 在 Main 理解并与用户明确确认当前项目变更目标后创建正式 Task。默认 Main SHALL 调查并澄清影响结果的需求，整理目标和验收条件。讨论、确认事实和认可方案 MUST NOT 自动启动实施。调查需求、查询事实或提供已有入口 MUST NOT 创建 Task。Task SHALL 具有稳定身份并唯一对应一个 Scope。切换会话、替换模型或重建上下文 MUST NOT 改变 Task 身份。确认范围内的实施、测试和修复 SHALL 由 TaskLead 组织 Workers 自动推进，无需逐步骤审批。
 
-Main 的需求调查、事实查询及返回已有服务入口 SHALL 不创建实施任务。用户明确要求运行既有项目，或启动、停止、重启指定项目服务时，默认 Main SHALL 直接执行并检查实际结果；这条明确指令 SHALL 作为该次运行操作的授权，不再要求目标确认。必要准备 SHALL 可以按项目已有脚本、依赖声明和锁文件完成安装或构建，运行产生的日志、进程信息、依赖安装目录和构建产物不构成新的项目变更需求。Main MUST NOT 为此创建正式 Task、change、worktree 或实施 Workers，也不得将角色分工描述为缺少命令工具权限。
-
-Main SHALL 根据用户要求区分启动与重启：普通启动可以复用已核对的运行服务，明确重启则 SHALL 操作已识别的目标服务并验证重新运行的结果，不能仅返回旧入口。停止或重启前 SHALL 核对进程与目标项目的关联，MUST NOT 仅因端口相同而停止无关进程。用户要求保持服务运行时，服务 SHALL 在本次正常回复结束后仍可访问，Main SHALL 能继续处理后续消息。
-
-运行操作 SHALL 保持源码、依赖声明、锁文件、项目配置和规格工件不变。失败时 SHALL 如实报告原因；若继续需要修改这些项目内容，Main SHALL 明确所需修复目标并等待既有 Task 执行确认，MUST NOT 默默扩大为项目修复或自动创建任务。临时运行 MUST NOT 自动恢复已暂停 Task、重开已完成 Task，或改写原目标、版本和验收证据。Task 正式交付中的启动与行为验收 SHALL 继续由团队按原流程完成，临时运行不替代正式交付检查。
+用户明确要求运行既有项目或启停、重启指定服务时，默认 Main SHALL 直接执行并核对结果。该指令 SHALL 授权本次运行操作。运行 MUST NOT 创建正式 Task、change、worktree 或实施 Workers。运行 SHALL 保持源码、依赖声明、锁文件、项目配置和规格工件不变，停止或重启前 SHALL 核对进程与目标项目的关联。失败 SHALL 如实报告。Task 正式交付中的启动与行为验收 SHALL 由团队按原流程完成。
 
 #### Scenario: Discussion alone does not start work
 - **WHEN** 用户仍与 Main 讨论需求、文档或方案，尚未明确确认实施
@@ -52,9 +48,10 @@ Main SHALL 根据用户要求区分启动与重启：普通启动可以复用已
 - **THEN** Task 继续执行并记录真实状态；重新连接后用户能读取同一 Task 的进展
 
 #### Scenario: A direct instruction needs no formal delivery task
-- **WHEN** 用户明确要求“把当前项目运行起来”，项目已有可用的启动方式
-- **THEN** Main 直接执行或核对并复用已有服务，验证入口后返回真实结果，不要求确认目标，不创建 Task 或实施工作区
-- **AND** 若本次启动了用户要求保持运行的服务，正常回复结束后入口仍可访问
+- **WHEN** 用户明确要求运行既有项目，或启动、停止、重启指定项目服务
+- **THEN** Main 直接处理该次运行并检查实际结果，无需再次确认目标，过程沿用 Main 的命令工具能力
+- **AND** 普通启动可以复用已核对的运行服务。用户要求保持服务运行时，正常回复结束后入口仍可访问，Main 仍可处理后续消息
+- **AND** Main MUST NOT 将角色分工解释为缺少命令工具权限
 
 #### Scenario: Acknowledging understanding does not authorize execution
 - **WHEN** 用户确认 Main 对需求理解正确，但未确认开始实施当前候选项目变更目标
@@ -65,25 +62,28 @@ Main SHALL 根据用户要求区分启动与重启：普通启动可以复用已
 - **THEN** Main 查询当前事实并返回真实结果，查询本身不创建 Task 或修改项目
 
 #### Scenario: A confirmed project change uses the delivery team
-- **WHEN** 用户提出新增功能或修改代码的需求，Main 已对齐目标且用户明确确认实施
+- **WHEN** 用户提出新增功能、修改源码、功能修复或其他需要实施交付的项目变更，Main 已对齐目标且用户明确确认实施
 - **THEN** 系统创建 Task 交给 TaskLead 组织 Workers，Main 不直接修改项目完成需求
 - **AND** 对已确认的同一目标不重复索取普通工程操作许可
 
 #### Scenario: Prepare an existing project without changing its definition
-- **WHEN** 用户明确要求启动现有项目，启动需要按现有锁文件安装依赖或按已有脚本构建
-- **THEN** Main 直接完成必要准备并尝试启动，不因此创建 Task，也不修改源码、依赖声明、锁文件或项目配置
+- **WHEN** 用户明确要求运行既有项目，本次运行需安装依赖或构建
+- **THEN** Main 按项目已有脚本、依赖声明和锁文件完成必要准备并尝试运行
+- **AND** 运行日志、进程信息、依赖安装目录和构建产物属于本次运行，MUST NOT 作为新项目变更需求创建 Task
 
 #### Scenario: Restart an explicitly identified project service
 - **WHEN** 用户明确要求停止并重新启动已有项目服务
 - **THEN** Main 核对并停止该目标服务，再执行启动和可访问性检查，返回实际结果，不以“已经运行”代替重启，也不停止无关服务
+- **AND** 停止或重启服务时，端口相同不足以确认进程属于目标项目
 
 #### Scenario: A runtime failure requires a project fix
-- **WHEN** 启动失败，继续需要修改源码、依赖声明、锁文件或项目配置
-- **THEN** Main 报告具体阻塞，明确修复目标供用户确认，不直接修改项目，也不把原来的启动指令当作修复 Task 的执行确认
+- **WHEN** 运行失败，继续需要修改源码、依赖声明、锁文件、项目配置或规格工件
+- **THEN** Main 报告具体阻塞，明确需要的修复目标并等待用户确认执行。运行指令仅授权该次运行，修复 Task 仍须按确认流程创建
 
 #### Scenario: Run existing code without resuming a historical task
-- **WHEN** 项目已有暂停或完成的 Task，用户在 Main 中明确要求启动当前项目或重新运行已有成果
-- **THEN** Main 直接处理该次运行操作，原 Task 保持原状态、目标和交付依据，不创建关联实施任务或恢复旧团队执行
+- **WHEN** 项目存在历史 Task，用户在 Main 中明确要求运行既有项目或启停、重启指定服务
+- **THEN** Main 直接处理该次运行操作。已暂停 Task 继续暂停，已完成 Task 保有完成状态，保留原目标、版本和验收证据
+- **AND** 正式交付验收沿用原流程及对应版本的验证记录
 
 ### Requirement: New tasks require a reviewed scope and a current proposal
 
@@ -262,11 +262,9 @@ TaskLead SHALL 能按同一个运行中 Task 的分工 ID 撤销当前已确认�
 
 ### Requirement: Three fixed roles share current resource configuration
 
-系统 SHALL 为每个项目维护 Main、TaskLead、Worker 三套角色配置，同一项目的所有 Worker 使用该项目同一 Worker 配置。模型 SHALL 按既有用户级默认模型及角色覆盖解析，尚未启用全局模型设置时保留受支持的既有解析。主 Harness 和补充 packages 的配置归属 SHALL 保留；在当前项目所选的自管或外部 Skills 及补充 AGENTS.md SHALL 按对应角色加载，未选中的 Skills 不通过旧 skillPaths、用户／项目扫描或包来源混入。旧配置文本 SHALL 保留，旧非空内联 prompt 仍须明确迁移，不自动改写用户内容。
+每个项目 SHALL 维护 Main、TaskLead、Worker 三套角色配置，同一项目的 Worker 共享 Worker 配置。模型 SHALL 按用户级默认值及角色覆盖解析，全局模型设置未启用时沿用受支持的既有解析。主 Harness 和补充 packages 沿用原配置归属，补充 AGENTS.md 按项目和角色加载。可用 Skills SHALL 限于当前项目为该角色选用的自管或外部 Skills。旧配置文本 SHALL 保留，旧非空内联 prompt 须明确迁移，MUST NOT 自动改写用户内容。
 
-新建、恢复及空闲后新调用 SHALL 使用当前适用的角色资源；进行中调用、初始化和已排队续接 SHALL 保留其已接受的配置，结束或停止后再采用更新，MUST NOT 虚报热切换。更新 MUST NOT 改变 Task、Scope、会话身份或清空上下文。系统 SHALL 保留完整 SDK 基础能力、项目指令、正常 extensions 和提示模板；不提供不可信代码隔离或每 Task 的安装／配置快照。
-
-Worker 的 ThinkingLevel SHALL 继续由 TaskLead 按当次委派选择并按模型能力采用。委派 SHALL 使用名称、assignment 和 ThinkingLevel 表达工作，并允许 TaskLead 用可选的 `skillIds` 指定这次分工要显式载入的 Worker Skills，MUST NOT 提供 Worker profile 选择或返回可选预设清单。
+新建、恢复及空闲后的新调用 SHALL 使用当前适用的资源。进行中、初始化和已排队续接 SHALL 保留已接受的配置，结束或停止后采用更新，MUST NOT 虚报热切换。更新 MUST NOT 改变 Task、Scope、会话身份或清空上下文。系统 SHALL 保留完整 SDK 基础能力、项目指令、正常 extensions 和提示模板。Skill 发现范围不构成不可信代码隔离。MUST NOT 提供每 Task 的安装或配置快照。
 
 #### Scenario: A paused task resumes with updated configuration
 - **WHEN** 用户保存角色 Skills 或补充 AGENTS.md，再恢复已暂停的 Task
@@ -277,6 +275,7 @@ Worker 的 ThinkingLevel SHALL 继续由 TaskLead 按当次委派选择并按模
 - **WHEN** 正常用户 extension 与提示模板可用，而某角色只选择一个全局 Skill
 - **THEN** 该角色保留基础工具、扩展注册及提示模板，其可用 Skill 清单仅包含当前项目角色已选的全局资源
 - **AND** 限定 Skills 不降低普通读写、搜索与命令能力
+- **AND** Skill 清单以当前项目对该角色的实际选择为准。旧 skillPaths、用户与项目扫描及包来源 MUST NOT 混入未选资源
 
 #### Scenario: Role instructions preserve the normal agent foundation
 - **WHEN** 系统创建或恢复任一角色的 Agent
@@ -284,8 +283,10 @@ Worker 的 ThinkingLevel SHALL 继续由 TaskLead 按当次委派选择并按模
 - **AND** 应用不追加另一份默认角色认知
 
 #### Scenario: Different Worker assignments use one shared configuration
-- **WHEN** TaskLead 安排编写、测试或审查 Workers，并为各分工选择不同 ThinkingLevel
-- **THEN** Workers 使用同一 Worker 模型、Harness、所选 Skills 与角色补充指令，各自保留本次分工和实际 ThinkingLevel
+- **WHEN** TaskLead 委派 Worker 负责编写、测试、审查或其他分工
+- **THEN** Workers 使用本项目同一 Worker 模型、Harness、所选 Skills 与角色补充指令。委派使用名称、assignment 和 ThinkingLevel 表达工作，TaskLead 选择当次档位，系统按模型能力采用
+- **AND** 委派可用 `skillIds` 指定本次显式载入的 Worker Skills。工具 MUST NOT 提供 Worker profile 选择或返回可选预设清单
+- **AND** 即使多项分工采用不同档位，每个 Worker 仍保存本次分工和实际 ThinkingLevel
 
 #### Scenario: Resource changes wait for an idle call boundary
 - **WHEN** Main 正在回复且有续接，用户修改其 Skills 选择或补充指令
