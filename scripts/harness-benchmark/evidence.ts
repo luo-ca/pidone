@@ -1,3 +1,4 @@
+import type { Sample } from "./records.js";
 import { tasks, type TaskId } from "../../benchmarks/harness/tasks.js";
 import type { TaskElapsed, TaskEvent, TaskMonitorView } from "../../src/shared/contracts.js";
 import type { Store } from "../../src/server/store.js";
@@ -115,4 +116,14 @@ export function coordination(task: TaskId, solo: boolean, workers: number, membe
     return peak === 3 && selected.some(m => m.start! >= firstEnd) ? result(true) : result(false, "queue_refill");
   }
   return concurrency(selected) >= 2 ? result(true) : result(false, "parallelism_missing");
+}
+
+// Keep outcome verification independent of the routing protocol.
+export function strategyFailure(sample: Pick<Sample, "variant" | "executionStrategy" | "sameResponse" | "delegateCalls" | "workers" | "members">): Sample["strategyFailure"] {
+  const route = sample.executionStrategy;
+  if (!route) return "missing_strategy";
+  if (sample.variant === "solo" && route !== "single" || sample.variant === "team" && route !== "multi") return "strategy_mismatch";
+  if (route === "single" && (sample.delegateCalls !== 0 || sample.workers !== 0 || sample.members.length)) return "solo_delegated";
+  if (route === "multi" && (!sample.workers || !sample.members.some(m => m.started !== null && m.phase === "completed"))) return "missing_worker";
+  if (!sample.sameResponse) return "unpaired_action";
 }

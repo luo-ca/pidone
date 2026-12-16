@@ -528,7 +528,15 @@ export interface MonitorDelivery {
   result: Delivery | null;
   status: TaskStatus;
 }
+export const executionStrategySchema = z.enum(["single", "multi"]);
+export interface StrategyDecision {
+  executionStrategy: z.infer<typeof executionStrategySchema>;
+  strategyReason: string;
+  goalRevision: number;
+}
+
 export interface TaskMonitorView {
+  strategy?: StrategyDecision & { implementationWorkers: number };
   taskId: string;
   title: string;
   status: TaskStatus;

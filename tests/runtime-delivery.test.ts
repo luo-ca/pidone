@@ -66,6 +66,10 @@ async function createFixture(approval: "auto" | "human", reviewBehavior?: Behavi
         return "";
       }
       if (event.event !== "task_start") throw new Error(`Unexpected continuation: ${event.event}`);
+      if (!event.scope.strategy) {
+        await call("report_progress", { executionStrategy: "single", summary: "One artifact", goalRevision: task.goalRevision });
+        await input.startStrategyAction!("run_check", true, signal);
+      } else expect(event.scope.strategy.executionStrategy).toBe("single");
       if (event.delivery?.event === "delivery_changes_requested")
         await writeFile(join(task.worktree!, artifact), "Verified artifact — revised\n");
       const source = await dataOf<{ id: string; phase: string }>(call("run_check", { name: "Read source", command: testCommand }));
@@ -87,7 +91,7 @@ async function createFixture(approval: "auto" | "human", reviewBehavior?: Behavi
   const close = async () => { await runtime.close(); store.close(); };
   open();
   cleanup.push(close);
-  const task = await runtime!.engineering.prepare(store!.insertTask(taskFixture(store!, { status: "paused", implementationStarted: true,
+  const task = await runtime!.engineering.prepare(store!.insertTask(taskFixture(store!, { status: "paused", implementationStarted: false,
     verification: web ? "web" : "non_application", deliveryPolicy: { evidenceRequired: true, approval } })), new AbortController().signal);
   await writeFixturePlan(task.changeRoot!);
   await writeFile(join(task.changeRoot!, ".openspec.yaml"), "schema: spec-driven\n");
@@ -114,6 +118,9 @@ it("completes default automatic delivery only after protected apply, sync and in
   await f.waitStatus("completed");
   f.assertPhaseSeparation();
   const task = f.store.task(f.task.id), result = task.result!;
+  expect(task.implementationStarted).toBe(true);
+  expect(f.store.strategy(task.id, task.goalRevision)?.executionStrategy).toBe("single");
+  expect(f.store.workItemOutcomes(task.id, task.goalRevision)).toEqual([]);
   expect(result).toMatchObject({ kind: "materials", deliveryRevision: 1 });
   expect(result.mergeSha).not.toBe(f.base);
   expect(await git(f.project, "rev-parse", "HEAD")).toBe(result.mergeSha);

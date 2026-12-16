@@ -11,13 +11,13 @@ import * as api from "../scripts/comparison-runtime.js";
 import { suites, tasks } from "../benchmarks/harness/tasks.js";
 import { taskGoal } from "../benchmarks/harness/goal.js";
 import type { MonitorModelAttempt, TaskMonitorView } from "../src/shared/contracts.js";
-import { checkout, hash as computeDigest, node, git, pinCheck, readPinnedCheck, prepareBuild, runtimeForSample, writeJson } from "../scripts/harness-benchmark/checkout.js";
-import { type MemberEvidence, completeTokenCoverage, coordination, runningElapsed } from "../scripts/harness-benchmark/evidence.js";
+import { checkout, hash as computeDigest, node, git, pinCheck, readPinnedCheck, prepareBuild, runtimeForSample, strategyPackages, writeJson } from "../scripts/harness-benchmark/checkout.js";
+import { type MemberEvidence, completeTokenCoverage, coordination, runningElapsed, strategyFailure } from "../scripts/harness-benchmark/evidence.js";
 import { modelCatalog, selectModel } from "../scripts/harness-benchmark/models.js";
 import { publish, renderLeaderboard } from "../scripts/harness-benchmark/publish.js";
-import { emptySample, planRuns, runRecord, type RunRecord } from "../scripts/harness-benchmark/records.js";
+import { emptySample, planRuns, runRecord, validateModes, type RunRecord } from "../scripts/harness-benchmark/records.js";
 import { runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
-import { compare, renderReport } from "../scripts/harness-benchmark/scores.js";
+import { compare, renderReport, routingRegret } from "../scripts/harness-benchmark/scores.js";
 import { controlledFactory, invoke, toolData } from "./fakes.js";
 import { tempDir } from "./helpers.js";
 import { anthropicTextResponse } from "./model-http.js";
@@ -213,7 +213,7 @@ function batch(id = "20261215T100000Z-00000001", fields: Partial<RunRecord> = {}
     settings: { thinking: "low", autoCompact: true, thresholdPercent: 80, defaultWindow: 256000 },
     candidate: sha, runtime: hash, teamHarness: hash, soloHarness: hash, baselineHarness: null, baseline: null, ...fields,
   };
-  const runs = planRuns(definition.tasks, definition.repeats, definition.baseline != null).map(key => {
+  const runs = planRuns(definition.tasks, definition.repeats, definition.baseline != null, !!definition.routing).map(key => {
     const total = key.variant === "team" ? 130000 : 100000;
     return { ...emptySample(key), status: "passed", taskId: "T-task", base: sha, delivered: sha,
       elapsedMs: key.variant === "team" ? 80000.5 : 100000.625,
@@ -554,3 +554,151 @@ it("requires T03 to deliver an effective regression test", async () => {
   for (const directory of [before, after]) await populate(directory, { [path]: fixes.T03[path]! });
   await expect(run()).resolves.toMatchObject({ stdout: expect.stringContaining("T03 regression passed") });
 });
+
+function routingBatch() {
+  const b = batch(undefined, { tasks: [...suites.modules], suite: "modules", repeats: 3,
+    routing: { autoHarness: hash, commonHarness: hash, checker: hash }, settings: { ...batch().settings, thinking: "medium" } });
+  for (const row of b.runs) {
+    const seconds = row.task === "T09" ? [60, 100, 62] : [180, 150, 158];
+    row.elapsedMs = seconds[["solo", "team", "auto"].indexOf(row.variant)]! * 1000 + row.repeat - 2;
+    row.formal = row.independent = row.strategyValid = row.sameResponse = true;
+    row.executionStrategy = row.variant === "team" ? "multi" : "single";
+    row.strategyReason = "INTERNAL MESSAGE";
+    row.window = 64000;
+  }
+  return b;
+}
+
+it("rotates the fixed modules comparison without changing the old suites", () => {
+  const data = routingBatch();
+  expect(new Set(data.runs.map(r => [r.task, r.repeat, r.variant].join("/"))).size).toBe(36);
+  for (const task of suites.modules) {
+    expect(data.runs.filter(r => r.task === task).map(r => r.variant))
+      .toEqual(["solo", "team", "auto", "team", "auto", "solo", "auto", "solo", "team"]);
+    expect(taskGoal(task, true).goal).not.toMatch(/worker|delegate|team|solo|auto mode/i);
+    expect(taskGoal(task, true).criteria).toEqual(taskGoal(task).criteria);
+  }
+  expect(runRecord.safeParse({ ...data, runs: data.runs.slice(1) }).success).toBe(false);
+  expect(runRecord.safeParse({ ...data, routing: undefined }).success).toBe(false);
+  const options = { suite: "modules", auto: true, fixedThinking: "medium" as const };
+  validateModes(options);
+  for (const change of [{ suite: "mvp" }, { fixedThinking: undefined }, { baseline: "HEAD" }, { baselineRuntime: true }])
+    expect(() => validateModes({ ...options, ...change })).toThrow("--auto");
+  expect(batch().runs).toHaveLength(8);
+});
+
+it("changes only the choice in the default TaskLead package", async () => {
+  const root = await directory(), source = resolve("src/harness");
+  const packages = await strategyPackages(source, root, true);
+  const read = (base: string) => readFileSync(join(base, "task-lead/instructions.md"), "utf8");
+  const auto = read(source), solo = read(packages!.solo!.roles), team = read(packages!.team.roles);
+  expect(solo).toContain("必须使用 Single");
+  expect(team).toContain("必须使用 Multi");
+  expect(auto).toContain("默认 Single");
+  const common = (text: string) => text.replace(/## Execution Strategy Gate[\s\S]+?## 开始实施/, "");
+  expect(common(solo)).toEqual(common(auto));
+  expect(common(team)).toEqual(common(auto));
+  await expect(strategyPackages(source, join(root, "old"), false)).resolves.toMatchObject({ team: { digest: packages!.team.digest } });
+  await writeFile(join(packages!.team.roles, "task-lead/instructions.md"), "No choice");
+  await expect(strategyPackages(packages!.team.roles, join(root, "missing"), true)).rejects.toThrow("unique");
+});
+
+it("checks declared strategy separately from team overlap and quality", () => {
+  const one = { ...emptySample({ variant: "auto", task: "T09", repeat: 1 }), executionStrategy: "single" as const,
+    sameResponse: true, workers: 0, delegateCalls: 0 };
+  expect(strategyFailure(one)).toBeUndefined();
+  expect(strategyFailure({ ...one, variant: "team" })).toBe("strategy_mismatch");
+  expect(strategyFailure({ ...one, delegateCalls: 1 })).toBe("solo_delegated");
+  expect(strategyFailure({ ...one, executionStrategy: undefined })).toBe("missing_strategy");
+  expect(strategyFailure({ ...one, sameResponse: false })).toBe("unpaired_action");
+  const multi = { ...one, executionStrategy: "multi" as const, delegateCalls: 1 };
+  expect(strategyFailure(multi)).toBe("missing_worker");
+  expect(strategyFailure({ ...multi, variant: "solo" })).toBe("strategy_mismatch");
+  expect(strategyFailure({ ...multi, workers: 2, members: [1, 3].map(started =>
+    ({ started, member: started, phase: "completed", ended: started + 1, settled: started + 1 })) })).toBeUndefined();
+});
+
+it("uses per-question medians for regret, preserves negative values and reports incomplete coverage", () => {
+  const sample = routingBatch();
+  expect(routingRegret(sample).full).not.toBeNull();
+  for (const row of sample.runs) if (row.task === "T11" || row.task === "T12") row.status = "timed_out";
+  const result = routingRegret(sample);
+  expect(result.full).toBeNull();
+  expect(result.regret).toBeCloseTo((220 / 210 - 1) * 100);
+  expect(result.cases.map(c => c.task)).toEqual(["T09", "T10"]);
+  expect(renderReport(sample)).toContain("Comparable subset only · +4.76%");
+  for (const row of sample.runs) if (row.variant === "auto") row.elapsedMs = 1;
+  expect(routingRegret(sample).regret).toBeLessThan(0);
+  sample.runs[0]!.tokens!.complete = false;
+  expect(renderReport(sample)).toContain("partial");
+  expect(routingRegret(sample).regret).toBeLessThan(0);
+  for (const row of sample.runs) if (row.variant === "team") row.elapsedMs = 0;
+  expect(routingRegret(sample).regret).toBeNull();
+});
+
+it("exports routing data without publishing local reasons", async () => {
+  const run = routingBatch(), root = await directory(), out = join(root, "public");
+  expect(renderReport(run)).toContain("INTERNAL MESSAGE");
+  await mkdir(join(root, run.id));
+  await writeJson(join(root, run.id, "run.json"), run);
+  const published = await publish(root, out, run.id, run.id);
+  for (const file of ["summary.json", "runs.csv", "report.md"]) {
+    const raw = await readFile(join(published, file), "utf8");
+    expect(raw).not.toContain("INTERNAL MESSAGE");
+    expect(raw).toContain("auto");
+  }
+  expect(await readFile(join(out, "LEADERBOARD.md"), "utf8")).toContain("## Auto");
+  expect(await readFile(join(published, "report.md"), "utf8")).toContain("unavailable");
+});
+
+it.each(["single", "multi", "missing"] as const)("verifies Auto delivery independently of %s strategy", async route => {
+  const root = await directory(), path = resolve("benchmarks/harness/check-modules.mjs");
+  const checker = { path, digest: computeDigest(await readFile(path)) };
+  const seed = await seedTask(join(root, "seed"), "T09", checker);
+  const folder = join(root, "run");
+  await mkdir(folder);
+  const result = await runSample({
+    api, root: folder, seed, key: { task: "T09", variant: "auto", repeat: 1 }, model, checker,
+    routing: true, soloHarness, fixedThinking: "medium", timeoutMs: 45_000, signal: new AbortController().signal,
+    createFactory: (config, store) => controlledFactory(config, store, async (input, text, signal) => {
+      if (input.role === "main") return "";
+      const task = store.task(input.taskId!);
+      const implement = async () => {
+        for (const file of Object.keys(tasks.T09.files)) await cp(resolve("tests/fixtures/harness-modules", file), join(input.cwd, file));
+      };
+      if (input.role === "worker") { await implement(); return "Implemented evidence checks"; }
+      const call = async <T>(name: string, args: unknown) => toolData<T>(await invoke(input, name, args, signal));
+      const event = JSON.parse(text);
+      if (!store.currentDelivery(task.id)?.version?.synchronization) {
+        if (event.event === "task_start") {
+          expect(input.preparedModel?.profile.harness).toBeUndefined();
+          expect(event.scope.workerSkills).toEqual([]);
+          if (route !== "missing") {
+            await call("report_progress", { executionStrategy: route, goalRevision: 1, summary: "Local test" });
+            await input.startStrategyAction!(route === "multi" ? "delegate_worker" : "write", true, signal);
+          }
+          if (route === "multi") {
+            await call("delegate_worker", { name: "Evidence", assignment: "Implement the checks", objective: "Verify files", thinkingLevel: "medium" });
+            return "delegated";
+          }
+          await implement();
+        }
+        const todo = join(task.changeRoot!, "tasks.md");
+        await writeFile(todo, (await readFile(todo, "utf8")).replaceAll("- [ ]", "- [x]"));
+        await call("run_check", { name: "Source", command: "node check.mjs T09" });
+        await call("prepare_delivery", { message: "fix(release): verify evidence" });
+      }
+      const check = await call<{ id: string }>("run_check", { name: "Verify", command: "node check.mjs T09" });
+      const { materialId } = await call<{ materialId: string }>("register_delivery_material", { path: "release/report.mjs" });
+      const evidence = [
+        { kind: "test", checkRef: check.id, title: "Check", description: "Checks passed" },
+        { kind: "document", materialRef: materialId, title: "Report", description: "Inspects evidence" },
+      ];
+      await call("submit_delivery", store.currentDelivery(task.id)?.version?.synchronization ? { evidence } :
+        { summary: "Delivered report", usage: "Run node check.mjs T09", limitations: [], unverified: [], evidence });
+      return "checked";
+    }).factory,
+  });
+  expect(result).toMatchObject({ formal: true, independent: true, strategyValid: route !== "missing",
+    status: route === "missing" ? "failed" : "passed", reason: route === "missing" ? "missing_strategy" : null });
+}, 55_000);

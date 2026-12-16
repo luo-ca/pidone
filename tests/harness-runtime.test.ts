@@ -1138,3 +1138,29 @@ it("reopens a recorded candidate without starting a fresh combined delivery", as
     expect(store.latestIntegration(task.id, 1)?.candidate.mergeSha).toBe("candidate");
   } finally { await runtime.close(); store.close(); }
 });
+
+it("cancels Single admission when the Task stops during plan validation", async () => {
+  const root = await tempDir(), config = testConfig(root, await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
+  const { factory } = controlledFactory(config, store, async (input, _, signal) => {
+    if (input.role !== "taskLead") return "";
+    await invoke(input, "report_progress", { executionStrategy: "single", summary: "Local fix", goalRevision: 1 });
+    await input.startStrategyAction!("edit", true, signal);
+    return "";
+  });
+  const runtime = new Runtime(config, store, factory);
+  let release!: () => void;
+  const check = vi.spyOn(runtime.engineering, "requirePlan").mockImplementation(() => new Promise<void>(resolve => { release = resolve; }));
+  try {
+    await runtime.resume(task.id);
+    await waitFor(() => check.mock.calls.length > 0);
+    const stopped = runtime.pause(task.id, "Stop before start");
+    await waitFor(() => !!check.mock.calls[0]?.[1]?.aborted);
+    release();
+    await stopped;
+    expect(store.task(task.id)).toMatchObject({ status: "paused", implementationStarted: false });
+    expect(store.strategyAction(task.id, 1)).toBeUndefined();
+    expect(store.strategy(task.id, 1)?.executionStrategy).toBe("single");
+  } finally { release?.(); await runtime.close(); store.close(); }
+});

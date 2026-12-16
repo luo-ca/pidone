@@ -608,3 +608,29 @@ describe("task monitor projection", () => {
     store.close();
   });
 });
+
+it("counts started implementation identities for the current strategy beyond the recent event window", () => {
+  const store = new Store(":memory:");
+  try {
+    const task = store.insertTask(taskFixture(store, { status: "running" }));
+    const lead = execution(store, task, { role: "taskLead", status: "running" });
+    const view = () => buildMonitorView(store, store.task(task.id), delivery());
+    expect(view().strategy).toBeUndefined();
+    const decision = { executionStrategy: "multi" as const, strategyReason: "Two independent modules", goalRevision: 1 };
+    store.recordStrategy(task.id, lead, decision);
+    execution(store, task, { status: "running" }); // temporary review, no implementation start
+    const first = execution(store, task, { status: "running" });
+    const second = execution(store, task, { status: "running" });
+    expect(view().strategy).toEqual({ ...decision, implementationWorkers: 0 });
+    store.putExecution(first, true);
+    store.putExecution(first, true);
+    store.putExecution({ ...first, status: "completed" });
+    store.putExecution(second, true);
+    for (let i = 0; i < 501; i++) store.event({ taskId: task.id, summary: "Later", kind: "task" });
+    expect(view().strategy).toEqual({ ...decision, implementationWorkers: 2 });
+    store.patchTask(task.id, { goalRevision: 2 });
+    expect(view().strategy).toBeUndefined();
+    store.recordStrategy(task.id, lead, { ...decision, goalRevision: 2, executionStrategy: "single" });
+    expect(view().strategy).toMatchObject({ executionStrategy: "single", implementationWorkers: 0 });
+  } finally { store.close(); }
+});

@@ -79,6 +79,7 @@ export interface ActorInput {
   submission?: WorkItemSubmission;
   goalUpdate?: boolean;
   onWorkerWrite?: (path: string) => void;
+  startStrategyAction?: (action: string, paired: boolean, signal?: AbortSignal, file?: string) => Promise<void>;
   endWorkerWaitTurn?: () => boolean;
   onModelAvailability?: (state: ModelAvailability) => void;
   onMainRunFinished?: (run: { inputIds: string[]; assistantIds: string[]; finalMessageId?: string; finalAnchorId?: string; model?: Model<Api>; executionId: string; sdkSessionId: string; completed: boolean }) => void;
@@ -535,6 +536,52 @@ export class AgentFactory {
     let transportAbort = new AbortController();
     let transportActive = false;
     let callPurpose: ModelAttemptPurpose = "unknown";
+    const startStrategyAction = input.startStrategyAction;
+    if (startStrategyAction) {
+      const before = session.agent.beforeToolCall;
+      const after = session.agent.afterToolCall;
+      const accepted = new WeakSet<object>();
+      const rejected = new WeakSet<object>();
+      const actions = new Set(["write", "edit", "bash", "powershell", "run_check", "delegate_worker"]);
+      // Pi may reject arguments before the hook, then continue with sibling
+      // tools. Match the raw declaration to its own successful result only.
+      session.agent.afterToolCall = async (context, signal) => {
+        const result = await after?.(context, signal);
+        if (!context.isError && !result?.isError) accepted.add(context.toolCall);
+        return result;
+      };
+      session.agent.beforeToolCall = async (context, signal) => {
+        const { assistantMessage: message, toolCall: call } = context;
+        const calls = message.content.filter(part => part.type === "toolCall");
+        const declarations = calls.filter(part => part.name === "report_progress" &&
+          (part.arguments?.executionStrategy != null || part.arguments?.goalRevision != null));
+        const declaration = declarations[0];
+        const fail = (reason: string) => {
+          rejected.add(message);
+          return { block: true, reason };
+        };
+        if (rejected.has(message) || declarations.length > 1 ||
+            (declaration && (calls[0] !== declaration || (declaration !== call && !accepted.has(declaration)))))
+          return fail("本次策略声明未获受理，后续动作已停止");
+        // A failed or malformed delegation must not let later siblings write.
+        if (declaration && calls.slice(0, calls.findIndex(part => part === call))
+            .some(part => part.name === "delegate_worker" && !accepted.has(part)))
+          return fail("实施委派未获受理，后续动作已停止");
+        if (declaration && callPurpose !== "background") return fail("仅后台实施可声明策略");
+        const prior = await before?.(context, signal);
+        if (prior?.block) return prior;
+        if (callPurpose === "background" && actions.has(call.name)) {
+          try {
+            const file = call.name === "edit" || call.name === "write"
+              ? sdkToolPath(input.cwd, call.arguments.path ?? call.arguments.file_path) : undefined;
+            await startStrategyAction(call.name, !!declaration, signal, file);
+          } catch (error) {
+            return fail(errorText(error));
+          }
+        }
+        return prior;
+      };
+    }
     let failedStream: ModelStreamFailure | undefined;
     let modelActivity: ModelActivityCollector | undefined;
     let monitor: ExecutionMonitorCollector | undefined;

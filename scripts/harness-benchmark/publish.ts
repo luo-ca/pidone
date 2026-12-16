@@ -6,7 +6,7 @@ import { writeJson, hash } from "./checkout.js";
 import { compare, counts, duration, groupKey, modelName, modeTotals, percent, renderReport, samples } from "./scores.js";
 import { runId, runRecord, type RunRecord, type Variant } from "./records.js";
 
-const references = z.record(z.string().regex(/^(solo|team):[0-9a-f]{64}$/), runId);
+const references = z.record(z.string().regex(/^(solo|team|auto):[0-9a-f]{64}$/), runId);
 const cohort = (batch: RunRecord, mode: Variant) => `${mode}:${hash(groupKey(batch, mode))}`;
 
 async function readOptional<T>(read: () => Promise<T>, fallback: T) {
@@ -21,12 +21,15 @@ async function readBatch(path: string) {
   const batch = runRecord.parse(JSON.parse(await readFile(path, "utf8")));
   if (batch.origin !== "live" || batch.state === "running" || batch.runs.every(row => row.taskId === null))
     throw new Error("只能导出有正式 Task 记录的真实模型批次。");
+  // Public exports never include the lead's free-form local explanation.
+  for (const row of batch.runs) delete row.strategyReason;
   return batch;
 }
 
 function csv(records: RunRecord["runs"]) {
   const keys = ["task", "repeat", "variant", "status", "reason", "taskId", "base", "delivered", "elapsedMs",
-    "input", "output", "cacheRead", "cacheWrite", "tokens", "tokenCoverage", "calls", "retries", "workers", "peak", "window"] as const;
+    "input", "output", "cacheRead", "cacheWrite", "tokens", "tokenCoverage", "calls", "retries", "workers", "peak", "window",
+    "formal", "independent", "executionStrategy", "sameResponse", "strategyValid", "strategyFailure", "delegateCalls"] as const;
   const values = records.map(s => {
     const t = s.tokens;
     const fields = { ...s, input: t?.input, output: t?.output, cacheRead: t?.cacheRead, cacheWrite: t?.cacheWrite,
@@ -76,7 +79,8 @@ async function exportRun(localRoot: string, publicRoot: string, id: string, refe
   if (referenceId) {
     const ref = batches.find(batch => batch.id === referenceId);
     if (!ref) throw new Error("参照批次需要在本次选择中或已公开。");
-    const modes = (["solo", "team"] as const).filter(mode => cohort(record, mode) === cohort(ref, mode));
+    const modes = (["solo", "team", "auto"] as const).filter(mode =>
+      (mode !== "auto" || record.routing && ref.routing) && cohort(record, mode) === cohort(ref, mode));
     if (!modes.length) throw new Error("所选参照与该批次的题库、Harness 或运行条件不匹配。");
     let applied = false;
     for (const mode of modes) {
@@ -115,9 +119,11 @@ const reportLink = (batch: RunRecord) => `[${batch.id}](results/${batch.id}/repo
 export function renderLeaderboard(batches: RunRecord[], pinned: Record<string, string>) {
   const ordered = [...batches].sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
   const lines = ["# PiDone Harness Benchmark results", "", "Time saved is the primary score. Token savings are shown separately. [Run and scoring guide](README.md).", ""];
-  for (const mode of ["solo", "team"] as const) {
-    lines.push(mode === "solo" ? "## Single Agent" : "## Multi Agent", "");
-    for (const key of new Set(ordered.map(batch => cohort(batch, mode)))) {
+  for (const mode of ["solo", "team", "auto"] as const) {
+    const eligible = ordered.filter(batch => mode !== "auto" || batch.routing);
+    if (mode === "auto" && !eligible.length) continue;
+    lines.push(mode === "solo" ? "## Single Agent" : mode === "auto" ? "## Auto" : "## Multi Agent", "");
+    for (const key of new Set(eligible.map(batch => cohort(batch, mode)))) {
       const ref = ordered.find(batch => batch.id === pinned[key] && cohort(batch, mode) === key);
       const group = ordered.filter(batch => cohort(batch, mode) === key);
       const example = group[0]!;

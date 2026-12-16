@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { runtimeDigest, runtimeEntry, harnessDigest } from "../harness-comparison.js";
 import { exec } from "../validation-process.js";
+import type { Variant } from "./records.js";
 
 export const node = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -60,7 +61,30 @@ async function buildRuntime(repo: string, tree: string) {
   return runtimeDigest(tree);
 }
 
-export async function prepareBuild(repo: string, root: string, baselineRef?: string, useBaselineRuntime = false) {
+// Explicit custom Harness settings also change the Runtime scope projection.
+// Stage each variant in the default location so the only difference is routing.
+export async function strategyPackages(defaultRoles: string, root: string, routing: boolean) {
+  const relative = "task-lead/instructions.md";
+  const source = await readFile(join(defaultRoles, relative), "utf8");
+  const section = /^## Execution Strategy Gate\r?\n[\s\S]*?(?=^## 开始实施\r?$)/gm;
+  if (!routing && !source.includes("## Execution Strategy Gate")) return;
+  if (source.match(section)?.length !== 1) throw new Error("Expected a unique TaskLead strategy section");
+  const common = source.replace(section, "");
+  const stage = async (name: string, rule: string) => {
+    const folder = join(root, name);
+    const roles = join(folder, "dist/harness");
+    await cp(defaultRoles, roles, { recursive: true });
+    const instructions = source.replace(section, `## Execution Strategy Gate\n\n${rule}\n\n`);
+    if (instructions.replace(section, "") !== common) throw new Error("TaskLead instructions differ outside the strategy section");
+    await writeFile(join(roles, relative), instructions);
+    return { roles, digest: await harnessDigest(folder) };
+  };
+  const team = await stage("team-build", "本次必须使用 Multi，将实施委派给 Worker，按实际依赖选择最少的分工。");
+  const solo = routing ? await stage("solo-build", "本次必须使用 Single，由 TaskLead 独立实现、测试和修复，不委派 Worker。") : undefined;
+  return { team, solo, commonHarness: hash(common) };
+}
+
+export async function prepareBuild(repo: string, root: string, baselineRef?: string, useBaselineRuntime = false, routing = false) {
   if (useBaselineRuntime && !baselineRef) throw new Error("--baseline-runtime requires --baseline <git-ref>");
   const candidate = await git(repo, "rev-parse", "--verify", "HEAD^{commit}");
   const baseline = baselineRef ? await git(repo, "rev-parse", "--verify", "--end-of-options", `${baselineRef}^{commit}`) : null;
@@ -98,26 +122,30 @@ export async function prepareBuild(repo: string, root: string, baselineRef?: str
   const solo = join(root, "solo");
   await cp(join(repo, "benchmarks/harness/solo"), solo, { recursive: true });
   const soloFiles = await Promise.all((await readdir(solo)).sort().map(async name => [name, hash(await readFile(join(solo, name)))]));
-  const teamHarness = await harnessDigest(candidateTree);
-  const soloHarness = hash(JSON.stringify(soloFiles));
+  const packages = await strategyPackages(defaultRoles, root, routing);
+  const productionHarness = await harnessDigest(candidateTree);
+  const soloHarness = packages?.solo?.digest ?? hash(JSON.stringify(soloFiles));
+  const teamHarness = packages?.team.digest ?? productionHarness;
   return {
-    candidate, baseline, runtime, baselineRuntime, teamHarness, soloHarness, baselineHarness, candidateTree, baselineTree, baselineRoles, defaultRoles, solo,
+    packages, productionHarness, candidate, baseline, runtime, baselineRuntime, teamHarness, soloHarness, baselineHarness, candidateTree, baselineTree, baselineRoles, defaultRoles, solo,
   };
 }
 
 export type BenchmarkBuild = Awaited<ReturnType<typeof prepareBuild>>;
 
-export async function runtimeForSample(build: BenchmarkBuild, root: string, baseline: boolean) {
+export async function runtimeForSample(build: BenchmarkBuild, root: string, mode: Variant | boolean) {
+  const baseline = mode === "baseline" || mode === true;
   await mkdir(join(root, "dist/server"), { recursive: true });
   await writeFile(join(root, "package.json"), '{"type":"module"}\n');
   const oldRuntime = baseline ? build.baselineRuntime : undefined;
   const tree = oldRuntime ? build.baselineTree : build.candidateTree;
   await cp(join(tree, runtimeEntry), join(root, runtimeEntry));
-  const roles = baseline ? build.baselineRoles! : build.defaultRoles;
+  const selected = mode === "auto" ? undefined : mode === "solo" ? build.packages?.solo : build.packages?.team;
+  const roles = baseline ? build.baselineRoles! : selected?.roles ?? build.defaultRoles;
   await cp(roles, join(root, "dist/harness"), { recursive: true });
   await symlink(join(build.candidateTree, "node_modules"), join(root, "node_modules"), "junction");
   if (await runtimeDigest(root) !== (oldRuntime ?? build.runtime) ||
-      await harnessDigest(root) !== (baseline ? build.baselineHarness : build.teamHarness))
+      await harnessDigest(root) !== (baseline ? build.baselineHarness : selected?.digest ?? build.productionHarness))
     throw new Error("隔离构建的 Runtime 或角色包摘要发生变化。");
   return await import(pathToFileURL(join(root, runtimeEntry)).href) as typeof import("../comparison-runtime.js");
 }

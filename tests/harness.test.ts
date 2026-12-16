@@ -145,7 +145,12 @@ it("loads each default Harness before its first real SDK model request without r
       else expect(system).toContain("ask_user");
       if (role === "taskLead") {
         expect(system).toContain("run_delivery");
-        expect(system).toContain("由 Worker 修改应用和测试代码");
+        expect(system.match(/## Execution Strategy Gate/g)).toHaveLength(1);
+        expect(system).toContain("默认 Single");
+        expect(system).toContain("收益不确定时用 Single");
+        expect(system).toContain("在同一条模型回复中连续发出两个工具调用");
+        expect(system).toContain("不委派实施、不创建 WorkItems");
+        expect(system).not.toContain("即使是单文件小修复");
         expect(system).toContain("不提前勾选未来结果");
         expect(system).toContain("已有事实充分时不重复取概览");
         expect(system).toContain("拆开也无法提前解锁其他工作");

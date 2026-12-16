@@ -193,6 +193,7 @@ export const useTaskMonitor = (id: string | null, enabled: boolean) =>
 // activity boundaries, checks and delivery also refresh detail evidence.
 export function monitorRefreshEvent(event: TaskEvent) {
   if (!event.taskId || event.data.monitorChanged) return false;
+  if (event.kind === "task" && event.data.executionStrategy) return true;
   if (event.kind === "test" || event.kind === "delivery") return true;
   if (event.kind === "agent" && event.data.execution) return true;
   return (

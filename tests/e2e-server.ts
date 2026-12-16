@@ -1681,6 +1681,20 @@ const cleanupMonitor = () => {
   }
   monitorTasks.clear();
 };
+app.post<{ Params: { id: string }; Body: { mode: "single" | "multi"; start?: boolean } }>(
+  "/__test/monitor/:id/strategy", async ({ params, body }) => {
+    if (!monitorTasks.has(params.id)) throw new Error("Unknown monitor task");
+    const task = store.task(params.id);
+    const lead = store.executions(params.id).find(row => row.role === "taskLead")!;
+    const decision = { executionStrategy: body.mode, goalRevision: task.goalRevision,
+      strategyReason: "Keep the current investigation " + "shared-context-".repeat(12) };
+    store.recordStrategy(task.id, lead, decision);
+    if (body.start) {
+      store.beginStrategyAction(task.id, lead, decision, body.mode === "single" ? "edit" : "delegate_worker", true);
+      if (body.mode === "multi") store.putExecution({ ...lead, id: newId("W"), role: "worker", name: "Editor" }, true);
+    }
+    return store.task(task.id);
+  });
 app.post("/__test/monitor/cleanup", async () => {
   cleanupMonitor();
   return { removed: true };

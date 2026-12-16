@@ -601,3 +601,33 @@ test("shows persisted SDK skill evidence after refresh, scoped to its task", asy
   await group.locator("summary").click();
   await expect(group.getByText(/Evidence Worker · TaskLead 委派传入/)).toBeVisible();
 });
+
+for (const mode of ["single", "multi"] as const) test(`live ${mode} strategy and real start at narrow width`, async ({ page, request }) => {
+  const { task } = await setup(request, "waiting");
+  const english = mode === "multi";
+  if (english) await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.goto("/projects/P-000000000001");
+  await page.locator(`.task-card[data-task-id="${task.id}"]`).click();
+  const entry = page.getByRole("button", { name: english ? "Run details" : "运行详情" });
+  await entry.click();
+  const panel = page.getByRole("dialog", { name: english ? "Run details" : "运行详情" });
+  await panel.getByRole("tab", { name: english ? "Execution and delivery" : "执行与交付" }).click();
+  const strategy = panel.getByRole("region", { name: english ? "Execution strategy" : "执行策略" });
+  const update = async (start: boolean) => {
+    const result = await request.post(`/__test/monitor/${task.id}/strategy`, { data: { mode, start } });
+    expect(result.ok()).toBeTruthy();
+    expect((await result.json()).implementationStarted).toBe(start);
+  };
+  await expect(strategy).toHaveCount(0);
+  await update(false);
+  await expect(strategy).toContainText(mode.toUpperCase());
+  await expect(strategy).not.toContainText("Worker");
+  await expect(strategy).toContainText("Keep the current investigation");
+  await update(true);
+  if (english) await expect(strategy).toContainText("1 Worker");
+  else await expect(strategy).not.toContainText("Worker");
+  expect(await strategy.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeFocused();
+});

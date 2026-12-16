@@ -298,7 +298,7 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 ### Harness 协作与恢复
 
-首次实施前核对 Main 发布 Explore 范围卡、用户显式确认、Main 编写并提交实际 OpenSpec 提案、用户创建 Task、TaskLead 读回相同 TODO 及首个 Worker 实际开工的顺序。目标变更通过同一 TaskLead 的更新控制调用验证，正式交付仍需整合后的测试与浏览器证据。
+首次实施前核对 Main 发布 Explore 范围卡、用户显式确认、Main 编写并提交实际 OpenSpec 提案、用户创建 Task、TaskLead 读回相同 TODO、声明策略及首次实际开工的顺序。Single 核实原 TaskLead 的首次实施动作，Multi 核实首个实施 Worker 的真实开工。目标变更通过同一 TaskLead 的更新控制调用验证，正式交付仍需整合后的测试与浏览器证据。
 
 受控流程用 `pnpm exec vitest run tests/harness-runtime.test.ts tests/runtime.test.ts tests/prototype.test.ts` 核对两次确认的顺序、工件归属、历史版本、创建失败与重试及原型交接。构建后用 `pnpm exec playwright test tests/browser/z-chat.spec.ts --grep 'reviews scope and the actual change artifacts|chosen prototype|ordinary task details'` 核对评审导航、360px 窄屏、原型预览及任务清单交接。
 
@@ -313,6 +313,10 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 使用 `pnpm benchmark models` 选择本机已保存的模型，再运行 `pnpm benchmark run --model MODEL_ID`。默认执行四题双模式并保存报告。八题套件、多模块套件、旧版 Harness 配对、评分和手动导出流程见 [Harness Benchmark](../benchmarks/harness/README.md)。受控 SDK 用例用于核对接线和验收判定，公开成绩来自维护者选定的真实运行批次。
 
 多模块对照使用 `pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium`。将 `OLD_REF` 换成改动前的可信 Git 引用。旧版和当前团队各用自己的 Runtime 与角色包，单 Agent 使用当前 Runtime。省略 `--baseline-runtime` 时，两支团队共用当前 Runtime，适合单独比较角色包。两种口径分开解读。固定思考档位可选 `medium` 或 `xhigh`，供应商对请求档位的处理可能不同。
+
+执行策略专项只测 Terra。使用包含待测实现的已提交版本，核实 `pnpm benchmark models` 中的连接，运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto`。与旧版对照分开执行。三组复用同一生产 TaskLead 基础认知和输入方式，Solo 强制 Single，Team 强制 Multi，Auto 自主判断。题面无分工暗示。每题按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 轮换，36 个 Task 串行执行，保留任务内部默认三槽。
+
+从 `.pidone/harness-benchmark/<run-id>/` 的 `run.json` 和 `report.md` 核实各组 12 项，检查实际身份、档位、构建、题库、起点、策略与首次动作同回复的证据。分别看正式交付、整合版本独立复验与策略一致性。缺少策略或策略不符时保留质量结果，不计效率。区分委派次数、实际 Worker 数和峰值。耗时使用 Task 累计运行时长。每题取三轮中位数，离线计算 `Σ Auto / Σ min(Solo, Team) − 1`。例如每题择快后合计 210 秒、Auto 合计 220 秒，路由损失为 +4.76%。不完整时仅标明可比子集，费用无法归属时不可用。按[评分与导出说明](../benchmarks/harness/README.md#evaluate-execution-strategy)核对公开字段，不导出本地自由文本。
 
 T09 与 T10 比较交付证据校验和完整验收流程，T11 与 T12 比较请求面板和多模块工作区状态。四题各自从固定输入开始，按相同标准核实整合版本。判断分支收益时对比新旧团队。判断 OpenSpec 规划阶段是否值得分工时，分题对比当前团队与单 Agent，并核实独立产物、写入重叠、依赖路径和实际并发。题目规模和文件数量不能单独决定执行方式。
 

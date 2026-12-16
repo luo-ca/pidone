@@ -1,4 +1,4 @@
-import { sessionNameSchema } from "../shared/contracts.js";
+import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -574,6 +574,39 @@ export class Store {
         .limit(1000)
         .all();
     return rows.map(publicStoredEvent);
+  }
+  strategy(taskId: string, revision: number): StrategyDecision | undefined {
+    return this.raw.prepare(`
+      SELECT json_extract(data, '$.executionStrategy') AS executionStrategy,
+        json_extract(data, '$.strategyReason') AS strategyReason, json_extract(data, '$.goalRevision') AS goalRevision
+      FROM events WHERE taskId=? AND kind='task' AND role='taskLead'
+        AND json_extract(data, '$.goalRevision')=? AND json_type(data, '$.executionStrategy')='text'
+      ORDER BY seq LIMIT 1`).get(taskId, revision) as StrategyDecision | undefined;
+  }
+  implementationWorkerCount(taskId: string, revision: number) {
+    return this.raw.prepare(`SELECT COUNT(DISTINCT actorId) FROM events
+      WHERE taskId=? AND kind='agent' AND role='worker' AND json_extract(data, '$.implementationWorker')=1
+        AND json_extract(data, '$.goalRevision')=?`).pluck().get(taskId, revision) as number;
+  }
+  recordStrategy(taskId: string, lead: Execution, decision: StrategyDecision) {
+    return this.taskWrite(taskId, pending => {
+      const task = this.task(taskId);
+      if (task.deletedAt || task.status !== "running" || task.goalRevision !== decision.goalRevision ||
+          lead.taskId !== taskId || lead.role !== "taskLead" || lead.status !== "running")
+        throw new AppError(409, "STALE_GOAL", "执行策略不属于当前运行目标");
+      const current = this.strategy(taskId, task.goalRevision);
+      if (current) {
+        if (current.executionStrategy === decision.executionStrategy && current.strategyReason === decision.strategyReason) return;
+        throw new AppError(409, "STRATEGY_CONFLICT", "当前目标已选择执行策略，不能重复修改");
+      }
+      if (this.latestWorkItemAdmission(taskId, task.goalRevision) !== null)
+        throw new AppError(409, "STRATEGY_CONFLICT", "当前目标已有分工，不能补写策略");
+      pending.push(this.insertEvent({
+        taskId, sessionId: lead.sessionId, actorId: lead.id, role: lead.role, model: lead.model,
+        kind: "task", summary: decision.executionStrategy.toUpperCase() + " · " + decision.strategyReason,
+        data: { ...decision },
+      }));
+    });
   }
   latestWorkItemAdmission(taskId: string, goalRevision: number): number | null {
     const row = this.raw.prepare(`
@@ -2245,24 +2278,49 @@ export class Store {
           .all()
       : this.db.select().from(executions).all();
   }
+  private markImplementation(taskId: string, pending: TaskEvent[]) {
+    const changed = this.raw.prepare(
+      "UPDATE tasks SET implementationStarted = 1, phase = ?, updatedAt = ? WHERE id = ? AND implementationStarted IS NOT 1 AND status = 'running' AND deletedAt IS NULL",
+    ).run("正在实施", now(), taskId);
+    if (changed.changes) {
+      const task = this.task(taskId);
+      pending.push(this.insertEvent({ taskId, kind: "task", summary: task.phase, data: { task } }));
+    }
+  }
+  strategyAction(taskId: string, revision: number) {
+    return this.raw.prepare(`SELECT json_extract(data, '$.strategyAction') AS action,
+      json_extract(data, '$.sameResponse') AS paired FROM events
+      WHERE taskId=? AND kind='task' AND role='taskLead' AND json_extract(data, '$.goalRevision')=?
+      AND json_type(data, '$.strategyAction')='text' ORDER BY seq LIMIT 1`).get(taskId, revision) as
+      { action: string; paired: number } | undefined;
+  }
+  beginStrategyAction(taskId: string, lead: Execution, decision: StrategyDecision, action: string, paired: boolean) {
+    this.taskWrite(taskId, pending => {
+      const task = this.task(taskId);
+      if (task.deletedAt || task.status !== "running" || task.goalRevision !== decision.goalRevision ||
+          lead.taskId !== taskId || lead.role !== "taskLead" || lead.status !== "running" ||
+          this.strategy(taskId, task.goalRevision)?.executionStrategy !== decision.executionStrategy)
+        throw new AppError(409, "STALE_GOAL", "实施动作不属于当前运行目标");
+      if (this.strategyAction(taskId, task.goalRevision)) return;
+      pending.push(this.insertEvent({ taskId, sessionId: lead.sessionId, actorId: lead.id, role: lead.role, kind: "task",
+        summary: action, data: { goalRevision: task.goalRevision, strategyAction: action, sameResponse: paired, hideFromLog: true } }));
+      if (decision.executionStrategy === "single") this.markImplementation(taskId, pending);
+    });
+  }
   putExecution(value: Execution, startsImplementation = false) {
     const pending: TaskEvent[] = [];
     this.db.transaction(() => {
       this.db.insert(executions).values(value)
         .onConflictDoUpdate({ target: executions.id, set: value }).run();
       if (startsImplementation && value.taskId && value.role === "worker") {
-        const changed = this.raw.prepare(
-          "UPDATE tasks SET implementationStarted = 1, phase = ?, updatedAt = ? WHERE id = ? AND implementationStarted IS NOT 1 AND status = 'running' AND deletedAt IS NULL",
-        ).run("正在实施", now(), value.taskId);
-        if (changed.changes) {
-          const task = this.task(value.taskId);
-          pending.push(this.insertEvent({ taskId: task.id, kind: "task", summary: task.phase, data: { task } }));
-        }
+        this.markImplementation(value.taskId, pending);
       }
       pending.push(this.insertEvent({
         taskId: value.taskId, sessionId: value.sessionId, actorId: value.id,
         role: value.role, model: value.model, kind: "agent",
-        summary: `${value.name} · ${value.status}`, data: { execution: value },
+        summary: `${value.name} · ${value.status}`, data: { execution: value,
+          ...(startsImplementation && value.role === "worker" && value.taskId && value.status === "running"
+            ? { implementationWorker: true, goalRevision: this.task(value.taskId).goalRevision } : {}) },
       }));
     });
     const active = this.activeWorkers.has(value.id);

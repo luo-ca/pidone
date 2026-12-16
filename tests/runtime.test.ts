@@ -4426,3 +4426,34 @@ it("retains the confirmed merge when a failed combined browser check is repaired
     expect(f.store.eventList(f.task.id).filter(event => event.kind === "delivery")).toHaveLength(1);
   } finally { await f.close(); }
 });
+
+it("admits Single once, rejects delegation, restores the decision and rechecks the plan at start", async () => {
+  const decision = { goalRevision: 1, executionStrategy: "single", summary: "Shared investigation" };
+  const ready = gate();
+  let error: unknown;
+  const f = await completionFixture(async (input, _, signal) => {
+    try {
+      await expect(invoke(input, "report_progress", { ...decision, goalRevision: 2 })).rejects.toMatchObject({ code: "STALE_GOAL" });
+      await invoke(input, "report_progress", decision);
+      await invoke(input, "report_progress", { summary: "Ordinary update" });
+      expect(f.store.task(f.task.id).implementationStarted).toBe(false);
+      expect(f.runtime.readScope(f.task.id).strategy?.strategyReason).toBe(decision.summary);
+      await expect(invoke(input, "delegate_worker", { workItems: [workItem("A", ["a"])] })).rejects.toMatchObject({ code: "STRATEGY_CONFLICT" });
+      await expect(input.startStrategyAction!("write", true, signal)).rejects.toThrow("no TODO");
+      await input.startStrategyAction!("edit", false, signal, join(f.task.changeRoot!, "tasks.md"));
+      expect(f.store.task(f.task.id).implementationStarted).toBe(false);
+      await input.startStrategyAction!("write", true, signal);
+      await input.startStrategyAction!("edit", false, signal);
+    } catch (e) { error = e; } finally { ready.resolve(); }
+    return "done";
+  });
+  const check = vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue().mockRejectedValueOnce(new Error("no TODO"));
+  try {
+    await f.runtime.resume(f.task.id);
+    await ready.promise;
+    if (error) throw error;
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(f.store.task(f.task.id).implementationStarted).toBe(true);
+    expect(f.store.workItemOutcomes(f.task.id, 1)).toEqual([]);
+  } finally { await f.close(); }
+});

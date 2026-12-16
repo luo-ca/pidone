@@ -1687,3 +1687,47 @@ it("isolates only a final scheduled model outcome after all Lead tools have ende
     await expect(run()).rejects.not.toBeInstanceOf(BackgroundModelFailure);
   } finally { actor.dispose(); factory.modelSettingsStore.close(); store.close(); }
 });
+
+it.each(["valid", "missing", "invalid", "stale", "plan", "planning"] as const)("pairs a strategy and native write in one SDK message (%s)", async kind => {
+  const root = await tempDir(), config = serverConfig(root, await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
+  const first = anthropicToolResponse("report_progress", {
+    summary: "One change", executionStrategy: kind === "invalid" ? "other" : "single", goalRevision: kind === "missing" ? undefined : kind === "stale" ? 2 : 1,
+  });
+  const second = anthropicToolResponse("write", { path: kind === "planning" ? "plan/tasks.md" : "gate.txt", content: "ok" });
+  const reply = first.slice(0, first.indexOf("event: message_delta")) +
+    second.slice(second.indexOf("event: content_block_start")).replaceAll('"index":0', '"index":1').replaceAll("toolu_fixture", "toolu_write");
+  let requests = 0;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    // Hold the next turn open to inspect the first response before automatic continuations.
+    if (++requests === 1) res.end(reply);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test port");
+  const models = await ModelRuntime.create({ refreshOnCreate: false });
+  models.registerProvider("gate", {
+    baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture", api: "anthropic-messages",
+    models: [{ id: "fixture", name: "Fixture", reasoning: false, input: ["text"], contextWindow: 64000,
+      maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
+  });
+  const runtime = new Runtime(config, store, new AgentFactory(config, store, createAgentSession, {
+    models, provider: "gate", model: "fixture",
+  }));
+  const plan = vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
+  if (kind === "plan") plan.mockRejectedValue(new Error("missing plan"));
+  try {
+    await runtime.resume(task.id);
+    await waitFor(() => requests >= 2);
+    expect(existsSync(join(root, "gate.txt"))).toBe(kind === "valid");
+    if (kind === "planning") expect(await readFile(join(root, "plan/tasks.md"), "utf8")).toBe("ok");
+    expect(store.task(task.id).implementationStarted).toBe(kind === "valid");
+    expect(store.strategyAction(task.id, 1)?.paired).toBe(kind === "valid" ? 1 : undefined);
+    expect(plan).toHaveBeenCalledTimes(kind === "valid" || kind === "plan" ? 1 : 0);
+    expect(requests).toBe(2);
+  } finally { await runtime.close(); server.close(); store.close(); }
+});

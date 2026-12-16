@@ -11,7 +11,7 @@ import { prepareDemo } from "../prepare-demo.js";
 import { measure } from "../harness-comparison.js";
 import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
 import { configureModel } from "./models.js";
-import { completeTokenCoverage, coordination, readMembers, runningElapsed } from "./evidence.js";
+import { completeTokenCoverage, coordination, readMembers, runningElapsed, strategyFailure } from "./evidence.js";
 import { emptySample, type FixedThinking, type Sample, type SampleKey } from "./records.js";
 
 export async function seedTask(root: string, task: TaskId, checker: PinnedCheck) {
@@ -41,6 +41,7 @@ export interface SampleOptions {
   regressionChecker?: PinnedCheck;
   onProgress?: (elapsedMs: number) => void;
   soloHarness: string;
+  routing?: boolean;
   fixedThinking?: FixedThinking;
   createFactory?: (config: ReturnType<RuntimeApi["serverConfig"]>, store: InstanceType<RuntimeApi["Store"]>) => InstanceType<RuntimeApi["AgentFactory"]>;
 }
@@ -58,7 +59,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
   await checkout(seed.project, seed.sha, project);
   await readPinnedCheck(options.checker, join(project, "check.mjs"));
   await git(project, "switch", "--quiet", "-C", "main");
-  const config = await isolatedConfig(api, project, root, solo ? options.soloHarness : undefined, options.fixedThinking);
+  const config = await isolatedConfig(api, project, root, solo && !options.routing ? options.soloHarness : undefined, options.fixedThinking);
   signal.throwIfAborted();
 
   let store: InstanceType<RuntimeApi["Store"]> | undefined;
@@ -98,7 +99,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
         throw new Error("Worker and TaskLead must use the same benchmark connection.");
       return create({ ...input, tools, thinkingLevel, preparedModel: { ...worker, model: lead.model } });
     };
-    const goal = taskGoal(key.task);
+    const goal = taskGoal(key.task, options.routing);
     const main = store.sessions()[0]!;
     const { questionId } = runtime.reviewTaskScope(main.id, goal.goal);
     store.answerQuestion(main.id, questionId, "按此范围拟提案");
@@ -149,8 +150,14 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     const summary = measure(task, events, observed, []);
     const checks = taskStore.checks(id);
     const members = readMembers(taskStore, id, task.goalRevision, events);
-    const workerCount = observed.executions.filter(e => e.role === "worker").length;
-    const team = coordination(key.task, solo, workerCount, members, acceptedBatches, delegateCalls);
+    const decision = options.routing ? observed.strategy : undefined;
+    const workerCount = decision?.implementationWorkers ?? observed.executions.filter(e => e.role === "worker").length;
+    // Tool execution-start events include invalid arguments and calls rejected
+    // before the benchmark's execute wrapper is reached.
+    delegateCalls = Math.max(delegateCalls, events.filter(e => e.role === "taskLead" &&
+      e.kind === "tool" && e.data.phase === "start" && e.data.toolName === "delegate_worker").length);
+    const team = coordination(key.task, decision ? decision.executionStrategy === "single" : solo,
+      workerCount, members, acceptedBatches, delegateCalls);
     const { usage } = observed;
 
     Object.assign(row, {
@@ -164,6 +171,18 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
       phases: checks.flatMap(c => c.phase ? [{ id: c.id, kind: c.kind, phase: c.phase, code: c.codeSha, exitCode: c.exitCode }] : []),
       thinking: observed.executions.map(e => ({ role: e.role, level: e.thinkingLevel ?? null })),
     });
+    const version = taskStore.currentDelivery(id)?.version;
+    const formal = !!(task.mergeSha && task.status === "completed" && summary.delivery &&
+      version?.phase === "completed" && version.candidateSha === task.mergeSha && version.synchronization);
+    if (options.routing) {
+      row.formal = formal;
+      row.executionStrategy = decision?.executionStrategy;
+      row.strategyReason = decision?.strategyReason;
+      row.sameResponse = taskStore.strategyAction(id, task.goalRevision)?.paired === 1;
+      row.delegateCalls = delegateCalls;
+      row.strategyFailure = strategyFailure(row);
+      row.strategyValid = !row.strategyFailure;
+    }
     await writeFile(join(root, "coordination.json"), JSON.stringify({ acceptedBatches, members, ...team }, null, 2));
     if (row.status !== "pending") return row;
     const exactModel = `pidone-${model.id}/${model.modelId}`;
@@ -172,17 +191,15 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     if (options.fixedThinking && observed.executions.some(e => e.thinkingLevel !== options.fixedThinking))
       return fail(row, "thinking_mismatch");
     if (task.baseSha !== seed.sha || !usesModel) return fail(row, "model_mismatch");
-    if (!task.mergeSha || task.status !== "completed" || !summary.delivery) return fail(row, "formal_delivery");
-    const version = taskStore.currentDelivery(id)?.version;
-    if (!version || version.phase !== "completed" || version.candidateSha !== task.mergeSha || !version.synchronization)
-      return fail(row, "formal_delivery");
-    if (!team.passed) return fail(row, team.reason as Sample["reason"]);
+    if (!task.mergeSha || !formal) return fail(row, "formal_delivery");
+    if (!options.routing && !team.passed) return fail(row, team.reason as Sample["reason"]);
     if (key.task === "T07" && !checks.some(check => check.phase === "source" && check.exitCode !== 0 && check.command.includes("node check.mjs T07")))
       return fail(row, "recovery_missing");
 
     // Verify the batch digest again after all Agent processes stop. The actual
     // integrated checkout is the input to the verifier, never its source.
     const verified = join(root, "verified");
+    if (options.routing) row.independent = false;
     try {
       await checkout(project, task.mergeSha, verified);
       await readPinnedCheck(options.checker, join(verified, "check.mjs"));
@@ -201,6 +218,10 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
       if (signal.aborted) return { ...row, status: "cancelled" };
       await writeFile(join(root, "verification.log"), error instanceof Error ? error.message : "Independent check failed");
       return fail(row, "independent_check");
+    }
+    if (options.routing) {
+      row.independent = true;
+      if (row.strategyFailure) return fail(row, row.strategyFailure);
     }
     return { ...row, status: "passed" };
   } catch (error) {

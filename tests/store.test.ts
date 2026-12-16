@@ -981,3 +981,34 @@ it("keeps role memory evidence per execution and purges it with the task", async
     store.close();
   }
 });
+
+it("binds a durable strategy to one goal without starting a Task on declaration", async () => {
+  const path = join(await tempDir(), "strategy.sqlite");
+  const store = new Store(path);
+  const task = store.insertTask(taskFixture(store, { status: "running" }));
+  const lead = { id: newId("L"), role: "taskLead" as const, taskId: task.id, sessionId: store.createSession("lead", task.id).id,
+    name: "TaskLead", model: "fixture", thinkingLevel: null, status: "running" as const, assignment: "", result: null, createdAt: now(), updatedAt: now() };
+  const decision = { goalRevision: 1, executionStrategy: "single" as const, strategyReason: "One repair" };
+  try {
+    store.putExecution(lead);
+    expect(store.strategy(task.id, 1)).toBeUndefined();
+    store.recordStrategy(task.id, lead, decision);
+    const cursor = store.lastSeq;
+    store.recordStrategy(task.id, lead, decision);
+    expect(store.lastSeq).toBe(cursor);
+    expect(() => store.recordStrategy(task.id, lead, { ...decision, executionStrategy: "multi" })).toThrow();
+    expect(store.task(task.id).implementationStarted).toBe(false);
+    store.beginStrategyAction(task.id, lead, decision, "edit", true);
+    store.beginStrategyAction(task.id, lead, decision, "write", false);
+    expect(store.task(task.id).implementationStarted).toBe(true);
+    store.patchTask(task.id, { goalRevision: 2 });
+    expect(() => store.recordStrategy(task.id, lead, decision)).toThrow();
+    expect(store.strategy(task.id, 2)).toBeUndefined();
+  } finally { store.close(); }
+  const reopened = new Store(path);
+  try {
+    expect(reopened.strategy(task.id, 1)).toEqual(decision);
+    expect(reopened.strategyAction(task.id, 1)).toEqual({ action: "edit", paired: 1 });
+    expect(reopened.task(task.id).implementationStarted).toBe(true);
+  } finally { reopened.close(); }
+});

@@ -252,9 +252,19 @@ function fileNotes(note: string, t: ReturnType<typeof useI18n>["t"]): string {
 }
 function DetailSections({ data }: { data: TaskMonitorView }) {
   const { t, locale } = useI18n();
-  const { delivery } = data;
+  const { delivery, strategy } = data;
   return (
     <div className="task-monitor-secondary-content" data-group="details">
+        {strategy && (
+          <section className="task-monitor-strategy" aria-label={t(m, "strategy")}>
+            <strong>{t(m, strategy.executionStrategy)}</strong>
+            {strategy.executionStrategy === "multi" && strategy.implementationWorkers > 0 && (
+              <> · {strategy.implementationWorkers === 1 ? t(m, "oneWorker")
+                : t(m, "workerCount", { count: strategy.implementationWorkers.toLocaleString(locale) })}</>
+            )}
+            <p>{strategy.strategyReason}</p>
+          </section>
+        )}
         <p className="task-monitor-convention">
           {t(m, "convention")}
         </p>

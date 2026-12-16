@@ -6,7 +6,7 @@
 
 **A local workbench for AI-assisted software development.**
 
-Plan changes with Main. Once you approve a plan, TaskLead coordinates Workers to implement and verify it in a separate Git worktree. Run independent tasks in parallel while keeping their progress and results in one place.
+Plan changes with Main. Once you approve a plan, TaskLead implements and verifies it in a separate Git worktree, bringing in Workers when independent work benefits from parallel execution. Run independent tasks in parallel while keeping their progress and results in one place.
 
 [简体中文](https://github.com/pphboy/pidone/blob/main/README.zh-CN.md) · [Quick start](#quick-start) · [Download a release](https://github.com/pphboy/pidone/releases)
 
@@ -88,7 +88,7 @@ Use Main to clarify the goal, try a prototype, and review the scope. The OpenSpe
 
 ### 2. Run tasks in parallel and follow the work
 
-Each Task gets an OpenSpec change and a separate Git worktree. TaskLead assigns work to Workers by dependency and file ownership, so independent work can run in parallel. Follow the checklist, public logs, and token usage; talk to TaskLead or pause the task from the workbench.
+Each Task gets an OpenSpec change and a separate Git worktree. TaskLead works directly by default (Single). When parallel work is worthwhile or you request independent review, TaskLead can delegate by dependency and file ownership (Multi). Both paths use the same delivery checks. Follow the checklist, public logs, and token usage. You can talk to TaskLead or pause the task from the workbench.
 
 <p align="center">
   <img src="docs/assets/screenshots/03-execution.png" width="520" alt="TaskLead, Workers, and the task's public execution logs" />

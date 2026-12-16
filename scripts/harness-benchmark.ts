@@ -11,7 +11,7 @@ import { defaultContext } from "../src/shared/model-settings.js";
 import { git, hash, pinCheck, prepareBuild, runtimeForSample, writeJson } from "./harness-benchmark/checkout.js";
 import { modelCatalog, selectModel } from "./harness-benchmark/models.js";
 import { publish } from "./harness-benchmark/publish.js";
-import { emptySample, fixedThinking, modelLabel, planRuns, runRecord, suiteName, type FixedThinking, type RunRecord } from "./harness-benchmark/records.js";
+import { emptySample, fixedThinking, modelLabel, planRuns, runRecord, suiteName, validateModes, type FixedThinking, type RunRecord } from "./harness-benchmark/records.js";
 import { redactError, runSample, sampleDirectory, seedTask, verifyHarnessLoads } from "./harness-benchmark/sample.js";
 import { counts, duration, renderReport } from "./harness-benchmark/scores.js";
 
@@ -36,6 +36,7 @@ program.command("models").description("List the locally saved model connections"
 program.command("run").description("Run a suite locally with the selected saved model")
   .requiredOption("--model <model-or-connection>", "choose a model from benchmark models")
   .option("--label <version>", "add a public version label, e.g. 1214")
+  .option("--auto", "compare Solo, Team and Auto on modules with a fixed thinking level")
   .option("--baseline <git-ref>", "compare a prior Harness on the same Runtime")
   .addOption(new Option("--fixed-thinking <level>", "fix the thinking level for all actors").choices(fixedThinking.options))
   .option("--baseline-runtime", "use the baseline Runtime with its own old Harness")
@@ -59,9 +60,10 @@ catch (error) {
 }
 
 async function run(opts: {
-  model: string; label?: string; baseline?: string; baselineRuntime?: boolean;
+  model: string; auto?: boolean; label?: string; baseline?: string; baselineRuntime?: boolean;
   fixedThinking?: FixedThinking; suite: keyof typeof suites; repeats: number; timeoutSeconds: number;
 }) {
+  validateModes(opts);
   const { suite, repeats, fixedThinking: thinking } = opts;
   if (opts.baselineRuntime && !opts.baseline) throw new Error("--baseline-runtime requires --baseline <git-ref>");
   const checkerSource = join(publicRoot, suite === "modules" ? "check-modules.mjs" : "check.mjs");
@@ -69,7 +71,7 @@ async function run(opts: {
   const selection = selectModel(opts.model);
   const model = { id: selection.modelId, protocol: selection.protocol, label: opts.label ? modelLabel.parse(opts.label) : null };
   const ids = [...suites[suite]];
-  const planned = planRuns(ids, repeats, opts.baseline !== undefined);
+  const planned = planRuns(ids, repeats, opts.baseline !== undefined, opts.auto);
   const startedAt = new Date().toISOString();
   const id = startedAt.slice(0, 19).replace(/[-:]/g, "") + "Z-" + randomBytes(4).toString("hex");
   const root = join(output, id);
@@ -91,12 +93,17 @@ async function run(opts: {
       ? await pinCheck(join(publicRoot, "check-regression.mjs"), join(root, "check-regression.mjs"))
       : undefined;
     console.log(`${id} · ${model.id} · ${suite} · ${planned.length} tasks`);
-    const build = await prepareBuild(repo, root, opts.baseline, opts.baselineRuntime);
+    const build = await prepareBuild(repo, root, opts.baseline, opts.baselineRuntime, opts.auto);
     const { candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness } = build;
     const preflight = join(root, "preflight");
     const activeApi = await runtimeForSample(build, join(preflight, "current"), false);
     await verifyHarnessLoads(activeApi, join(preflight, "current"), selection);
-    await verifyHarnessLoads(activeApi, join(preflight, "solo"), selection, build.solo);
+    if (opts.auto) {
+      for (const mode of ["solo", "auto"] as const) {
+        const directory = join(preflight, mode);
+        await verifyHarnessLoads(await runtimeForSample(build, directory, mode), directory, selection);
+      }
+    } else await verifyHarnessLoads(activeApi, join(preflight, "solo"), selection, build.solo);
     if (baseline) {
       const baselineDirectory = join(preflight, "baseline");
       await verifyHarnessLoads(await runtimeForSample(build, baselineDirectory, true), baselineDirectory, selection);
@@ -110,13 +117,16 @@ async function run(opts: {
     const gitVersion = (await git(repo, "--version")).match(/^git version (\S+)/)?.[1];
     if (!gitVersion) throw new Error("Cannot identify the Git version.");
     const environment = { node: process.version, platform: process.platform, arch: process.arch, git: gitVersion, browser: browserVersion };
-    const digest = hash(JSON.stringify([ids.map(task => [task, tasks[task], taskGoal(task)]), checker.digest,
+    const digest = hash(JSON.stringify([ids.map(task => [task, tasks[task], taskGoal(task, opts.auto)]), checker.digest,
       ...(regressionChecker ? [regressionChecker.digest] : [])]));
     const batch: RunRecord = runRecord.parse({
       format: 1, id, origin: "live", suite, suiteDigest: digest, tasks: ids, repeats, startedAt,
       state: "running", finishedAt: null, model, environment, settings: { ...defaultContext, thinking: thinking ?? "low" },
+      routing: opts.auto ? { autoHarness: build.productionHarness, commonHarness: build.packages!.commonHarness, checker: checker.digest } : undefined,
       candidate, baseline, runtime, baselineRuntime: build.baselineRuntime, teamHarness, soloHarness, baselineHarness, runs: planned.map(emptySample),
     });
+    console.log(`Candidate ${candidate} · runtime ${runtime} · solo ${soloHarness} · team ${teamHarness}` +
+      (batch.routing ? ` · auto ${batch.routing.autoHarness} · common ${batch.routing.commonHarness}` : ""));
     const reportPath = join(root, "report.md");
     const persist = async () => {
       await writeJson(join(root, "run.json"), runRecord.parse(batch));
@@ -137,9 +147,9 @@ async function run(opts: {
             seed = await seedTask(join(root, "seeds", key.task), key.task, checker);
             seeds.set(key.task, seed);
           }
-          const api = await runtimeForSample(build, directory, key.variant === "baseline");
+          const api = await runtimeForSample(build, directory, key.variant);
           batch.runs[index] = await runSample({
-            api, root: directory, seed, key, model: selection, fixedThinking: thinking, signal: controller.signal,
+            api, root: directory, seed, key, model: selection, routing: opts.auto, fixedThinking: thinking, signal: controller.signal,
             timeoutMs: opts.timeoutSeconds * 1000, checker, regressionChecker, soloHarness: build.solo,
             onProgress: elapsedMs => console.log(`${prefix} · running · ${duration(elapsedMs)} s elapsed`),
           });

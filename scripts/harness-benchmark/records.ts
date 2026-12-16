@@ -8,7 +8,7 @@ const publicID = z.string().regex(/^[\w.-]+$/).max(100);
 const taskId = z.enum(Object.keys(tasks) as TaskId[]);
 export const suiteName = z.enum(Object.keys(suites) as Suite[]);
 const count = z.number().int().nonnegative();
-const variant = z.enum(["solo", "team", "baseline"]);
+const variant = z.enum(["solo", "team", "auto", "baseline"]);
 const timestamp = z.iso.datetime();
 export const fixedThinking = z.enum(["medium", "xhigh"]);
 export type FixedThinking = z.infer<typeof fixedThinking>;
@@ -26,7 +26,12 @@ const row = z.object({
   task: taskId, variant, repeat: count.positive(), status,
   reason: z.enum(["formal_delivery", "independent_check", "model_mismatch", "thinking_mismatch", "solo_delegated", "missing_worker",
     "work_items_mismatch", "dependency_order", "missing_common_batch", "write_contention",
-    "queue_refill", "parallelism_missing", "driver_error", "recovery_missing"]).nullable(),
+    "queue_refill", "parallelism_missing", "driver_error", "recovery_missing", "missing_strategy", "strategy_mismatch", "unpaired_action"]).nullable(),
+  executionStrategy: z.enum(["single", "multi"]).optional(),
+  strategyReason: z.string().max(1000).optional(),
+  formal: z.boolean().optional(), independent: z.boolean().optional(),
+  strategyValid: z.boolean().optional(), sameResponse: z.boolean().optional(), delegateCalls: count.optional(),
+  strategyFailure: z.enum(["solo_delegated", "missing_worker", "missing_strategy", "strategy_mismatch", "unpaired_action"]).optional(),
   taskId: publicID.nullable(), base: sha.nullable(), delivered: sha.nullable(), elapsedMs: z.number().nonnegative().nullable(),
   tokens: z.object({ input: count, output: count, cacheRead: count, cacheWrite: count, total: count, complete: z.boolean() }).nullable(),
   calls: count.nullable(), retries: count.nullable(), workers: count.nullable(), peak: count.nullable(),
@@ -46,9 +51,12 @@ export const runRecord = z.object({
     git: z.string().regex(/^[0-9.]+(?:[A-Za-z0-9.-]+)?$/), browser: z.string().regex(/^[0-9.]+$/) }),
   settings, candidate: sha, baseline: sha.nullable(), runtime: digest, teamHarness: digest, soloHarness: digest, baselineHarness: digest.nullable(),
   baselineRuntime: digest.optional(),
+  routing: z.object({ autoHarness: digest, commonHarness: digest, checker: digest }).optional(),
   runs: z.array(row),
 }).superRefine((batch, ctx) => {
-  const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null);
+  if (batch.routing && (batch.suite !== "modules" || batch.baseline || batch.settings.thinking === "low"))
+    ctx.addIssue({ code: "custom", message: "自动策略对照要求固定档位、modules 题库且无旧版基线" });
+  const expected = planRuns(batch.tasks, batch.repeats, batch.baseline !== null, !!batch.routing);
   if (batch.tasks.join() !== suites[batch.suite].join() || batch.runs.length !== expected.length ||
       batch.runs.some((sample, i) => {
         const plan = expected[i]!;
@@ -64,10 +72,16 @@ export type Sample = z.infer<typeof row>;
 export type Variant = z.infer<typeof variant>;
 export type SampleKey = Pick<Sample, "task" | "variant" | "repeat">;
 
-export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean): SampleKey[] {
+export function validateModes(options: { auto?: boolean; suite: string; baseline?: string; baselineRuntime?: boolean; fixedThinking?: FixedThinking }) {
+  if (options.auto && (options.suite !== "modules" || !options.fixedThinking || options.baseline !== undefined || options.baselineRuntime))
+    throw new Error("--auto requires --suite modules and --fixed-thinking, without --baseline or --baseline-runtime");
+}
+
+export function planRuns(tasks: readonly TaskId[], repeats: number, baseline: boolean, auto = false): SampleKey[] {
   return Array.from({ length: repeats }, (_, index) => {
     const soloFirst = index % 2 === 0;
-    const variants: Variant[] = baseline
+    const modes: Variant[] = ["solo", "team", "auto"];
+    const variants: Variant[] = auto ? [...modes.slice(index % 3), ...modes.slice(0, index % 3)] : baseline
       ? (soloFirst ? ["solo", "baseline", "team"] : ["team", "baseline", "solo"])
       : (soloFirst ? ["solo", "team"] : ["team", "solo"]);
     return tasks.flatMap(task => variants.map(variant => ({ task, variant, repeat: index + 1 })));

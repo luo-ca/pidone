@@ -334,6 +334,16 @@
   color: var(--aw-muted);
   margin-left: auto;
 }
+.task-monitor-strategy {
+  margin-top: 8px;
+  font-size: var(--aw-text-body);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.task-monitor-strategy p {
+  color: var(--aw-secondary);
+  margin: 4px 0;
+}
 .task-monitor-secondary-content {
   padding: 5px 24px 18px;
   background: var(--aw-canvas);

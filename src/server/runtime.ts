@@ -1,11 +1,12 @@
 import { PrototypeFiles, FileMoves, fingerprint } from "./prototype-files.js";
 import { prototypeSlug, type PrototypeReference } from "../shared/prototype.js";
 import { publishPreviewSchema } from "../shared/visual-preview.js";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { homedir } from "node:os";
 import { MemoryService } from "./memory.js";
 import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shared/memory.js";
-import { roleSchema, sessionNameSchema } from "../shared/contracts.js";
+import { modelDiagnostic } from "./model-credentials.js";
+import { executionStrategySchema, roleSchema, sessionNameSchema } from "../shared/contracts.js";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { generateSessionName } from "./session-name-generation.js";
@@ -528,6 +529,7 @@ export class Runtime {
     const block = scope?.integrationBlock;
     return {
       task: prototypes?.length ? { ...task, prototypes } : task,
+      strategy: this.store.strategy(taskId, task.goalRevision),
       ...(prototypes?.length ? { prototypes: this.prototypePaths(prototypes) } : {}),
       control: control ? {
         kind: "goal_update", goal: control.goal, attachments: control.attachments,
@@ -2542,10 +2544,23 @@ export class Runtime {
       ...contextTools,
       tool(
         "report_progress",
-        "发布真实公开进展摘要，不传私有推理",
-        z.object({ summary: z.string().min(1).max(1000) }),
+        "发布真实公开进展摘要，不传私有推理。声明实施策略时同时提供 executionStrategy、goalRevision 和简短公开理由 summary，与首个实施或委派动作放在同一回复。",
+        z.strictObject({ summary: z.string().trim().min(1).max(1000),
+          executionStrategy: executionStrategySchema.nullish(), goalRevision: z.number().int().positive().nullish() }),
         (args) => {
-          const { scope } = this.requireWork(taskId, control);
+          const { scope, task } = this.requireWork(taskId, control);
+          if (args.executionStrategy != null || args.goalRevision != null) {
+            if (!args.executionStrategy || args.goalRevision == null)
+              throw new AppError(400, "INVALID_STRATEGY", "需要同时提供执行策略和目标版本");
+            if (control || scope.control || !scope.lead || this.scheduledLead.getStore()?.taskId !== taskId ||
+                !this.isScheduledLead(taskId, sessionId) || args.goalRevision !== task.goalRevision)
+              throw new AppError(409, "STALE_GOAL", "仅可为当前后台实施目标声明策略");
+            const strategyReason = modelDiagnostic(args.summary, ...this.factory.modelSettingsStore.savedKeysForExport());
+            this.store.recordStrategy(taskId, scope.lead.record, {
+              executionStrategy: args.executionStrategy, strategyReason, goalRevision: args.goalRevision,
+            });
+            return { recorded: true, executionStrategy: args.executionStrategy };
+          }
           if (!control && scope.integrationBlock && !scope.integrationBlock.retry) scope.integrationBlock.plan = args.summary;
           this.store.patchTask(taskId, { phase: args.summary });
           return { recorded: true };
@@ -2685,6 +2700,33 @@ export class Runtime {
       return this.lease(selected, () => { if (scope.leadSlot === selected) scope.leadSlot = undefined; });
     });
   }
+  private async startStrategyAction(taskId: string, sessionId: string, action: string, paired: boolean, signal?: AbortSignal, file?: string) {
+    const { task, scope } = this.requireRunning(taskId);
+    // A rejected plan must remain repairable before the first implementation action.
+    if (file && task.changeRoot && file.startsWith(task.changeRoot + sep)) return;
+    const decision = this.store.strategy(taskId, task.goalRevision);
+    if (!decision || this.store.strategyAction(taskId, task.goalRevision)) return;
+    const lead = scope.lead;
+    const run = scope.controller.signal;
+    const check = () => {
+      signal?.throwIfAborted();
+      run.throwIfAborted();
+      if (!lead || scope.lead !== lead || scope.controller.signal !== run || scope.control ||
+          this.scheduledLead.getStore()?.taskId !== taskId || !this.isScheduledLead(taskId, sessionId) ||
+          this.requireRunning(taskId).task.goalRevision !== task.goalRevision)
+        throw new AppError(409, "STALE_GOAL", "实施动作不属于当前后台目标");
+      return lead.record;
+    };
+    check();
+    if (decision.executionStrategy === "single") {
+      if (action === "delegate_worker") throw new AppError(409, "STRATEGY_CONFLICT", "Single 不允许实施委派");
+      await this.engineering.requirePlan(task, signal ? AbortSignal.any([run, signal]) : run);
+    } else if (action !== "delegate_worker") {
+      if (paired) throw new AppError(409, "STRATEGY_CONFLICT", "Multi 的首个动作应为委派");
+      return;
+    }
+    this.store.beginStrategyAction(taskId, check(), decision, action, paired);
+  }
   private startLead(slot: ActorSlot, task: Task) {
     if (slot.promise) return slot.promise;
     const scope = this.scope(task.id);
@@ -2696,6 +2738,7 @@ export class Runtime {
       role: "taskLead", taskId: task.id, sessionId: session.id, name: "TaskLead",
       cwd: scope.leadCwd,
       tools: this.leadTools(session.id, task.id),
+      startStrategyAction: (name, paired, signal, file) => this.startStrategyAction(task.id, session.id, name, paired, signal, file),
       endWorkerWaitTurn: () => {
         if (scope.endDeliveryTurn) { scope.endDeliveryTurn = false; return true; }
         const call = this.scheduledLead.getStore();
@@ -3217,6 +3260,8 @@ export class Runtime {
   }
   private delegate(taskId: string, args: Delegation, signal?: AbortSignal) {
     const { task, scope } = this.requireRunning(taskId);
+    if (this.store.strategy(taskId, task.goalRevision)?.executionStrategy === "single")
+      throw new AppError(409, "STRATEGY_CONFLICT", "Single 不允许实施委派");
     if (!task.worktree) throw new Error("Missing workspace");
     const taskSignal = scope.controller.signal;
     const wait = scope.mainWait;

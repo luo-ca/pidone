@@ -278,6 +278,8 @@ export function buildMonitorView<T extends MonitorDelivery>(
   delivery: T,
 ): TaskMonitorView & { delivery: T } {
   const { executions, snapshots, events, modelActivity } = store.monitorData(task.id);
+  // Benchmark baselines can supply a Store built before strategy events existed.
+  const decision = store.strategy?.(task.id, task.goalRevision);
   const snapshotByExecution = new Map(
     snapshots.map((snapshot) => [snapshot.executionId, snapshot]),
   );
@@ -359,6 +361,7 @@ export function buildMonitorView<T extends MonitorDelivery>(
     status: task.status,
     sampledAt: now(),
     state,
+    ...(decision && { strategy: { ...decision, implementationWorkers: store.implementationWorkerCount(task.id, task.goalRevision) } }),
     usage: sumUsage(rows),
     coverage: { recorded, total: rows.length, complete },
     executions: rows,

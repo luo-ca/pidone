@@ -24,13 +24,14 @@ If a model ID appears more than once, pass the connection ID shown in the model 
 | Default, or `--suite mvp` | T01 tooltip, T04 independent parallel work, T05 DAG handoffs, T06 shared-file contention. Eight Tasks per model and repeat |
 | `--suite full` | Adds T02 multi-file change, T03 debugging, T07 recovery and T08 queueing. Sixteen Tasks per model and repeat |
 | `--suite modules` | Two task families at two scopes, T09 through T12. Eight Tasks per model and repeat, or twelve with a baseline |
+| `--auto` | Compare Solo, Team and Auto on `--suite modules` with fixed thinking. Excludes old-revision baselines |
 | `--fixed-thinking medium` or `--fixed-thinking xhigh` | Fix Main, TaskLead and Worker levels for this batch. By default TaskLead uses low and chooses Worker levels |
 | `--baseline OLD_REF` | Adds one old-Harness team run per question and repeat on the same Runtime. Use a compatible Git ref |
 | `--baseline OLD_REF --baseline-runtime` | Build and run the old team's Runtime and role packages together. The lockfile must match and both revisions must support the comparison entry point |
 | `--repeats 3` | Collects three samples of each planned combination. The order alternates between repeats |
 | `--timeout-seconds 900` | Limits time waiting for each formal Task. Interrupt with Ctrl+C to stop a batch |
 
-A Task starts from the fixed fixture in an isolated project. Single Agent uses a benchmark-specific TaskLead package and must have zero Workers. Both modes go through formal PiDone delivery. A second verifier checks the integrated commit from a separate checkout. The team run also checks actual coordination where the question calls for it.
+A Task starts from the fixed fixture in an isolated project. In the original paired experiment, Single Agent uses a benchmark-specific TaskLead package and must have zero Workers. Both modes go through formal PiDone delivery. A second verifier checks the integrated commit from a separate checkout. The team run also checks actual coordination where the question calls for it.
 
 ## Multi-module tasks
 
@@ -55,6 +56,20 @@ pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baselin
 - **Repeatability.** Use `--repeats 3` to alternate order and inspect variability before changing a default. A fixed level controls the SDK request. Providers may map the same label to different budgets or ignore it. Keep the model ID, protocol and provider route consistent within a comparison.
 
 When adding a task, give it a new ID and include a broken seed, explicit behavior, independent assertions and a passing reference under `tests/fixtures/harness-modules/`. Only the seed and pinned checker enter the task repository. Run `pnpm exec vitest run tests/harness-benchmark.test.ts` to check the fixtures and the runner.
+
+## Evaluate execution strategy
+
+Use one saved Terra connection. Commit the candidate locally first so the runner, tasks and checks match the revision used to build the isolated Runtime.
+
+```sh
+pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto
+```
+
+All three modes use the same default TaskLead package and inputs. Only the strategy selection section changes. Solo forces direct implementation (Single), Team forces delegation (Multi), and Auto uses the production decision. The three modes share a neutral task description, per-task seed, frozen verifier and Worker configuration. The sample order cycles through Solo / Team / Auto, Team / Auto / Solo, Auto / Solo / Team. Four tasks × three modes × three repeats gives 36 serial Tasks. Workers within a Task can overlap.
+
+Read the delivery, independent verification and overall pass counts first. A valid Single sample has no implementation delegations or Workers. Multi requires at least one Worker that actually started and completed work. A peak of one indicates no observed parallel execution. The strategy must accompany the first action in the same model reply. A missing, conflicting or unpaired strategy excludes a sample from efficiency comparisons even when the integrated result passes. Local reports include the public reason supplied by TaskLead. Exports omit that free text. SDK attempts include retries and do not count individual underlying HTTP requests. Actual cost remains unavailable without attributable billing data.
+
+Routing Regret compares Auto with the faster fixed mode for each task. Take each mode's median elapsed time per task, then compute `sum(Auto) / sum(min(Solo, Team)) - 1` and display it as a percentage. For Solo medians of 60 and 180 seconds, Team 100 and 150, and Auto 62 and 158, the result is 220 / 210 − 1, or +4.76%. Negative results are possible. A full score requires all planned samples to pass with comparable times and positive reference medians. Partial coverage is labeled separately. This offline metric does not control routing.
 
 ## Read scores
 
