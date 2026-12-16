@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Command, InvalidArgumentError } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { chromium } from "playwright";
 import { suites, tasks, type TaskId } from "../benchmarks/harness/tasks.js";
 import { taskGoal } from "../benchmarks/harness/goal.js";
@@ -11,14 +11,13 @@ import { defaultContext } from "../src/shared/model-settings.js";
 import { git, hash, pinCheck, prepareBuild, runtimeForSample, writeJson } from "./harness-benchmark/checkout.js";
 import { modelCatalog, selectModel } from "./harness-benchmark/models.js";
 import { publish } from "./harness-benchmark/publish.js";
-import { emptySample, modelLabel, planRuns, runRecord, type RunRecord } from "./harness-benchmark/records.js";
+import { emptySample, fixedThinking, modelLabel, planRuns, runRecord, suiteName, type FixedThinking, type RunRecord } from "./harness-benchmark/records.js";
 import { redactError, runSample, sampleDirectory, seedTask, verifyHarnessLoads } from "./harness-benchmark/sample.js";
 import { counts, duration, renderReport } from "./harness-benchmark/scores.js";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const output = join(repo, ".pidone", "harness-benchmark");
 const publicRoot = join(repo, "benchmarks", "harness");
-const checkerSource = join(publicRoot, "check.mjs");
 const program = new Command().name("pnpm benchmark").description("Run and export the PiDone Harness Benchmark");
 
 function positiveInteger(text: string) {
@@ -38,7 +37,9 @@ program.command("run").description("Run a suite locally with the selected saved 
   .requiredOption("--model <model-or-connection>", "choose a model from benchmark models")
   .option("--label <version>", "add a public version label, e.g. 1214")
   .option("--baseline <git-ref>", "compare a prior Harness on the same Runtime")
-  .option("--suite <suite>", "mvp (4 tasks) or full (8 tasks)", "mvp")
+  .addOption(new Option("--fixed-thinking <level>", "fix the thinking level for all actors").choices(fixedThinking.options))
+  .option("--baseline-runtime", "use the baseline Runtime with its own old Harness")
+  .addOption(new Option("--suite <suite>", "choose a benchmark suite").choices(suiteName.options).default("mvp"))
   .option("--repeats <count>", "repeat each comparison", positiveInteger, 1)
   .option("--timeout-seconds <seconds>", "maximum wait for each formal Task", positiveInteger, 900)
   .action(run);
@@ -57,9 +58,13 @@ catch (error) {
   process.exitCode = 1;
 }
 
-async function run(opts: { model: string; label?: string; baseline?: string; suite: string; repeats: number; timeoutSeconds: number }) {
-  const { suite, repeats } = opts;
-  if (suite !== "mvp" && suite !== "full") throw new Error("Choose --suite mvp or --suite full.");
+async function run(opts: {
+  model: string; label?: string; baseline?: string; baselineRuntime?: boolean;
+  fixedThinking?: FixedThinking; suite: keyof typeof suites; repeats: number; timeoutSeconds: number;
+}) {
+  const { suite, repeats, fixedThinking: thinking } = opts;
+  if (opts.baselineRuntime && !opts.baseline) throw new Error("--baseline-runtime requires --baseline <git-ref>");
+  const checkerSource = join(publicRoot, suite === "modules" ? "check-modules.mjs" : "check.mjs");
   if (opts.timeoutSeconds > 4_294_967) throw new Error("Timeout exceeds the supported timer range.");
   const selection = selectModel(opts.model);
   const model = { id: selection.modelId, protocol: selection.protocol, label: opts.label ? modelLabel.parse(opts.label) : null };
@@ -86,7 +91,7 @@ async function run(opts: { model: string; label?: string; baseline?: string; sui
       ? await pinCheck(join(publicRoot, "check-regression.mjs"), join(root, "check-regression.mjs"))
       : undefined;
     console.log(`${id} · ${model.id} · ${suite} · ${planned.length} tasks`);
-    const build = await prepareBuild(repo, root, opts.baseline);
+    const build = await prepareBuild(repo, root, opts.baseline, opts.baselineRuntime);
     const { candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness } = build;
     const preflight = join(root, "preflight");
     const activeApi = await runtimeForSample(build, join(preflight, "current"), false);
@@ -109,8 +114,8 @@ async function run(opts: { model: string; label?: string; baseline?: string; sui
       ...(regressionChecker ? [regressionChecker.digest] : [])]));
     const batch: RunRecord = runRecord.parse({
       format: 1, id, origin: "live", suite, suiteDigest: digest, tasks: ids, repeats, startedAt,
-      state: "running", finishedAt: null, model, environment, settings: { ...defaultContext, thinking: "low" },
-      candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness, runs: planned.map(emptySample),
+      state: "running", finishedAt: null, model, environment, settings: { ...defaultContext, thinking: thinking ?? "low" },
+      candidate, baseline, runtime, baselineRuntime: build.baselineRuntime, teamHarness, soloHarness, baselineHarness, runs: planned.map(emptySample),
     });
     const reportPath = join(root, "report.md");
     const persist = async () => {
@@ -134,7 +139,7 @@ async function run(opts: { model: string; label?: string; baseline?: string; sui
           }
           const api = await runtimeForSample(build, directory, key.variant === "baseline");
           batch.runs[index] = await runSample({
-            api, root: directory, seed, key, model: selection, signal: controller.signal,
+            api, root: directory, seed, key, model: selection, fixedThinking: thinking, signal: controller.signal,
             timeoutMs: opts.timeoutSeconds * 1000, checker, regressionChecker, soloHarness: build.solo,
             onProgress: elapsedMs => console.log(`${prefix} · running · ${duration(elapsedMs)} s elapsed`),
           });

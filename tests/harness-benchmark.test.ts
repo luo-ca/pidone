@@ -8,13 +8,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { afterEach, expect, it } from "vitest";
 import * as api from "../scripts/comparison-runtime.js";
-import { suites, tasks, type TaskId } from "../benchmarks/harness/tasks.js";
+import { suites, tasks } from "../benchmarks/harness/tasks.js";
 import { taskGoal } from "../benchmarks/harness/goal.js";
 import type { MonitorModelAttempt, TaskMonitorView } from "../src/shared/contracts.js";
 import { checkout, hash as computeDigest, node, git, pinCheck, readPinnedCheck, prepareBuild, runtimeForSample, writeJson } from "../scripts/harness-benchmark/checkout.js";
 import { type MemberEvidence, completeTokenCoverage, coordination, runningElapsed } from "../scripts/harness-benchmark/evidence.js";
 import { modelCatalog, selectModel } from "../scripts/harness-benchmark/models.js";
-import { publish } from "../scripts/harness-benchmark/publish.js";
+import { publish, renderLeaderboard } from "../scripts/harness-benchmark/publish.js";
 import { emptySample, planRuns, runRecord, type RunRecord } from "../scripts/harness-benchmark/records.js";
 import { runSample, seedTask, verifyHarnessLoads } from "../scripts/harness-benchmark/sample.js";
 import { compare, renderReport } from "../scripts/harness-benchmark/scores.js";
@@ -65,17 +65,19 @@ it("keeps the original MVP fixtures in both modes and expands baseline, repeat, 
   expect(suites.mvp).toEqual(["T01", "T04", "T05", "T06"]);
   expect(planRuns(suites.mvp, 1, false)).toHaveLength(8);
   expect(planRuns(suites.full, 1, false)).toHaveLength(16);
+  expect(suites.modules).toEqual(["T09", "T10", "T11", "T12"]);
+  expect(planRuns(suites.modules, 1, true)).toHaveLength(12);
   const paired = planRuns(suites.mvp, 2, true);
   expect(paired).toHaveLength(24);
   expect(paired.filter(row => row.task === "T01").map(row => row.variant))
     .toEqual(["solo", "baseline", "team", "team", "baseline", "solo"]);
-  for (const task of suites.full) {
+  for (const task of [...suites.full, ...suites.modules]) {
     expect(taskGoal(task).goal).toContain(`node check.mjs ${task}`);
     expect(Object.keys(tasks[task].files).length).toBeGreaterThan(0);
   }
 });
 
-const fixes: Record<TaskId, Record<string, string>> = {
+const fixes: Record<typeof suites.full[number], Record<string, string>> = {
   T01: { "index.html": tasks.T01.files["index.html"]!.replace("position: fixed; left: 300px; top: 12px", "position: absolute; left: 0; top: 100%") },
   T02: {
     "cli.mjs": "import {report} from './report.mjs';\nconsole.log(report(JSON.parse(process.argv[2]), process.argv.includes('--active')));",
@@ -151,6 +153,33 @@ it.each(suites.full)("independent verification rejects the seed and accepts the 
   }
 });
 
+it.each(suites.modules)("rejects the broken %s seed and a partial repair before accepting a full delivery", async task => {
+  const dir = await directory();
+  const checkerPath = resolve("benchmarks/harness/check-modules.mjs");
+  const reference = resolve("tests/fixtures/harness-modules");
+  const seed = tasks[task].files;
+  const focused = task === "T09" || task === "T10" ? "T09" : "T11";
+  const verify = (id: string) => node(process.execPath, [checkerPath, id], { cwd: dir });
+  await populate(dir, seed);
+  await expect(verify(task)).rejects.toThrow("AssertionError");
+  if (task !== focused) {
+    // A correct common core still leaves the integration task unfinished.
+    for (const file of Object.keys(tasks[focused].files)) await cp(join(reference, file), join(dir, file));
+    await expect(verify(focused)).resolves.toMatchObject({ stdout: `${focused} passed\n` });
+    await expect(verify(task)).rejects.toThrow("AssertionError");
+  }
+  for (const file of Object.keys(seed)) await cp(join(reference, file), join(dir, file));
+  await expect(verify(task)).resolves.toMatchObject({ stdout: `${task} passed\n` });
+
+  // Each module is an observable part of the contract. A correct entry point
+  // must not hide a broken implementation behind it.
+  for (const [file, broken] of Object.entries(seed)) {
+    await writeFile(join(dir, file), broken);
+    await expect(verify(task), file).rejects.toThrow("AssertionError");
+    await cp(join(reference, file), join(dir, file));
+  }
+});
+
 function member(item: string, paths: string[], start: number, end: number, after: string[] = []): MemberEvidence {
   return { item, paths, after, start, end, startSeq: start, settledSeq: end, settledAt: end, status: "completed" };
 }
@@ -192,6 +221,32 @@ function batch(id = "20261215T100000Z-00000001", fields: Partial<RunRecord> = {}
   });
   return runRecord.parse({ ...definition, runs: fields.runs ?? runs });
 }
+
+it("separates multi-module, fixed-level and old-runtime comparisons", () => {
+  const defaults = batch();
+  const options = { suite: "modules" as const, tasks: [...suites.modules], baseline: sha, baselineHarness: hash,
+    settings: { ...defaults.settings, thinking: "medium" as const } };
+  const rolesOnly = batch(undefined, options);
+  const previous = batch("20261215T100001Z-00000002", { ...options, baselineRuntime: "e".repeat(64) });
+  const board = renderLeaderboard([rolesOnly, previous], {});
+  const history = board.slice(board.indexOf("| Model | Suite |")).trim().split("\n");
+  expect(history).toHaveLength(4);
+  for (const line of history) expect(line.split("|")).toHaveLength(history[0]!.split("|").length);
+  expect(board).toContain("Runtime + Harness");
+  expect(board).toContain("Harness only");
+  expect(renderReport(previous)).toContain("Baseline Runtime");
+  expect(renderReport(previous)).toContain("Current vs baseline Runtime and Harness");
+  expect(compare(rolesOnly, "baseline", previous, "baseline", false)).toBeNull();
+  expect(compare(rolesOnly, "team", previous, "team", false)).not.toBeNull();
+  expect(compare(previous, "baseline", previous, "team", true)?.time).toBe(20);
+  expect(compare(defaults, "solo", previous, "solo", false)).toBeNull();
+  const higher = batch(undefined, { ...options, settings: { ...options.settings, thinking: "xhigh" } });
+  expect(compare(previous, "team", higher, "team", false)).toBeNull();
+  expect(runRecord.safeParse({ ...defaults, baselineRuntime: hash }).success).toBe(false);
+  expect(runRecord.safeParse({ ...previous, suite: "full" }).success).toBe(false);
+  expect(coordination("T10", false, 0, [], [], 0).reason).toBe("missing_worker");
+  expect(coordination("T12", false, 1, [member("settings", ["settings"], 1, 5)], [], 1).passed).toBe(true);
+});
 
 it("scores paired medians equally across tasks and preserves missing data and failures", () => {
   const example = batch(undefined, { repeats: 3 });
@@ -265,6 +320,7 @@ it("runs formal delivery in both modes and uses the captured task and worker evi
     const progress: number[] = [];
     const result = await runSample({
       api, key: { task, variant, repeat: 1 }, root: folder, seed, model, checker: pinnedChecker, soloHarness,
+      fixedThinking: variant === "team" ? "xhigh" : undefined,
       timeoutMs: 35_000, signal: new AbortController().signal, regressionChecker,
       onProgress: value => progress.push(value),
       createFactory: (config, store) => controlledFactory(config, store, async (input, text, signal) => {
@@ -319,6 +375,11 @@ it("runs formal delivery in both modes and uses the captured task and worker evi
       }).factory,
     });
     expect(result).toMatchObject({ status: "passed", workers: variant === "solo" ? 0 : 3, peak: variant === "solo" ? 0 : 3 });
+    if (variant === "team") {
+      // The controlled lead requests low in each work item. The batch override must win.
+      expect(result.thinking.filter(actor => actor.role === "worker")).toHaveLength(3);
+      expect(result.thinking.every(actor => actor.level === "xhigh")).toBe(true);
+    }
     expect(progress.length).toBeGreaterThan(0);
     expect(progress.every(value => value >= 0)).toBe(true);
     expect(result.phases.map(check => check.phase)).toEqual(task === "T07"
@@ -370,7 +431,9 @@ it("uses distinct Git Harness revisions with one isolated Runtime and rejects in
   const role = "src/harness/task-lead/instructions.md";
   const instructions = await readFile(join(inputs, role), "utf8");
   await writeFile(join(inputs, role), instructions + "\nBenchmark candidate revision.\n");
-  await git(inputs, "add", "--", role);
+  const entry = "scripts/comparison-runtime.ts";
+  await writeFile(join(inputs, entry), await readFile(join(inputs, entry), "utf8") + "\nexport const candidateOnly = true;\n");
+  await git(inputs, "add", "--", role, entry);
   await git(inputs, "-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--no-gpg-sign", "-m", "Test a candidate Harness revision");
   const build = await prepareBuild(inputs, join(root, "valid"), "HEAD^");
   expect(build.candidate).toBe(await git(inputs, "rev-parse", "HEAD"));
@@ -385,6 +448,12 @@ it("uses distinct Git Harness revisions with one isolated Runtime and rejects in
   await verifyHarnessLoads(oldRuntime, baselineDirectory, model);
   await verifyHarnessLoads(newRuntime, candidateDirectory, model);
   await verifyHarnessLoads(newRuntime, join(root, "solo-harness"), model, soloHarness);
+  expect(oldRuntime).toHaveProperty("candidateOnly", true);
+  const both = await prepareBuild(inputs, join(root, "both"), "HEAD^", true);
+  expect(both.baselineRuntime).not.toBe(both.runtime);
+  const original = await runtimeForSample(both, join(root, "original"), true);
+  expect(original).not.toHaveProperty("candidateOnly");
+  await expect(prepareBuild(inputs, join(root, "missing"), undefined, true)).rejects.toThrow(/requires --baseline/);
   await expect(prepareBuild(inputs, join(root, "invalid"), "refs/missing-fixture-ref")).rejects.toThrow();
 }, 45_000);
 
@@ -410,9 +479,10 @@ it("reads a local Anthropic connection, captures SDK usage, and preserves its ca
     await mkdir(folder);
     const result = await runSample({
       api, key: { task: "T06", variant: "solo", repeat: 1 }, root: folder, seed, checker: pinnedChecker, soloHarness,
-      model: { ...model, baseUrl: `http://127.0.0.1:${address.port}` },
+      fixedThinking: "medium", model: { ...model, baseUrl: `http://127.0.0.1:${address.port}` },
       timeoutMs: 5000, signal: controller.signal,
     });
+    expect(result.thinking).toContainEqual({ role: "taskLead", level: "medium" });
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every(call => call.model === model.modelId && call.key === model.apiKey)).toBe(true);
     expect(result).toMatchObject({ status: "cancelled", workers: 0, tokens: { total: expect.any(Number) }, calls: expect.any(Number) });

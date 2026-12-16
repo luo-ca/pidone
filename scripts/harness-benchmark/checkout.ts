@@ -52,7 +52,16 @@ async function checkRolePackages(directory: string) {
   }
 }
 
-export async function prepareBuild(repo: string, root: string, baselineRef?: string) {
+async function buildRuntime(repo: string, tree: string) {
+  const tsup = require.resolve("tsup/package.json");
+  const cli = join(dirname(tsup), require(tsup).bin.tsup);
+  await symlink(join(repo, "node_modules"), join(tree, "node_modules"), "junction");
+  await node(process.execPath, [cli, "scripts/comparison-runtime.ts", "--format", "esm", "--target", "node24", "--out-dir", "dist/server"], { cwd: tree });
+  return runtimeDigest(tree);
+}
+
+export async function prepareBuild(repo: string, root: string, baselineRef?: string, useBaselineRuntime = false) {
+  if (useBaselineRuntime && !baselineRef) throw new Error("--baseline-runtime requires --baseline <git-ref>");
   const candidate = await git(repo, "rev-parse", "--verify", "HEAD^{commit}");
   const baseline = baselineRef ? await git(repo, "rev-parse", "--verify", "--end-of-options", `${baselineRef}^{commit}`) : null;
   const candidateTree = join(root, "build");
@@ -62,35 +71,37 @@ export async function prepareBuild(repo: string, root: string, baselineRef?: str
     throw new Error("当前依赖锁文件与 HEAD 不同。请用已提交版本和对应的依赖运行。");
   const candidateRoles = join(candidateTree, "src/harness");
   await checkRolePackages(candidateRoles);
+  const baselineTree = join(root, "baseline");
   let baselineRoles: string | null = null;
+  let baselineRuntime: string | undefined;
   const comparisonDeps = ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai"];
   if (baseline) {
-    const baselineTree = join(root, "baseline");
     await checkout(repo, baseline, baselineTree);
     const dependencies = async (directory: string) => JSON.parse(await readFile(join(directory, "package.json"), "utf8")).dependencies;
     const [current, previous] = await Promise.all([dependencies(candidateTree), dependencies(baselineTree)]);
     if (comparisonDeps.some(dep => current?.[dep] !== previous?.[dep]))
       throw new Error("基线使用了不同的 Pi SDK 依赖版本，无法与候选 Runtime 做角色包对照。");
+    if (useBaselineRuntime) {
+      if (!(await readFile(join(baselineTree, dependencyFile))).equals(await readFile(join(candidateTree, dependencyFile))))
+        throw new Error("基线 Runtime 与候选的依赖锁文件不同。");
+      baselineRuntime = await buildRuntime(repo, baselineTree);
+    }
     baselineRoles = join(baselineTree, "src/harness");
     await checkRolePackages(baselineRoles);
     await cp(baselineRoles, join(baselineTree, "dist/harness"), { recursive: true });
   }
   const baselineHarness = baselineRoles ? await harnessDigest(join(root, "baseline")) : null;
 
-  const tsup = require.resolve("tsup/package.json");
-  const cli = join(dirname(tsup), require(tsup).bin.tsup);
-  await symlink(join(repo, "node_modules"), join(candidateTree, "node_modules"), "junction");
-  await node(process.execPath, [cli, "scripts/comparison-runtime.ts", "--format", "esm", "--target", "node24", "--out-dir", "dist/server"], { cwd: candidateTree });
+  const runtime = await buildRuntime(repo, candidateTree);
   const defaultRoles = join(candidateTree, "dist/harness");
   await cp(candidateRoles, defaultRoles, { recursive: true });
   const solo = join(root, "solo");
   await cp(join(repo, "benchmarks/harness/solo"), solo, { recursive: true });
   const soloFiles = await Promise.all((await readdir(solo)).sort().map(async name => [name, hash(await readFile(join(solo, name)))]));
-  const runtime = await runtimeDigest(candidateTree);
   const teamHarness = await harnessDigest(candidateTree);
   const soloHarness = hash(JSON.stringify(soloFiles));
   return {
-    candidate, baseline, runtime, teamHarness, soloHarness, baselineHarness, candidateTree, baselineRoles, defaultRoles, solo,
+    candidate, baseline, runtime, baselineRuntime, teamHarness, soloHarness, baselineHarness, candidateTree, baselineTree, baselineRoles, defaultRoles, solo,
   };
 }
 
@@ -99,11 +110,13 @@ export type BenchmarkBuild = Awaited<ReturnType<typeof prepareBuild>>;
 export async function runtimeForSample(build: BenchmarkBuild, root: string, baseline: boolean) {
   await mkdir(join(root, "dist/server"), { recursive: true });
   await writeFile(join(root, "package.json"), '{"type":"module"}\n');
-  await cp(join(build.candidateTree, runtimeEntry), join(root, runtimeEntry));
+  const oldRuntime = baseline ? build.baselineRuntime : undefined;
+  const tree = oldRuntime ? build.baselineTree : build.candidateTree;
+  await cp(join(tree, runtimeEntry), join(root, runtimeEntry));
   const roles = baseline ? build.baselineRoles! : build.defaultRoles;
   await cp(roles, join(root, "dist/harness"), { recursive: true });
   await symlink(join(build.candidateTree, "node_modules"), join(root, "node_modules"), "junction");
-  if (await runtimeDigest(root) !== build.runtime ||
+  if (await runtimeDigest(root) !== (oldRuntime ?? build.runtime) ||
       await harnessDigest(root) !== (baseline ? build.baselineHarness : build.teamHarness))
     throw new Error("隔离构建的 Runtime 或角色包摘要发生变化。");
   return await import(pathToFileURL(join(root, runtimeEntry)).href) as typeof import("../comparison-runtime.js");

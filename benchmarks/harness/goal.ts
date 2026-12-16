@@ -1,8 +1,16 @@
-import { tasks, type TaskId } from "./tasks.js";
+import { suites, tasks, type TaskId } from "./tasks.js";
 
 export function taskGoal(id: TaskId) {
   const task = tasks[id];
   const command = `node check.mjs ${id}` + (id === "T03" ? " && node --test regression.test.mjs" : "");
+  if (suites.modules.some(key => key === id)) {
+    return {
+      title: `${id} · ${task.title}`,
+      goal: `${task.title}. Deliver Node.js modules, not a UI. In team mode delegate implementation to Workers and choose the decomposition based on the actual dependencies. Preserve check.mjs. Run ${command} for source, candidate and integrated checks with automatic delivery.`,
+      criteria: [...task.criteria],
+      verification: "non_application" as const,
+    };
+  }
   const workPlan = task.work?.map(work => {
     const dependencies = work.after?.length ? work.after.join(", ") : "none";
     return `${work.id} owns ${work.paths.join(", ")} and depends on ${dependencies}.`;

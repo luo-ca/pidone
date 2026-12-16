@@ -12,5 +12,5 @@ No published runs yet.
 
 ## Collaboration and Harness history
 
-| Model | Suite | Run | Harness | Team vs solo time | Team vs solo Tokens | Current vs baseline time | Current vs baseline Tokens |
-| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| Model | Suite | Run | Candidate | Baseline | Team vs solo time | Team vs solo Tokens | Current vs baseline time | Current vs baseline Tokens |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: |

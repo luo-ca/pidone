@@ -136,12 +136,15 @@ export function renderLeaderboard(batches: RunRecord[], pinned: Record<string, s
     if (!ordered.length) lines.push("No published runs yet.", "");
   }
   lines.push("## Collaboration and Harness history", "",
-    "| Model | Suite | Run | Harness | Team vs solo time | Team vs solo Tokens | Current vs baseline time | Current vs baseline Tokens |",
-    "| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+    "| Model | Suite | Run | Candidate | Baseline | Team vs solo time | Team vs solo Tokens | Current vs baseline time | Current vs baseline Tokens |",
+    "| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: |");
   for (const batch of ordered) {
     const team = compare(batch, "solo", batch, "team", true);
+    const baselineLabel = batch.baseline
+      ? `\`${batch.baseline.slice(0, 12)}\` (${batch.baselineRuntime ? "Runtime + Harness" : "Harness only"})`
+      : "—";
     const baseline = batch.baseline ? compare(batch, "baseline", batch, "team", true) : null;
-    lines.push(`| \`${modelName(batch.model)}\` | ${batch.suite} | ${reportLink(batch)} | \`${batch.candidate.slice(0, 12)}\` | ${percent(team?.time)} | ${percent(team?.tokens)} | ${percent(baseline?.time)} | ${percent(baseline?.tokens)} |`);
+    lines.push(`| \`${modelName(batch.model)}\` | ${batch.suite} | ${reportLink(batch)} | \`${batch.candidate.slice(0, 12)}\` | ${baselineLabel} | ${percent(team?.time)} | ${percent(team?.tokens)} | ${percent(baseline?.time)} | ${percent(baseline?.tokens)} |`);
   }
   return [...lines, ""].join("\n");
 }

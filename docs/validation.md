@@ -310,7 +310,11 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 ### Harness Benchmark
 
-使用 `pnpm benchmark models` 选择本机已保存的模型，再运行 `pnpm benchmark run --model MODEL_ID`。默认执行四题双模式并保存报告。八题套件、旧版 Harness 配对、评分和手动导出流程见 [Harness Benchmark](../benchmarks/harness/README.md)。受控 SDK 用例用于核对接线和验收判定，公开成绩来自维护者选定的真实运行批次。
+使用 `pnpm benchmark models` 选择本机已保存的模型，再运行 `pnpm benchmark run --model MODEL_ID`。默认执行四题双模式并保存报告。八题套件、多模块套件、旧版 Harness 配对、评分和手动导出流程见 [Harness Benchmark](../benchmarks/harness/README.md)。受控 SDK 用例用于核对接线和验收判定，公开成绩来自维护者选定的真实运行批次。
+
+多模块对照使用 `pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium`。将 `OLD_REF` 换成改动前的可信 Git 引用。旧版和当前团队各用自己的 Runtime 与角色包，单 Agent 使用当前 Runtime。省略 `--baseline-runtime` 时，两支团队共用当前 Runtime，适合单独比较角色包。两种口径分开解读。固定思考档位可选 `medium` 或 `xhigh`，供应商对请求档位的处理可能不同。
+
+T09 与 T10 比较交付证据校验和完整验收流程，T11 与 T12 比较请求面板和多模块工作区状态。四题各自从固定输入开始，按相同标准核实整合版本。判断分支收益时对比新旧团队。判断 OpenSpec 规划阶段是否值得分工时，分题对比当前团队与单 Agent，并核实独立产物、写入重叠、依赖路径和实际并发。题目规模和文件数量不能单独决定执行方式。
 
 
 ### TaskLead 执行效率对照

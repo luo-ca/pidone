@@ -1,0 +1,4 @@
+# Only the source modules of the reference solution belong in this fixture.
+!release/
+release/*
+!release/*.mjs

@@ -23,11 +23,38 @@ If a model ID appears more than once, pass the connection ID shown in the model 
 | --- | --- |
 | Default, or `--suite mvp` | T01 tooltip, T04 independent parallel work, T05 DAG handoffs, T06 shared-file contention. Eight Tasks per model and repeat |
 | `--suite full` | Adds T02 multi-file change, T03 debugging, T07 recovery and T08 queueing. Sixteen Tasks per model and repeat |
+| `--suite modules` | Two task families at two scopes, T09 through T12. Eight Tasks per model and repeat, or twelve with a baseline |
+| `--fixed-thinking medium` or `--fixed-thinking xhigh` | Fix Main, TaskLead and Worker levels for this batch. By default TaskLead uses low and chooses Worker levels |
 | `--baseline OLD_REF` | Adds one old-Harness team run per question and repeat on the same Runtime. Use a compatible Git ref |
+| `--baseline OLD_REF --baseline-runtime` | Build and run the old team's Runtime and role packages together. The lockfile must match and both revisions must support the comparison entry point |
 | `--repeats 3` | Collects three samples of each planned combination. The order alternates between repeats |
 | `--timeout-seconds 900` | Limits time waiting for each formal Task. Interrupt with Ctrl+C to stop a batch |
 
 A Task starts from the fixed fixture in an isolated project. Single Agent uses a benchmark-specific TaskLead package and must have zero Workers. Both modes go through formal PiDone delivery. A second verifier checks the integrated commit from a separate checkout. The team run also checks actual coordination where the question calls for it.
+
+## Multi-module tasks
+
+The [module fixtures](modules.ts) adapt two engineering tasks into standalone Node.js libraries. Each pair shares a starting defect. Both scopes start independently from their seed, even when the focused task passed earlier. The [module checker](check-modules.mjs) has its own digest, so updates to this suite do not change the MVP or eight-task suite.
+
+| Domain | Focused scope | Expanded scope |
+| --- | --- | --- |
+| Release review | T09 filters versioned evidence, resolves the latest required checks and determines eligibility | T10 adds approval invalidation, automatic and human review, post-apply verification, an inbox and JSON CLI replay |
+| Workspace state | T11 reconciles request revisions and restores list and chat state across navigation | T12 adds concurrent per-file saves, stale acknowledgements, keyboard commands, permission changes and workspace integration |
+
+These are reductions of real workflows. They measure implementation and delivery of state and data contracts. They omit the original UI, network services and live project data. The team decides how to delegate. A team must complete at least one Worker assignment. The report records Worker count and peak concurrency, so a single delegation can be distinguished from parallel execution.
+
+To compare a change that touched both scheduling and role instructions, choose a trusted revision from before the change. Run the same four tasks on all three modes with a single model connection.
+
+```sh
+pnpm benchmark run --model MODEL_ID --suite modules --baseline OLD_REF --baseline-runtime --fixed-thinking medium
+```
+
+- **Change impact.** Compare current team with the baseline team. Omit `--baseline-runtime` for a separate test of role packages on the same current Runtime.
+- **Execution choice.** Compare current team with single Agent on each task. Check completion, time and Tokens separately. Compare T09 with T10 and T11 with T12 to see whether expanding scope changes the outcome. A time saving on one task does not establish a general routing rule.
+- **Planning.** Before execution, record independently verifiable outputs, write conflicts, prerequisite chains and the cost of integration. Afterward compare expected parallel work with actual overlap, handoffs and retries. Keep routing criteria separate from the scored task instructions.
+- **Repeatability.** Use `--repeats 3` to alternate order and inspect variability before changing a default. A fixed level controls the SDK request. Providers may map the same label to different budgets or ignore it. Keep the model ID, protocol and provider route consistent within a comparison.
+
+When adding a task, give it a new ID and include a broken seed, explicit behavior, independent assertions and a passing reference under `tests/fixtures/harness-modules/`. Only the seed and pinned checker enter the task repository. Run `pnpm exec vitest run tests/harness-benchmark.test.ts` to check the fixtures and the runner.
 
 ## Read scores
 

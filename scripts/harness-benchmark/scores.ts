@@ -69,7 +69,8 @@ export function compare(reference: RunRecord, refMode: Variant, current: RunReco
 // execution environment and configured policy. Effective settings remain visible.
 export function groupKey(batch: RunRecord, mode: Variant) {
   const harness = mode === "solo" ? batch.soloHarness : mode === "team" ? batch.teamHarness : batch.baselineHarness;
-  return JSON.stringify([batch.format, batch.suite, batch.suiteDigest, mode, harness, batch.runtime,
+  const runtime = mode === "baseline" ? batch.baselineRuntime ?? batch.runtime : batch.runtime;
+  return JSON.stringify([batch.format, batch.suite, batch.suiteDigest, mode, harness, runtime,
     batch.environment, batch.settings]);
 }
 
@@ -85,7 +86,7 @@ export function renderReport(batch: RunRecord) {
     return `| ${s.task} | ${s.repeat} | ${s.variant} | ${s.status}${s.reason ? ` / ${s.reason}` : ""} | ${duration(s.elapsedMs)} | ${s.tokens?.total ?? "—"}${s.tokens && !s.tokens.complete ? " (partial)" : ""} | ${s.workers ?? "—"} | ${s.peak ?? "—"} | ${s.handoffsMs.map(gap => gap ?? "—").join(", ") || "—"} | ${levels || "—"} | ${s.window ?? "—"} |`;
   });
   const comparisons = [comparisonTable(batch, "solo", "team", "Team vs single Agent")];
-  if (batch.baseline) comparisons.push(comparisonTable(batch, "baseline", "team", "Current vs baseline Harness"));
+  if (batch.baseline) comparisons.push(comparisonTable(batch, "baseline", "team", batch.baselineRuntime ? "Current vs baseline Runtime and Harness" : "Current vs baseline Harness"));
   return [
     `# PiDone Harness Benchmark · ${batch.id}`, "",
     `- Model \`${modelName(batch.model)}\` · ${batch.model.protocol}`,
@@ -93,6 +94,7 @@ export function renderReport(batch: RunRecord) {
     `- Run started ${batch.startedAt}`,
     `- Candidate \`${batch.candidate}\`${batch.baseline ? ` · baseline \`${batch.baseline}\`` : ""}`,
     `- Runtime \`${batch.runtime}\` · team Harness \`${batch.teamHarness}\` · solo Harness \`${batch.soloHarness}\``,
+    ...(batch.baselineRuntime ? [`- Baseline Runtime \`${batch.baselineRuntime}\``] : []),
     ...(batch.baselineHarness ? [`- Baseline Harness \`${batch.baselineHarness}\``] : []),
     `- Passes · single ${counts(samples(batch, "solo"))} · team ${counts(samples(batch, "team"))}${batch.baseline ? ` · baseline ${counts(samples(batch, "baseline"))}` : ""}`,
     "", "| Task | Repeat | Mode | Outcome | Seconds | Reported Tokens | Workers | Peak | Handoffs (ms) | Thinking | Window |",

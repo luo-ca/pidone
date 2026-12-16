@@ -12,7 +12,7 @@ import { measure } from "../harness-comparison.js";
 import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
 import { configureModel } from "./models.js";
 import { completeTokenCoverage, coordination, readMembers, runningElapsed } from "./evidence.js";
-import { emptySample, type Sample, type SampleKey } from "./records.js";
+import { emptySample, type FixedThinking, type Sample, type SampleKey } from "./records.js";
 
 export async function seedTask(root: string, task: TaskId, checker: PinnedCheck) {
   const checkSource = await readPinnedCheck(checker);
@@ -41,6 +41,7 @@ export interface SampleOptions {
   regressionChecker?: PinnedCheck;
   onProgress?: (elapsedMs: number) => void;
   soloHarness: string;
+  fixedThinking?: FixedThinking;
   createFactory?: (config: ReturnType<RuntimeApi["serverConfig"]>, store: InstanceType<RuntimeApi["Store"]>) => InstanceType<RuntimeApi["AgentFactory"]>;
 }
 
@@ -57,7 +58,7 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
   await checkout(seed.project, seed.sha, project);
   await readPinnedCheck(options.checker, join(project, "check.mjs"));
   await git(project, "switch", "--quiet", "-C", "main");
-  const config = await isolatedConfig(api, project, root, solo ? options.soloHarness : undefined);
+  const config = await isolatedConfig(api, project, root, solo ? options.soloHarness : undefined, options.fixedThinking);
   signal.throwIfAborted();
 
   let store: InstanceType<RuntimeApi["Store"]> | undefined;
@@ -68,12 +69,14 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     await configureModel(config.globalModelSettingsFile, model);
     const taskStore = store = new api.Store(join(config.dataDir, "pidone.sqlite"));
     const factory = options.createFactory?.(config, store) ?? new api.AgentFactory(config, store);
+    runtime = new api.Runtime(config, store, factory);
+    const lead = await factory.resolveModel("taskLead");
+    row.window = lead.model.contextWindow;
     const create = factory.createActor.bind(factory);
-    factory.createActor = input => create({
-      ...input,
-      tools: input.tools.map(tool => tool.name !== "delegate_worker" ? tool : {
+    factory.createActor = async input => {
+      const tools = input.tools.map(tool => tool.name !== "delegate_worker" ? tool : {
         ...tool,
-        execute: async (...args) => {
+        execute: async (...args: Parameters<typeof tool.execute>) => {
           delegateCalls++;
           const result = await tool.execute(...args);
           const content = result.content[0];
@@ -83,11 +86,18 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
           }
           return result;
         },
-      }),
-    });
-    runtime = new api.Runtime(config, store, factory);
-    const lead = await factory.resolveModel("taskLead");
-    row.window = lead.model.contextWindow;
+      });
+      const thinkingLevel = options.fixedThinking;
+      if (!thinkingLevel) return create({ ...input, tools });
+      if (input.role !== "worker") return create({ ...input, tools, thinkingLevel });
+
+      // The SDK can clamp Worker xhigh to high. Reuse the Lead's capabilities
+      // on the same connection, preserving the Worker's own role package.
+      const worker = input.preparedModel ?? await factory.resolveModel("worker");
+      if (worker.model.id !== lead.model.id || worker.model.provider !== lead.model.provider)
+        throw new Error("Worker and TaskLead must use the same benchmark connection.");
+      return create({ ...input, tools, thinkingLevel, preparedModel: { ...worker, model: lead.model } });
+    };
     const goal = taskGoal(key.task);
     const main = store.sessions()[0]!;
     const { questionId } = runtime.reviewTaskScope(main.id, goal.goal);
@@ -159,6 +169,8 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
     const exactModel = `pidone-${model.id}/${model.modelId}`;
     const usesModel = observed.executions.length > 0 && (options.createFactory ||
       observed.executions.every(e => e.model === exactModel));
+    if (options.fixedThinking && observed.executions.some(e => e.thinkingLevel !== options.fixedThinking))
+      return fail(row, "thinking_mismatch");
     if (task.baseSha !== seed.sha || !usesModel) return fail(row, "model_mismatch");
     if (!task.mergeSha || task.status !== "completed" || !summary.delivery) return fail(row, "formal_delivery");
     const version = taskStore.currentDelivery(id)?.version;
@@ -216,7 +228,7 @@ async function runPinnedVerifier(checker: PinnedCheck, project: string, args: st
     { cwd: dirname(checker.path), signal, timeout });
 }
 
-async function isolatedConfig(api: RuntimeApi, project: string, root: string, soloHarness?: string) {
+async function isolatedConfig(api: RuntimeApi, project: string, root: string, soloHarness?: string, level?: FixedThinking) {
   const config = api.serverConfig(project, join(root, "data"), await freePort());
   config.appRoot = join(root, "global");
   config.globalMemoryFile = join(config.appRoot, "memory.sqlite");
@@ -224,7 +236,8 @@ async function isolatedConfig(api: RuntimeApi, project: string, root: string, so
   config.globalModelSettingsFile = join(config.appRoot, "models.sqlite");
   config.piDir = join(root, "pi");
   const settings = await api.loadSettings(config);
-  settings.roles.taskLead.thinkingLevel = "low";
+  settings.roles.taskLead.thinkingLevel = level ?? "low";
+  if (level) settings.roles.main.thinkingLevel = level;
   if (soloHarness) settings.roles.taskLead.harness = soloHarness;
   await writeFile(config.settingsFile, JSON.stringify(settings));
   return config;
