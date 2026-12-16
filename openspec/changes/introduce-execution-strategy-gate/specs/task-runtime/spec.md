@@ -177,11 +177,16 @@ Runtime MUST 在准入 Single 直接实施或接受实施委派前按当前 Task
 
 ### Requirement: Execution strategy belongs to one confirmed goal revision
 
-系统 SHALL 接受当前 TaskLead 对当前获准执行目标的策略事实，仅保存合法的 `single` 或 `multi` 及非空简短公开理由，按 Task 和目标版本关联真实执行。默认 TaskLead 的策略须先于对应的首个实施或委派动作生效。策略由 Harness 判断，Runtime MUST NOT 另行评分或发起路由请求。普通进展、前台讨论、目标更新控制或待审检查不得产生实施决定。未参与此约定的既有自定义 Harness 的合法调用方式保持可用。
+系统 SHALL 接受当前 TaskLead 对当前获准执行目标的策略事实，仅保存合法的 `single` 或 `multi` 及非空简短公开理由，按 Task 和目标版本关联真实执行。默认 TaskLead 须在一次工具调用中提交策略与首个动作，策略先于对应的首个实施或委派动作生效。策略由 Harness 判断，Runtime MUST NOT 另行评分或发起路由请求。普通进展、前台讨论、目标更新控制或待审检查不得产生实施决定。未参与此约定的既有自定义 Harness 的合法调用方式保持可用。
 
 #### Scenario: Keep the first valid decision
 - **WHEN** 同一版本重复提交相同决定、试图修改决定，或 Single 尝试发出实施委派
 - **THEN** 相同决定不重复写入，冲突或不相符的实施委派在受理前被拒绝，不产生新的实施 Worker 或覆盖原理由
+
+#### Scenario: Bind the first action to the declaration
+- **WHEN** 后台 TaskLead 一次提交策略、公开理由及匹配的首个动作
+- **THEN** 系统通过既有工具执行该动作并在同一调用返回真实结果，重复声明不得重放已启动的副作用
+- **AND** 仅报告进展仍可用。缺少动作、动作与策略不符或将动作另作同回复的并列调用时，拒绝该组合，不触发实施
 
 #### Scenario: Restore the confirmed route
 - **WHEN** 同一目标因暂停、故障、重启或人工退改获准继续

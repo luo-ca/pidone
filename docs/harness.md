@@ -191,7 +191,7 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 默认 TaskLead 在首次实施前核对计划、代码和验收条件，优先 Single。只有存在边界明确、能独立验证的实质工作，并行收益足以覆盖重复调查、交接和整合成本时，才主动选择 Multi。用户明确要求模型分工、独立复核或上下文隔离也可构成委派依据。选择规则由 TaskLead 的角色包维护。
 
-在同一条模型回复内先调用 `report_progress`，例如 `{"executionStrategy":"single","goalRevision":1,"summary":"修复和定向复测依赖同一处调查。"}`，随后发起第一个实际实施动作或 Multi 的 `delegate_worker`。普通进展只传 `summary`。策略回执含 `recorded` 和 `executionStrategy`，任务事件及 `scope.strategy` 保留版本、策略和公开理由 `strategyReason`。后台决定按目标版本幂等，同版不能改选。声明被拒时同回复后续动作停止。Single 首次实施复用计划校验，在实际执行前记录开工，不创建 Worker。策略声明或查看资料本身不算开工。不要把仅用于调查的命令跟在策略声明之后。
+策略与首动作合为一次 `report_progress` 调用。Single 的例子为 `{"executionStrategy":"single","goalRevision":1,"summary":"修复和定向复测依赖同一处调查。","firstAction":{"name":"bash","args":{"command":"node --test tests/local.test.mjs"}}}`。首动作可以是 write、edit、bash 或 powershell。Multi 的首动作名为 `delegate_worker`，`args` 沿用原委派参数。Pi SDK 在同一调用中校验和执行嵌套动作，返回实际输出。不能并列调用或把声明拆成单独一步。已开工时重复同一声明只返回 `alreadyStarted`，不重放动作。之后使用原工具，普通进展只传 `summary`。策略回执含 `recorded` 和 `executionStrategy`，任务事件及 `scope.strategy` 保留版本、策略和公开理由 `strategyReason`。后台决定按目标版本幂等，同版不能改选。声明被拒时同回复后续动作停止。Single 首次实施复用计划校验，在实际执行前记录开工，不创建 Worker。策略声明或查看资料本身不算开工。仅用于调查的命令和规划工件修订使用原工具，不放入首动作。
 
 暂停、故障或同目标退改后沿用决定，先检查真实文件及证据。前台讨论、计划更新和待审检查不能声明实施策略。新目标校验生效后再判断，旧版开工历史保留。已有分工的旧任务接续原分工，不补写历史策略。已有自定义包可继续按原委派契约工作。策略记录不改变基础工具权限。
 

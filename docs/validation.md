@@ -316,7 +316,7 @@ SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视
 
 执行策略专项只测 Terra。使用包含待测实现的已提交版本，核实 `pnpm benchmark models` 中的连接，运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto`。与旧版对照分开执行。三组复用同一生产 TaskLead 基础认知和输入方式，Solo 强制 Single，Team 强制 Multi，Auto 自主判断。题面无分工暗示。每题按 Solo / Team / Auto、Team / Auto / Solo、Auto / Solo / Team 轮换，36 个 Task 串行执行，保留任务内部默认三槽。
 
-从 `.pidone/harness-benchmark/<run-id>/` 的 `run.json` 和 `report.md` 核实各组 12 项，检查实际身份、档位、构建、题库、起点、策略与首次动作同回复的证据。分别看正式交付、整合版本独立复验与策略一致性。缺少策略或策略不符时保留质量结果，不计效率。区分委派次数、实际 Worker 数和峰值。耗时使用 Task 累计运行时长。每题取三轮中位数，离线计算 `Σ Auto / Σ min(Solo, Team) − 1`。例如每题择快后合计 210 秒、Auto 合计 220 秒，路由损失为 +4.76%。不完整时仅标明可比子集，费用无法归属时不可用。按[评分与导出说明](../benchmarks/harness/README.md#evaluate-execution-strategy)核对公开字段，不导出本地自由文本。
+从 `.pidone/harness-benchmark/<run-id>/` 的 `run.json` 和 `report.md` 核实各组 12 项，检查实际身份、档位、构建、题库、起点、策略与首次动作同调用的证据（历史批次按原同回复标准）。分别看正式交付、整合版本独立复验与策略一致性。缺少策略或策略不符时保留质量结果，不计效率。区分委派次数、实际 Worker 数和峰值。耗时使用 Task 累计运行时长。每题取三轮中位数，离线计算 `Σ Auto / Σ min(Solo, Team) − 1`。例如每题择快后合计 210 秒、Auto 合计 220 秒，路由损失为 +4.76%。不完整时仅标明可比子集，费用无法归属时不可用。按[评分与导出说明](../benchmarks/harness/README.md#evaluate-execution-strategy)核对公开字段，不导出本地自由文本。
 
 T09 与 T10 比较交付证据校验和完整验收流程，T11 与 T12 比较请求面板和多模块工作区状态。四题各自从固定输入开始，按相同标准核实整合版本。判断分支收益时对比新旧团队。判断 OpenSpec 规划阶段是否值得分工时，分题对比当前团队与单 Agent，并核实独立产物、写入重叠、依赖路径和实际并发。题目规模和文件数量不能单独决定执行方式。
 

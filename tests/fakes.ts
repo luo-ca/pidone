@@ -209,7 +209,15 @@ export async function invoke(
     args,
     signal,
     undefined,
-    {} as never,
+    {
+      async executeTool(name: string, parameters: unknown) {
+        await input.startStrategyAction?.(name, signal);
+        const result = input.tools.some(tool => tool.name === name)
+          ? await invoke(input, name, parameters, signal)
+          : { content: [{ type: "text", text: "controlled" }] };
+        return { result, isError: false };
+      },
+    } as never,
   );
 }
 

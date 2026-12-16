@@ -148,7 +148,8 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system.match(/## Execution Strategy Gate/g)).toHaveLength(1);
         expect(system).toContain("默认 Single");
         expect(system).toContain("收益不确定时用 Single");
-        expect(system).toContain("在同一条模型回复中连续发出两个工具调用");
+        expect(system).toContain("用一次 report_progress 开始实施");
+        expect(system).toContain("firstAction");
         expect(system).toContain("不委派实施、不创建 WorkItems");
         expect(system).not.toContain("即使是单文件小修复");
         expect(system).toContain("不提前勾选未来结果");

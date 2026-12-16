@@ -2544,22 +2544,44 @@ export class Runtime {
       ...contextTools,
       tool(
         "report_progress",
-        "发布真实公开进展摘要，不传私有推理。声明实施策略时同时提供 executionStrategy、goalRevision 和简短公开理由 summary，与首个实施或委派动作放在同一回复。",
-        z.strictObject({ summary: z.string().trim().min(1).max(1000),
-          executionStrategy: executionStrategySchema.nullish(), goalRevision: z.number().int().positive().nullish() }),
-        (args) => {
+        "普通进展只传 summary。首次实施用一次调用提交 executionStrategy、goalRevision、公开理由 summary 和 firstAction（name 及原工具参数 args）。Single 直接实施，Multi 使用 delegate_worker。禁止并列或重复发出首动作。",
+        z.strictObject({
+          summary: z.string().trim().min(1).max(1000),
+          executionStrategy: executionStrategySchema.nullish(),
+          goalRevision: z.number().int().positive().nullish(),
+          firstAction: z.strictObject({
+            name: z.enum(["write", "edit", "bash", "powershell", "delegate_worker"]),
+            args: z.record(z.string(), z.unknown()).describe("与原工具调用相同的参数对象"),
+          }).nullish(),
+        }),
+        async (args, signal, ctx) => {
           const { scope, task } = this.requireWork(taskId, control);
-          if (args.executionStrategy != null || args.goalRevision != null) {
-            if (!args.executionStrategy || args.goalRevision == null)
-              throw new AppError(400, "INVALID_STRATEGY", "需要同时提供执行策略和目标版本");
+          const first = args.firstAction;
+          if (args.executionStrategy != null || args.goalRevision != null || first != null) {
+            if (!args.executionStrategy || args.goalRevision == null || !first ||
+                (first.name === "delegate_worker") !== (args.executionStrategy === "multi"))
+              throw new AppError(400, "INVALID_STRATEGY", "需要执行策略、目标版本和匹配的首个动作");
             if (control || scope.control || !scope.lead || this.scheduledLead.getStore()?.taskId !== taskId ||
                 !this.isScheduledLead(taskId, sessionId) || args.goalRevision !== task.goalRevision)
               throw new AppError(409, "STALE_GOAL", "仅可为当前后台实施目标声明策略");
             const strategyReason = modelDiagnostic(args.summary, ...this.factory.modelSettingsStore.savedKeysForExport());
-            this.store.recordStrategy(taskId, scope.lead.record, {
-              executionStrategy: args.executionStrategy, strategyReason, goalRevision: args.goalRevision,
-            });
-            return { recorded: true, executionStrategy: args.executionStrategy };
+            const lead = scope.lead.record;
+            const decision = { executionStrategy: args.executionStrategy, strategyReason, goalRevision: args.goalRevision };
+            this.store.recordStrategy(taskId, lead, decision);
+            const started = this.store.strategyAction(taskId, task.goalRevision);
+            if (started || this.store.latestWorkItemAdmission(taskId, task.goalRevision) !== null)
+              return { recorded: true, executionStrategy: args.executionStrategy, alreadyStarted: true,
+                action: started?.action ?? "delegate_worker" };
+            // Execute through Pi so argument validation, extensions, cancellation,
+            // and Worker admission all follow the original tool's contract.
+            const outcome = await ctx.executeTool(first.name, first.args, { signal });
+            const output = outcome.result.content.map(part => part.type === "text" ? part.text : "").join("\n");
+            if (outcome.isError) throw new AppError(409, "FIRST_ACTION_FAILED", output || "首个动作失败");
+            // Wait for the actual admission receipt. A rejected delegation can
+            // be corrected without replaying an already registered assignment.
+            if (args.executionStrategy === "multi")
+              this.store.beginStrategyAction(taskId, lead, decision, first.name, true);
+            return { recorded: true, executionStrategy: args.executionStrategy, action: first.name, output };
           }
           if (!control && scope.integrationBlock && !scope.integrationBlock.retry) scope.integrationBlock.plan = args.summary;
           this.store.patchTask(taskId, { phase: args.summary });
@@ -2700,12 +2722,13 @@ export class Runtime {
       return this.lease(selected, () => { if (scope.leadSlot === selected) scope.leadSlot = undefined; });
     });
   }
-  private async startStrategyAction(taskId: string, sessionId: string, action: string, paired: boolean, signal?: AbortSignal, file?: string) {
+  private async startStrategyAction(taskId: string, sessionId: string, action: string, signal?: AbortSignal, file?: string) {
     const { task, scope } = this.requireRunning(taskId);
-    // A rejected plan must remain repairable before the first implementation action.
-    if (file && task.changeRoot && file.startsWith(task.changeRoot + sep)) return;
+    if (file && task.changeRoot && file.startsWith(task.changeRoot + sep))
+      throw new AppError(400, "INVALID_STRATEGY", "规划工件修订应在实施前完成，不作为首个实施动作");
     const decision = this.store.strategy(taskId, task.goalRevision);
-    if (!decision || this.store.strategyAction(taskId, task.goalRevision)) return;
+    if (!decision || this.store.strategyAction(taskId, task.goalRevision))
+      throw new AppError(409, "STRATEGY_CONFLICT", "当前目标无法再次启动首个动作");
     const lead = scope.lead;
     const run = scope.controller.signal;
     const check = () => {
@@ -2718,14 +2741,11 @@ export class Runtime {
       return lead.record;
     };
     check();
-    if (decision.executionStrategy === "single") {
-      if (action === "delegate_worker") throw new AppError(409, "STRATEGY_CONFLICT", "Single 不允许实施委派");
-      await this.engineering.requirePlan(task, signal ? AbortSignal.any([run, signal]) : run);
-    } else if (action !== "delegate_worker") {
-      if (paired) throw new AppError(409, "STRATEGY_CONFLICT", "Multi 的首个动作应为委派");
-      return;
-    }
-    this.store.beginStrategyAction(taskId, check(), decision, action, paired);
+    if ((action === "delegate_worker") !== (decision.executionStrategy === "multi"))
+      throw new AppError(409, "STRATEGY_CONFLICT", "当前策略与首个动作不符");
+    if (action === "delegate_worker") return;
+    await this.engineering.requirePlan(task, signal ? AbortSignal.any([run, signal]) : run);
+    this.store.beginStrategyAction(taskId, check(), decision, action, true);
   }
   private startLead(slot: ActorSlot, task: Task) {
     if (slot.promise) return slot.promise;
@@ -2738,7 +2758,7 @@ export class Runtime {
       role: "taskLead", taskId: task.id, sessionId: session.id, name: "TaskLead",
       cwd: scope.leadCwd,
       tools: this.leadTools(session.id, task.id),
-      startStrategyAction: (name, paired, signal, file) => this.startStrategyAction(task.id, session.id, name, paired, signal, file),
+      startStrategyAction: (name, signal, file) => this.startStrategyAction(task.id, session.id, name, signal, file),
       endWorkerWaitTurn: () => {
         if (scope.endDeliveryTurn) { scope.endDeliveryTurn = false; return true; }
         const call = this.scheduledLead.getStore();

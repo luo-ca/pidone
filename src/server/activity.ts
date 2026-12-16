@@ -135,7 +135,7 @@ export function toolAction(name: string, args: Record<string, unknown>) {
     return `执行 ${args.command ?? name}`;
   if (name === "publish_preview") return "发布或修订会话预览";
   if (name === "submit_work_item_result") return "提交分工结果";
-  if (name === "report_progress" && (args.executionStrategy != null || args.goalRevision != null)) return "report_progress";
+  if (name === "report_progress" && (args.executionStrategy != null || args.goalRevision != null || args.firstAction != null)) return "report_progress";
   if (name === "delegate_worker") return `委派 ${args.name ?? "Worker"}`;
   return `${name} · ${JSON.stringify(args).slice(0, 600)}`;
 }

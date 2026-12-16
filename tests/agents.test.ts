@@ -116,7 +116,10 @@ it.each([
       reply = anthropicTextResponse('{"status":"completed","summary":"finished"}');
     } else {
       leadRequests.push(history);
-      if (leadRequests.length === 1) reply = anthropicToolResponse("delegate_worker", { workItems });
+      if (leadRequests.length === 1) reply = timing === "ordinary"
+        ? anthropicToolResponse("report_progress", { executionStrategy: "multi", goalRevision: 1,
+            summary: "Independent modules", firstAction: { name: "delegate_worker", args: { workItems } } })
+        : anthropicToolResponse("delegate_worker", { workItems });
       else if (leadRequests.length === 2 || JSON.stringify(messages.at(-1)).includes("Foreground gate check")) {
         if (leadRequests.length === 2 && foregroundRaces) await gateReply;
         reply = anthropicToolResponse(gatedTool,
@@ -188,6 +191,11 @@ it.each([
       }
     }
     await waitFor(() => workerRequests === 1 && parked());
+    if (timing === "ordinary") {
+      expect(store.strategyAction(task.id, 1)).toEqual({ action: "delegate_worker", paired: 1 });
+      expect(store.implementationWorkerCount(task.id, 1)).toBe(1);
+      expect(leadRequests[1]).toContain("assignmentIds");
+    }
     const requestsBeforeReplay = foregroundRaces ? 3 : 2;
     expect(leadRequests).toHaveLength(requestsBeforeReplay);
     if (foregroundRaces) expect(leadRequests.slice(0, 3).filter(input => input.includes(foregroundMarker))).toHaveLength(1);
@@ -1688,15 +1696,25 @@ it("isolates only a final scheduled model outcome after all Lead tools have ende
   } finally { actor.dispose(); factory.modelSettingsStore.close(); store.close(); }
 });
 
-it.each(["valid", "missing", "invalid", "stale", "plan", "planning"] as const)("pairs a strategy and native write in one SDK message (%s)", async kind => {
+it.each(["valid", "openai", "missing", "invalid", "stale", "plan", "planning", "standalone", "sibling", "badArgs", "wrongMode"] as const)("binds strategy and native write in one SDK tool call (%s)", async kind => {
   const root = await tempDir(), config = serverConfig(root, await tempDir(), 4310);
   const store = new Store(":memory:");
   const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
-  const first = anthropicToolResponse("report_progress", {
-    summary: "One change", executionStrategy: kind === "invalid" ? "other" : "single", goalRevision: kind === "missing" ? undefined : kind === "stale" ? 2 : 1,
-  });
-  const second = anthropicToolResponse("write", { path: kind === "planning" ? "plan/tasks.md" : "gate.txt", content: "ok" });
-  const reply = first.slice(0, first.indexOf("event: message_delta")) +
+  const args = { path: kind === "planning" ? "plan/tasks.md" : "gate.txt", content: kind === "badArgs" ? undefined : "ok" };
+  const declaration = {
+    summary: "One change", executionStrategy: kind === "invalid" ? "other" : kind === "wrongMode" ? "multi" : "single",
+    goalRevision: kind === "missing" ? undefined : kind === "stale" ? 2 : 1,
+    firstAction: kind === "standalone" ? undefined : { name: "write", args },
+  };
+  const valid = kind === "valid" || kind === "openai";
+  const first = kind === "openai"
+    ? "data: " + JSON.stringify({ id: "chat", object: "chat.completion.chunk", model: "fixture", choices: [{
+        index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_gate", type: "function",
+          function: { name: "report_progress", arguments: JSON.stringify(declaration) } }] }, finish_reason: "tool_calls",
+      }] }) + "\n\ndata: [DONE]\n\n"
+    : anthropicToolResponse("report_progress", declaration);
+  const second = anthropicToolResponse("write", args);
+  const reply = kind !== "sibling" ? first : first.slice(0, first.indexOf("event: message_delta")) +
     second.slice(second.indexOf("event: content_block_start")).replaceAll('"index":0', '"index":1').replaceAll("toolu_fixture", "toolu_write");
   let requests = 0;
   const server = createServer(async (req, res) => {
@@ -1711,7 +1729,7 @@ it.each(["valid", "missing", "invalid", "stale", "plan", "planning"] as const)("
   if (!address || typeof address === "string") throw new Error("Missing test port");
   const models = await ModelRuntime.create({ refreshOnCreate: false });
   models.registerProvider("gate", {
-    baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture", api: "anthropic-messages",
+    baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture", api: kind === "openai" ? "openai-completions" : "anthropic-messages",
     models: [{ id: "fixture", name: "Fixture", reasoning: false, input: ["text"], contextWindow: 64000,
       maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
   });
@@ -1723,11 +1741,11 @@ it.each(["valid", "missing", "invalid", "stale", "plan", "planning"] as const)("
   try {
     await runtime.resume(task.id);
     await waitFor(() => requests >= 2);
-    expect(existsSync(join(root, "gate.txt"))).toBe(kind === "valid");
-    if (kind === "planning") expect(await readFile(join(root, "plan/tasks.md"), "utf8")).toBe("ok");
-    expect(store.task(task.id).implementationStarted).toBe(kind === "valid");
-    expect(store.strategyAction(task.id, 1)?.paired).toBe(kind === "valid" ? 1 : undefined);
-    expect(plan).toHaveBeenCalledTimes(kind === "valid" || kind === "plan" ? 1 : 0);
+    expect(existsSync(join(root, "gate.txt"))).toBe(valid);
+    expect(existsSync(join(root, "plan/tasks.md"))).toBe(false);
+    expect(store.task(task.id).implementationStarted).toBe(valid);
+    expect(store.strategyAction(task.id, 1)?.paired).toBe(valid ? 1 : undefined);
+    expect(plan).toHaveBeenCalledTimes(valid || kind === "plan" ? 1 : 0);
     expect(requests).toBe(2);
   } finally { await runtime.close(); server.close(); store.close(); }
 });

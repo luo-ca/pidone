@@ -1145,8 +1145,8 @@ it("cancels Single admission when the Task stops during plan validation", async 
   const task = store.insertTask(taskFixture(store, { status: "paused", worktree: root, changeRoot: join(root, "plan") }));
   const { factory } = controlledFactory(config, store, async (input, _, signal) => {
     if (input.role !== "taskLead") return "";
-    await invoke(input, "report_progress", { executionStrategy: "single", summary: "Local fix", goalRevision: 1 });
-    await input.startStrategyAction!("edit", true, signal);
+    await invoke(input, "report_progress", { executionStrategy: "single", summary: "Local fix", goalRevision: 1,
+      firstAction: { name: "write", args: { path: "note", content: "ok" } } }, signal);
     return "";
   });
   const runtime = new Runtime(config, store, factory);

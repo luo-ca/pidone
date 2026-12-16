@@ -157,7 +157,7 @@ Main、TaskLead、Worker 的默认职责、需求理解、执行授权判断、�
 
 ### Requirement: The default TaskLead chooses the smallest effective execution team
 
-默认 TaskLead SHALL 在核对已确认目标、真实计划与 TODO、相关代码和验收条件后，在首次实施或委派前选择策略并简短公开说明依据。默认 Single。只有同时具备独立性与明确并行收益时才主动选择 Multi。用户明确要求模型分工、独立复核或上下文隔离时，可按该要求选择 Multi 并说明委派价值。决策 SHALL 与首个动作共用已有模型回复，不引入额外判断请求或分析角色。默认角色 MUST NOT 仅凭 TODO 数、文件数、文档长度、描述复杂度或槽位数路由，不要求预测耗时、提速率或 Token。
+默认 TaskLead SHALL 在核对已确认目标、真实计划与 TODO、相关代码和验收条件后，在首次实施或委派前选择策略并简短公开说明依据。默认 Single。只有同时具备独立性与明确并行收益时才主动选择 Multi。用户明确要求模型分工、独立复核或上下文隔离时，可按该要求选择 Multi 并说明委派价值。决策 SHALL 与首个动作合为一次工具调用，不引入额外判断请求或分析角色。默认角色 MUST NOT 仅凭 TODO 数、文件数、文档长度、描述复杂度或槽位数路由，不要求预测耗时、提速率或 Token。
 
 #### Scenario: Trace a shared root cause
 - **WHEN** 多个文件和 TODO 都依赖同一根因调查，或必须顺序确定存储、接口与调用方行为，用户没有特殊分工要求
@@ -177,4 +177,4 @@ Main、TaskLead、Worker 的默认职责、需求理解、执行授权判断、�
 
 #### Scenario: Explain the decision with the first action
 - **WHEN** 默认 TaskLead 已掌握足够事实准备直接实施或发出首批委派
-- **THEN** 同一次已有模型回复给出策略、公开理由和相应动作，无需向用户追加确认或专门调用模型作判断
+- **THEN** 在已有模型回复的一次工具调用中给出策略、公开理由和相应动作，无需向用户追加确认或专门调用模型作判断

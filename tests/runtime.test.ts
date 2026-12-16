@@ -4428,22 +4428,20 @@ it("retains the confirmed merge when a failed combined browser check is repaired
 });
 
 it("admits Single once, rejects delegation, restores the decision and rechecks the plan at start", async () => {
-  const decision = { goalRevision: 1, executionStrategy: "single", summary: "Shared investigation" };
+  const decision = { goalRevision: 1, executionStrategy: "single", summary: "Shared investigation",
+    firstAction: { name: "write", args: { path: "note", content: "ok" } } };
   const ready = gate();
   let error: unknown;
   const f = await completionFixture(async (input, _, signal) => {
     try {
       await expect(invoke(input, "report_progress", { ...decision, goalRevision: 2 })).rejects.toMatchObject({ code: "STALE_GOAL" });
-      await invoke(input, "report_progress", decision);
+      await expect(invoke(input, "report_progress", decision, signal)).rejects.toThrow("no TODO");
       await invoke(input, "report_progress", { summary: "Ordinary update" });
       expect(f.store.task(f.task.id).implementationStarted).toBe(false);
       expect(f.runtime.readScope(f.task.id).strategy?.strategyReason).toBe(decision.summary);
       await expect(invoke(input, "delegate_worker", { workItems: [workItem("A", ["a"])] })).rejects.toMatchObject({ code: "STRATEGY_CONFLICT" });
-      await expect(input.startStrategyAction!("write", true, signal)).rejects.toThrow("no TODO");
-      await input.startStrategyAction!("edit", false, signal, join(f.task.changeRoot!, "tasks.md"));
-      expect(f.store.task(f.task.id).implementationStarted).toBe(false);
-      await input.startStrategyAction!("write", true, signal);
-      await input.startStrategyAction!("edit", false, signal);
+      await invoke(input, "report_progress", decision, signal);
+      expect(toolData(await invoke(input, "report_progress", decision, signal))).toMatchObject({ alreadyStarted: true });
     } catch (e) { error = e; } finally { ready.resolve(); }
     return "done";
   });

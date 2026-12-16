@@ -67,8 +67,8 @@ async function createFixture(approval: "auto" | "human", reviewBehavior?: Behavi
       }
       if (event.event !== "task_start") throw new Error(`Unexpected continuation: ${event.event}`);
       if (!event.scope.strategy) {
-        await call("report_progress", { executionStrategy: "single", summary: "One artifact", goalRevision: task.goalRevision });
-        await input.startStrategyAction!("run_check", true, signal);
+        await call("report_progress", { executionStrategy: "single", summary: "One artifact", goalRevision: task.goalRevision,
+          firstAction: { name: "bash", args: { command: testCommand } } });
       } else expect(event.scope.strategy.executionStrategy).toBe("single");
       if (event.delivery?.event === "delivery_changes_requested")
         await writeFile(join(task.worktree!, artifact), "Verified artifact — revised\n");

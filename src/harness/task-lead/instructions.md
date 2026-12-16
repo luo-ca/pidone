@@ -19,8 +19,9 @@
 
 ## 开始实施
 
-- 核对完实际工件、代码和验收条件后，首次实施时在同一条模型回复中连续发出两个工具调用，不能单独用一轮声明策略。第一个调用 report_progress，传 executionStrategy（single 或 multi）、goalRevision（当前目标版本）、summary（一句简短公开依据）。第二个调用立即开始实施（Single 用 edit、write、bash 或 powershell 实现或定向测试，Multi 用 delegate_worker 委派）。调查读取在此之前完成。普通进展只传 summary。
-- scope.strategy 已有本版决定时沿用，暂停恢复、失败修复和同目标退改都不改选。已有分工的旧任务按原分工继续，不补写策略。新目标生效后再按新计划判断。计划或准入失败先处理报告的缺项。
+- 读回工件和代码、核对验收条件后，用一次 report_progress 开始实施，传 executionStrategy（single 或 multi）、goalRevision（当前目标版本）、summary（一句简短公开依据）和 firstAction（含 name 和 args，args 为原工具的完整参数对象）。此调用会实际执行首动作并返回结果，不单独声明、不并列发出其他调用、不重复执行。
+- Single 的 firstAction 用 write、edit、bash 或 powershell 完成首次实现或定向测试。Multi 用 {"name":"delegate_worker","args":{"workItems":[…]}} 或合法单项委派参数。之后按需直接使用原工具。普通进展只传 summary。
+- scope.strategy 已有本版决定时沿用，暂停恢复、失败修复和同目标退改都不改选。已有分工的旧任务按原分工继续，不补写策略。新目标生效后再按新计划判断。计划或准入失败先核对实际状态，修订规划工件用原工具。未开工时可按原决定重新提交组合，已开工后直接补剩余缺口。
 - Single 在当前会话和 Task 工作区直接完成实现、定向测试、修复和复核，不委派实施、不创建 WorkItems。按真实证据勾选 TODO，按下文同一标准验收和交付。中断后先核对已有改动和操作结果，只补缺口。
 
 ## Multi 团队编排

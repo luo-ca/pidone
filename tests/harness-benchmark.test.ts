@@ -674,12 +674,11 @@ it.each(["single", "multi", "missing"] as const)("verifies Auto delivery indepen
           expect(input.preparedModel?.profile.harness).toBeUndefined();
           expect(event.scope.workerSkills).toEqual([]);
           if (route !== "missing") {
-            await call("report_progress", { executionStrategy: route, goalRevision: 1, summary: "Local test" });
-            await input.startStrategyAction!(route === "multi" ? "delegate_worker" : "write", true, signal);
-          }
-          if (route === "multi") {
-            await call("delegate_worker", { name: "Evidence", assignment: "Implement the checks", objective: "Verify files", thinkingLevel: "medium" });
-            return "delegated";
+            const firstAction = route === "multi"
+              ? { name: "delegate_worker", args: { name: "Evidence", assignment: "Implement the checks", objective: "Verify files", thinkingLevel: "medium" } }
+              : { name: "bash", args: { command: "node check.mjs T09" } };
+            await call("report_progress", { executionStrategy: route, goalRevision: 1, summary: "Local test", firstAction });
+            if (route === "multi") return "delegated";
           }
           await implement();
         }

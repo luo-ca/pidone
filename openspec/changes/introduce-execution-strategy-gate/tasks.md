@@ -30,12 +30,46 @@
 ## 5. 整体验证与 Terra 实测
 
 - [x] 5.1 执行 `pnpm typecheck`、`pnpm test`、`pnpm build` 及受影响的浏览器回归，核对构建后默认角色资源与源码一致。记录受控验证命令、结果及未覆盖项，和真实模型证据分开。
-- [ ] 5.2 锁定包含全部候选改动的 Git 提交，确认基准脚本、题面、校验器和构建来自一致版本。用 `pnpm benchmark models` 核对唯一选定的 Terra 连接，检查预检输出中的候选与各组身份，避免测到旧 HEAD 或不同连接。
-- [ ] 5.3 仅运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto` 的同批 36 个正式样本。核实每组 12 项、每题每组三轮、默认三槽、实际档位与相同代码起点，保留全部结果和失败原因，中断或未执行如实标明，不用其他模型或历史成绩补齐。
-- [ ] 5.4 核对本地 `.pidone/harness-benchmark/<run-id>/run.json` 与 `report.md`，按样本核实决策与首动作共用回复、实际并发、正式交付和独立复验。复算通过率、耗时、Token、可核实费用与 Routing Regret，给出批次 ID、版本、可比覆盖范围和局限。无可信费用时标记不可用，不预设胜者，不自动发布。
+- [x] 5.2 锁定包含全部候选改动的 Git 提交，确认基准脚本、题面、校验器和构建来自一致版本。用 `pnpm benchmark models` 核对唯一选定的 Terra 连接，检查预检输出中的候选与各组身份，避免测到旧 HEAD 或不同连接。
+- [x] 5.3 仅运行 `pnpm benchmark run --model gpt-6.1-terra --suite modules --fixed-thinking medium --repeats 3 --auto` 的同批 36 个正式样本。核实每组 12 项、每题每组三轮、默认三槽、实际档位与相同代码起点，保留全部结果和失败原因，中断或未执行如实标明，不用其他模型或历史成绩补齐。
+- [x] 5.4 核对本地 `.pidone/harness-benchmark/<run-id>/run.json` 与 `report.md`，按样本核实决策与首动作共用回复、实际并发、正式交付和独立复验。复算通过率、耗时、Token、可核实费用与 Routing Regret，给出批次 ID、版本、可比覆盖范围和局限。无可信费用时标记不可用，不预设胜者，不自动发布。
+
+## 6. 首轮实测后修正（仅受控复验）
+
+- [x] 6.1 把策略、理由与首动作收进一次 `report_progress` 调用。更新 TaskLead、运行时和文档，用 SDK 受控回复验证直接写入及真实委派嵌套执行、重复提交不重放、失败阻断和原进展兼容。
+- [x] 6.2 保留原 36 次实测，核对修正版受控验收与真实批次证据分离。运行类型检查、相关回归、构建及 OpenSpec 严格校验，不追加真实模型请求。
 
 ## 验证记录
 
 - 受控检查使用 Node 24、pnpm 10.29.2、Git 2.52.0 和隔离临时目录。Node 24.2.0 下 `pnpm test --maxWorkers=5` 的 93 个文件全部通过，1,070 项通过、1 项跳过。补充计划工件修订和非法枚举覆盖后，`pnpm exec vitest run tests/agents.test.ts tests/runtime.test.ts -t 'admits Single|pairs a strategy'` 七项通过。`pnpm typecheck`、`pnpm build` 和 `diff -rq src/harness dist/harness` 通过。
 - 基准受控检查 `pnpm exec vitest run tests/harness-benchmark.test.ts tests/harness-comparison.test.ts --maxWorkers 4 --reporter=verbose` 通过 43 项，含 T09 的两条策略和缺失声明时仍独立复验的样本。
 - 构建后以 Node 24.20.0 运行 3.3 的浏览器命令，19 项通过。24.2.0 的浏览器启动遇到 `Unexpected module status 3`。24.20.0 全量测试有两个 SDK 模拟时钟用例等待超时，在未改动基线 `1d547fb` 可独立复现，两项均在 24.2.0 通过。受控结果不用于推断真实模型效率。
+
+### Terra 首轮实测
+
+候选 `52da9f870367fad301754577f6a170b16b4579a9`，本地批次 `20261216T024914Z-abb5d6c8`，按 5.3 命令执行，Node 24.20.0。逐次核对固定模型与档位、起点、角色包和 Runtime 摘要、受保护的校验器、实际整合版本、事件、模型响应中工具调用顺序以及完整 Token 覆盖。下表展示 12 个样本各自的原始合计，仅供诊断。
+
+| 组 | 正式交付 | 独立复验 | 同回复 | 合计秒 | Token | SDK 尝试 / 重试 | 实施 Worker / 有重叠的样本 |
+| --- | --- | --- | --- | ---: | ---: | --- | --- |
+| Auto | 12/12 | 12/12 | 0/12 | 1591.2 | 3,259,661 | 160 / 1 | 0 / 0 |
+| Solo | 12/12 | 12/12 | 0/12 | 1618.2 | 3,190,228 | 158 / 1 | 0 / 0 |
+| Team | 12/12 | 12/12 | 0/12 | 2535.9 | 5,112,327 | 320 / 4 | 23 / 4 |
+
+Auto 全选 Single。36 次均单独发出策略调用，下一回复才调用 bash（17）、write（7）或 delegate_worker（12）。三组均为 `unpaired_action`，命令退出码 1，综合通过 0/36。可比覆盖 0/4，正式节省率及 Routing Regret 不可计算，实际费用不可用。报告保留在本机批次目录，不发布。后续单次工具调用修正未经真实模型复测。
+
+下表按每题三轮列出原始耗时中位数（秒），用于定位行为差异。并发峰值列按轮次排列。
+
+| 任务 | Auto | Solo | Team | Team 峰值 |
+| --- | ---: | ---: | ---: | --- |
+| T09 | 120.9 | 141.9 | 186.4 | 1 / 1 / 1 |
+| T10 | 132.8 | 136.6 | 256.0 | 1 / 1 / 1 |
+| T11 | 111.8 | 139.9 | 154.1 | 1 / 2 / 2 |
+| T12 | 151.3 | 140.0 | 243.0 | 3 / 1 / 3 |
+
+每组均使用同一连接、同一档位和三槽配置。Team 中 4 个样本有实际重叠，不能用委派数替代真实并发。Auto 未选择 Multi，这批结果不足以验证真实模型能否识别值得并行的工作。
+
+### 单次工具调用修正的受控复验
+
+- Node 24.2.0 下 `pnpm test --maxWorkers=5` 通过 93 个文件，1,077 项通过、1 项跳过。`pnpm exec vitest run tests/agents.test.ts -t 'binds strategy|at the Worker gate'` 通过 16 项。以本地模拟的 OpenAI 兼容与 Anthropic 响应驱动真实 Pi SDK，验证一次调用直接写入、委派回执、原委派入口、缺失或错配动作、计划校验失败和并列调用阻断。
+- `pnpm typecheck`、`pnpm build`、`diff -rq src/harness dist/harness` 和 OpenSpec 严格校验通过。构建后使用 Node 24.20.0 执行 3.3 的浏览器命令，19 项全部通过。
+- 保留原始批次和评分结果。修正后没有调用真实模型，无法据此报告新的耗时、费用、路由准确性或提速。

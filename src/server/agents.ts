@@ -79,7 +79,7 @@ export interface ActorInput {
   submission?: WorkItemSubmission;
   goalUpdate?: boolean;
   onWorkerWrite?: (path: string) => void;
-  startStrategyAction?: (action: string, paired: boolean, signal?: AbortSignal, file?: string) => Promise<void>;
+  startStrategyAction?: (action: string, signal?: AbortSignal, file?: string) => Promise<void>;
   endWorkerWaitTurn?: () => boolean;
   onModelAvailability?: (state: ModelAvailability) => void;
   onMainRunFinished?: (run: { inputIds: string[]; assistantIds: string[]; finalMessageId?: string; finalAnchorId?: string; model?: Model<Api>; executionId: string; sdkSessionId: string; completed: boolean }) => void;
@@ -115,6 +115,7 @@ export function tool<T extends z.ZodType>(
   action: (
     args: z.output<T>,
     signal: AbortSignal | undefined,
+    context: Parameters<ToolDefinition["execute"]>[4],
   ) => Promise<unknown> | unknown,
 ): ToolDefinition {
   return {
@@ -124,9 +125,9 @@ export function tool<T extends z.ZodType>(
     promptSnippet: description,
     parameters: Type.Unsafe(z.toJSONSchema(schema)),
     executionMode: "sequential",
-    execute: async (_callId, params, signal) => {
+    execute: async (_callId, params, signal, _update, context) => {
       signal?.throwIfAborted();
-      const value = await action(schema.parse(params), signal);
+      const value = await action(schema.parse(params), signal, context);
       return {
         content: [
           {
@@ -371,6 +372,7 @@ export class AgentFactory {
     let compressionFailed = false;
     let budgetError: string | undefined;
     const memoryContext = this.memory && new MemoryContext(this.memory, input.role);
+    let strategyParent: string | undefined;
     const loader = new RoleResourceLoader(settingsManager, {
       cwd: input.cwd,
       agentDir: this.config.piDir,
@@ -387,7 +389,17 @@ export class AgentFactory {
           }
         });
         if (memoryContext) pi.on("context", (event, ctx) => memoryContext.prepare(event, ctx.signal));
-        pi.on("tool_call", (event) => {
+        pi.on("tool_call", async (event, ctx) => {
+          // Nested calls enter this hook only after Pi validates the native
+          // tool arguments. The earlier tool_execution_start can still fail.
+          if (event.parentToolCallId && event.toolName === "report_progress" &&
+              (event.input.firstAction != null || event.input.executionStrategy != null))
+            return { block: true, reason: "实施策略须由 TaskLead 直接声明" };
+          if (strategyParent && event.parentToolCallId === strategyParent && input.startStrategyAction) {
+            const file = event.toolName === "edit" || event.toolName === "write"
+              ? sdkToolPath(input.cwd, event.input.path) : undefined;
+            await input.startStrategyAction(event.toolName, ctx.signal, file);
+          }
           if (event.toolName === "powershell" && typeof event.input.command === "string") {
             event.input.command = `${bundledOpenSpecPowerShellPrefix()}\n${event.input.command}`;
           }
@@ -536,49 +548,19 @@ export class AgentFactory {
     let transportAbort = new AbortController();
     let transportActive = false;
     let callPurpose: ModelAttemptPurpose = "unknown";
-    const startStrategyAction = input.startStrategyAction;
-    if (startStrategyAction) {
+    if (input.startStrategyAction) {
       const before = session.agent.beforeToolCall;
-      const after = session.agent.afterToolCall;
-      const accepted = new WeakSet<object>();
-      const rejected = new WeakSet<object>();
-      const actions = new Set(["write", "edit", "bash", "powershell", "run_check", "delegate_worker"]);
-      // Pi may reject arguments before the hook, then continue with sibling
-      // tools. Match the raw declaration to its own successful result only.
-      session.agent.afterToolCall = async (context, signal) => {
-        const result = await after?.(context, signal);
-        if (!context.isError && !result?.isError) accepted.add(context.toolCall);
-        return result;
-      };
       session.agent.beforeToolCall = async (context, signal) => {
-        const { assistantMessage: message, toolCall: call } = context;
-        const calls = message.content.filter(part => part.type === "toolCall");
-        const declarations = calls.filter(part => part.name === "report_progress" &&
-          (part.arguments?.executionStrategy != null || part.arguments?.goalRevision != null));
-        const declaration = declarations[0];
-        const fail = (reason: string) => {
-          rejected.add(message);
-          return { block: true, reason };
-        };
-        if (rejected.has(message) || declarations.length > 1 ||
-            (declaration && (calls[0] !== declaration || (declaration !== call && !accepted.has(declaration)))))
-          return fail("本次策略声明未获受理，后续动作已停止");
-        // A failed or malformed delegation must not let later siblings write.
-        if (declaration && calls.slice(0, calls.findIndex(part => part === call))
-            .some(part => part.name === "delegate_worker" && !accepted.has(part)))
-          return fail("实施委派未获受理，后续动作已停止");
-        if (declaration && callPurpose !== "background") return fail("仅后台实施可声明策略");
+        const calls = context.assistantMessage.content.filter(part => part.type === "toolCall");
+        const declaration = calls.find(part => part.name === "report_progress" &&
+          (part.arguments?.executionStrategy != null || part.arguments?.goalRevision != null || part.arguments?.firstAction != null));
+        // Pi may reject malformed arguments before this hook and continue
+        // with sibling calls. Only the nested action can accompany a decision.
+        if (declaration && (calls.length !== 1 || callPurpose !== "background"))
+          return { block: true, reason: "后台策略与首个动作须合为一次 report_progress 调用，不能并列调用" };
         const prior = await before?.(context, signal);
         if (prior?.block) return prior;
-        if (callPurpose === "background" && actions.has(call.name)) {
-          try {
-            const file = call.name === "edit" || call.name === "write"
-              ? sdkToolPath(input.cwd, call.arguments.path ?? call.arguments.file_path) : undefined;
-            await startStrategyAction(call.name, !!declaration, signal, file);
-          } catch (error) {
-            return fail(errorText(error));
-          }
-        }
+        strategyParent = declaration?.id;
         return prior;
       };
     }
@@ -1065,7 +1047,8 @@ export class AgentFactory {
         const action = event.toolName === "propose_memory" ? event.toolName : toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
-        if (!prototypeRead && !hiddenTools.has(event.toolName))
+        if (!prototypeRead && !hiddenTools.has(event.toolName) &&
+            !(event.toolName === "report_progress" && event.args.firstAction != null))
           outputs.set(
             event.toolCallId,
             new ActivityOutput(
@@ -1090,6 +1073,7 @@ export class AgentFactory {
       if (event.type === "tool_execution_update")
         outputs.get(event.toolCallId)?.snapshot(toolText(event.partialResult));
       if (event.type === "tool_execution_end") {
+        if (event.toolCallId === strategyParent) strategyParent = undefined;
         leadToolsInFlight.delete(event.toolCallId);
         workerActivity?.toolEnd(event.toolCallId);
         const written = writeCalls.get(event.toolCallId);
