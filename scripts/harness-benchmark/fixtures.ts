@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { original, sourceCommit, type EfficiencyId } from "../../benchmarks/harness/efficiency.js";
+import { efficiencyTasks, original, sourceCommit, type EfficiencyId } from "../../benchmarks/harness/efficiency.js";
 import { hash, node, type PinnedCheck } from "./checkout.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
@@ -15,7 +15,16 @@ export async function pinEfficiency(id: EfficiencyId, path: string): Promise<Pin
     code = await script("efficiency/archive.mjs");
   } else {
     const scenario = await script("efficiency/" + id + ".mjs");
-    code = (await script("efficiency/browser.mjs")).replace("/* scenario */", () => scenario);
+    const { files } = efficiencyTasks[id];
+    const locked = await Promise.all(protectedFiles(id).map(async name => {
+      // Build the same host from the pinned object, never from a submitted checkout.
+      const original = files[name] ?? (await node("git", ["show", sourceCommit + ":" + name], { cwd:repo })).stdout;
+      const content = name === host(id) ? mount(id, original) : original;
+      return [name, hash(content.replaceAll("\r\n","\n"))];
+    }));
+    code = (await script("efficiency/browser.mjs"))
+      .replace("/* locked files */", () => JSON.stringify(locked))
+      .replace("/* scenario */", () => scenario);
   }
   await writeFile(path, code, { mode:0o400, flag:"wx" });
   return { path, digest:hash(code) };
@@ -35,17 +44,25 @@ export async function projectSnapshot(project: string, id: "D02" | "D04b" | "D06
     await node("tar", ["-xf",archive], {cwd:project});
   } finally { await rm(archive,{force:true}); }
   if (id === "D06b") return;
-  const board = id === "D02";
-  const file = join(project,board ? "src/web/main.tsx" : "src/web/components/delivery-review.tsx");
-  const source = await readFile(file,"utf8");
-  const patched = board
+  const file = join(project, host(id));
+  await writeFile(file, mount(id,await readFile(file,"utf8")));
+}
+
+type WebQuestion = "D02" | "D04b";
+const host = (id: WebQuestion) => id === "D02" ? "src/web/main.tsx" : "src/web/components/delivery-review.tsx";
+export function protectedFiles(id: WebQuestion) {
+  return ["preview.html","preview.tsx","server.mjs",host(id),"index.html","package.json","pnpm-lock.yaml"];
+}
+
+function mount(id: WebQuestion, source: string) {
+  const patched = id === "D02"
     ? 'import { Panel } from "./components/panel";\n' + source
       .replace('<div className="workspace">', '<Panel project={project.path} locale={locale==="en"?"en":"zh"} tasks={filtered} openTask={openBoardTask}>\n        <div className="workspace">')
       .replace("        </div>\n      </main>", "        </div>\n        </Panel>\n      </main>")
     : 'import { Panel } from "./panel";\n' + source.replace("return <TaskDeliveryReview key={props.task.id} {...props} />;",
       'const { locale } = useI18n();\n  return <Panel key={props.task.id} project={props.task.id} locale={locale==="en"?"en":"zh"} tasks={[props.task]} openTask={()=>{}}><TaskDeliveryReview {...props} /></Panel>;');
   if (!patched.includes("</Panel>")) throw Error("PiDone fixture mount missing");
-  await writeFile(file,patched);
+  return patched;
 }
 
 export async function seedCommit(project: string) {

@@ -48,7 +48,7 @@ The [six frozen questions](efficiency/questions.json) exercise the production Au
 | D04b | Open an evidence bundle offline | Team, separate readers | Local file selection, annotations, 100k log entries, replay and image comparisons |
 | D06b | Import an offline archive | Team, distinct source formats | Jira hierarchy, Trello events, GitHub pagination, diagnostics, content hashes and repeatability |
 
-Use a clean committed checkout with Git object `c0c81b6`, tar, the locked dependencies, Node 24, OpenSpec and Chromium. The first three cases reuse T15, T13 and T17. The others use selected files from that commit with a self-contained preview or CLI contract. The two web previews exercise the same Panel component mounted in the application, with fixture data and callbacks. Independent verification also checks the mount and builds the app. These are sampled acceptance checks. They do not certify every possible interaction or production workload.
+Use a clean committed checkout with Git object `c0c81b6`, tar, the locked dependencies, Node 24, OpenSpec and Chromium. The first three cases reuse T15, T13 and T17. The others use selected files from that commit with a self-contained preview or CLI contract. The two web previews exercise the same Panel component mounted in the application, with fixture data and callbacks. The test command checks the fixture host and preview files before running the browser. The independent verifier checks the integrated Git objects again and builds the application. New features enter through `src/web/components/panel.tsx`. These are sampled acceptance checks. They do not certify every possible interaction or production workload.
 
 ```sh
 pnpm exec vitest run tests/harness-efficiency.test.ts tests/harness-benchmark.test.ts

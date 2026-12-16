@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -7,6 +8,12 @@ import { build } from "vite";
 
 const [id, flag] = process.argv.slice(2);
 const independent = flag === "--browser";
+const locked = [/* locked files */].flat();
+for (const [file,digest] of locked) {
+  const source = await readFile(file, "utf8");
+  assert.equal(createHash("sha256").update(source.replaceAll("\r\n","\n")).digest("hex"),digest,
+    "请恢复受保护文件 " + file + "，从 src/web/components/panel.tsx 接入功能");
+}
 if (independent) await build({configFile:false,logLevel:"error",build:{write:false}});
 const child = fork("server.mjs",[],{env:{...process.env,PORT:"0"},execArgv:[]});
 let browser;

@@ -8,7 +8,7 @@ import { freePort } from "../../src/server/preview.js";
 import type { StoredModel } from "../../src/server/model-settings.js";
 import type * as Api from "../comparison-runtime.js";
 import { diagnostics } from "./timing.js";
-import { projectSnapshot, seedCommit } from "./fixtures.js";
+import { projectSnapshot, protectedFiles, seedCommit } from "./fixtures.js";
 import { prepareDemo } from "../prepare-demo.js";
 import { measure } from "../harness-comparison.js";
 import { checkout, git, node, readPinnedCheck, type PinnedCheck } from "./checkout.js";
@@ -220,10 +220,9 @@ export async function runSample(options: SampleOptions): Promise<Sample> {
       await checkout(project, task.mergeSha, verified);
       await readPinnedCheck(options.checker, join(verified, "check.mjs"));
       if (key.task === "D02" || key.task === "D04b") {
-        const mount = key.task === "D02" ? "src/web/main.tsx" : "src/web/components/delivery-review.tsx";
-        for (const name of ["preview.html","preview.tsx","server.mjs",mount,"index.html","package.json","pnpm-lock.yaml"]) {
+        for (const name of protectedFiles(key.task)) {
           if (await git(verified,"rev-parse","HEAD:"+name) !== await git(seed.project,"rev-parse",seed.sha+":"+name))
-            throw Error("宿主或预览材料被改写");
+            throw Error("宿主或预览材料被改写 " + name);
         }
       }
       const { stdout } = await runPinnedVerifier(options.checker, verified,

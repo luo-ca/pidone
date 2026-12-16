@@ -55,6 +55,14 @@ it.each(suites.efficiency)("distinguishes the %s seed, control, broken output an
       path=join(project,id==="D01"?"clock.mjs":id==="D03"?"tooltip.mjs":"storage.mjs");
     }
     expect((await verify()).stdout.trim()).toBe(id+" passed");
+    if(id==="D04b") {
+      for(const file of ["preview.tsx","src/web/components/delivery-review.tsx"]) {
+        const host=join(project,file), source=await readFile(host,"utf8");
+        await writeFile(host,source+"\n// new mount\n");
+        await expect(verify()).rejects.toThrow("请恢复受保护文件 "+file);
+        await writeFile(host,source);
+      }
+    }
     const body=await readFile(path,"utf8");
     const broken=id==="D02"?body.replace("times[Math.ceil(times.length/2)-1]","0"):
       id==="D04b"?body.replace("100*count","0*count"):id==="D06b"?body.replace('source==="trello"','false'):
