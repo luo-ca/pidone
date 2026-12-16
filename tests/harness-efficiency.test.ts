@@ -113,7 +113,7 @@ it("measures overlapping members once and excludes pauses from handoff and retry
   const snapshot=(ms:number,rev:number,elapsed:number,running:boolean)=>({seq:ms,createdAt:date(ms),kind:"task",
     data:{task:{goalRevision:1,implementationStarted:ms>=110,
       elapsed:{state:"recorded",revision:rev,accumulatedMs:elapsed,runningSince:running?date(ms):null}}}});
-  const tool=(ms:number,toolName:string,output?:string)=>({seq:ms,createdAt:date(ms),kind:"tool",role:"taskLead",
+  const tool=(ms:number,toolName:string,output?:string)=>({seq:ms,createdAt:date(ms),kind:output?"error":"tool",role:"taskLead",
     data:{toolName,phase:output?"end":"start",output}});
   const events=[snapshot(100,1,0,true),snapshot(110,1,10,true),snapshot(200,2,100,false),snapshot(1200,3,100,true),
     tool(1250,"run_delivery"),tool(1260,"submit_delivery"),tool(1270,"submit_delivery","来源测试用于准备候选"),

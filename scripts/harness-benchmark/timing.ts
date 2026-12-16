@@ -24,7 +24,9 @@ export function diagnostics(task: Task, events: TaskEvent[], view: Pick<TaskMoni
     return clock.accumulatedMs + (clock.runningSince ? Math.max(0,when-Date.parse(clock.runningSince)) : 0);
   };
   const gap = (a:number|null,b:number|null) => a==null || b==null || a>b ? null : b-a;
-  const lead = events.filter(e=>first!=null && e.seq>=first && e.role==="taskLead" && e.kind==="tool");
+  // Rejected tool calls end with an error event, while successful calls end with a tool event.
+  const lead = events.filter(e=>first!=null && e.seq>=first && e.role==="taskLead" &&
+    (e.kind==="tool" || e.kind==="error"));
   const begins = lead.filter(e=>e.data.phase==="start");
   const checks = begins.filter(e=>["run_delivery","run_check","prepare_delivery"].includes(String(e.data.toolName)));
   const last = members.length && members.every(m=>m.settledAt!=null && m.settledSeq!=null)
