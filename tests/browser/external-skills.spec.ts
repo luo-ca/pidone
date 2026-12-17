@@ -6,6 +6,7 @@ test("project Skills matrix and Agent selection share role state", async ({ page
   await request.post("/__test/agent-resources/reset", { data: {} });
   const created = await request.post("/api/projects/P-000000000001/agent-resources/skills", { data: { name: "matrix-browser-kit", description: "Matrix browser fixture" } });
   expect(created.ok()).toBeTruthy();
+  const { directory } = await created.json();
   try {
     await page.goto("/projects/P-000000000001");
     await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -44,16 +45,15 @@ test("project Skills matrix and Agent selection share role state", async ({ page
     expect(await settings.locator(".ar-explorer-list").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: info.outputPath("matrix-360.png") });
-    const directory = await row.locator(".ar-directory-path").innerText();
-    const filter = settings.getByRole("textbox", { name: "搜索全局 Skills" });
+    const filter = settings.getByRole("textbox", { name: "搜索名称、描述或路径" });
     await filter.fill("matrix-browser");
-    const openPreview = row.getByRole("button", { name: "查看 matrix-browser-kit", exact: true });
+    const openPreview = row.getByRole("button", { name: /^查看 matrix-browser-kit/ });
     await openPreview.press("Enter");
     await expect(settings.locator(".ar-file-path")).toHaveText("SKILL.md");
-    await settings.locator('summary[aria-label="Skill 详情"]').press("Enter", { timeout: 5000 });
-    await expect(settings.locator(".ar-info dd").first()).toBeVisible();
-    await expect(settings.locator(".ar-info dd").first()).toContainText(directory);
-    await settings.getByRole("button", { name: "返回 Skill 目录", exact: true }).click();
+    await settings.getByRole("button", { name: "来源与路径" }).press("Enter", { timeout: 5000 });
+    await expect(settings.locator(".ar-origin")).toBeVisible();
+    await expect(settings.locator(".ar-origin")).toContainText(directory);
+    await settings.getByRole("button", { name: "返回 Skills 列表", exact: true }).click();
     await expect(openPreview).toBeFocused();
     await expect(filter).toHaveValue("matrix-browser");
     await expect(row.getByRole("checkbox").nth(2)).toBeChecked();

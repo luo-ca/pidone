@@ -96,9 +96,9 @@ for (const language of ["zh", "en"] as const) {
       await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
       await expect(dialog.locator(".ar-page-scope:visible")).toBeVisible();
       const skillDirectory=dialog.locator(".ar-directory-name").filter({ hasText: "conflict-kit" });
-      if(await skillDirectory.getAttribute("aria-expanded")!=="true")await skillDirectory.click();
+      await skillDirectory.click();
       const referenceDirectory=dialog.getByRole("button",{name:"references",exact:true});
-      if(await referenceDirectory.getAttribute("aria-expanded")!=="true")await referenceDirectory.click();
+      await referenceDirectory.click();
       await expect(dialog.locator(".ar-file-tree:visible")).toBeVisible();
       const fileIcons = await dialog.locator(".ar-file-tree svg").evaluateAll(nodes => nodes.flatMap(node => {
         const { width, height } = node.getBoundingClientRect();
@@ -110,12 +110,11 @@ for (const language of ["zh", "en"] as const) {
       await expect(dialog.getByText("example notes", { exact: true })).toBeVisible();
       await dialog.locator(".ar-file-toolbar:visible").getByRole("button", { name: language === "zh" ? "编辑" : "Edit", exact: true }).click();
       await expect(dialog.locator(".ar-body-input:visible")).toBeVisible();
-      await expect(dialog.locator(".ar-page-scope:visible")).toContainText(language === "zh" ? "新增文件或编辑内容会影响所有使用此 Skill 的项目" : "Adding or editing files affects all projects using the Skill");
-      if (width === 360) await dialog.getByRole("button", { name: language === "zh" ? "返回 Skill 目录" : "Back to Skill directory" }).click();
+      await expect(dialog.locator(".ar-reader-impact")).toContainText(language === "zh" ? "新增、编辑或删除文件会影响所有使用此 Skill 的项目" : "Adding, editing or deleting files affects all projects using this Skill");
       await expect(dialog.getByRole("button", { name: language === "zh" ? "打开 references/notes.md" : "Open references/notes.md" })).toBeVisible();
       await dialog.getByRole("button", { name: language === "zh" ? "在 conflict-kit 新建文件" : "Create file in conflict-kit" }).click();
       await expect(dialog.getByRole("textbox", { name: language === "zh" ? "新文件名" : "New file name" })).toBeVisible();
-      await expect(dialog.locator(".ar-page-scope:visible")).toContainText(language === "zh" ? "新增文件或编辑内容会影响所有使用此 Skill 的项目" : "Adding or editing files affects all projects using the Skill");
+      await expect(dialog.locator(".ar-reader-impact")).toContainText(language === "zh" ? "新增、编辑或删除文件会影响所有使用此 Skill 的项目" : "Adding, editing or deleting files affects all projects using this Skill");
     });
   }
 }
