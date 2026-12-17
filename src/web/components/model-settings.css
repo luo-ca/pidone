@@ -148,6 +148,15 @@
 .language-settings > .select-control { max-width:360px; }
 .language-settings p.language-storage { color:#7c5b2c; background:#fbf5ea; padding:9px 11px; }
 
+.about-settings { padding:22px var(--settings-content-inset); overflow-wrap:anywhere; }
+.about-settings-identity { display:flex; align-items:center; gap:12px; }
+.about-settings-identity img { flex:none; object-fit:contain; }
+.about-settings-identity h3 { font-size:var(--aw-text-section); font-weight:650; }
+.about-settings-identity p { color:var(--aw-muted); font-size:13px; }
+.about-settings-intro { margin-top:16px; color:var(--aw-secondary); line-height:1.6; }
+.about-settings-links { display:flex; flex-wrap:wrap; gap:8px 16px; margin:16px 0 0; padding:0; list-style:none; }
+.about-settings-links a { text-decoration:underline; text-underline-offset:2px; }
+
 .logs-settings { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; padding:10px 0 0; gap:10px; }
 .logs-settings-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .logs-settings-heading h3 { margin:0; font-size:14px; }

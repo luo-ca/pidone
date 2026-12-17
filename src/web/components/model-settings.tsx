@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Activity, Bell, Bot, Cpu, FileClock, Languages, Settings, Sparkles, Trash2 } from "lucide-react";
+import { Activity, Bell, Bot, Cpu, FileClock, Info, Languages, Settings, Sparkles, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { globalModelSettingsKey, serviceApi, useModelSettings } from "../api";
 import type { ModelSettings } from "../../shared/model-settings";
@@ -12,6 +12,7 @@ import { modelUiMessages as m } from "../i18n/model-ui.messages";
 import { presentError } from "../presentation";
 import { NotificationSettings } from "./notification-settings";
 import { LogsSettings } from "./logs-settings";
+import { AboutSettings } from "./about-settings";
 import { ExportSettings } from "./export-settings";
 import { TrashSettings } from "./trash-settings";
 import { AgentSettings, SkillsSettings } from "./agent-resources";
@@ -21,7 +22,7 @@ import "./model-settings.css";
 import "./global-settings.css";
 
 export const isModelConfigurationError = (code?: string) => ["MODEL_CONFIGURATION_REQUIRED", "MODEL_INTERFACE_UNSUPPORTED", "MODEL_SETTINGS_UNAVAILABLE", "INVALID_MODEL_REFERENCE"].includes(code ?? "");
-const globalCategories = [{ id: "models", icon: Cpu }, { id: "skills", icon: Sparkles }, { id: "notifications", icon: Bell }, { id: "language", icon: Languages }, { id: "logs", icon: Activity }] as const;
+const globalCategories = [{ id: "models", icon: Cpu }, { id: "skills", icon: Sparkles }, { id: "notifications", icon: Bell }, { id: "language", icon: Languages }, { id: "logs", icon: Activity }, { id: "about", icon: Info }] as const;
 const projectCategories = [{ id: "usage", icon: Activity }, { id: "agent", icon: Bot }, { id: "trash", icon: Trash2 }, { id: "records", icon: FileClock }] as const;
 type Scope = "global" | "project";
 type Category = (typeof globalCategories | typeof projectCategories)[number]["id"];
@@ -122,6 +123,9 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
         <section role="tabpanel" className="settings-panel settings-notifications" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" hidden={scope !== "global" || active !== "notifications"}><NotificationSettings /></section>
         <section role="tabpanel" className="settings-panel settings-language" id="settings-panel-language" aria-labelledby="settings-tab-language" hidden={scope !== "global" || active !== "language"}><div className="language-settings"><h3 id="language-settings-title">{t(commonMessages, "language")}</h3><p>{t(s, "languageScope")}</p><Select aria-labelledby="language-settings-title" value={preference} onKeyDown={languageKey} onChange={e => setPreference(e.target.value as LanguagePreference)}>{languageChoices.map(([value, label]) => <option key={value} value={value}>{t(commonMessages, label)}</option>)}</Select>{!storageAvailable && <p role="status" className="language-storage">{t(commonMessages, "storageUnavailable")}</p>}</div></section>
         <section role="tabpanel" className="settings-panel settings-logs" id="settings-panel-logs" aria-labelledby="settings-tab-logs" hidden={scope !== "global" || active !== "logs"}>{scope === "global" && active === "logs" && <LogsSettings />}</section>
+        <section role="tabpanel" className="settings-panel" id="settings-panel-about" aria-labelledby="settings-tab-about" hidden={scope !== "global" || active !== "about"}>
+          {scope === "global" && active === "about" && <AboutSettings />}
+        </section>
         {project && <><section role="tabpanel" className="settings-panel settings-usage" id="settings-panel-usage" aria-labelledby="settings-tab-usage" hidden={scope !== "project" || active !== "usage"}><ModelUsage enabled={scope === "project" && active === "usage"} hidden={false} /></section>
         <section role="tabpanel" className="settings-panel settings-agent" id="settings-panel-agent" aria-labelledby="settings-tab-agent" hidden={scope !== "project" || active !== "agent"}><AgentSettings projectName={projectName ?? ""} enabled={scope === "project" && active === "agent"} /></section>
         <section role="tabpanel" className="settings-panel settings-trash" id="settings-panel-trash" aria-labelledby="settings-tab-trash" hidden={scope !== "project" || active !== "trash"}><TrashSettings enabled={scope === "project" && active === "trash"} /></section>
