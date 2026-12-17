@@ -10,7 +10,7 @@ import { loadSettings } from "../src/server/config.js";
 import { exists } from "../src/server/engineering.js";
 import { changeReaderLimits, type ChangeFile } from "../src/shared/change-reader.js";
 import { exec, fixtureProposalSchema, tempDir, taskFixture, testConfig, gitProject, writeFixturePlan, reviewedProposalFixture } from "./helpers.js";
-import { controlledFactory, invoke, waitFor } from "./fakes.js";
+import { controlledFactory, invoke, submitReport, waitFor } from "./fakes.js";
 
 function fileText(file: ChangeFile) {
   if (file.kind !== "text" && file.kind !== "markdown")
@@ -969,6 +969,82 @@ it.each(["worker", "taskLead"] as const)("projects mixed packages independently 
       expect(JSON.stringify(worker).match(/fix-artifact/g)).toHaveLength(1);
     }
   } finally { await runtime.close(); store.close(); }
+});
+
+it("expands one investigation to independent fixes and hands off only the blocked work under the same strategy", async () => {
+  const config = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const task = store.insertTask(taskFixture(store, {
+    status: "paused", worktree: config.project, changeRoot: join(config.project, "plan"),
+  }));
+  const item = (id: string, dependencies: string[] = []) => ({
+    id, name: id, objective: `Verify ${id}`, assignment: `Check ${id}`, thinkingLevel: "low",
+    dependencies, ownedPaths: [`${id}.ts`], acceptanceCriteria: ["Check duration"], expectedArtifacts: [id],
+  });
+  let releaseFixes!: () => void;
+  const fixes = new Promise<void>(resolve => { releaseFixes = resolve; });
+  const findings = "Preview and download read the duration independently";
+  const blocker = "Zero reaches download.ts. Data source ruled out. Fix the missing zero in export.ts.";
+  const controlled = controlledFactory(config, store, async (input, text, signal) => {
+    if (input.role === "main") return "";
+    const prompt = JSON.parse(text);
+    if (input.role === "worker") {
+      const { id } = prompt.workItem;
+      if (id === "preview" || id === "download") await fixes;
+      await submitReport(input, id === "download"
+        ? { status: "blocked", summary: blocker }
+        : { status: "completed", summary: id === "inspect" ? findings : `Verified ${id}` });
+    } else if (prompt.event === "task_start") {
+      await invoke(input, "report_progress", {
+        executionStrategy: "multi", goalRevision: task.goalRevision, summary: "Trace the duration",
+        firstAction: { name: "delegate_worker", args: { workItems: [item("inspect")] } },
+      }, signal);
+    } else if (prompt.scope.results.some((r: { summary?: string }) => r.summary === findings)) {
+      await invoke(input, "delegate_worker", { workItems: [
+        item("preview", ["inspect"]), item("download", ["inspect"]),
+      ] }, signal);
+    } else if (prompt.changedWorkItemIds.includes("download")) {
+      const blocked = prompt.scope.results.find((r: { workItemStatus: string }) => r.workItemStatus === "blocked");
+      await invoke(input, "delegate_worker", { workItems: [{
+        ...item("export", ["preview"]),
+        assignment: `Follow up ${blocked.workItemId}: ${blocked.summary} Retest the downloaded CSV.`,
+      }] }, signal);
+    } else {
+      await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    }
+    return "";
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  vi.spyOn(runtime.engineering, "requirePlan").mockResolvedValue();
+  try {
+    await runtime.resume(task.id);
+    await waitFor(() => store.currentActiveWorkers().length === 2);
+    expect(store.currentActiveWorkers().map(w => w.name).sort()).toEqual(["download", "preview"]);
+    releaseFixes();
+    const continuations = () => controlled.runs.filter(r => r.input.role === "taskLead").slice(1);
+    await waitFor(() => continuations().length === 3);
+    const prompts = continuations().map(r => JSON.parse(r.text));
+    expect(prompts.map(p => p.changedWorkItemIds.sort())).toEqual([["inspect"], ["download", "preview"], ["export"]]);
+    expect(prompts[1].scope.results).toContainEqual(expect.objectContaining({
+      workItemId: "download", executionStatus: "completed", workItemStatus: "blocked", summary: blocker,
+    }));
+    for (const prompt of prompts) {
+      expect(prompt.scope.strategy).toMatchObject({ executionStrategy: "multi", goalRevision: task.goalRevision });
+    }
+    const workers = controlled.runs.filter(r => r.input.role === "worker").map(r => JSON.parse(r.text));
+    expect(workers).toHaveLength(4);
+    for (const fix of workers.slice(1, 3)) {
+      expect(fix.prerequisites).toMatchObject([{ id: "inspect", result: findings }]);
+    }
+    expect(workers[3]).toMatchObject({
+      workItem: { id: "export", ownedPaths: ["export.ts"] },
+      assignment: `Follow up download: ${blocker} Retest the downloaded CSV.`,
+      prerequisites: [{ id: "preview", result: "Verified preview" }],
+    });
+    expect(prompts[2].scope.results).toContainEqual(expect.objectContaining({
+      workItemId: "export", workItemStatus: "completed",
+    }));
+  } finally { releaseFixes(); await runtime.close(); store.close(); }
 });
 
 it("hands off only after an in-scope repair and keeps missing or cross-scope prerequisites blocked", async () => {

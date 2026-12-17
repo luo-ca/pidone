@@ -611,7 +611,7 @@ it("changes only the choice in the default TaskLead package", async () => {
   const auto = read(source), solo = read(packages!.solo!.roles), team = read(packages!.team.roles);
   expect(solo).toContain("必须使用 Single");
   expect(team).toContain("必须使用 Multi");
-  expect(auto).toContain("默认 Single");
+  expect(auto).toContain("新目标首次实施使用 Multi");
   const common = (text: string) => text.replace(/## Execution Strategy Gate[\s\S]+?## 开始实施/, "");
   expect(common(solo)).toEqual(common(auto));
   expect(common(team)).toEqual(common(auto));

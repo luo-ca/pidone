@@ -132,7 +132,11 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).not.toContain("Main 的 OpenSpec 阶段资源");
       }
       if (role === "worker") {
-        expect(system).toContain("先向 TaskLead 交回所需路径");
+        expect(system).toContain("写入前先向 TaskLead 交回所需路径");
+        expect(system).toContain("关键决策、修改范围");
+        expect(system).toContain("未解决问题和接手所需的上下文");
+        expect(system).toContain("只填 `status` 和非空 `summary`");
+        expect(system).toContain("普通单项分工仍交回简短文本");
         expect(system).toContain("resultSchema");
         expect(system).toContain("后继需要的接口调用约定");
         expect(system).toContain("提交完成结果并结束分工");
@@ -147,13 +151,19 @@ it("loads each default Harness before its first real SDK model request without r
         expect(system).toContain("run_delivery");
         expect(system).toContain("submissionRefs");
         expect(system).toContain("summaryTruncated");
+        expect(system).toContain("续接时按新事实调整后续人数");
+        expect(system).toContain("会话正常结束仍可能交回 blocked 或 failed");
         expect(system).toContain("部分功能或测试尚未完成时，沿用已确认目标继续补齐");
         expect(system).toContain("不得以局部通过代替完整验收");
         expect(system.match(/## Execution Strategy Gate/g)).toHaveLength(1);
-        expect(system).toContain("默认 Single");
-        expect(system).toContain("收益不确定时用 Single");
+        expect(system).toContain("新目标首次实施使用 Multi");
+        expect(system).toContain("一人能独立完成时优先一人");
+        expect(system).toContain("同一 Worker 连续推进");
+        expect(system).toContain("可分别验收时，可并行委派");
+        expect(system).not.toContain("默认 Single");
         expect(system).toContain("用一次 report_progress 开始实施");
-        expect(system).toContain("firstAction");
+        expect(system).toContain("Multi 的 firstAction");
+        expect(system).toContain("仅当本版已选 Single 或上述策略段明确指定 Single");
         expect(system).toContain("不委派实施、不创建 WorkItems");
         expect(system).not.toContain("即使是单文件小修复");
         expect(system).toContain("不提前勾选未来结果");
