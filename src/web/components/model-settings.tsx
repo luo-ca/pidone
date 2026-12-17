@@ -100,11 +100,13 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
       const back = skillsPanel.current?.querySelector<HTMLButtonElement>("[data-skills-back]");
       if (back) { e.preventDefault(); back.click(); }
     }} onInteractOutside={e => { if (pending) e.preventDefault(); }} onCloseAutoFocus={e => { e.preventDefault(); const target = opener.current; if (target?.isConnected && target.getClientRects().length) target.focus(); else document.querySelector<HTMLButtonElement>("[data-model-settings-trigger]")?.focus(); }}>
-      <DialogHeader className="model-settings-heading" title={<Dialog.Title>{t(s, project ? "settings" : "globalSettings")}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title={t(s, "closeSettings")} /></Dialog.Close></DialogHeader>
+      <DialogHeader className="model-settings-heading" title={<Dialog.Title>{t(s, project ? "settings" : "globalSettings")}</Dialog.Title>}>
+        {project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
+          {(["project", "global"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}>{t(s, value === "project" ? "projectSettings" : "globalSettings")}</button>)}
+        </div>}
+        <Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title={t(s, "closeSettings")} data-tooltip={t(s, "closeSettings")} /></Dialog.Close>
+      </DialogHeader>
       <Dialog.Description className="sr-only">{t(s, "description")}</Dialog.Description>
-      <div className="settings-scope-strip">{project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
-        {(["project", "global"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}>{t(s, value === "project" ? "projectSettings" : "globalSettings")}</button>)}
-      </div>}<span>{t(s, scope === "global" ? "sharedScope" : "projectScope")}</span></div>
       <div className="settings-body"><nav className="settings-nav" role="tablist" aria-label={t(s, "categories")} aria-orientation={vertical ? "vertical" : "horizontal"}>
         {categories.map((category, index) => <button type="button" role="tab" key={category.id} id={`settings-tab-${category.id}`} aria-controls={`settings-panel-${category.id}`} aria-selected={active === category.id} tabIndex={active === category.id ? 0 : -1} ref={el => { buttons.current[index] = el; }} onClick={() => select(category.id)} onKeyDown={event => {
           const forward = vertical ? "ArrowDown" : "ArrowRight", backward = vertical ? "ArrowUp" : "ArrowLeft";
