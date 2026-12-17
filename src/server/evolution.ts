@@ -55,9 +55,29 @@ export async function readEvolution(
     }
     return nodes;
   };
+  // Batch only full object IDs already present in task records. Keep these separate
+  // from the projection: loading a record must not change update insertion order.
+  const metadata = new Map<string, EvolutionUpdate>();
+  const candidates = [...new Set(tasks.flatMap(task => [
+    task.baseSha, task.mergeSha, ...store.taskIntegrationIds(task.id),
+  ]).filter((id): id is string => !!id && oidPattern.test(id)))];
+  for (let start = 0; start < candidates.length; start += 100) {
+    const batch = candidates.slice(start, start + 100);
+    try {
+      const nodes = parse(await git(config.project, ["log", "--no-walk=unsorted", "--format=%H%x00%P%x00%cI", ...batch, "--"]));
+      const requested = new Set(batch);
+      if (nodes.some(node => !requested.has(node.id)) || new Set(nodes.map(node => node.id)).size !== nodes.length) throw unavailable();
+      for (const node of nodes) metadata.set(node.id, node);
+    } catch {
+      // A missing or non-commit object must not hide other tasks' history.
+      // Individual loads below retain the existing per-reference failure boundary.
+    }
+  }
   const load = async (id: string) => {
     oid(id);
     if (updates.has(id)) return updates.get(id)!;
+    const cached = metadata.get(id);
+    if (cached) return add([cached])[0]!;
     const nodes = parse(await git(config.project, ["show", "--no-patch", "--format=%H%x00%P%x00%cI", id, "--"]));
     if (nodes.length !== 1 || nodes[0]?.id !== id) throw unavailable();
     return add(nodes)[0]!;
@@ -94,8 +114,12 @@ export async function readEvolution(
       let referencesUnavailable = false;
       if (task.worktree) {
         try {
-          if (await commonDir(task.worktree) !== projectCommon) throw unavailable();
-          liveTip = oid(await git(task.worktree, ["rev-parse", "--verify", "HEAD^{commit}"]));
+          // Multi-argument rev-parse does not verify each revision. The final
+          // line must be an object ID; the preceding path may contain newlines.
+          const output = await git(task.worktree, ["rev-parse", "--path-format=absolute", "--git-common-dir", "HEAD^{commit}"]);
+          const separator = output.lastIndexOf("\n");
+          if (separator < 1 || await realpath(output.slice(0, separator)) !== projectCommon) throw unavailable();
+          liveTip = oid(output.slice(separator + 1));
         } catch {
           workspaceUnavailable = true;
         }

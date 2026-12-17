@@ -29,13 +29,23 @@ async function workGeometry(page: Page, id: string) {
     const duration = Number.parseFloat(style.animationDuration) * (style.animationDuration.endsWith("ms") ? .001 : 1);
     return {
       samePath: light.getAttribute("d") === path.getAttribute("d"),
+      path: path.getAttribute("d"),
       length,
+      start: { x: path.getPointAtLength(0).x, y: path.getPointAtLength(0).y },
+      end: { x: end.x, y: end.y },
+      beforeEnd: { x: path.getPointAtLength(Math.max(0, length - 1)).x, y: path.getPointAtLength(Math.max(0, length - 1)).y },
+      chordDeviation: Math.max(...Array.from({ length: 99 }, (_, i) => {
+        const start = path.getPointAtLength(0), point = path.getPointAtLength(length * (i + 1) / 100);
+        return Math.abs((end.x - start.x) * (start.y - point.y) - (start.x - point.x) * (end.y - start.y)) / Math.hypot(end.x - start.x, end.y - start.y);
+      })),
       endScreen: endScreen ? { x: endScreen.x, y: endScreen.y } : null,
       port: { x: portBox.left + portBox.width / 2, y: portBox.top + portBox.height / 2 },
       cardLeft: cardBox.left,
       cardCenterY: cardBox.top + cardBox.height / 2,
       animationName: style.animationName,
       duration,
+      timing: animation?.effect?.getTiming(),
+      easing: style.animationTimingFunction,
       delay: style.animationDelay,
       display: style.display,
       peakOpacity: opacities.length ? Math.max(...opacities) : 0,
@@ -201,12 +211,25 @@ test("running cards have slow staggered track and execution glows", async ({ pag
     expect(Math.abs(geometry.port.x - geometry.endScreen!.x)).toBeLessThan(2);
     expect(Math.abs(geometry.port.y - geometry.endScreen!.y)).toBeLessThan(2);
     expect(geometry.animationName).toBe("evolution-work-travel");
-    expect(geometry.duration).toBeGreaterThanOrEqual(5);
+    expect(geometry.duration).toBeCloseTo(Math.max(1, geometry.length / 22), 2);
+    expect(Number(geometry.timing?.duration)).toBeCloseTo(geometry.duration * 1000, 0);
+    expect(geometry.easing).toBe("linear");
     expect(geometry.peakOpacity).toBeGreaterThan(0);
     expect(geometry.peakOpacity).toBeLessThanOrEqual(.55);
     expect(geometry.lastDashoffset).toBeLessThan(geometry.firstDashoffset);
   }
+  console.log("work light SVG measurements", JSON.stringify({ track, secondTrack, execution }));
   expect(new Set([track!.delay, secondTrack!.delay, execution!.delay]).size).toBe(3);
+  const lengths = [track!, secondTrack!, execution!].sort((a, b) => a.length - b.length);
+  const shortest = lengths[0];
+  const longest = lengths[2];
+  // The three measured paths above must all be present before comparing them.
+  if (!shortest || !longest || lengths.length !== 3) throw new Error("Expected three measured work paths");
+  expect(shortest.length).toBeGreaterThanOrEqual(25);
+  expect(shortest.length).toBeLessThan(33);
+  expect(shortest.duration).toBeGreaterThanOrEqual(1);
+  expect(shortest.duration).toBeLessThanOrEqual(1.5);
+  expect(longest.length).toBeGreaterThan(shortest.length * 2);
   // Neither the removed border breathing nor non-running cards keep a continuous animation.
   for (const id of [f.active, f.b, f.fresh]) {
     expect(await page.locator(`.tree-task[data-task-id="${id}"]`).evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
@@ -219,6 +242,34 @@ test("running cards have slow staggered track and execution glows", async ({ pag
     await expect(sheet.locator(`.evolution-work-light[data-task-id="${id}"]`)).toHaveCount(0);
     expect(await inactive.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
   }
+});
+
+test("a long rendered execution curve carries light at the same speed towards the card", async ({ page, request }) => {
+  const f = await setup(request);
+  // Freeze the real Git parent graph while treating the active tasks as
+  // unlinked. The component, not the test, routes their execution cables.
+  const response = await request.get("/api/projects/P-000000000001/evolution");
+  expect(response.ok()).toBeTruthy();
+  const graph = await response.json();
+  graph.tasks = graph.tasks.filter((task: { taskId: string }) => ![f.active, f.b, f.fresh].includes(task.taskId));
+  await page.route("**/api/projects/P-000000000001/evolution", route => route.fulfill({ json: graph }));
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("button", { name: "任务演进", exact: true }).click();
+  for (const id of [f.active, f.b, f.fresh]) {
+    await expect(page.locator(`.evolution-work-path[data-task-id="${id}"]`)).toHaveAttribute("data-link", "execution");
+  }
+  const geometries = await Promise.all([f.active, f.b, f.fresh].map(id => workGeometry(page, id)));
+  console.log("curved work light SVG measurements", JSON.stringify(geometries));
+  const curve = geometries.find(geometry => geometry && geometry.length > 50 && geometry.chordDeviation > 2);
+  expect(curve, "a genuinely curved, long component-routed cable must exist").toBeTruthy();
+  expect(curve!.path).toMatch(/[CQ]/i);
+  expect(curve!.samePath).toBe(true);
+  expect(curve!.duration).toBeCloseTo(curve!.length / 22, 2);
+  expect(curve!.easing).toBe("linear");
+  expect(curve!.lastDashoffset).toBeLessThan(curve!.firstDashoffset);
+  expect(curve!.beforeEnd.x).toBeLessThan(curve!.end.x);
+  expect(Math.abs(curve!.endScreen!.x - curve!.cardLeft)).toBeLessThan(2);
+  expect(Math.abs(curve!.endScreen!.y - curve!.cardCenterY)).toBeLessThan(2);
 });
 
 test("burst output updates the latest log without replacing the graph or requesting history", async ({ page, request }) => {
@@ -310,6 +361,7 @@ test("pausing stops task motion and does not animate subsequent output", async (
   await output(request, f.active, "暂停前输出");
   const face = card.locator(".evolution-worker-face");
   await expect.poll(() => face.evaluate(el => el.getAnimations().length)).toBe(1);
+  const otherDelay = await otherLight.evaluate(el => getComputedStyle(el).animationDelay);
   expect((await request.post(`/__test/evolution/${f.active}/pausing`)).ok()).toBeTruthy();
   await expect(card).toHaveAttribute("data-status", "pausing");
   await expect(card).toHaveAttribute("data-active", "false");
@@ -321,6 +373,7 @@ test("pausing stops task motion and does not animate subsequent output", async (
   await expect(light).toHaveCount(0);
   await expect(otherLight).toHaveCount(1);
   await expect(otherLight).toHaveCSS("animation-name", "evolution-work-travel");
+  await expect(otherLight).toHaveCSS("animation-delay", otherDelay);
   expect(await card.evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
   expect(await sheet.locator(`.tree-task[data-task-id="${f.b}"]`).evaluate(el => getComputedStyle(el, "::after").animationName)).toBe("none");
   await output(request, f.active, "暂停期间输出");

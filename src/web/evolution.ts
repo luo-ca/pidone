@@ -58,13 +58,7 @@ function escapeConnector(startX: number, startY: number, endX: number, endY: num
 
 /** Place supplied ancestry only; time and activity never create graph edges. */
 export function layoutEvolution(tasks: Task[], view: EvolutionView) {
-  // Try widening re-entry curves and jointly placing badges first. If the
-  // available horizontal runs cannot accommodate every badge, retain the
-  // established geometry instead of hiding a real edge or drawing through it.
-  return placeEvolution(tasks, view, true) ?? placeEvolution(tasks, view, false)!;
-}
 
-function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
   const records = new Map(view.tasks.map(row => [row.taskId, row]));
   const ordered = [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const nodes = new Map(view.updates.map(node => [node.id, node]));
@@ -128,9 +122,10 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
     for (const parent of node.parentIds) if (nodes.has(parent)) {
       const owner = owners.get(id), row = owner && records.get(owner.id);
       const distance = row?.baseId === parent ? BRANCH
-        : avoid && !node.project && nodes.get(parent)!.project ? 60
+        : !node.project && nodes.get(parent)!.project ? 60
         : node.project && !nodes.get(parent)!.project ? 48
-        : node.project && node.parentIds.some(id => nodes.has(id) && !nodes.get(id)!.project) ? 64 : GAP;
+        : node.project && node.parentIds.some(id => nodes.has(id) && !nodes.get(id)!.project) ? 64
+        : !node.project && !nodes.get(parent)!.project && owners.get(id)?.id !== owners.get(parent)?.id ? 60 : GAP;
       x = Math.max(x, position(parent) + distance);
     }
     for (const constraint of extra.get(id) ?? []) x = Math.max(x, position(constraint.id) + constraint.distance);
@@ -160,6 +155,12 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
       color: node.project ? "var(--aw-secondary)" : owner ? evolutionColor(owner) : "var(--aw-muted)" };
   });
   const points = new Map(placed.map(node => [node.id, node]));
+  const childrenByParent = new Map<string, PlacedUpdate[]>();
+  for (const child of placed) for (const parent of child.parentIds) {
+    const children = childrenByParent.get(parent) ?? [];
+    children.push(child);
+    childrenByParent.set(parent, children);
+  }
   // A supplied tip is the only authoritative track end. Coordinates never
   // select it, and an update already merged into the integration is not a
   // drawable current branch. The maximum position is only a fallback when the
@@ -197,7 +198,7 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
     if (node.project || !node.parentIds.length || !node.parentIds.every(id => points.get(id)?.project)) continue;
     const owner = owners.get(node.id);
     if (intervals.some(row => row.task.id === owner?.id && row.ids.length === 1 && row.merged)) continue;
-    const children = placed.filter(child => child.parentIds.includes(node.id));
+    const children = childrenByParent.get(node.id) ?? [];
     if (!children.length || !children.every(child => child.project)) continue;
     const neighbours = [...node.parentIds.map(id => points.get(id)!), ...children];
     const left = Math.min(node.x, ...neighbours.map(point => point.x));
@@ -211,7 +212,7 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
   // immediately followed by an integration. Both edges remain real edges.
   const reentryVertices = new Set(placed.filter(node => !node.project &&
     node.parentIds.some(id => points.get(id)?.project) &&
-    placed.some(child => child.project && child.parentIds.includes(node.id))).map(node => node.id));
+    (childrenByParent.get(node.id) ?? []).some(child => child.project)).map(node => node.id));
   const edgeTurn = (from: PlacedUpdate, to: PlacedUpdate) => {
     const plateau = reentryVertices.has(to.id) && from.project || reentryVertices.has(from.id) && to.project ? 12 : 0;
     return Math.max(0, Math.min(44, (to.x - from.x - plateau) / 2));
@@ -257,6 +258,12 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
   // A real unmerged tip is the only solid lineage cable. Keep the card beyond
   // the tip; when the tip also feeds a cross-track edge, offset the card and
   // the cable so that this real edge never has to run through the card.
+  const placedWork: PlacedTask[] = [];
+  const projectTip = view.projectTipId ? points.get(view.projectTipId) : undefined;
+  const origin = projectTip?.project ? projectTip : undefined;
+  // Reserve a vertical escape at every real work origin before placing cards.
+  const exits = [...solidTips.values(), ...(origin ? [origin] : [])];
+  const blocksExit = (rect: Box) => exits.some(point => point.x > rect.left - 2 && point.x < rect.right + 2 && rect.bottom > point.y);
   for (const card of cards.filter(item => item.work === "track")) {
     const tip = solidTips.get(card.task.id)!;
     const outgoing = edges.filter(edge => edge.from === tip.id);
@@ -271,10 +278,10 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
       .filter(candidate => candidate.y >= 8);
     const fits = (candidate: { x: number; y: number }) => {
       const rect = box(candidate.x, candidate.x + EVOLUTION_CARD_WIDTH, candidate.y, candidate.y + card.height);
-      if (hitsBoxes(edgeSegments, rect) || hitsBoxes(connectorSegments, rect)) return undefined;
-      if (cards.some(other => other !== card && other.work !== "execution" && boxesMeet(cardBox(other), rect))) return undefined;
+      if (blocksExit(rect) || hitsBoxes(edgeSegments, rect) || hitsBoxes(connectorSegments, rect)) return undefined;
+      if (placedWork.some(other => boxesMeet(cardBox(other), rect)) || placed.some(point => point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom)) return undefined;
       const line = connector(tip.x, tip.y, candidate.x, candidate.y + card.height / 2);
-      if (cards.some(other => other !== card && other.work !== "execution" && hitsBoxes(line.segments, cardBox(other)))) return undefined;
+      if (placedWork.some(other => hitsBoxes(line.segments, cardBox(other)))) return undefined;
       return line;
     };
     let selected = candidates[0]!;
@@ -290,10 +297,10 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
     // always starts at the supplied tip.
     if (!line) {
       const right = Math.max(visible, tip.x,
-        ...cards.filter(other => other !== card && other.work !== "execution").map(other => other.x + EVOLUTION_CARD_WIDTH),
+        ...placedWork.map(other => other.x + EVOLUTION_CARD_WIDTH),
         ...connectorSegments.map(segment => segment.right));
       const x = right + EVOLUTION_WORK_GAP;
-      const obstacles = cards.filter(other => other !== card && other.work !== "execution");
+      const obstacles = placedWork;
       const clear = (candidate: ReturnType<typeof connector>) => !obstacles.some(other => hitsBoxes(candidate.segments, cardBox(other)));
       const horizontal = connector(tip.x, tip.y, x, tip.y);
       if (clear(horizontal)) { selected = { x, y: tip.y - card.height / 2 }; line = horizontal; }
@@ -313,106 +320,106 @@ function placeEvolution(tasks: Task[], view: EvolutionView, avoid: boolean) {
         const candidate = escapeConnector(tip.x, tip.y, x, centerY);
         if (clear(candidate)) { selected = { x, y: centerY - card.height / 2 }; line = candidate; }
       }
-      if (!line) { selected = { x, y: tip.y - card.height / 2 }; line = horizontal; }
+      if (!line || blocksExit(box(selected.x, selected.x + EVOLUTION_CARD_WIDTH, selected.y, selected.y + card.height)) || !fits(selected)) {
+        const safeX = Math.max(right, ...exits.map(point => point.x)) + EVOLUTION_WORK_GAP;
+        const centerY = Math.max(tip.y, ...placed.map(point => point.y), ...edgeSegments.map(segment => segment.bottom),
+          ...connectorSegments.map(segment => segment.bottom), ...placedWork.map(other => other.y + other.height)) + card.height / 2 + 24;
+        selected = { x: safeX, y: centerY - card.height / 2 };
+        line = escapeConnector(tip.x, tip.y, safeX, centerY);
+      }
     }
     card.x = selected.x; card.y = selected.y; card.laneY = tip.y;
     connectors.push({ taskId: card.task.id, kind: "track", path: line.path, startX: tip.x, startY: tip.y, endX: card.x, endY: card.y + card.height / 2 });
     connectorSegments.push(...line.segments);
+    placedWork.push(card);
   }
-  if (avoid) {
-    const fixed = cards.filter(card => !card.merged && card.work !== "execution");
-    const intersects = (card: PlacedTask, x: number) => {
-      const rect = box(x, x + EVOLUTION_CARD_WIDTH, card.y, card.y + card.height);
-      return hitsBoxes(edgeSegments, rect) || hitsBoxes(connectorSegments, rect) ||
-        fixed.some(other => other !== card && boxesMeet(cardBox(other), rect));
-    };
-    if (fixed.some(card => intersects(card, card.x))) return null;
-    for (const card of cards.filter(card => card.merged && !card.work)) {
-      const integration = points.get(card.history.integrationId!);
-      if (!integration) return null;
-      const min = card.anchorX + 88, max = integration.x - 88 - EVOLUTION_CARD_WIDTH;
-      const candidates = [card.x];
-      for (let x = min; x <= max; x += 4) candidates.push(x);
-      candidates.sort((a, b) => Math.abs(a - card.x) - Math.abs(b - card.x));
-      const x = candidates.find(value => value >= min && value <= max && !intersects(card, value));
-      if (x === undefined) return null;
-      card.x = x;
-    }
-  }
-  const rightmost = [...placed].sort((a, b) => b.x - a.x || Number(b.project) - Number(a.project))[0];
-  // Running cards without a drawable unmerged tip become execution endpoints
-  // at the visible end. The cable is a status hint, never a version edge.
   const executionCards = cards.filter(card => card.work === "execution");
   const unlinked = ordered.filter(task => !joined.has(task.id));
-  const trustedUnlinked = unlinked.filter(task => {
-    if (!active(task)) return false;
-    const history = records.get(task.id), base = history?.baseId;
-    return !!history && !history.historyUnavailable && !!base && points.has(base);
-  });
+  const trustedUnlinked = origin ? unlinked.filter(active) : [];
   const terminalCards: PlacedTask[] = trustedUnlinked.map(task => {
-    const history = records.get(task.id)!;
-    const anchorX = points.get(history.baseId!)!.x;
-    return { task, history, anchorX, laneY: projectY, endX: anchorX, merged: false, height: EVOLUTION_CARD_HEIGHT, work: "execution", x: anchorX, y: projectY };
+    const history = records.get(task.id) ?? { taskId: task.id, baseId: null, tipId: null, integrationId: null, updateIds: [], historyUnavailable: true };
+    return { task, history, anchorX: origin!.x, laneY: origin!.y, endX: origin!.x, merged: false, height: EVOLUTION_CARD_HEIGHT, work: "execution", x: origin!.x, y: origin!.y };
   });
-  const terminal = [...executionCards, ...terminalCards];
-  if (rightmost) {
-    const otherCards = cards.filter(card => card.work !== "execution");
-    const maxRight = Math.max(rightmost.x, ...otherCards.map(card => card.x + EVOLUTION_CARD_WIDTH));
-    // A real tip that is already covered by a task card, or immediately
-    // followed by one in the cable's shallow entry corridor, is not a usable
-    // cable origin: a rightward cable would enter that card. In that case the
-    // visible card end is the truthful origin, with a local execution hint
-    // rather than a line through the card.
-    const covered = otherCards.some(card => card.x <= rightmost.x + 1 &&
-      card.x + EVOLUTION_CARD_WIDTH > rightmost.x + 1 && card.y < rightmost.y && card.y + card.height > rightmost.y);
-    const blocked = covered || otherCards.some(card => card.x > rightmost.x &&
-      card.x <= rightmost.x + 36 && card.y < rightmost.y && card.y + card.height > rightmost.y);
-    // Try the immediate evolution end first so the cable stays short; the
-    // later columns are a fallback when existing cards occupy that space. Keep
-    // at least one work gap beyond every visible card edge.
-    const firstColumn = (blocked ? maxRight : Math.max(rightmost.x, maxRight)) + EVOLUTION_WORK_GAP;
-    const columns = [firstColumn, firstColumn + EVOLUTION_CARD_WIDTH + 16];
-    columns.push(columns[1]! + EVOLUTION_CARD_WIDTH + 16);
+  const terminal = origin ? [...executionCards, ...terminalCards] : [];
+  if (origin) {
+    const otherCards = placedWork;
     const placedTerminal: PlacedTask[] = [];
     for (const card of terminal) {
-      let picked: { x: number; y: number; line: ReturnType<typeof connector>; startX: number; startY: number } | undefined;
-      for (const x of columns) {
-        for (let level = 0; level < 8 && !picked; level++) {
-          for (const side of [-1, 1]) {
-            const centerY = rightmost.y + side * (58 + level * (card.height + 16));
-            const y = centerY - card.height / 2;
-            if (y < 8) continue;
-            const rect = box(x, x + EVOLUTION_CARD_WIDTH, y, y + card.height);
-            if (cards.some(other => other !== card && other.work !== "execution" && boxesMeet(cardBox(other), rect))) continue;
-            if (placedTerminal.some(other => boxesMeet(cardBox(other), rect))) continue;
-            if (hitsBoxes(edgeSegments, rect) || hitsBoxes(connectorSegments, rect)) continue;
-            const startX = blocked ? maxRight : rightmost.x;
-            const startY = blocked ? centerY : rightmost.y;
-            const line = connector(startX, startY, x, centerY);
-            if (cards.some(other => other !== card && other.work !== "execution" && hitsBoxes(line.segments, cardBox(other)))) continue;
-            if (placedTerminal.some(other => hitsBoxes(line.segments, cardBox(other)))) continue;
-            picked = { x, y, line, startX, startY }; break;
-          }
+      const obstacles = [...otherCards, ...placedTerminal];
+      const x = origin.x + EVOLUTION_WORK_GAP;
+      const centers = [origin.y, ...obstacles.flatMap(other => [other.y - card.height / 2 - 12, other.y + other.height + card.height / 2 + 12]),
+        Math.max(origin.y, ...obstacles.map(other => other.y + other.height), ...edgeSegments.map(segment => segment.bottom), ...connectorSegments.map(segment => segment.bottom)) + card.height / 2 + 24]
+        .filter(y => y >= card.height / 2 + 8).sort((a, b) => Math.abs(a - origin.y) - Math.abs(b - origin.y));
+      let picked: { y: number; line: ReturnType<typeof connector> } | undefined;
+      for (const centerY of centers) {
+        const rect = box(x, x + EVOLUTION_CARD_WIDTH, centerY - card.height / 2, centerY + card.height / 2);
+        if (blocksExit(rect) || obstacles.some(other => boxesMeet(cardBox(other), rect)) || hitsBoxes(edgeSegments, rect) || hitsBoxes(connectorSegments, rect) || placed.some(point => point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom)) continue;
+        const clear = (line: ReturnType<typeof connector>) => !obstacles.some(other => hitsBoxes(line.segments, cardBox(other)));
+        const direct = connector(origin.x, origin.y, x, centerY);
+        if (clear(direct)) { picked = { y: centerY, line: direct }; break; }
+        const escape = escapeConnector(origin.x, origin.y, x, centerY);
+        if (clear(escape)) { picked = { y: centerY, line: escape }; break; }
+        // Enter a clear horizontal channel via a vertical run immediately to
+        // either side of the origin, then enter the card horizontally.
+        const bends = [origin.x - 8, origin.x + 8, ...obstacles.flatMap(other => [other.x - 8, other.x + EVOLUTION_CARD_WIDTH + 8])];
+        for (const bend of bends) {
+          const segments = [box(Math.min(origin.x, bend), Math.max(origin.x, bend), origin.y, origin.y),
+            box(bend, bend, Math.min(origin.y, centerY), Math.max(origin.y, centerY)), box(Math.min(bend, x), Math.max(bend, x), centerY, centerY)];
+          const line = { path: `M${origin.x} ${origin.y}H${bend}C${bend} ${origin.y} ${bend} ${centerY} ${bend} ${centerY}H${x}`, segments };
+          if (clear(line)) { picked = { y: centerY, line }; break; }
         }
         if (picked) break;
       }
-      // If the local space is unusually busy, keep the card beyond every
-      // visible card edge. A horizontal local hint from that edge cannot meet
-      // a card, and it stays an execution hint rather than a version origin.
+      let endX = x;
       if (!picked) {
-        const bottom = Math.max(rightmost.y, ...otherCards.map(other => other.y + other.height),
-          ...placedTerminal.map(other => other.y + other.height));
-        const y = bottom + 24;
-        const centerY = y + card.height / 2;
-        const x = maxRight + EVOLUTION_WORK_GAP;
-        picked = { x, y, line: connector(maxRight, centerY, x, centerY), startX: maxRight, startY: centerY };
+        endX = Math.max(origin.x, ...exits.map(point => point.x), ...placed.map(point => point.x),
+          ...edgeSegments.map(segment => segment.right), ...connectorSegments.map(segment => segment.right),
+          ...obstacles.map(other => other.x + EVOLUTION_CARD_WIDTH)) + EVOLUTION_WORK_GAP;
+        const y = Math.max(origin.y, ...placed.map(point => point.y), ...edgeSegments.map(segment => segment.bottom),
+          ...connectorSegments.map(segment => segment.bottom), ...obstacles.map(other => other.y + other.height)) + card.height / 2 + 24;
+        picked = { y, line: escapeConnector(origin.x, origin.y, endX, y) };
       }
-      card.x = picked.x; card.y = picked.y; card.laneY = picked.y + card.height / 2;
+      card.x = endX; card.y = picked.y - card.height / 2; card.laneY = picked.y;
       connectors.push({ taskId: card.task.id, kind: "execution", path: picked.line.path,
-        startX: picked.startX, startY: picked.startY, endX: card.x, endY: card.laneY });
+        startX: origin.x, startY: origin.y, endX, endY: picked.y });
       connectorSegments.push(...picked.line.segments);
       placedTerminal.push(card);
     }
+  }
+  // Place historical labels last, moving only those that obstruct real geometry
+  // or work cables. Vertices remain fixed and edges retain their ancestry.
+  const fixedCards = [...placedWork, ...terminal];
+  for (const card of cards.filter(card => !card.work)) {
+    const oldX = card.x, oldY = card.y;
+    const clear = (x: number, y: number) => {
+      const rect = box(x, x + EVOLUTION_CARD_WIDTH, y, y + card.height);
+      return y >= 8 && !hitsBoxes(edgeSegments, rect) && !hitsBoxes(connectorSegments, rect) &&
+        !fixedCards.some(other => boxesMeet(cardBox(other), rect)) &&
+        !placed.some(point => point.x > rect.left && point.x < rect.right && point.y > rect.top && point.y < rect.bottom);
+    };
+    if (!clear(oldX, oldY)) {
+      const offsets = [0, -40, 40, -80, 80, -120, 120];
+      let found = false;
+      for (let dx = 0; dx <= 600; dx += 8) {
+        for (const dy of offsets) {
+          for (const x of dx ? [oldX - dx, oldX + dx] : [oldX]) {
+            if (x >= LEFT && clear(x, oldY + dy)) { card.x = x; card.y = oldY + dy; found = true; break; }
+          }
+          if (found) break;
+        }
+        if (found) break;
+      }
+      if (!found) {
+        card.x = Math.max(LEFT, ...placed.map(point => point.x), ...edgeSegments.map(segment => segment.right),
+          ...connectorSegments.map(segment => segment.right), ...fixedCards.map(other => other.x + EVOLUTION_CARD_WIDTH)) + EVOLUTION_WORK_GAP;
+      }
+    }
+    fixedCards.push(card);
+  }
+  // Without a project origin, joined execution cards retain a local hint too.
+  if (!origin) for (const card of executionCards) {
+    card.laneY = card.y + card.height / 2;
+    addConnector(card.task.id, "execution", card.x - EVOLUTION_WORK_GAP, card.laneY, card.x, card.laneY);
   }
   const localUnlinked = unlinked.filter(task => !trustedUnlinked.includes(task));
   const graphBottom = Math.max(projectY + 32, ...placed.map(node => node.y + 32),
@@ -520,12 +527,16 @@ export function initialEvolutionFrame(layout: ReturnType<typeof layoutEvolution>
       // A narrow first view keeps the cards and cables readable. The shared
       // base and mainline are useful context only when they do not force a
       // smaller scale than one complete card.
-      let selected = focusGroup;
+      let selected = focusGroup.filter(card => connectorByTask.get(card.task.id)?.kind === connectorByTask.get(focus.task.id)?.kind);
       let bounds = boundsFor(selected, [], true);
       // A narrow first view is more useful at natural scale. If the parallel
       // group would shrink it, keep one complete work card and its last cable
       // run rather than presenting several tiny cards.
-      if (fit(bounds) < 1) bounds = localBoundsFor(selected);
+      if (fit(bounds) < 1) {
+        bounds = localBoundsFor(selected);
+        bounds.top = Math.min(bounds.top, layout.projectY);
+        bounds.bottom = Math.max(bounds.bottom, layout.projectY);
+      }
       if (fit(bounds) < 1) { selected = [focus]; bounds = localBoundsFor(selected); }
       return pack(bounds);
     }

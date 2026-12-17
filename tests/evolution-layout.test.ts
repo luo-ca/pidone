@@ -204,7 +204,7 @@ it("keeps a merged delivery and its later unmerged tip, while an all-merged runn
   } finally { store.close(); }
 });
 
-it("gives missing or untracked running cards local execution hints without inventing a mainline", () => {
+it("anchors all untracked running cards at a trusted project tip without inventing edges", () => {
   const store = new Store(":memory:");
   try {
     const merged = taskFixture(store, { title: "无新末端的执行", status: "running", implementationStarted: true });
@@ -229,32 +229,29 @@ it("gives missing or untracked running cards local execution hints without inven
     expect(layout.unlinked).toEqual(expect.arrayContaining([fresh, missing, untracked]));
     expect(layout.edges.map(edge => `${edge.from}:${edge.to}`).sort()).toEqual(["d1:m", "m:p1", "p:d1", "p:m"]);
     const exec = (id: string) => layout.connectors.find(item => item.taskId === id)!;
-    // A trusted base lets the card stand at the real evolution end.
-    for (const id of [merged.id, fresh.id]) {
+    // The project tip is independently trustworthy even when task history is missing.
+    for (const id of [merged.id, fresh.id, missing.id, untracked.id]) {
       expect(byId.get(id)!.work).toBe("execution");
       expect(exec(id).kind).toBe("execution");
       expect(exec(id).startX).toBe(updates.get("p1")!.x);
       expect(exec(id).startY).toBe(updates.get("p1")!.y);
       expect(exec(id).endX).toBe(byId.get(id)!.x);
     }
-    // No base at all keeps only a short local hint, never a fake origin.
-    for (const id of [missing.id, untracked.id]) {
-      const card = byId.get(id)!, cable = exec(id);
-      expect(card.work).toBe("execution");
-      expect(cable.kind).toBe("execution");
-      expect(cable.startX).toBeLessThan(card.x);
-      expect(cable.startX).toBeGreaterThanOrEqual(card.x - 28);
-      expect(layout.updates.some(update => update.x === cable.startX && update.y === cable.startY)).toBe(false);
-      expect(cable.endY).toBe(card.y + card.height / 2);
-    }
     for (const edge of layout.edges) expect(crossings(layout, edge.path)).toEqual([]);
     for (const cable of layout.connectors) expect(crossings(layout, cable.path)).toEqual([]);
     noOverlap(layout);
     expect(layout.connectors).toHaveLength(4);
+    const withoutTip = layoutEvolution([merged, fresh, missing, untracked], { ...graph, projectTipId: null });
+    const joinedCard = withoutTip.cards.find(card => card.task.id === merged.id)!;
+    const local = withoutTip.connectors.find(item => item.taskId === merged.id)!;
+    expect(local.kind).toBe("execution");
+    expect(local.endX).toBe(joinedCard.x);
+    expect(local.startX).toBe(joinedCard.x - EVOLUTION_WORK_GAP);
+    expect(withoutTip.updates.some(update => update.x === local.startX && update.y === local.startY)).toBe(false);
   } finally { store.close(); }
 });
 
-it("uses a local end hint when the visible real tip is already covered by a historical card", () => {
+it("starts at the project tip even when another task tip is farther right", () => {
   const store = new Store(":memory:");
   try {
     const paused = taskFixture(store, { title: "覆盖实时末端的暂停任务", status: "paused", implementationStarted: true });
@@ -273,12 +270,48 @@ it("uses a local end hint when the visible real tip is already covered by a hist
     const cable = layout.connectors.find(item => item.taskId === fresh.id)!;
     expect(freshCard.work).toBe("execution");
     expect(pausedCard.x).toBe(pausedCard.endX);
-    expect(freshCard.x).toBeGreaterThanOrEqual(pausedCard.x + EVOLUTION_CARD_WIDTH);
     expect(cable.kind).toBe("execution");
-    expect(cable.startX).toBeGreaterThanOrEqual(pausedCard.x + EVOLUTION_CARD_WIDTH);
-    expect(layout.updates.some(update => update.x === cable.startX && update.y === cable.startY)).toBe(false);
+    const projectTip = layout.updates.find(update => update.id === "p0")!;
+    expect(layout.updates.find(update => update.id === "x1")!.x).toBeGreaterThan(projectTip.x);
+    expect(cable.startX).toBe(projectTip.x);
+    expect(cable.startY).toBe(projectTip.y);
+    expect(layout.edges.map(edge => `${edge.from}:${edge.to}`)).toEqual(["p0:x1"]);
     for (const edge of layout.edges) expect(crossings(layout, edge.path)).toEqual([]);
     for (const connector of layout.connectors) expect(crossings(layout, connector.path)).toEqual([]);
+    noOverlap(layout);
+  } finally { store.close(); }
+});
+
+it("keeps every trusted cable and card clear when many executions share an origin", () => {
+  const store = new Store(":memory:");
+  try {
+    const tasks = Array.from({ length: 12 }, () => taskFixture(store, { status: "running", implementationStarted: true }));
+    const graph: EvolutionView = { projectTipId: "p", updates: [node("p", [], true)], tasks: tasks.map(task => ({
+      taskId: task.id, baseId: "p", tipId: null, integrationId: null, updateIds: [], historyUnavailable: false,
+    })) };
+    const layout = layoutEvolution(tasks, graph);
+    expect(layout.connectors).toHaveLength(tasks.length);
+    for (const cable of layout.connectors) {
+      expect([cable.startX, cable.startY]).toEqual([layout.updates[0]!.x, layout.updates[0]!.y]);
+      expect(crossings(layout, cable.path)).toEqual([]);
+    }
+    noOverlap(layout);
+  } finally { store.close(); }
+});
+
+it("reserves turning room only for actual cross-owner edges", () => {
+  const store = new Store(":memory:");
+  try {
+    const a = taskFixture(store), b = taskFixture(store);
+    const graph: EvolutionView = { projectTipId: "p", updates: [node("p", [], true), node("a1", ["p"]), node("a2", ["a1"]), node("b1", ["p"]), node("b2", ["b1", "a2"])], tasks: [
+      { taskId: a.id, baseId: "p", tipId: "a2", integrationId: null, updateIds: ["a1", "a2"], historyUnavailable: false },
+      { taskId: b.id, baseId: "p", tipId: "b2", integrationId: null, updateIds: ["b1", "b2"], historyUnavailable: false },
+    ] };
+    const layout = layoutEvolution([a, b], graph), byId = new Map(layout.updates.map(point => [point.id, point]));
+    expect(byId.get("a2")!.x - byId.get("a1")!.x).toBe(8);
+    expect(byId.get("b2")!.x - byId.get("a2")!.x).toBeGreaterThanOrEqual(60);
+    expect(layout.edges.map(edge => `${edge.from}:${edge.to}`).sort()).toEqual(["a1:a2", "a2:b2", "b1:b2", "p:a1", "p:b1"]);
+    for (const edge of layout.edges) expect(crossings(layout, edge.path)).toEqual([]);
     noOverlap(layout);
   } finally { store.close(); }
 });
@@ -431,6 +464,22 @@ it("keeps a merged execution fallback out of historical cards when a track card 
       ],
     };
     const layout = layoutEvolution([merged, track, historical, historical2], graph);
+    const baseline = layoutEvolution([merged, { ...track, status: "paused" }, historical, historical2], graph);
+    // Same parent graph, with only the track card disabled: the default
+    // execution card blocks the track tip's downward escape.
+    const defaultCard = baseline.cards.find(card => card.task.id === merged.id)!;
+    const trackTip = layout.updates.find(update => update.id === `${track.id}-after`)!;
+    expect(trackTip.x).toBeGreaterThan(defaultCard.x);
+    expect(trackTip.x).toBeLessThan(defaultCard.x + EVOLUTION_CARD_WIDTH);
+    expect(defaultCard.y).toBeGreaterThan(trackTip.y);
+    expect(layout.edges.map(edge => [edge.from, edge.to, edge.path])).toEqual(baseline.edges.map(edge => [edge.from, edge.to, edge.path]));
+    const unchanged = layout.cards.find(card => card.task.id === historical2.id)!;
+    const unchangedBaseline = baseline.cards.find(card => card.task.id === historical2.id)!;
+    expect([unchanged.x, unchanged.y]).toEqual([unchangedBaseline.x, unchangedBaseline.y]);
+    const crossTrack = layout.edges.find(edge => edge.from === m && edge.to === `${track.id}-u1`)!;
+    const source = layout.updates.find(update => update.id === crossTrack.from)!;
+    const target = layout.updates.find(update => update.id === crossTrack.to)!;
+    expect(target.x - source.x).toBeGreaterThanOrEqual(60);
     const cards = new Map(layout.cards.map(card => [card.task.id, card]));
     const cable = layout.connectors.find(item => item.taskId === merged.id)!;
     expect(cards.get(merged.id)!.work).toBe("execution");
@@ -439,9 +488,49 @@ it("keeps a merged execution fallback out of historical cards when a track card 
     expect(cable.path.startsWith(`M${cable.startX} ${cable.startY}`)).toBe(true);
     expect(cable.endX).toBe(cards.get(merged.id)!.x);
     expect(cable.endY).toBe(cards.get(merged.id)!.y + cards.get(merged.id)!.height / 2);
-    const visibleRight = Math.max(...layout.cards.filter(card => card.work !== "execution").map(card => card.x + EVOLUTION_CARD_WIDTH));
-    expect(cable.startX).toBeGreaterThanOrEqual(visibleRight);
-    expect(layout.updates.some(update => update.x === cable.startX && update.y === cable.startY)).toBe(false);
+    const projectTip = layout.updates.find(update => update.id === "p6")!;
+    expect(layout.updates.some(update => !update.project && update.x > projectTip.x)).toBe(true);
+    expect(cable.startX).toBe(projectTip.x);
+    expect(cable.startY).toBe(projectTip.y);
+    for (const edge of layout.edges) expect(crossings(layout, edge.path)).toEqual([]);
+    for (const connector of layout.connectors) expect(crossings(layout, connector.path)).toEqual([]);
+    noOverlap(layout);
+  } finally { store.close(); }
+});
+
+it("routes a second untracked execution around the first default card", () => {
+  const store = new Store(":memory:");
+  try {
+    const track = taskFixture(store, { status: "running", implementationStarted: true, createdAt: "2026-01-01T00:00:01.000Z" });
+    const first = taskFixture(store, { status: "running", implementationStarted: true, createdAt: "2026-01-01T00:00:02.000Z" });
+    const second = taskFixture(store, { status: "running", implementationStarted: true, createdAt: "2026-01-01T00:00:03.000Z" });
+    const graph: EvolutionView = { projectTipId: "p1", updates: [node("p0", [], true), node("p1", ["p0"], true), node("a1", ["p0"])], tasks: [
+      { taskId: track.id, baseId: "p0", tipId: "a1", integrationId: null, updateIds: ["a1"], historyUnavailable: false },
+      ...[first, second].map(task => ({ taskId: task.id, baseId: "p1", tipId: null, integrationId: null, updateIds: [], historyUnavailable: false })),
+    ] };
+    const baseline = layoutEvolution([track, first], graph);
+    const layout = layoutEvolution([track, first, second], graph);
+    // A minimal synthetic counterpart of the mixed tracked/untracked scene,
+    // not a reconstruction of the user's real history. The second default
+    // card would occupy exactly the first card's already occupied rectangle.
+    const tip = layout.updates.find(update => update.id === "p1")!;
+    const firstCard = baseline.standalone.find(card => card.task.id === first.id)!;
+    const actualFirst = layout.standalone.find(card => card.task.id === first.id)!;
+    const secondCard = layout.standalone.find(card => card.task.id === second.id)!;
+    const cable = layout.connectors.find(item => item.taskId === second.id)!;
+    expect([firstCard.x, firstCard.y + firstCard.height / 2]).toEqual([tip.x + EVOLUTION_WORK_GAP, tip.y]);
+    expect([actualFirst.x, actualFirst.y, actualFirst.height]).toEqual([firstCard.x, firstCard.y, firstCard.height]);
+    expect([secondCard.x, secondCard.y]).not.toEqual([firstCard.x, firstCard.y]);
+    expect(cable.kind).toBe("execution");
+    expect([cable.startX, cable.startY]).toEqual([tip.x, tip.y]);
+    expect([cable.endX, cable.endY]).toEqual([secondCard.x, secondCard.y + secondCard.height / 2]);
+    expect(cable.path.startsWith(`M${tip.x} ${tip.y}`)).toBe(true);
+    expect(cable.path).toContain("C");
+    expect(cable.path.endsWith(`H${secondCard.x}`)).toBe(true);
+    expect(layout.edges.map(edge => [edge.from, edge.to, edge.path])).toEqual(baseline.edges.map(edge => [edge.from, edge.to, edge.path]));
+    expect(layout.edges.map(edge => `${edge.from}:${edge.to}`).sort()).toEqual(["p0:a1", "p0:p1"]);
+    expect(layout.cards.find(card => card.task.id === track.id)).toEqual(baseline.cards.find(card => card.task.id === track.id));
+    expect(layout.connectors.find(item => item.taskId === track.id)).toEqual(baseline.connectors.find(item => item.taskId === track.id));
     for (const edge of layout.edges) expect(crossings(layout, edge.path)).toEqual([]);
     for (const connector of layout.connectors) expect(crossings(layout, connector.path)).toEqual([]);
     noOverlap(layout);

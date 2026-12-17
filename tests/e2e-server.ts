@@ -2880,6 +2880,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost") throw new Error("E2E server requires loopback HOST");
 if (process.env.PIDONE_EVOLUTION_PREVIEW === "1") {
   const seeded = await setupEvolution();
+  store.patchTask(seeded.fresh, { implementationStarted: true });
   app.get("/__test/evolution/preview", () => seeded);
   console.log(`Evolution fixture: ${JSON.stringify(seeded)}`);
 }

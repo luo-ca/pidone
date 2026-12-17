@@ -15,18 +15,28 @@ const updateTime = (value: string, locale: Locale) => new Date(value).toLocaleTi
 
 // A stable identifier keeps the travelling glow out of step between parallel
 // tasks, and unchanged between background refreshes or Worker output. The
-// connector order adds separation so neighbouring hashes cannot start together.
-const workLightDelay = (id: string, index: number) => {
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return -((index * 2130 + hash % 520) % 5600);
+// Mix the identifier rather than the list position: inserting or removing a
+// different connector must not change an already running animation's phase.
+const workLightDelay = (id: string) => {
+  let hash = 2166136261;
+  for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  hash ^= hash >>> 16;
+  return -((hash >>> 0) % 5600);
 };
-// The glow is normalized to its cable, so keep a comparable visual dash length
-// on both the short terminal run and a long routed connector.
-const workLightDash = (connector: EvolutionConnector) => {
-  const length = Math.abs(connector.endX - connector.startX) + Math.abs(connector.endY - connector.startY);
-  return Math.max(6, Math.min(30, 900 / Math.max(1, length)));
-};
+// Measure the rendered SVG geometry, including curved and routed cables.
+function WorkLight({ connector }: { connector: EvolutionConnector }) {
+  const ref = useRef<SVGPathElement>(null);
+  useLayoutEffect(() => {
+    const path = ref.current;
+    if (!path) return;
+    const length = path.getTotalLength();
+    const dash = Math.max(1, Math.min(30, 900 / Math.max(1, length)));
+    path.style.setProperty("--light-dash", `${dash} ${100 - dash}`);
+    path.style.setProperty("--light-duration", `${Math.max(1, length / 22)}s`);
+  }, [connector.path]);
+  return <path ref={ref} className="evolution-work-light" data-task-id={connector.taskId} d={connector.path} pathLength={100}
+    style={{ "--light-delay": `${workLightDelay(connector.taskId)}ms` } as React.CSSProperties} />;
+}
 
 /** Page visibility is a stop signal for the running glow, not a replay trigger. */
 function usePageVisible() {
@@ -116,6 +126,7 @@ export function Evolution({ data, active }: { data: Snapshot; active: boolean })
     node.id === history.data?.projectTipId || history.data?.tasks.some(row => row.baseId === node.id || row.integrationId === node.id)
   )).sort((a, b) => a.x - b.x).filter((node, index, nodes) => !index || node.x - nodes[index - 1]!.x >= 48);
   const projectNodes = layout.updates.filter(node => node.project);
+  const projectIds = new Set(projectNodes.map(node => node.id));
   const executionLink = layout.connectors.some(connector => connector.kind === "execution");
   const open = active && !ui.selectedTask;
   const pageVisible = usePageVisible();
@@ -322,13 +333,9 @@ export function Evolution({ data, active }: { data: Snapshot; active: boolean })
               <div className="evolution-world" style={{ width: layout.width, height: layout.height, left: size.width, top: size.height, transform: `scale(${zoom})` }}>
                 <svg className="evolution-lines" width={layout.width} height={layout.height} aria-hidden="true">
                   {projectNodes.length === 1 && <path className="evolution-project-line evolution-project-anchor" d={`M${projectNodes[0]!.x - 28} ${layout.projectY}h56`} stroke="var(--aw-secondary)" />}
-                  {layout.edges.map(edge => <path key={`${edge.from}:${edge.to}`} data-from={edge.from} data-to={edge.to} data-growing={growing.has(`${edge.from}:${edge.to}`) || undefined} pathLength={1} className={layout.updates.find(node => node.id === edge.from)?.project && layout.updates.find(node => node.id === edge.to)?.project ? "evolution-project-line" : undefined} d={edge.path} stroke={edge.color} />)}
+                  {layout.edges.map(edge => <path key={`${edge.from}:${edge.to}`} data-from={edge.from} data-to={edge.to} data-growing={growing.has(`${edge.from}:${edge.to}`) || undefined} pathLength={1} className={projectIds.has(edge.from) && projectIds.has(edge.to) ? "evolution-project-line" : undefined} d={edge.path} stroke={edge.color} />)}
                   {layout.connectors.map(connector => <path key={`work:${connector.taskId}`} className="evolution-work-path" data-task-id={connector.taskId} data-link={connector.kind} d={connector.path} />)}
-                  {layout.connectors.map((connector, index) => {
-                    const dash = workLightDash(connector);
-                    return <path key={`light:${connector.taskId}`} className="evolution-work-light" data-task-id={connector.taskId} d={connector.path} pathLength={100}
-                      style={{ "--light-delay": `${workLightDelay(connector.taskId, index)}ms`, "--light-dash": `${dash} ${100 - dash}` } as React.CSSProperties} />;
-                  })}
+                  {layout.connectors.map(connector => <WorkLight key={`light:${connector.taskId}`} connector={connector} />)}
                 </svg>
                 {timeMarkers.map(node => <span className="evolution-time" key={node.id}
                   data-time-id={node.id} style={{ left: node.x - 24, top: layout.projectY + 10 }}>

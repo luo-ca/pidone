@@ -512,6 +512,70 @@ test("back to latest explicitly reframes the same work endpoint", async ({ page,
   expectSameView(await canvasView(page), initial);
 });
 
+test("real mixed work connectors start at their own history tips through pan and zoom", async ({ page, request }, testInfo) => {
+  const fixture = await setup(request);
+  const response = await request.get("/api/projects/P-000000000001/evolution");
+  expect(response.ok()).toBe(true);
+  const graph: EvolutionView = await response.json();
+  const tracked = graph.tasks.find(row => row.taskId === fixture.b)!;
+  const untracked = graph.tasks.find(row => row.taskId === fixture.fresh)!;
+  expect(tracked.tipId).toBeTruthy();
+  expect(tracked.updateIds).toContain(tracked.tipId);
+  expect(untracked.updateIds).toEqual([]);
+  expect(graph.projectTipId).toBeTruthy();
+  expect(tracked.tipId).not.toBe(graph.projectTipId);
+
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("button", { name: "任务演进", exact: true }).click();
+  const sheet = page.locator(".workspace-evolution");
+  const canvas = sheet.locator(".evolution-canvas");
+  await expect(canvas).toBeVisible();
+  const known = new Set(graph.updates.map(node => node.id));
+  const edges = graph.updates.flatMap(node => node.parentIds.filter(id => known.has(id)).map(id => [id, node.id] as const));
+  await expect(sheet.locator("path[data-from]")).toHaveCount(edges.length);
+  for (const [from, to] of edges) await expect(sheet.locator(`path[data-from="${from}"][data-to="${to}"]`)).toHaveCount(1);
+
+  const check = async (stage: string) => {
+    const geometry = await workGeometry(page);
+    for (const [taskId, kind, tipId] of [
+      [fixture.b, "track", tracked.tipId!],
+      [fixture.fresh, "execution", graph.projectTipId!],
+    ] as const) {
+      const path = sheet.locator(`.evolution-work-path[data-task-id="${taskId}"]`);
+      const incoming = sheet.locator(`path[data-to="${tipId}"]`).first();
+      await expect(path, `${stage}: ${taskId} connector`).toHaveCount(1);
+      await expect(incoming, `${stage}: visible history tip ${tipId}`).toBeAttached();
+      const tip = await incoming.evaluate(node => {
+        const path = node as SVGPathElement;
+        const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!);
+        return [point.x, point.y];
+      });
+      const item = geometry.find(entry => entry.taskId === taskId)!;
+      expect(item, `${stage}: geometry ${taskId}`).toBeTruthy();
+      expect(item.kind, `${stage}: ${taskId} kind`).toBe(kind);
+      expect(Math.hypot(item.start[0] - tip[0]!, item.start[1] - tip[1]!), `${stage}: ${taskId} start ${item.start} vs ${tipId} ${tip}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(item.end[0] - item.cardLeft), `${stage}: ${taskId} endpoint x`).toBeLessThanOrEqual(2);
+      expect(Math.abs(item.end[1] - item.cardCenterY), `${stage}: ${taskId} endpoint y`).toBeLessThanOrEqual(2);
+      expect(Math.hypot(item.port[0] - item.end[0], item.port[1] - item.end[1]), `${stage}: ${taskId} port`).toBeLessThanOrEqual(2);
+      expect(item.hits, `${stage}: ${taskId} crosses cards`).toEqual([]);
+      if (kind === "track") expect(item.dash).toBe("none");
+      else expect(item.dash).not.toBe("none");
+      await expect(path).not.toHaveAttribute("data-from");
+      await expect(path).not.toHaveAttribute("data-to");
+      await expect(sheet.locator(`.evolution-work-port[data-task-id="${taskId}"]`)).toBeVisible();
+    }
+  };
+  await page.getByRole("button", { name: "适应画布" }).click();
+  await check("fit");
+  await page.screenshot({ path: testInfo.outputPath("real-mixed-connectors.png") });
+  await sheet.getByRole("button", { name: "放大演进图" }).click();
+  await check("zoom");
+  const beforePan = await canvas.evaluate(el => [el.scrollLeft, el.scrollTop]);
+  await canvas.evaluate(el => { el.scrollLeft += 80; el.scrollTop += 45; });
+  await expect.poll(() => canvas.evaluate(el => [el.scrollLeft, el.scrollTop])).not.toEqual(beforePan);
+  await check("pan");
+});
+
 test("pan and zoom keep work cables glued to their cards", async ({ page, request }) => {
   await setup(request);
   await page.goto("/projects/P-000000000001");
