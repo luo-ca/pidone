@@ -1,6 +1,11 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { ChatSession, Snapshot, Task } from "../../src/shared/contracts.js";
 
+
+async function ensureSessions(page: import("@playwright/test").Page) {
+  if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
+}
+
 const card = (page: Page, task: Task) =>
   page.locator(`.task-card[data-task-id="${task.id}"]`);
 const detail = (page: Page) => page.getByRole("dialog", { name: "Task 详情" });
@@ -81,7 +86,7 @@ test("deleting the current task chat returns to Main without mixing drafts", asy
   await page.getByRole("button", { name: "与任务看板并排" }).click();
   const input = page.getByRole("textbox", { name: "输入消息" });
   await input.fill("Main 草稿");
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.getByRole("tab", { name: "Task 会话", exact: true }).click();
   await page.locator(`button[data-session-id="${session.id}"]`).click();
   await expect(input).toHaveJSProperty("textContent", "");
@@ -94,7 +99,7 @@ test("deleting the current task chat returns to Main without mixing drafts", asy
   });
   expect(drafts[session.id]).toBe("任务草稿");
   expect(drafts[main.id]).toBe("Main 草稿");
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.getByRole("tab", { name: "Task 会话", exact: true }).click();
   await expect(page.locator(`button[data-session-id="${session.id}"]`)).toHaveCount(0);
 });

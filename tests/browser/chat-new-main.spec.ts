@@ -2,6 +2,11 @@ import { test, expect, type APIRequestContext, type Locator, type Page, type Tes
 import type { ChatSession, Snapshot, Task } from "../../src/shared/contracts.js";
 import { trackChatFixtureTasks } from "./chat-task.fixture";
 
+
+async function ensureSessions(page: import("@playwright/test").Page) {
+  if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
+}
+
 const trackChatTask = trackChatFixtureTasks();
 
 const input = (page: Page) => page.locator("#chat-draft");
@@ -125,7 +130,7 @@ function trackWrites(page: Page) {
 }
 
 async function openSessions(page: Page) {
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
 }
 
 async function controlStyle(control: Locator) {
@@ -521,7 +526,7 @@ test("shortcut from split Chat keeps 320px width and the focused right-hand view
   ).toBe(true);
 
   await selectFromList(page, original.id);
-  await expect(editor).toBeFocused();
+  await expect(page.locator('.session-trigger')).toBeFocused();
   await expect(editor).toContainText("并排保留的草稿");
   await expect(page.locator(".draft-files")).toContainText("并排保留.txt");
   await expect(split).toHaveAttribute("aria-valuenow", "320");
@@ -585,7 +590,7 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
   });
 
   const button = newMainButton(page);
-  const list = page.locator(".deck-controls .session-list-toggle");
+  const list = page.locator(".session-trigger");
   await expect(button).toHaveAccessibleName("新建 Main 会话");
   await expect(button).toHaveAttribute(
     "title",
@@ -594,8 +599,7 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
   await expect(button).toHaveAttribute("aria-keyshortcuts", "Control+Alt+N");
   const entryBox = (await button.boundingBox())!;
   const listBox = (await list.boundingBox())!;
-  expect(entryBox.x + entryBox.width).toBeLessThanOrEqual(listBox.x + 0.5);
-  expect(listBox.x - (entryBox.x + entryBox.width)).toBeLessThanOrEqual(8);
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(entryBox.x + 0.5);
   expect(entryBox.y).toBeGreaterThanOrEqual(0);
   expect(entryBox.y + entryBox.height).toBeLessThanOrEqual(720);
 
@@ -638,7 +642,6 @@ test("the new Main header control shares the ghost styling of Split and the sess
   await openStored(page, original);
   const controls = [
     page.locator(".deck-controls .split-toggle"),
-    page.locator(".deck-controls .session-list-toggle"),
   ];
   await expectSharedGhostStyling(
     page,
@@ -685,8 +688,7 @@ test("the new Main header control keeps the shared ghost styling in a 320px spli
     button,
     [
       page.locator(".deck-controls .split-toggle"),
-      page.locator(".deck-controls .session-list-toggle"),
-    ],
+      ],
     info,
     "new-main-ghost-split-320.png",
   );
@@ -706,7 +708,7 @@ test("the new Main header control matches the visible ghost control at 360px", a
   await expectSharedGhostStyling(
     page,
     button,
-    [page.locator(".deck-controls .session-list-toggle")],
+    [],
     info,
     "new-main-ghost-360.png",
   );

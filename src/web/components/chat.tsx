@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   ArrowUp,
+  ArrowLeft,
   Check,
   CheckCheck,
   ChevronDown,
@@ -19,7 +20,6 @@ import {
   List,
   Maximize2,
   Minimize2,
-  MessageSquare,
   Paperclip,
   Pencil,
   Pause,
@@ -339,6 +339,7 @@ function SessionPicker({
   sessions,
   busySessionIds,
   creatingMain,
+  temporary,
   onClose,
   onCreate,
   onSelect,
@@ -348,6 +349,7 @@ function SessionPicker({
   sessions: ChatSession[];
   busySessionIds: string[];
   creatingMain: boolean;
+  temporary: boolean;
   onClose(): void;
   onCreate(): void;
   onSelect(id: string): void;
@@ -363,6 +365,8 @@ function SessionPicker({
   const [renameError, setRenameError] = useState("");
   const [saving, setSaving] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const composingSearch = useRef(false);
   const composingName = useRef(false);
   const focusAfterEdit = (id: string) => requestAnimationFrame(() => {
     const button = document.getElementById(`rename-${id}`);
@@ -432,10 +436,20 @@ function SessionPicker({
       !query ||
       row.name.toLowerCase().includes(query) ||
       (row.taskId ?? "").toLowerCase().includes(query),
+    matchingRows = sessions.filter(matches),
     rows = sessions
-      .filter((row) => row.target === category && (matches(row) || row.id === editing?.id))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      .filter((row) => (query || row.target === category) && (matches(row) || row.id === editing?.id))
+      .sort((a, b) => query && a.target !== b.target ? (a.target === "main" ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)),
     categoryLabel = category === "main" ? t(uiMessages, "uiMainConversations") : t(uiMessages, "uiTaskSessions");
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const current = list?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (list && current) {
+      const relativeTop = current.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+      list.scrollTop = Math.max(0, relativeTop - (list.clientHeight - current.offsetHeight) / 2);
+    }
+  }, []);
+  useEffect(() => { if (!search) setCategory(session.target); }, [session.id]);
   return (
     <aside
       id="chat-sessions"
@@ -463,16 +477,16 @@ function SessionPicker({
             <Plus size={16} />
           </Button>
           <Button
-            aria-label={t(uiMessages, "uiCloseSessionList")}
-            title={t(uiMessages, "uiReturnToConversation")}
+            aria-label={t(uiMessages, temporary ? "uiReturnToConversation" : "uiCloseSessionList")}
+            title={t(uiMessages, temporary ? "uiReturnToConversation" : "uiCloseSessionList")}
             disabled={saving}
             onClick={onClose}
           >
-            <X size={14} />
+            {temporary ? <ArrowLeft size={16} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
           </Button>
         </div>
         <span className="chat-focus-hint create-hint" aria-hidden="true">{t(uiMessages, "uiNewMainSession")}</span>
-        <span className="chat-focus-hint close-hint" aria-hidden="true">{t(uiMessages, "uiReturnToConversation")}</span>
+        <span className="chat-focus-hint close-hint" aria-hidden="true">{t(uiMessages, temporary ? "uiReturnToConversation" : "uiCloseSessionList")}</span>
       </header>
       <div className="session-search">
         <Search size={14} aria-hidden="true" />
@@ -482,14 +496,22 @@ function SessionPicker({
           type="search"
           value={search}
           placeholder={t(uiMessages, "uiSearchSessionNameOrTask")}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => { setSearch(event.target.value); if (!event.target.value.trim()) setCategory(session.target); }}
+          onCompositionStart={() => { composingSearch.current = true; }}
+          onCompositionEnd={() => { composingSearch.current = false; }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && query && matchingRows.length === 1 && !composingSearch.current && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+              event.preventDefault();
+              onSelect(matchingRows[0]!.id);
+            }
+          }}
         />
         {search && (
           <button
             type="button"
             aria-label={t(uiMessages, "uiClearSearch")}
             title={t(uiMessages, "uiClearSearch")}
-            onClick={() => setSearch("")}
+            onClick={() => { setSearch(""); setCategory(session.target); searchRef.current?.focus(); }}
           >
             <X size={13} />
           </button>
@@ -498,6 +520,7 @@ function SessionPicker({
       <span className="chat-focus-hint clear-hint" aria-hidden="true">{t(uiMessages, "uiClearSearch")}</span>
       <div
         className="session-categories"
+        hidden={!!query}
         role="tablist"
         aria-label={t(uiMessages, "uiSessionCategories")}
       >
@@ -533,16 +556,19 @@ function SessionPicker({
         ))}
       </div>
       <div
+        ref={listRef}
         className="session-picker-list"
         id="session-picker-list"
-        role="tabpanel"
-        aria-labelledby={`session-tab-${category}`}
+        role={query ? "region" : "tabpanel"}
+        aria-label={query ? t(uiMessages, "uiSessionList") : undefined}
+        aria-labelledby={query ? undefined : `session-tab-${category}`}
         tabIndex={0}
       >
-        {rows.map((row) => (
+        {rows.map((row, index) => (
+          <React.Fragment key={row.id}>
+          {query && (index === 0 || rows[index - 1]!.target !== row.target) && <h3 className="session-result-heading">{row.target === "main" ? t(uiMessages, "uiMainConversations") : t(uiMessages, "uiTaskSessions")}</h3>}
           <div
             className={cn("session-row", row.id === session.id && "selected")}
-            key={row.id}
           >
             {editing?.id === row.id ? <>
               <div className="session-rename-editor">
@@ -610,6 +636,7 @@ function SessionPicker({
               onClick={() => { setRenameError(""); setEditing({ id: row.id, value: row.name }); }}><Pencil size={14} aria-hidden="true" /></button>
             </>}
           </div>
+          </React.Fragment>
         ))}
         {!rows.length && (
           <p className="session-empty" role="status">
@@ -817,7 +844,11 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
   const session = review
     ? data.sessions.find(row => row.id === review.sessionId && row.target === "task" && row.taskId === review.taskId)
     : ui.sessionId ? data.sessions.find(row => row.id === ui.sessionId) : data.sessions[0];
-  const showSessions = !review && ui.showSessions;
+  const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
+  const temporarySessions = ui.view !== "chat" || viewport.width <= 760;
+  const [standaloneSessions, setStandaloneSessions] = useState(true);
+  const showSessions = !review && (temporarySessions ? ui.showSessions : standaloneSessions);
+  const sessionTrigger = useRef<HTMLButtonElement>(null);
   const task = data.tasks.find((row) => row.id === session?.taskId),
     busy = !!session && data.busySessionIds.includes(session.id),
     taskRunning = !!task && ["running", "pausing"].includes(task.status);
@@ -856,10 +887,13 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
     [draggingFiles, setDraggingFiles] = useState(false);
   const [inputExpanded, setInputExpanded] = useState(false);
   const [renameSaving, setRenameSaving] = useState(false);
-  const [viewport, setViewport] = useState({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  });
+  const sessionMode = ui.view === "chat" ? (viewport.width <= 760 ? "narrow" : "standalone") : "split";
+  const previousSessionMode = useRef(sessionMode);
+  useLayoutEffect(() => {
+    if (review) return;
+    if (!visible || previousSessionMode.current !== sessionMode) ui.set({ showSessions: false });
+    previousSessionMode.current = sessionMode;
+  }, [review, visible, sessionMode]);
   const sessionId = session?.id ?? "",
     draft = ui.drafts[sessionId] ?? "",
     references = ui.references[sessionId] ?? [],
@@ -1180,7 +1214,7 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
       const control = deck.current?.querySelector<HTMLButtonElement>(".thinking-control");
       if (!control || control.disabled || control.getAttribute("aria-disabled") === "true") { setError({ kind: "key", value: "uiTheCurrentModelCannotAdjust" }); return; }
       control.click();
-    } else if (command === "resume") ui.set({ showSessions: true });
+    } else if (command === "resume") { if (temporarySessions) ui.set({ showSessions: true }); else setStandaloneSessions(true); requestAnimationFrame(() => deck.current?.querySelector<HTMLInputElement>('.session-search input')?.focus()); }
     else if (command === "model") models.openSettings(input.current ?? undefined);
     else if (command === "new") { setError(""); void makeMain({ sessionId: session.id, content }); return; }
     ui.editDraft(session.id, "", []);
@@ -1188,12 +1222,12 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
   };
   const closeSessions = () => {
     if (renameSaving) return;
-    ui.set({ showSessions: false });
-    focusChat();
+    if (temporarySessions) ui.set({ showSessions: false }); else setStandaloneSessions(false);
+    requestAnimationFrame(() => sessionTrigger.current?.focus());
   };
   const chooseSession = (id: string) => {
-    ui.set({ sessionId: id, showSessions: false });
-    focusChat();
+    ui.set({ sessionId: id, ...(temporarySessions ? { showSessions: false } : {}) });
+    if (temporarySessions) requestAnimationFrame(() => sessionTrigger.current?.focus());
   };
   const mainSettings = settings.data;
   const mac = isMacPlatform();
@@ -1238,7 +1272,7 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
   return (
     <section
       ref={deck}
-      className={cn("command-deck", "docked-chat", review && "review-chat-deck", draggingFiles && "dragging-files")}
+      className={cn("command-deck", "docked-chat", review && "review-chat-deck", showSessions && "sessions-open", temporarySessions && "sessions-temporary", draggingFiles && "dragging-files")}
       data-session-target={session.target}
       data-review-session={review ? session.id : undefined}
       data-review-chat-version={review?.revision ?? undefined}
@@ -1265,17 +1299,22 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
         setDraggingFiles(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && showSessions) {
+        if (event.key === "Escape" && showSessions && (event.target === sessionTrigger.current || (event.target as HTMLElement).closest('.session-picker')) && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+          event.preventDefault();
+          event.stopPropagation();
           closeSessions();
         }
       }}
     >
+      {showSessions && <SessionPicker key={sessionMode} temporary={temporarySessions} session={session} sessions={data.sessions} busySessionIds={data.busySessionIds} creatingMain={creatingMain} onClose={closeSessions} onSavingChange={setRenameSaving} onCreate={() => void makeMain()} onSelect={chooseSession} />}
       <div className="deck-head">
-        <div className="deck-identity">
+        {review ? <div className="deck-identity">
+          <SessionAvatar session={session} /><span className="deck-context"><b title={session.name}>{session.name}</b><span className="deck-meta"><span className="deck-recipient" title={headerTargetName}>{headerTargetName}</span>{busy && <span className="deck-activity"><i className="thinking-dot" aria-hidden="true" /><span>{t(uiMessages, "uiResponding")}</span></span>}</span></span>
+        </div> : <button ref={sessionTrigger} type="button" className="deck-identity session-trigger" title={session.name} aria-label={`${t(uiMessages, "uiSessionList")}: ${session.name}`} aria-expanded={showSessions} aria-controls="chat-sessions" disabled={renameSaving} onClick={() => temporarySessions ? ui.set({ showSessions: !showSessions }) : setStandaloneSessions(!showSessions)}>
           <SessionAvatar session={session} />
-          <div className="deck-context">
+          <span className="deck-context">
             <b title={session.name}>{session.name}</b>
-            <div className="deck-meta">
+            <span className="deck-meta">
               <span className="deck-recipient" title={headerTargetName}>{headerTargetName}</span>
               {busy && (
                 <span className="deck-activity" title={t(uiMessages, "uiResponding")}>
@@ -1283,9 +1322,10 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
                   <span>{t(uiMessages, "uiResponding")}</span>
                 </span>
               )}
-            </div>
-          </div>
-        </div>
+            </span>
+          </span>
+          <ChevronDown size={14} aria-hidden="true" className={showSessions ? "session-chevron-open" : undefined} />
+        </button>}
         {!review && <><div className="deck-controls">
           {session.target === "main" && <SessionMemory key={session.id} sessionId={session.id} name={session.name} />}
           {viewport.width >= 970 && viewport.height >= 360 && (() => {
@@ -1304,19 +1344,6 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
           >
             <SquarePen size={16} aria-hidden="true" />
           </Button>
-          <Button
-            className="session-list-toggle"
-            aria-label={t(uiMessages, "uiSessionList")}
-            title={t(uiMessages, "uiSessionList")}
-            aria-expanded={ui.showSessions}
-            aria-controls="chat-sessions"
-            disabled={renameSaving}
-            onClick={() =>
-              ui.set({ showSessions: !ui.showSessions })
-            }
-          >
-            <MessageSquare size={16} />
-          </Button>
 
         </div>
         <span className="chat-focus-hint split-hint" aria-hidden="true">{t(workspaceMessages, ui.view === "chat" ? (ui.lastWork === "memory" ? "splitMemory" : ui.lastWork === "files" ? "splitFiles" : ui.lastWork === "evolution" ? "splitEvolution" : "splitBoard") : "exitSplit")}</span>
@@ -1324,18 +1351,6 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
         <span className="chat-focus-hint list-hint" aria-hidden="true">{t(uiMessages, "uiSessionList")}</span></>}
       </div>
         <div className="chat-body">
-          {showSessions ? (
-            <SessionPicker
-              session={session}
-              sessions={data.sessions}
-              busySessionIds={data.busySessionIds}
-              creatingMain={creatingMain}
-              onClose={closeSessions}
-              onSavingChange={setRenameSaving}
-              onCreate={() => void makeMain()}
-              onSelect={chooseSession}
-            />
-          ) : (
           <div ref={messageList} className="messages" tabIndex={review ? 0 : undefined} aria-label={t(uiMessages, "uiChatMessages")} onScroll={event => { const node = event.currentTarget; if (visible && node.clientHeight > 0) following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
             {history.isPending ? (
               <p className="chat-notice" role="status">
@@ -1391,7 +1406,6 @@ export function Chat({ data, visible, source, onSourceDone, review }: {
               </div>
             )}
           </div>
-          )}
         </div>
       {!review && error?.message && (
         <div className="chat-error" role="alert">

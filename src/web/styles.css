@@ -1187,7 +1187,7 @@ svg.lucide {
 .chat-focus-hint { display: none; flex: 0 0 100%; color: var(--aw-secondary); font-size: 12px; line-height: 1.4; text-align: right; overflow-wrap: anywhere; }
 .deck-head:has(.split-toggle:focus-visible) .split-hint,
 .deck-head:has(.deck-controls .new-main-button:focus-visible) .new-main-hint,
-.deck-head:has(.deck-controls .session-list-toggle:focus-visible) .list-hint,
+.deck-head:has(.session-trigger:focus-visible) .list-hint,
 .session-picker-head:has(.btn:first-child:focus-visible) .create-hint,
 .session-picker-head:has(.btn:last-child:focus-visible) .close-hint,
 .session-picker:has(.session-search button:focus-visible) .clear-hint { display: block; }
