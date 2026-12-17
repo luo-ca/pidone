@@ -338,7 +338,6 @@ test("one service: empty home, shared library, and isolated project settings", a
   await home.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();
   await home.getByRole("button", { name: "打开 SKILL.md", exact: true }).click();
   await expect(home.getByText("Updated across entries")).toBeVisible();
-  await home.getByRole("button", { name: "返回 Skill 目录", exact: true }).click();
   const privateReads: string[] = [];
   page.on("request", req => { if (/\/api\/projects\/[^/]+\//.test(new URL(req.url()).pathname)) privateReads.push(req.url()); });
   await home.getByRole("button", { name: "操作 Skill journey-kit", exact: true }).click();

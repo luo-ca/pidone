@@ -69,6 +69,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
   const [vertical, setVertical] = useState(() => matchMedia("(min-width:701px)").matches);
   const [visitedSkills, setVisitedSkills] = useState(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const skillsPanel = useRef<HTMLElement>(null);
   const active = last[scope], categories = scope === "global" ? globalCategories : projectCategories;
   const select = (id: Category) => { setLast(value => ({ ...value, [scope]: id })); if (id === "skills") setVisitedSkills(true); };
   useEffect(() => { if (open) { setScope(initialScope); setLast({ global: "models", project: "usage" }); setVisitedSkills(false); } }, [open, initialScope]);
@@ -93,7 +94,12 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
   };
   return <Dialog.Root open={open} onOpenChange={value => { if (!value && !pending) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="model-settings-overlay" />
-    <Dialog.Content className="model-settings-dialog" data-active-category={active} onEscapeKeyDown={e => { if (pending) e.preventDefault(); }} onInteractOutside={e => { if (pending) e.preventDefault(); }} onCloseAutoFocus={e => { e.preventDefault(); const target = opener.current; if (target?.isConnected && target.getClientRects().length) target.focus(); else document.querySelector<HTMLButtonElement>("[data-model-settings-trigger]")?.focus(); }}>
+    <Dialog.Content className="model-settings-dialog" data-active-category={active} onEscapeKeyDown={e => {
+      if (pending) { e.preventDefault(); return; }
+      if (scope !== "global" || active !== "skills") return;
+      const back = skillsPanel.current?.querySelector<HTMLButtonElement>("[data-skills-back]");
+      if (back) { e.preventDefault(); back.click(); }
+    }} onInteractOutside={e => { if (pending) e.preventDefault(); }} onCloseAutoFocus={e => { e.preventDefault(); const target = opener.current; if (target?.isConnected && target.getClientRects().length) target.focus(); else document.querySelector<HTMLButtonElement>("[data-model-settings-trigger]")?.focus(); }}>
       <DialogHeader className="model-settings-heading" title={<Dialog.Title>{t(s, project ? "settings" : "globalSettings")}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title={t(s, "closeSettings")} /></Dialog.Close></DialogHeader>
       <Dialog.Description className="sr-only">{t(s, "description")}</Dialog.Description>
       <div className="settings-scope-strip">{project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
@@ -119,7 +125,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
         }}><category.icon size={15} aria-hidden="true" /><span>{category.id === "language" ? t(commonMessages, "language") : t(s, category.id)}</span></button>)}
       </nav><div className="settings-content">
         <section role="tabpanel" className="settings-panel global-settings-panel" id="settings-panel-models" aria-labelledby="settings-tab-models" hidden={scope !== "global" || active !== "models"}><ModelConfiguration scope="global" query={query} pending={pending} setPending={setPending} onClose={onClose} homeSetup={!project} onFirstSaved={project ? undefined : onClose} />{onModelSaved && <ModelRefresh revision={query.data?.revision} onChange={onModelSaved} />}</section>
-        <section role="tabpanel" className="settings-panel settings-skills" id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings projectName={projectName} enabled={scope === "global" && active === "skills"} />}</section>
+        <section role="tabpanel" className="settings-panel settings-skills" ref={skillsPanel} id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings projectName={projectName} enabled={scope === "global" && active === "skills"} />}</section>
         <section role="tabpanel" className="settings-panel settings-notifications" id="settings-panel-notifications" aria-labelledby="settings-tab-notifications" hidden={scope !== "global" || active !== "notifications"}><NotificationSettings /></section>
         <section role="tabpanel" className="settings-panel settings-language" id="settings-panel-language" aria-labelledby="settings-tab-language" hidden={scope !== "global" || active !== "language"}><div className="language-settings"><h3 id="language-settings-title">{t(commonMessages, "language")}</h3><p>{t(s, "languageScope")}</p><Select aria-labelledby="language-settings-title" value={preference} onKeyDown={languageKey} onChange={e => setPreference(e.target.value as LanguagePreference)}>{languageChoices.map(([value, label]) => <option key={value} value={value}>{t(commonMessages, label)}</option>)}</Select>{!storageAvailable && <p role="status" className="language-storage">{t(commonMessages, "storageUnavailable")}</p>}</div></section>
         <section role="tabpanel" className="settings-panel settings-logs" id="settings-panel-logs" aria-labelledby="settings-tab-logs" hidden={scope !== "global" || active !== "logs"}>{scope === "global" && active === "logs" && <LogsSettings />}</section>
