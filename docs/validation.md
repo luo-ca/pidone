@@ -54,7 +54,7 @@ node scripts/verify-package.mjs "<解压目录>/pidone"
 | macOS Apple Silicon arm64 | `macos-15` |
 
 ```sh
-node scripts/verify-package.mjs "release/pphboy-pidone-0.7.0.tgz" --npm
+node scripts/verify-package.mjs "release/pphboy-pidone-0.8.0.tgz" --npm
 ```
 
 验收使用空 npm 缓存、临时用户数据目录和独立 Git 项目。核对安装后的许可证、依赖及 CLI 入口，并记录 Node.js 平台、架构、包摘要、网页、项目持久化及受控 SDK 的宿主 Git 和 OpenSpec 结果。[应用打包工作流](../.github/workflows/native-package.yml) 将单次构建的 `pidone-npm` Artifact 交给四种原生环境。公开发布使用四个验收任务均通过且 SHA-256 一致的归档。
