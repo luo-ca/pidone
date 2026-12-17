@@ -6,7 +6,7 @@
 
 **本地运行的 AI 任务开发工作台。**
 
-与 Main 讨论需求、试用原型并确认工程目标，由 TaskLead 在独立工作区直接实施或组织 Workers 协作，统一验证和整合。你可以同时推进多个任务，并在同一工作台持续观察和参与开发过程。
+与 Main 讨论需求、试用原型并确认工程目标，由 TaskLead 在独立工作区组织一名或多名 Worker 实施，独立复核并交付。你可以同时推进多个任务，并在同一工作台持续观察和参与开发过程。
 
 [English](README.md) · [快速开始](#快速开始) · [下载发行包](https://github.com/pphboy/pidone/releases) · [使用指南](docs/usage.md)
 
@@ -104,7 +104,7 @@ Main 负责探索工程目标。先审阅范围，再查看 OpenSpec 提案中�
 
 ### 2. 分工实施，持续沟通
 
-TaskLead 在独立工作区核对计划和代码，默认独立实施（Single）。有值得并行的独立工作或用户明确要求独立复核时，可以组织 Workers 协作（Multi）。两条路径使用相同的正式验收标准。用户可以查看团队及公开日志，与 TaskLead 对话了解进展或调整分工，也可以暂停任务。
+TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续处理相关工作。发现可以独立推进的部分时，TaskLead 可增派 Worker 并行处理。用户可以查看团队及公开日志，与 TaskLead 对话了解进展或调整分工，也可以暂停任务。
 
 <p align="center">
   <img src="docs/assets/screenshots/03-execution.png" width="520" alt="TaskLead、Workers 与公开执行日志" />

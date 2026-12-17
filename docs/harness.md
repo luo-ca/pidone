@@ -2,7 +2,7 @@
 
 [返回 README](../README.zh-CN.md) · [使用指南](usage.md) · [验证指南](validation.md)
 
-Agent 的默认工作方法在 Pi package 内维护。Main 直接完成明确要求的项目运行操作，对新实施需求先探索范围，再编写供用户评审的 OpenSpec 工件。TaskLead 核对 Main 交接的计划和实际代码，直接实施或组织 Workers，并对复核和正式交付负责。各角色使用同一 Pi SDK 底座，均具备文件读取、编辑、创建和命令执行能力，Task 协作工具在此基础上追加。SDK 基础提示、Pi 用户配置、项目通用指令、extensions 和提示模板继续保留。
+Agent 的默认工作方法在 Pi package 内维护。Main 直接完成明确要求的项目运行操作，对新实施需求先探索范围，再编写供用户评审的 OpenSpec 工件。TaskLead 核对 Main 交接的计划和实际代码，组织 Worker 实施，并对独立复核和正式交付负责。各角色使用同一 Pi SDK 底座，均具备文件读取、编辑、创建和命令执行能力，Task 协作工具在此基础上追加。SDK 基础提示、Pi 用户配置、项目通用指令、extensions 和提示模板继续保留。
 
 每个打开的项目有独立的 Main Layer、Task Layer、SDK 会话、角色配置及工作区上下文。项目之间共享既有用户级模型配置、全局 Skills 与 Global 记忆，不跨项目复用 Actor、Task Scope 或项目级资料；关闭某项目的 Runtime 不改变其他项目的执行。
 
@@ -58,7 +58,16 @@ Runtime 为三个角色提供 `search_memory` 和 `read_memory`。搜索默认�
 
 流干预使用尝试级取消信号。原流退出后，停滞和可重试断连沿用会话有限重试，从已确认的工具结果继续。后台派发前统一核对原始参数 JSON 与 SDK 待执行对象。OpenAI Responses 还会按调用身份核对参数结束事件、输出项及最终响应里提供的参数，允许无增量的完整调用。普通工具的参数残缺或不一致会使该次响应以 `invalid_arguments` 失败，整轮不执行工具。报告工具单独返回纠错反馈，未通过校验的报告不能解锁依赖。原始参数只在本次尝试内用于校验，不进入诊断。明确重复的响应按失败处理，不触发恢复。用户和生命周期取消优先于恢复，停止等待并保留工程占用至旧执行清理完成。推理只记录进展类别和时间，模型诊断不保存请求载荷。参见[任务执行记录导出](usage.md#导出可观测数据)。
 
-组委派的每个 Worker 在当前分工单独调用 `submit_work_item_result`，例如 `{"status":"completed","summary":"修复定位，定向测试通过，见 tests/position.test.ts"}`。参数与 `worker_assignment.resultSchema` 共用严格契约，只允许 `status`（`completed`、`failed`、`blocked`）和去除首尾空白后非空的 `summary`。调用方无需也不能指定项目、任务、目标版本、分工或执行。与其他工具混排、同轮多份或参数无效时，在同一会话按反馈重新单独提交。普通工具仍按原规则执行。
+结构化 WorkItem 的 Worker 单独调用 `submit_work_item_result`。参数与 `worker_assignment.resultSchema` 共用严格契约，只允许 `status`（`completed`、`failed`、`blocked`）和去除首尾空白后非空的 `summary`。调用方无需也不能指定项目、任务、目标版本、分工或执行。与其他工具混排、同轮多份或参数无效时，在同一会话按反馈重新单独提交。
+
+摘要开头先交代已完成工作或阻塞、产物及证据位置，再补上关键决策、修改范围、被测版本与环境、验证结果、未解决问题和后续所需上下文。普通单项也用简短文本交代这些事实，无需逐栏填表。需要扩大写入范围时，Worker 在写入前主动交回。例如，分工只允许修改预览，排查发现下载也需修改。
+
+```json
+{
+  "status": "blocked",
+  "summary": "下载仍丢失零值。已改 preview.ts，按约定仅将未知耗时留空。当前工作区运行 node --test export.test.mjs，预览通过，下载断言失败。已排除数据源，需修改范围外的 export.ts 并复测下载。"
+}
+```
 
 `{"accepted":true}` 表示候选已受理，Worker 正常结束本轮生成。收尾扩展仍可记录事实，排队消息及扩展要求的继续生成均不会启动新的模型请求。若收尾期间仍试图启动请求，执行将拒绝请求并丢弃候选。调度器在收尾停写、复核版本后保存结算，再释放占用。只有已结算的 `completed` 能满足该项依赖。受理后取消、失效或收尾失败均不采用候选。未尝试工具的旧包仍可按原契约返回一份 JSON，支持单个 Markdown 围栏和既有单行前缀 `JSON final report:` 或 `Done. Final structured result.`。尝试过工具后，正文不能替代回执。非结构化单项分工保留文本结果，不注册提交工具。
 
@@ -189,15 +198,45 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 ### 实施策略与开工
 
-默认 TaskLead 在首次实施前核对计划、代码和验收条件，优先 Single。只有存在边界明确、能独立验证的实质工作，并行收益足以覆盖重复调查、交接和整合成本时，才主动选择 Multi。用户明确要求模型分工、独立复核或上下文隔离也可构成委派依据。选择规则由 TaskLead 的角色包维护。
+默认 TaskLead 在新目标首次实施前核对计划、代码和验收条件，使用已有 Multi 委派。运行详情中的 MULTI 表示委派，一人也适用。对于依赖紧密或共享大量上下文的工作，TaskLead 优先交给一人连续处理，按新事实增减分工，无需改选策略或填满槽位。
 
-策略与首动作合为一次 `report_progress` 调用。Single 的例子为 `{"executionStrategy":"single","goalRevision":1,"summary":"修复和定向复测依赖同一处调查。","firstAction":{"name":"bash","args":{"command":"node --test tests/local.test.mjs"}}}`。首动作可以是 write、edit、bash 或 powershell。Multi 的首动作名为 `delegate_worker`，`args` 沿用原委派参数。Pi SDK 在同一调用中校验和执行嵌套动作，返回实际输出。不能并列调用或把声明拆成单独一步。已开工时重复同一声明只返回 `alreadyStarted`，不重放动作。之后使用原工具，普通进展只传 `summary`。策略回执含 `recorded` 和 `executionStrategy`，任务事件及 `scope.strategy` 保留版本、策略和公开理由 `strategyReason`。后台决定按目标版本幂等，同版不能改选。声明被拒时同回复后续动作停止。Single 首次实施复用计划校验，在实际执行前记录开工，不创建 Worker。策略声明或查看资料本身不算开工。仅用于调查的命令和规划工件修订使用原工具，不放入首动作。
+策略与首动作合为一次 `report_progress` 调用。例如下列请求把排查和定向验证交给一名 Worker。
+
+```json
+{
+  "executionStrategy": "multi",
+  "goalRevision": 1,
+  "summary": "预览和下载共用字段来源，交给一人追踪。",
+  "firstAction": {
+    "name": "delegate_worker",
+    "args": {
+      "workItems": [{
+        "id": "duration",
+        "name": "导出耗时",
+        "objective": "让预览与下载都保留耗时列。",
+        "assignment": "核对 TODO 1 的字段来源，修复映射并验证两处输出。",
+        "thinkingLevel": "medium",
+        "dependencies": [],
+        "ownedPaths": ["src/export", "tests/export"],
+        "acceptanceCriteria": ["两处均保留零值，未知耗时为空"],
+        "expectedArtifacts": ["映射修改和两处输出的定向验证结果"]
+      }]
+    }
+  }
+}
+```
+
+Pi SDK 在同一调用中校验并执行嵌套动作，返回实际输出。不能并列调用或把声明拆成单独一步。声明被拒时同回复后续动作停止。首项已登记后重复相同声明只返回 `alreadyStarted`，不重放动作。后续派工直接用 `delegate_worker`，普通进展只传 `summary`。策略回执含 `recorded` 和 `executionStrategy`，任务事件及 `scope.strategy` 保留版本、策略和公开理由 `strategyReason`。后台决定按目标版本幂等，同版不能改选。仅用于调查的命令和规划工件修订使用原工具，不放入首动作。
+
+已选 Single 的目标或显式指定 Single 的对照包仍由 TaskLead 直接实施。Single 首动作可用 write、edit、bash 或 powershell，复用计划校验，在实际执行前记录开工，不创建 Worker。策略声明或查看资料本身不算开工。
 
 暂停、故障或同目标退改后沿用决定，先检查真实文件及证据。前台讨论、计划更新和待审检查不能声明实施策略。新目标校验生效后再判断，旧版开工历史保留。已有分工的旧任务接续原分工，不补写历史策略。已有自定义包可继续按原委派契约工作。策略记录不改变基础工具权限。
 
 ### Multi 的委派与续接
 
 默认 TaskLead 的增量 `task_continue` 在 `scope.results` 中仅为本次新结算、同一目标且仍可见的分工提供 `summary` 和 `summaryTruncated`。摘要每项最多 512 个字符，本轮合计 1536，沿用最近 12 条结果的索引窗口。缺失、截断或与现场不符时按 `workerId` 查证。没有可靠增量游标时使用原有索引。公开摘要不证明代码版本或交付通过，必须结合真实产物核对。普通读取、Worker 及自定义包不附加这些摘要。
+
+续接时先核对 `changedWorkItemIds`、`workItems` 的结算状态和实际差异。即使会话正常结束，分工也可能受阻或失败。在下载受阻的示例中，TaskLead 可保留同一版本与环境下已验证的预览结果，核实下载缺口后用新 ID 委派修复，在 `assignment` 交代零值约定、已排除的数据源、原改动和待复测的下载行为。成功前置的结果由 `prerequisites` 传递，受阻项不能作为成功前置。若修复改变了共用映射，应重新验证受影响的预览和下载。定向测试不替代独立验收、正式候选验证或整合后复验。
 
 `delegate_worker` 校验并登记分工后返回 `accepted`、`assignmentIds` 和 `goalRevision`，Worker 结算由 Task 后台管理。自定义 TaskLead Harness 通过 `read_scope` 的 `workItems` 读取当前版本的分工状态、关联 Worker ID 和实际结果或失败原因。Multi 在首个实施 Worker 实际执行时才记录任务开工。普通 Worker 批次结算及单项撤销确认可以触发同一 TaskLead 续接，在途的聊天回合和有效答案沿用原会话处理。
 
@@ -211,7 +250,7 @@ scope 含 task、attachments、results、checks；目标更新时还含 `control
 
 ## 交付方法与验收
 
-Single 的 TaskLead 自行实现、定向测试、修复和核对 TODO，沿用同样的正式验证。Multi 中 TaskLead 在委派说明中引用原 TODO，列明还有什么要验证、由谁修改哪些文件。局部修复和定向验证优先由一个 Worker 一起完成。按判断难度选档，偏离常规时写明依据。独立就绪项同批启动，串行交接应有真实依赖、写入冲突或独立验收要求。支持批量委派的版本可以同时核对固定基线、审查候选中的旧控件。若审查发现需要修改，同一 Worker 可在分配范围内修复并定向复测，等候选确定后再启动最终全量检查。
+TaskLead 在委派说明中引用原 TODO，列明还有什么要验证、由谁修改哪些文件。局部修复和定向验证优先由一个 Worker 一起完成。按判断难度选档，偏离常规时写明依据。独立就绪项同批启动，串行交接应有真实依赖、写入冲突或独立验收要求。支持批量委派的版本可以同时核对固定基线、审查候选中的旧控件。若审查发现需要修改，同一 Worker 可在分配范围内修复并定向复测，等候选确定后再启动最终全量检查。
 
 例如创建接口依赖策略的持久化，先安排真实写入、重开和读回，再让创建接口依赖该分工；独立页面可同批实施。完整审批事务有单独的交回条件。若接口曾因字段缺失失败，明确上游修改者，并只指派一名负责人在修复后复测同一范围。交接接口位置、调用约定和验证结果。输入变化、独立验收及正式检查仍需核对，不能凭相同 Git 提交认定未提交的代码未变。
 
