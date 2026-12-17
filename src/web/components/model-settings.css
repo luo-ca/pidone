@@ -5,10 +5,13 @@
 .model-settings-notice button { margin-left:auto; color:var(--aw-accent); font-weight:600; white-space:nowrap; }
 .model-settings-overlay { position:fixed; inset:0; background:var(--aw-scrim); z-index:60; }
 .model-settings-dialog { --settings-content-inset:24px; position:fixed; z-index:70; top:50%; left:50%; transform:translate(-50%,-50%); width:768px; height:488px; max-width:calc(100vw - 2 * var(--aw-dialog-inset)); max-height:calc(100dvh - 2 * var(--aw-dialog-inset)); display:flex; flex-direction:column; overflow:hidden; color:var(--aw-ink); background:var(--aw-canvas); border:1px solid var(--aw-line); border-radius:var(--aw-radius-lg); box-shadow:var(--aw-float); outline:none; font-size:14px; }
-.settings-scope-strip { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 14px; min-height:40px; padding:0 12px; border-bottom:1px solid var(--aw-line); color:var(--aw-muted); font-size:13px; }
-.settings-scope-control { display:flex; gap:16px; }
-.settings-scope-control button { padding:9px 3px 7px; border-bottom:2px solid transparent; color:var(--aw-muted); }
-.settings-scope-control button[aria-pressed=true] { color:var(--aw-accent); border-color:var(--aw-accent); font-weight:600; }
+.model-settings-dialog { width:960px; height:620px; }
+.model-settings-heading { gap:8px; min-height:48px; }
+.model-settings-heading .dialog-close { position:relative; width:36px; height:36px; flex:none; }
+.model-settings-heading .dialog-heading { flex:1; min-width:0; }
+.settings-scope-control { display:flex; flex:none; gap:2px; padding:3px; background:var(--aw-well); border-radius:7px; }
+.settings-scope-control button { min-height:30px; padding:3px 9px; border-radius:5px; color:var(--aw-muted); font-size:13px; white-space:nowrap; }
+.settings-scope-control button[aria-pressed=true] { color:var(--aw-accent); background:var(--aw-canvas); font-weight:600; }
 .settings-scope-control button:focus-visible { outline:2px solid var(--aw-focus); outline-offset:1px; }
 .settings-logs,.settings-export { padding:12px var(--settings-content-inset); }
 .settings-usage { height:100%; min-height:0; }
@@ -30,14 +33,21 @@
 .model-settings-section-title h3,.model-settings-form h3 { font-size:14px; font-weight:650; line-height:1.6; }
 .model-settings-section-title span { font-size:11px; color:var(--aw-muted); }
 .model-settings-library-list { display:grid; grid-template-columns:minmax(0,1fr); gap:3px; min-width:0; }
-.model-settings-library-list > button { display:flex; align-items:center; gap:11px; padding:11px 0; min-width:0; width:100%; border-bottom:1px solid var(--aw-line); text-align:left; }
-.model-settings-library-list > button:hover { background:var(--aw-hover); }
-.model-settings-library-list > button:focus-visible { outline-offset:-2px; }
-.model-settings-library-list > button > svg { flex-shrink:0; color:var(--aw-muted); }
-.model-settings-library-list > button > span { min-width:0; flex:1; }
+.model-library-row { display:flex; align-items:center; gap:9px; padding:8px 0; min-width:0; border-bottom:1px solid var(--aw-line); }
+.model-library-row > svg { flex:none; color:var(--aw-muted); }
+.model-library-row > span { min-width:0; flex:1; }
+.model-library-row strong em { font-style:normal; color:var(--aw-accent); font-size:11px; }
+.model-icon-action { position:relative; display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:var(--aw-radius-md); color:var(--aw-accent); }
+.model-icon-action:hover:enabled { background:var(--aw-hover); }
+.model-icon-action:focus-visible { outline:2px solid var(--aw-focus); outline-offset:1px; }
+:is(.model-icon-action,.model-settings-heading .dialog-close)[data-tooltip]:is(:hover,:focus-visible):not(:disabled)::after { content:attr(data-tooltip); position:absolute; z-index:5; right:0; top:100%; width:max-content; max-width:220px; overflow-wrap:anywhere; padding:5px 8px; border-radius:5px; background:var(--aw-ink); color:var(--aw-canvas); font-size:12px; font-weight:400; pointer-events:none; }
 .model-settings-library-list strong { display:block; font-size:13px; font-weight:550; overflow-wrap:anywhere; }
 .model-settings-library-list small { display:block; font-size:11px; color:var(--aw-muted); margin-top:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.model-settings-add { display:flex; align-items:center; gap:6px; color:var(--aw-accent); font-size:12px; padding:8px 0; margin-top:11px; }
+@supports (appearance: base-select) {
+  .model-settings-assignment selectedcontent .model-option-detail { display:none; }
+  .model-settings-assignment option { white-space:normal; overflow-wrap:anywhere; }
+  .model-settings-assignment option .model-option-text { min-width:0; flex:1; }
+}
 .model-settings-dialog fieldset { margin:0; padding:0; border:0; min-width:0; }
 .model-settings-assignment legend { padding:0; font-size:14px; font-weight:650; line-height:1.6; }
 .model-settings-assignment fieldset > p { margin:6px 0 14px; font-size:12px; color:var(--aw-muted); line-height:1.8; }
@@ -123,12 +133,15 @@
 .trash-row-confirm > button:not(.btn) { color:var(--aw-muted); }
 .trash-row-state { grid-column:1/-1; margin:0; color:var(--aw-accent); font-size:11px; }
 .trash-row-error { grid-column:1/-1; margin:0; color:var(--aw-danger); font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
-@media (max-width:780px) {
+@media (max-width:700px) {
   .model-settings-columns { grid-template-columns:minmax(0,1fr); }
   .model-settings-library { border-right:0; border-bottom:1px solid var(--aw-line); }
 }
 @media (max-width:700px) {
   .model-settings-dialog { --settings-content-inset:16px; }
+  .model-settings-heading { padding-inline:8px; }
+  .settings-scope-control button { padding-inline:6px; font-size:12px; }
+  .model-icon-action { width:40px; height:40px; }
   .settings-body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   .settings-nav { flex-direction:row; gap:4px; width:100%; max-width:100%; padding:4px 14px; overflow-x:auto; overflow-y:hidden; }
   .settings-nav > button { min-height:36px; padding:0 9px; }

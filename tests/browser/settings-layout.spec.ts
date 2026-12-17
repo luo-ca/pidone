@@ -51,6 +51,21 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await expect(close).toHaveText("");
     const nav = dialog.getByRole("tablist", { name: locale === "en" ? "Settings categories" : "设置分类" });
     const headingBox = await dialog.locator(".model-settings-heading").boundingBox();
+    const titleBox = (await dialog.locator(".dialog-heading").boundingBox())!;
+    const scopeBox = (await dialog.locator(".settings-scope-control").boundingBox())!;
+    const closeBox = (await close.boundingBox())!;
+    expect(titleBox.y).toBeLessThan(scopeBox.y + scopeBox.height);
+    expect(scopeBox.y).toBeLessThan(closeBox.y + closeBox.height);
+    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(scopeBox.x + 1);
+    expect(scopeBox.x + scopeBox.width).toBeLessThanOrEqual(closeBox.x + 1);
+    expect(closeBox.width).toBeGreaterThanOrEqual(36);
+    await close.hover();
+    await expect.poll(() => close.evaluate(el => getComputedStyle(el, '::after').content)).not.toBe('none');
+    await close.focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS('outline-style', /solid|auto/);
     const navBox = await nav.boundingBox();
     await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Models", "Skills", "Notifications", "Language", "Service logs", "About"] : ["模型", "Skills", "通知", "语言", "服务日志", "关于"]);
     await dialog.getByRole("button", { name: locale === "en" ? "Project settings" : "项目设置" }).click();
@@ -82,10 +97,10 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await expect(trigger).toBeFocused();
   });
 
-  test(`global model layout ${locale} ${width}`, async ({ page, request }) => {
+  test(`global model layout ${locale} ${width}`, async ({ page, request }, info) => {
     await request.post("/__test/models/reset", { data: { unconfigured: true } });
     const model = await (await request.get("/__test/models/fixture")).json();
-    await page.setViewportSize({ width, height: 720 });
+    await page.setViewportSize({ width, height: width === 360 ? 820 : 720 });
     await page.goto("/projects/P-000000000001");
     await page.getByRole("button", { name: "配置模型", exact: true }).click();
     await page.getByRole("textbox", { name: "API 地址" }).fill(model.baseUrl);
@@ -93,6 +108,16 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await page.getByRole("textbox", { name: "模型 ID" }).fill(model.modelId);
     await page.getByRole("button", { name: "保存为默认模型" }).click();
     await expect(page.locator(".model-settings-library")).toBeVisible();
+    const longName = 'shared-super-long-model-identifier-with-many-segments-and-extra-detail';
+    const urls = ['https://first-long-connection-address.example.test/very/long/path', 'https://second-long-connection-address.example.test/very/long/path'];
+    for (const baseUrl of urls) {
+      const current = await (await request.get('/api/model-settings')).json();
+      const response = await request.post('/api/models', { data: { ...model, modelId: longName, baseUrl, expectedRevision: current.revision } });
+      expect(response.ok()).toBeTruthy();
+    }
+    const seeded = await (await request.get('/api/model-settings')).json();
+    const ids = urls.map(baseUrl => seeded.models.find((entry: {baseUrl:string}) => entry.baseUrl === baseUrl).id);
+    expect(ids[0]).not.toBe(ids[1]);
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -108,6 +133,76 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     const a = (await library.boundingBox())!, b = (await assignment.boundingBox())!;
     if (width === 360) expect(b.y).toBeGreaterThanOrEqual(a.y + a.height - 1);
     else { expect(b.x).toBeGreaterThanOrEqual(a.x + a.width - 1); expect(Math.abs(a.y - b.y)).toBeLessThan(2); }
+    const add = library.getByRole("button", { name: locale === "en" ? "Add model" : "添加模型" });
+    const edit = library.locator(".model-library-row button").first();
+    await edit.click();
+    await dialog.getByRole("button", { name: locale === "en" ? "Cancel" : "取消", exact: true }).click();
+    await expect(edit).toBeFocused();
+    await add.click();
+    await dialog.getByRole("button", { name: locale === "en" ? "Cancel" : "取消", exact: true }).click();
+    await expect(add).toBeFocused();
+    for (const button of [add, edit]) {
+      expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(36);
+      await button.hover();
+      await expect.poll(() => button.evaluate(el => getComputedStyle(el, '::after').content)).not.toBe('none');
+      await button.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      await expect(button).toBeFocused();
+      await expect(button).toHaveCSS('outline-style', /solid|auto/);
+    }
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await dialog.screenshot({ path: info.outputPath(`model-${locale}-${width}.png`), animations: "disabled" });
+    // The model panel must actually scroll while the window chrome remains fixed.
+    if (width !== 360) await page.setViewportSize({ width, height: 420 });
+    const panel = dialog.locator('#settings-panel-models');
+    const fixed = [dialog, dialog.locator('.model-settings-heading'), dialog.locator('.settings-nav'), dialog.getByRole('button', { name: locale === 'en' ? 'Close settings' : '关闭设置' })];
+    const before = await Promise.all(fixed.map(el => el.boundingBox()));
+    await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(() => panel.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    const after = await Promise.all(fixed.map(el => el.boundingBox()));
+    expect(after).toEqual(before);
+    if (width === 360) await dialog.screenshot({ path: info.outputPath(`assignments-${locale}-360.png`), animations: 'disabled' });
+    const worker = dialog.getByRole('combobox', { name: locale === 'en' ? 'Worker model' : 'Worker 模型' });
+    await worker.scrollIntoViewIfNeeded();
+    const baseSelect = await worker.evaluate(() => CSS.supports('appearance: base-select'));
+    const options = ids.map(id => worker.locator(`option[value="${id}"]`));
+    for (let i = 0; i < options.length; i++) {
+      await expect(options[i]!).toContainText(longName);
+      await expect(options[i]!).toContainText(urls[i]!);
+      await expect(options[i]!).toHaveAttribute('value', ids[i]);
+    }
+    if (baseSelect) {
+      await worker.click();
+      await expect(worker).toHaveCSS('appearance', 'base-select');
+      await expect.poll(() => worker.evaluate(el => el.matches(':open'))).toBe(true);
+      for (const option of options) expect(await option.locator('.model-option-text').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height > 28)).toBe(true);
+      await options[1]!.click();
+    } else {
+      await worker.selectOption(ids[1]);
+    }
+    await expect.poll(async () => (await (await request.get('/api/model-settings')).json()).roles.worker).toBe(ids[1]);
+    await expect(worker).toHaveValue(ids[1]);
+    if (baseSelect) {
+      await expect(worker.locator('selectedcontent .model-option-detail')).toBeHidden();
+      await worker.click();
+      await expect.poll(() => worker.evaluate(el => el.matches(':open'))).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeVisible();
+      await expect.poll(() => worker.evaluate(el => el.matches(':open'))).toBe(false);
+    }
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: locale === 'en' ? 'Settings' : '设置', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: locale === 'en' ? 'Settings' : '设置', exact: true }).click();
+    await dialog.getByRole('button', { name: locale === 'en' ? 'Global settings' : '全局设置', exact: true }).click();
+    await expect(worker).toHaveValue(ids[1]);
+    if (baseSelect) {
+      await worker.click();
+      await worker.locator('option[value=""]').click();
+    } else await worker.selectOption('');
+    await expect.poll(async () => (await (await request.get('/api/model-settings')).json()).roles).toEqual({main:null, taskLead:null, worker:null});
     for (const row of await dialog.locator(".model-settings-assignment-row").all()) {
       expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     }

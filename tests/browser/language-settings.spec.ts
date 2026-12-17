@@ -87,6 +87,9 @@ test("keeps the draft while switching and supports narrow keyboard navigation", 
   await expect(page.getByRole("combobox", { name: "API type" })).toBeVisible();
   await expect(tab).toBeFocused();
   await page.keyboard.press("End");
+  await expect(page.getByRole("tab", { name: "About" })).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("tab", { name: "Service logs" })).toBeFocused();
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByRole("tab", { name: "Language" })).toBeFocused();
   const select = page.getByRole("combobox", { name: "Language" });

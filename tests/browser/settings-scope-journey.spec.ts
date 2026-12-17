@@ -239,12 +239,12 @@ test("one service: empty home, shared library, and isolated project settings", a
   await settings.getByLabel("默认上下文窗口", { exact: true }).selectOption("512000");
   await settings.getByRole("button", { name: "保存上下文设置" }).click();
   await expect(settings.getByText("512K · 全局默认")).toBeVisible();
-  await settings.getByRole("button", { name: /^journey-model Anthropic/ }).click();
+  await settings.getByRole("button", { name: /^编辑 journey-model（/ }).click();
   await expect(settings.getByLabel("API Key", { exact: true })).toHaveValue("");
   expect(await (await request.get("/api/model-settings")).text()).not.toContain(key);
   await settings.getByRole("textbox", { name: "模型 ID", exact: true }).fill("journey-model-edited");
   await settings.getByRole("button", { name: "保存模型", exact: true }).click();
-  await expect(settings.getByRole("button", { name: /^journey-model-edited Anthropic/ })).toBeVisible();
+  await expect(settings.getByRole("button", { name: /^编辑 journey-model-edited（/ })).toBeVisible();
   await settings.getByRole("tab", { name: "Skills", exact: true }).click();
   await settings.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();
   await settings.getByRole("button", { name: "打开 SKILL.md", exact: true }).click();
@@ -323,7 +323,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await expect(settings.locator('[data-role="tasklead-thinking-setting"] [data-action="open-thinking"]')).not.toContainText("最高");
   await settings.getByRole("button", { name: "全局设置", exact: true }).click();
   await settings.getByRole("tab", { name: "模型", exact: true }).click();
-  await expect(settings.getByRole("button", { name: /^journey-model-edited Anthropic/ })).toBeVisible();
+  await expect(settings.getByRole("button", { name: /^编辑 journey-model-edited（/ })).toBeVisible();
   await expect(settings.getByText("512K · 全局默认")).toBeVisible();
   await settings.getByRole("tab", { name: "Skills", exact: true }).click();
   await settings.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();
@@ -332,7 +332,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await page.goto("/");
   await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await home.getByRole("tab", { name: "模型", exact: true }).click();
-  await expect(home.getByRole("button", { name: /^journey-model-edited Anthropic/ })).toBeVisible();
+  await expect(home.getByRole("button", { name: /^编辑 journey-model-edited（/ })).toBeVisible();
   await expect(home.getByText("512K · 全局默认")).toBeVisible();
   await home.getByRole("tab", { name: "Skills", exact: true }).click();
   await home.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();

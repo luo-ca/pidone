@@ -137,7 +137,7 @@ const keyInput = (dialog: Locator) => dialog.getByLabel("API Key", { exact: true
 const saveDefault = (dialog: Locator) => dialog.getByRole("button", { name: "保存为默认模型", exact: true });
 const defaultPicker = (dialog: Locator) => dialog.getByRole("combobox", { name: "默认模型", exact: true });
 const rolePicker = (dialog: Locator, role: string) => dialog.getByRole("combobox", { name: `${role} 模型`, exact: true });
-const modelEntry = (dialog: Locator, model: string) => dialog.getByRole("button", { name: new RegExp(`^${model} (Anthropic|OpenAI) · `) });
+const modelEntry = (dialog: Locator, model: string) => dialog.locator(".model-library-row").filter({ hasText: model }).getByRole("button");
 const connect = (page: Page) => page.getByRole("button", { name: "连接模型", exact: true });
 const setup = (dialog: Locator) => dialog.getByRole("heading", { name: "连接第一个模型", exact: true });
 const testConnection = (dialog: Locator) => dialog.getByRole("button", { name: "测试连接", exact: true });
@@ -480,7 +480,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(rolePicker(dialog, "Worker")).toHaveValue(saved.defaultModelId!);
   await expect(rolePicker(dialog, "Main")).toHaveValue("");
   await expect(rolePicker(dialog, "TaskLead")).toHaveValue("");
-  await expect(dialog.getByRole("tab")).toHaveCount(5);
+  await expect(dialog.getByRole("tab")).toHaveCount(6);
   await page.screenshot({ path: info.outputPath("04-model-library-zh.png"), animations: "disabled" });
 
   const shared = await readModelSettings(request);

@@ -39,11 +39,11 @@ function ModelPicker({ target, settings, onChange }: {
   const options = settings.models.map((model) => {
     const duplicate = settings.models.some((other) => other.id !== model.id && other.protocol === model.protocol && other.modelId === model.modelId);
     const provider = model.protocol === "anthropic" ? "Anthropic" : "OpenAI";
-    return { id: model.id, label: `${model.modelId} · ${provider}${duplicate ? ` · ${model.baseUrl}` : ""}` };
+    return { id: model.id, short: model.modelId, label: `${model.modelId} · ${provider}${duplicate ? ` · ${model.baseUrl}` : ""}` };
   });
   return <Select aria-label={name} title={options.find((option) => option.id === value)?.label ?? fallback} value={value} disabled={!settings.defaultModelId} onChange={(event) => onChange(target, event.target.value, event.currentTarget)}>
     {(target !== "default" || !settings.defaultModelId) && <option value="">{fallback}</option>}
-    {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    {options.map(({ id, short, label }) => <option key={id} value={id}><span className="model-option-text">{short}<span className="model-option-detail">{label.slice(short.length)}</span></span></option>)}
     <option value="__add"> {t(m, "addOther")}</option>
   </Select>;
 }
@@ -63,6 +63,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const [draftVersion, setDraftVersion] = useState(0);
   const library = useRef<HTMLElement>(null);
   const editorOpener = useRef<HTMLElement | null>(null);
+  const editorOpenerModel = useRef<string | null>(null);
   // Do not start a first-model draft from a cached empty result while reopening.
   const needsFirstModel = settings && settings.source === "unconfigured";
   const firstRevision = needsFirstModel && !query.error && !query.isFetching ? settings.revision : undefined;
@@ -75,7 +76,10 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
     requestAnimationFrame(() => {
       const target = editorOpener.current;
       editorOpener.current = null;
+      const modelId = editorOpenerModel.current;
+      editorOpenerModel.current = null;
       if (target?.isConnected && target.getClientRects().length) target.focus();
+      else if (modelId) library.current?.querySelector<HTMLElement>(`[data-model-edit="${CSS.escape(modelId)}"]`)?.focus();
       else library.current?.querySelector<HTMLElement>(selector)?.focus();
     });
   };
@@ -88,6 +92,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const begin = (anchor: HTMLElement, target?: Editor["target"], existing?: ModelConnection) => {
     if (!settings || pending || policyDraft || conflict(assignmentError)) return;
     editorOpener.current = anchor;
+    editorOpenerModel.current = existing?.id ?? null;
     setAssignmentError(null);
     setEditor({ target, existing, revision: settings.revision });
   };
@@ -109,7 +114,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       if (editor?.first && onFirstSaved) { setEditor(null); onFirstSaved(); }
       else {
         setEditor(null);
-        focusLibrary(".model-settings-library-list button");
+        focusLibrary(".model-settings-add");
       }
     } finally { setPending(null); }
   };
@@ -154,13 +159,11 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       : setup ? <section className="global-model-setup">{form}</section> : <div className="model-settings-columns">
         <section className="model-settings-library" ref={library} aria-label={t(m, "library")}>
           {editor ? form : <>
-            <div className="model-settings-section-title"><h3>{t(m, "library")}</h3></div>
-            <div className="model-settings-library-list">{settings.models.map((model) => <button key={model.id} type="button"
-              disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}>
-              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small>
-              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><Pencil size={14} aria-hidden="true" />
-            </button>)}</div>
-            <button type="button" className="model-settings-add" disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={14} aria-hidden="true" />{t(m, "add")}</button>
+            <div className="model-settings-section-title"><h3>{t(m, "library")}</h3><button type="button" className="model-settings-add model-icon-action" aria-label={t(m, "add")} title={t(m, "add")} data-tooltip={t(m, "add")} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={16} aria-hidden="true" /></button></div>
+            <div className="model-settings-library-list">{settings.models.map((model) => <div className="model-library-row" key={model.id}>
+              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId} {model.id === settings.defaultModelId && <em>{t(m, "defaultBadge")}</em>}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small>
+              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><button type="button" className="model-icon-action" aria-label={t(m, "editNamed", { model: model.modelId, address: model.baseUrl })} title={t(m, "edit")} data-tooltip={t(m, "edit")} data-model-edit={model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}><Pencil size={15} aria-hidden="true" /></button>
+            </div>)}</div>
           </>}
         </section>
         <section className="model-settings-assignment">
