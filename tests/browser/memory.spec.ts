@@ -1,6 +1,11 @@
 import { test, expect } from "@playwright/test";
 import type { MemoryRecords } from "../../src/shared/memory";
 
+
+async function ensureSessions(page: import("@playwright/test").Page) {
+  if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
+}
+
 for (const narrow of [false, true]) test(`memory editing and filters (${narrow ? "narrow" : "desktop"})`, async ({ page }) => {
   if (narrow) await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/projects/P-000000000001");
@@ -48,10 +53,10 @@ for (const narrow of [false, true]) for (const en of [false, true]) test(`propos
   await expect(proposal).toContainText("读取时的历史正文");
   await expect(proposal).toContainText(en ? "After" : "修改后");
   await expect(proposal).toContainText("提案修改后的正文");
-  await page.getByRole("button", { name: en ? "Session list" : "会话列表" }).click();
+  await ensureSessions(page);
   await page.locator(`button[data-session-id="${other.id}"]`).click();
   await expect(proposal).toHaveCount(0);
-  await page.getByRole("button", { name: en ? "Session list" : "会话列表" }).click();
+  await ensureSessions(page);
   await page.locator(`button[data-session-id="${session.id}"]`).click();
   await expect(proposal).toContainText("提案修改后的正文");
   await proposal.getByRole("button", { name: en ? "Reject" : "拒绝" }).click();
@@ -224,7 +229,7 @@ for (const en of [true, false])
     await entry.click();
     await pending;
     await page.keyboard.press("Escape");
-    await page.locator(".session-list-toggle").click();
+    await ensureSessions(page);
     await page.locator(`button[data-session-id="${other.id}"]`).click();
     release();
     await entry.click();

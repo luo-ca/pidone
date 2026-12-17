@@ -1,19 +1,34 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 
 const createdTasks = new Set<string>();
+const runningTasks = new Set<string>();
 test.afterEach(async ({request}) => {
   for (const id of createdTasks) {
+    if (runningTasks.has(id)) {
+      const paused = await request.post(`/api/projects/P-000000000001/tasks/${id}/pause`);
+      expect(paused.ok()).toBeTruthy();
+    }
     const removed=await request.post("/api/projects/P-000000000001/tasks/"+id+"/delete");
     expect(removed.ok()).toBeTruthy();
     const purged=await request.post("/api/projects/P-000000000001/tasks/"+id+"/purge",{data:{confirmed:true}});
     expect(purged.ok()).toBeTruthy();
   }
   createdTasks.clear();
+  runningTasks.clear();
 });
-async function openChat(page: Page, request: APIRequestContext, target: "main" | "task") {
-  const session = target === "main"
-    ? await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "阅读列验证" } })).json()
-    : (await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json()).session;
+async function openChat(page: Page, request: APIRequestContext, target: "main" | "task", running = false) {
+  let session;
+  if (target === "main") {
+    session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "阅读列验证" } })).json();
+  } else if (running) {
+    const { task, other } = await (await request.post("/__test/live/setup")).json();
+    createdTasks.add(task.id); createdTasks.add(other.id); runningTasks.add(task.id);
+    const snapshot = await (await request.get('/api/projects/P-000000000001/snapshot')).json();
+    session = snapshot.sessions.find((row: { taskId?: string }) => row.taskId === task.id);
+    expect(session).toBeTruthy();
+  } else {
+    session = (await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json()).session;
+  }
   if(session.taskId) createdTasks.add(session.taskId);
   await page.addInitScript(id => localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ state: { sessionId: id, expanded: true, height: 520, drafts: {}, offset: { x: 0, y: 0 } }, version: 0 })), session.id);
   await page.goto("/projects/P-000000000001");
@@ -25,7 +40,7 @@ async function openChat(page: Page, request: APIRequestContext, target: "main" |
 async function aligned(page: Page, selector: string) {
   const composer = (await page.locator(".composer").boundingBox())!;
   const message = (await page.locator(selector).first().boundingBox())!;
-  const deck = (await page.locator(".command-deck").boundingBox())!;
+  const deck = (await page.locator(".chat-body").boundingBox())!;
   expect(composer.width).toBeLessThanOrEqual(769);
   expect(Math.abs(composer.x - message.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(composer.x + composer.width - message.x - message.width)).toBeLessThanOrEqual(1);
@@ -35,7 +50,7 @@ async function aligned(page: Page, selector: string) {
 for (const target of ["main", "task"] as const) {
   test(`${target} standalone reading column aligns history, cards and streaming`, async ({ page, request }, info) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    const session = await openChat(page, request, target);
+    const session = await openChat(page, request, target, target === "task");
     const input = page.getByRole("textbox", { name: "输入消息" });
     await input.fill("历史用户消息");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -49,7 +64,9 @@ for (const target of ["main", "task"] as const) {
     expect(Math.abs(userBox.x + userBox.width - composerBox.x - composerBox.width)).toBeLessThanOrEqual(1);
     await aligned(page, ".message.assistant:not(.streaming)");
     expect(await page.locator(".message.assistant .markdown").first().evaluate(el => getComputedStyle(el).textAlign)).toBe("left");
-    await request.post(`/api/projects/P-000000000001/sessions/${session.id}/messages`, { data: { content: "fixture:question:single" } });
+    await expect.poll(async () => (await (await request.get('/api/projects/P-000000000001/snapshot')).json()).busySessionIds.includes(session.id)).toBe(false);
+    const questionResponse = await request.post(`/api/projects/P-000000000001/sessions/${session.id}/messages`, { data: { content: "fixture:question:single" } });
+    expect(questionResponse.ok()).toBeTruthy();
     const card = page.locator(".question-card").last();
     await expect(card).toBeVisible();
     const c = (await page.locator(".composer").boundingBox())!, b = (await card.boundingBox())!;
@@ -105,8 +122,8 @@ for (const target of ["main", "task"] as const) {
       await page.getByRole("button", { name: "发送消息", exact: true }).click();
       await expect(page.getByRole("button", { name: "停止生成" })).toHaveCount(0);
     };
-    await send("短句");
-    const short = page.locator(".message.ordinary-user").filter({ hasText: "短句" });
+    await send("fixture:chat 短句");
+    const short = page.locator(".message.ordinary-user").filter({ hasText: "fixture:chat 短句" });
     await expect(short).toBeVisible();
     const composer = (await page.locator(".composer").boundingBox())!;
     const box = (await short.boundingBox())!;
@@ -119,7 +136,7 @@ for (const target of ["main", "task"] as const) {
       expect((await element.textContent())?.trim()).toBeTruthy();
       expect(await element.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     }
-    const long = `$product-design-pro $gemini-frontend-design $grill-with-prototype
+    const long = `fixture:chat $product-design-pro $gemini-frontend-design $grill-with-prototype
 
 Task: Refactor Piwork Frontend UI into a Linear-like Desktop-Grade Architecture
 
@@ -151,7 +168,7 @@ Task: Refactor Piwork Frontend UI into a Linear-like Desktop-Grade Architecture
     console.log(target, 'B long measurements', measured);
     await longMessage.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`${target}-B-long.png`) });
-    const text = `先看两个入口：\n工作区设置\n全局设置\n\n暂时不要改代码。\n\n0. 架构基线与清理原则 (Hard Rules)\n\n- **唯一设计基线**：保持核心业务概念。\n- **彻底清理冗余**：保持代码库干净。\n\n- 父项第一行\n  父项第二行\n  - 子项\n\n${Array.from({ length: 24 }, (_, i) => `列${i}`).join(" | ")}\n${Array(24).fill("---").join(" | ")}\n${Array(24).fill("内容").join(" | ")}\n\n\`\`\`js\n  ${"unbroken-code-".repeat(30)}\n\`\`\``;
+    const text = `fixture:chat 先看两个入口：\n工作区设置\n全局设置\n\n暂时不要改代码。\n\n0. 架构基线与清理原则 (Hard Rules)\n\n- **唯一设计基线**：保持核心业务概念。\n- **彻底清理冗余**：保持代码库干净。\n\n- 父项第一行\n  父项第二行\n  - 子项\n\n${Array.from({ length: 24 }, (_, i) => `列${i}`).join(" | ")}\n${Array(24).fill("---").join(" | ")}\n${Array(24).fill("内容").join(" | ")}\n\n\`\`\`js\n  ${"unbroken-code-".repeat(30)}\n\`\`\``;
     await send(text);
     const message = page.locator(".message.ordinary-user").filter({ hasText: "先看两个入口" });
     await expect(message).toBeVisible();
@@ -163,7 +180,7 @@ Task: Refactor Piwork Frontend UI into a Linear-like Desktop-Grade Architecture
     expect(await message.locator("pre code").textContent()).toContain("  unbroken-code-");
     expect(await message.locator('th').count()).toBe(24);
     expect(await message.locator('td').count()).toBe(24);
-    const word = 'longword'.repeat(90);
+    const word = 'fixture:chat ' + 'longword'.repeat(90);
     await send(word);
     const wordMessage = page.locator('.message.ordinary-user').filter({ hasText: word });
     await expect(wordMessage).toBeVisible();
@@ -199,6 +216,9 @@ Task: Refactor Piwork Frontend UI into a Linear-like Desktop-Grade Architecture
     await message.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`${target}-user-wide.png`) });
     await page.setViewportSize({ width: 360, height: 720 });
+    // Wait for the responsive session picker to switch from the desktop grid
+    // to its temporary overlay before measuring the reading column.
+    await expect(page.locator('.docked-chat')).toHaveClass(/sessions-temporary/);
     await check('360');
     await page.screenshot({ path: info.outputPath(`${target}-user-360.png`) });
     await page.setViewportSize({ width: 1440, height: 900 });

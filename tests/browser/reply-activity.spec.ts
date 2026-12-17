@@ -1,6 +1,11 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { trackChatFixtureTasks } from "./chat-task.fixture";
 
+
+async function ensureSessions(page: import("@playwright/test").Page) {
+  if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
+}
+
 const trackChatTask = trackChatFixtureTasks();
 
 for (const late of [false, true]) {
@@ -38,7 +43,7 @@ for (const late of [false, true]) {
     await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
     await expect(rows).toHaveText(after);
     for (const target of [other.id, id]) {
-      await page.getByRole("button", { name: "会话列表", exact: true }).click();
+      await ensureSessions(page);
       await page.locator(`button[data-session-id="${target}"]`).click();
       await expect(rows).toHaveText(target === id ? after : []);
     }
@@ -267,7 +272,7 @@ test("narrow TaskLead failure remains isolated from Main and can be reopened", a
   await expect(failed).toContainText("回复失败");
   await failed.locator("button").click();
   await expect(failed.locator("ol")).toContainText("正在读取");
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.getByRole("tab", { name: "Main 讨论", exact: true }).click();
   await page.locator(`button[data-session-id="${main.id}"]`).click();
   await expect(page.locator(".reply-activity")).toHaveCount(0);

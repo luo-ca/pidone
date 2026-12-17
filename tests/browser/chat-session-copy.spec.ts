@@ -9,6 +9,9 @@ async function open(page: Page, id: string) {
 }
 const row = (page: Page, id: string) => page.locator(`.session-row:has(.session-row-open[data-session-id="${id}"])`);
 const copy = (page: Page, id: string) => row(page, id).locator('.session-row-copy');
+async function openSessions(page: Page) {
+  if (!await page.locator('.session-picker').isVisible()) await page.locator('.session-trigger').click();
+}
 
 test('real clipboard copies Main and Task IDs without navigation, including keyboard', async ({ page, request, context }) => {
   const main = await (await request.post(`${api}/sessions`, { data: { name: 'copy main current' } })).json();
@@ -20,7 +23,7 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
   await open(page, main.id);
   const input = page.getByRole('textbox', { name: '输入消息' });
   await input.fill('draft stays');
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   const picker = page.locator('.session-picker'), search = page.getByLabel('搜索会话');
   await expect(picker.locator('.session-picker-head')).not.toContainText('复制');
   await search.fill('copy main');
@@ -62,7 +65,7 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
   await row(page, task.id).locator('.session-row-open').click();
   await expect(input).toHaveText('');
   await input.fill('task draft');
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   await page.mouse.move(0, 0);
   await row(page, task.id).locator('.session-row-open').focus();
   await page.keyboard.press('Tab');
@@ -80,7 +83,7 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
   await expect(page.getByRole('tab', { name: 'Task 会话' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: '关闭会话列表' }).click();
   await expect(input).toHaveText('task draft');
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   await page.getByRole('tab', { name: 'Main 讨论' }).click();
   await row(page, main.id).locator('.session-row-open').click();
   await expect(input).toHaveText('draft stays');
@@ -89,7 +92,7 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
 test('unavailable, rejected and pending clipboard writes report correctly and retry', async ({ page, request }) => {
   const session = await (await request.post(`${api}/sessions`, { data: { name: 'failure case' } })).json();
   await open(page, session.id);
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
   await row(page, session.id).hover();
   await copy(page, session.id).click();
@@ -112,12 +115,13 @@ test('unavailable, rejected and pending clipboard writes report correctly and re
 });
 
 test('filtered scrolling stays fixed after copying a visible non-first row', async ({ page, request, context }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
   const tag = `scroll-copy-${Date.now()}`;
   const sessions = [];
   for (let i = 0; i < 20; i++) sessions.push(await (await request.post(`${api}/sessions`, { data: { name: `${tag} ${i}` } })).json());
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page, sessions[0].id);
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   const search = page.getByLabel('搜索会话'), list = page.locator('.session-picker-list');
   await search.fill(tag);
   await expect(list.locator('.session-row')).toHaveCount(20);
@@ -145,7 +149,7 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
   await expect.poll(async () => (await (await request.get(`${api}/snapshot`)).json()).busySessionIds.includes(session.id)).toBe(false);
   await request.post(`${api}/sessions/${session.id}/messages`, { data: { content: 'fixture:chat:slow' } });
   await expect(page.getByRole('button', { name: '停止生成', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   const checkLayout = async (view: Page, mode: string) => {
     await expect(view.locator('.command-deck')).toBeVisible();
     const r = row(view, session.id), n = r.locator('.session-row-name'), dot = r.locator('.thinking-dot'), time = r.locator('time'), current = r.locator('.session-current'), button = copy(view, session.id);
@@ -177,7 +181,7 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
   const separator = page.getByRole('separator', { name: '调整左侧 Chat 宽度' });
   await separator.focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
-  await page.getByRole('button', { name: '会话列表', exact: true }).click();
+  await openSessions(page);
   expect((await page.locator('.command-deck').boundingBox())!.width).toBeLessThanOrEqual(321);
   await checkLayout(page, 'split');
   // A separate touch-enabled context exercises an actual Playwright tap.
@@ -185,7 +189,7 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
   try {
     const mobile = await touch.newPage();
     await open(mobile, session.id);
-    await mobile.getByRole('button', { name: '会话列表', exact: true }).tap();
+    await openSessions(mobile);
     await checkLayout(mobile, 'mobile');
     const target = copy(mobile, session.id);
     const box = (await target.boundingBox())!;
@@ -195,7 +199,7 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
     expect(await mobile.evaluate(() => navigator.clipboard.readText())).toBe(session.id);
   } finally {
     await touch.close();
-    await page.getByRole('button', { name: '关闭会话列表' }).click();
+    await page.getByRole('button', { name: '返回当前对话' }).click();
     await page.getByRole('button', { name: '停止生成', exact: true }).click();
   }
 });
@@ -207,7 +211,7 @@ test('English accessible name and announcement', async ({ page, request, context
   await page.addInitScript(id => localStorage.setItem('pidone-ui:P-000000000001', JSON.stringify({ state: { sessionId: id, expanded: true, height: 520, drafts: {}, offset: { x: 0, y: 0 } }, version: 0 })), session.id);
   await page.goto('/projects/P-000000000001');
   await page.getByRole('navigation', { name: 'Workspace navigation' }).getByRole('button', { name: 'Chat' }).click();
-  await page.getByRole('button', { name: 'Session list', exact: true }).click();
+  await openSessions(page);
   await expect(copy(page, session.id)).toHaveAccessibleName('Copy session ID for English copy');
   await row(page, session.id).hover();
   await copy(page, session.id).click();

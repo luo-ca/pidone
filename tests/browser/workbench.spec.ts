@@ -1,6 +1,11 @@
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { Message, Snapshot, Task, TaskView } from "../../src/shared/contracts.js";
 
+
+async function ensureSessions(page: import("@playwright/test").Page) {
+  if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
+}
+
 type AlertFixtureOptions = {
   permission: "default" | "granted" | "denied";
   soundFails: boolean;
@@ -170,7 +175,7 @@ test("alerts once for typed Main messages and returns to the source conversation
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
   const textbox = page.getByRole("textbox", { name: "输入消息" });
   await textbox.fill("A 草稿");
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" }).click();
   await expect(textbox).toHaveJSProperty("textContent", "");
   await textbox.fill("B 草稿");
@@ -261,7 +266,7 @@ test("alerts once for typed Main messages and returns to the source conversation
   if (
     !(await page.locator(`button[data-session-id="${b.id}"]`).isVisible())
   )
-    await page.getByRole("button", { name: "会话列表", exact: true }).click();
+    await ensureSessions(page);
   await page.locator(`button[data-session-id="${b.id}"]`).click();
   await expect(textbox).toHaveJSProperty("textContent", "B 草稿");
   await openReminders(page);
@@ -721,7 +726,7 @@ test("a blocked preference read keeps the page usable", async ({ page }) => {
   });
   await page.goto("/projects/P-000000000001");
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话", exact: true }).click();
   await openReminders(page);
   await expect(page.locator(".notification-summary")).toHaveText("关闭");
@@ -751,7 +756,7 @@ test("a failed reminder save stays on the current page", async ({ page }, info) 
   });
   await page.goto("/projects/P-000000000001");
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话", exact: true }).click();
   const writes: string[] = [];
   page.on("request", (r) => { if (r.method() === "POST") writes.push(r.url()); });
@@ -831,7 +836,7 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
       ?.status,
   ).toBe("running");
   await page.getByRole("textbox", { name: "输入消息" }).fill("A 未发送的草稿");
-  await page.getByRole("button", { name: "会话列表", exact: true }).click();
+  await ensureSessions(page);
   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" }).click();
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent", "");
   const b = (
@@ -877,7 +882,7 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
       .every((e) => e.status === "paused"),
   ).toBe(true);
   if (!(await page.locator(`button[data-session-id="${b.id}"]`).isVisible()))
-    await page.getByRole("button", { name: "会话列表", exact: true }).click();
+    await ensureSessions(page);
   await page.locator(`button[data-session-id="${b.id}"]`).click();
   await request.post(`/api/projects/P-000000000001/sessions/${a}/messages`, {
     data: { content: "fixture:deliver" },
@@ -896,7 +901,7 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
     page.getByRole("link", { name: "打开运行中的应用" }),
   ).toHaveCount(0);
   if (!(await page.locator(`button[data-session-id="${a}"]`).isVisible()))
-    await page.getByRole("button", { name: "会话列表", exact: true }).click();
+    await ensureSessions(page);
   await page.locator(`button[data-session-id="${a}"]`).click();
   await expect(
     page.getByRole("link", { name: "打开运行中的应用" }),

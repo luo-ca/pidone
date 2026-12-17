@@ -231,6 +231,7 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
       await noOverflow();
       if (width < 840) {
         const aside = dialog(lang).getByRole("complementary", { name: ui[lang].chat });
+        await expect(aside.locator('.session-trigger')).toHaveCount(0);
         const showChat = review(lang).getByRole("button", { name: ui[lang].openChat });
         const scroll = review(lang).getByRole("region", { name: ui[lang].scroll });
         await expect(aside).toBeHidden();
