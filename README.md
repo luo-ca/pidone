@@ -90,9 +90,7 @@ Use Main to clarify the goal, try a prototype, and review the scope. The OpenSpe
 
 Each Task gets an OpenSpec change and a separate Git worktree. TaskLead keeps related work with one Worker whenever possible and can bring in more Workers as independent work emerges. Follow the checklist, public logs, and token usage. You can talk to TaskLead or pause the task from the workbench.
 
-<p align="center">
-  <img src="docs/assets/screenshots/03-execution.png" width="520" alt="TaskLead, Workers, and the task's public execution logs" />
-</p>
+![TaskLead, Workers, and the task's public execution logs](docs/assets/screenshots/03-execution.png)
 
 ### 3. Verify delivery and see what changed
 

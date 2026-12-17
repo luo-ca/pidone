@@ -106,9 +106,7 @@ Main 负责探索工程目标。先审阅范围，再查看 OpenSpec 提案中�
 
 TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续处理相关工作。发现可以独立推进的部分时，TaskLead 可增派 Worker 并行处理。用户可以查看团队及公开日志，与 TaskLead 对话了解进展或调整分工，也可以暂停任务。
 
-<p align="center">
-  <img src="docs/assets/screenshots/03-execution.png" width="520" alt="TaskLead、Workers 与公开执行日志" />
-</p>
+![TaskLead、Workers 与公开执行日志](docs/assets/screenshots/03-execution.png)
 
 ### 3. 验证交付，查看项目演进
 
