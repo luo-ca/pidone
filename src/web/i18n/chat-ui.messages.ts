@@ -3,8 +3,8 @@ import { defineMessages } from "./index";
 export const chatUiMessages = defineMessages({
   "uiOff": "关闭",
   "proposalHumanReview": "合并前需要人工验收",
-  "proposalAutoMerge": "验证通过并提交证据后自动合并。",
-  "proposalHumanMerge": "验证通过并提交证据后，等你批准再合并。",
+  "proposalPolicyDetails": "合并与核验说明",
+  "proposalApprovalModes": "两种方式都要通过核验并提交证据。未勾选时自动合并；勾选后等你批准再合并。",
   "proposalVerifyWeb": "核验要求：通过测试，实际运行应用并验证浏览器行为。",
   "proposalVerifyMaterials": "核验要求：检查已确认的文件、报告或命令成果。",
   "proposalPolicyUnchanged": "此变更不改变现有交付策略。",
@@ -94,8 +94,8 @@ export const chatUiMessages = defineMessages({
 }, {
   "uiOff": "Off",
   "proposalHumanReview": "Require human review before merge",
-  "proposalAutoMerge": "Merge automatically after verification passes and evidence is submitted.",
-  "proposalHumanMerge": "After verification passes and evidence is submitted, wait for your approval to merge.",
+  "proposalPolicyDetails": "Merge and verification details",
+  "proposalApprovalModes": "Both options require passing checks and submitting evidence. Leave unchecked to merge automatically, or check to require your approval.",
   "proposalVerifyWeb": "Verification: pass tests, run the app, and check browser behavior.",
   "proposalVerifyMaterials": "Verification: check the agreed files, reports, or command results.",
   "proposalPolicyUnchanged": "This change keeps the existing delivery policy.",

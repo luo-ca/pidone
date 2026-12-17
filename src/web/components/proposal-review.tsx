@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eye } from "lucide-react";
+import { Eye, Info } from "lucide-react";
 import type { Proposal } from "../../shared/contracts";
 import { api, ApiError } from "../api";
 import { useI18n } from "../i18n";
@@ -22,8 +22,29 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const models = useModelConfiguration();
   const [open, setOpen] = useState(false);
   const [humanReview, setHumanReview] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   const policyHintId = useId();
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const detailsPanel = useRef<HTMLDivElement>(null);
   const canSelectPolicy = pending && !proposal.taskId;
+  const detailsLabel = t(chatUiMessages, "proposalPolicyDetails");
+  const verification = t(chatUiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb");
+
+  useEffect(() => {
+    if (!open || !canSelectPolicy) setDetailsOpen(false);
+  }, [open, canSelectPolicy]);
+  useEffect(() => {
+    if (!detailsOpen || !open || !canSelectPolicy) return;
+    const dismiss = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !detailsButton.current?.contains(target) && !detailsPanel.current?.contains(target)) {
+        setDetailsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [detailsOpen, open, canSelectPolicy]);
   const [selection, setSelection] = useState<number>();
   const card = useRef<HTMLDivElement>(null);
   const reader = useRef<ChangeReaderHandle>(null);
@@ -42,6 +63,12 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const prototypes = proposal.prototypes ?? [];
   const prototype = selection === undefined ? undefined : prototypes[selection];
   const base = `/api/sessions/${sessionId}/proposals/${proposal.id}`;
+  const closePolicyDetails = () => {
+    if (!canSelectPolicy || !detailsOpen) return false;
+    setDetailsOpen(false);
+    detailsButton.current?.focus({ preventScroll: true });
+    return true;
+  };
   const returnFromPrototype = () => {
     setSelection(undefined);
     requestAnimationFrame(() => {
@@ -68,14 +95,14 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
       <span className="selection-hint">{!pending && t(m, "proposalHistory")}</span>
       <Button type="button" size="default" variant={pending ? "primary" : "outline"}
         className="question-action" onClick={() => {
-          create.reset();
+          if (!create.isPending) create.reset();
           setSelection(undefined);
           setOpen(true);
         }}>{t(m, "viewProposal")}</Button>
     </div>
     <Sheet open={open} onOpenChange={setOpen} title={proposal.title} wide className="proposal-review-dialog"
       onEscapeKeyDown={event => {
-        if (reader.current?.closeDirectory()) event.preventDefault();
+        if (closePolicyDetails() || reader.current?.closeDirectory()) event.preventDefault();
         else if (prototype) { event.preventDefault(); returnFromPrototype(); }
       }}>
       <div className="proposal-workspace">
@@ -84,7 +111,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
           onSelectFile={() => setSelection(undefined)}
           back={prototype ? returnFromPrototype : undefined}
           notice={!pending && <><div className="proposal-history">{t(m, "proposalPastReadOnly")}</div>
-            <p className="proposal-history">{t(chatUiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb")}</p>{createError}</>}
+            <p className="proposal-history">{verification}</p>{createError}</>}
           directoryExtra={prototypes.length > 0 && <div className="proposal-prototypes">
             <h3>{t(m, "proposalPrototype")}</h3>
             {prototypes.map((item, index) => {
@@ -112,21 +139,33 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
               reviewBase={`/api/prototypes/reviews/${sessionId}/${proposal.id}-${selection}`}
               frame={(source, onRetry) =>
                 <PreviewFrame key={source} source={source} title={prototype.title}
-                  onRetry={onRetry} onEscape={returnFromPrototype} />} />,
+                  onRetry={onRetry} onEscape={() => { if (!closePolicyDetails()) returnFromPrototype(); }} />} />,
           }} />
       </div>
-      {pending && <footer className="proposal-footer">
+      {pending && <footer className={canSelectPolicy ? "proposal-footer proposal-footer-inline" : "proposal-footer"}>
         {createError}
         <div className="proposal-actions">
-          <div className="proposal-policy">
-            {canSelectPolicy && <label className="proposal-policy-option">
+          {canSelectPolicy ? <div className="proposal-policy-inline">
+            <label className="proposal-policy-option">
               <input type="checkbox" checked={humanReview} disabled={create.isPending}
                 aria-describedby={policyHintId} onChange={event => setHumanReview(event.currentTarget.checked)} />
-              {t(chatUiMessages, "proposalHumanReview")}
-            </label>}
-            <p id={policyHintId}>{t(chatUiMessages, proposal.taskId ? "proposalPolicyUnchanged" : humanReview ? "proposalHumanMerge" : "proposalAutoMerge")}</p>
-            <p>{t(chatUiMessages, proposal.verification === "non_application" ? "proposalVerifyMaterials" : "proposalVerifyWeb")}</p>
-          </div>
+              <span>{t(chatUiMessages, "proposalHumanReview")}</span>
+            </label>
+            <Button ref={detailsButton} type="button" className="proposal-policy-info"
+              aria-label={detailsLabel} aria-expanded={detailsOpen} aria-controls={detailsId}
+              onClick={() => setDetailsOpen(value => !value)}>
+              <Info size={14} aria-hidden="true" />
+              <span className="proposal-policy-tooltip" aria-hidden="true">{detailsLabel}</span>
+            </Button>
+            <div ref={detailsPanel} id={detailsId} className="proposal-policy-details" hidden={!detailsOpen}>
+              <h2>{detailsLabel}</h2>
+              <p id={policyHintId}>{t(chatUiMessages, "proposalApprovalModes")}</p>
+              <p>{verification}</p>
+            </div>
+          </div> : <div className="proposal-policy">
+            <p>{t(chatUiMessages, "proposalPolicyUnchanged")}</p>
+            <p>{verification}</p>
+          </div>}
           <div className="proposal-action-buttons">
             <Button type="button" size="default" onClick={() => setOpen(false)}>{t(m, "proposalBack")}</Button>
             <Button type="button" size="default" variant="primary"
