@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
+import pkg from "../../package.json" with { type: "json" };
 import type { Runtime } from "../../src/server/runtime.js";
 import type { ProjectRegistry } from "../../src/server/project-registry.js";
 import type { buildServer } from "../../src/server/app.js";
@@ -51,6 +52,132 @@ async function repo(root: string, name: string) {
   await exec("git", ["add", "."], { cwd: path });
   await exec("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "fixture"], { cwd: path });
   return path;
+}
+
+for (const locale of ["zh-CN", "en-US"]) for (const width of [1280, 360]) {
+  test.describe(`About ${locale} ${width}px`, () => {
+    test.use({ locale, viewport: { width, height: 720 } });
+
+    test("reads the running version from both settings entries without a model", async ({ page, context, request, service }, info) => {
+      const en = locale === "en-US";
+      const names = en ? {
+        home: "Global settings", settings: "Settings", models: "Models", usage: "Model usage", about: "About", close: "Close settings",
+        welcome: "Welcome to PiDone", later: "Set up later", guide: "User guide", repository: "GitHub repository", input: "Enter message", modelId: "Model ID",
+        intro: "PiDone is a local workbench for developing and delivering tasks with AI.", version: `Version ${pkg.version}`,
+        tabs: ["Models", "Skills", "Notifications", "Language", "Service logs", "About"],
+      } : {
+        home: "全局设置", settings: "设置", models: "模型", usage: "模型用量", about: "关于", close: "关闭设置",
+        welcome: "欢迎使用 PiDone", later: "稍后设置", guide: "使用指南", repository: "GitHub 仓库", input: "输入消息", modelId: "模型 ID",
+        intro: "PiDone 是在本机与 AI 协作开发和交付任务的工作台。", version: `版本 ${pkg.version}`,
+        tabs: ["模型", "Skills", "通知", "语言", "服务日志", "关于"],
+      };
+      const external: string[] = [];
+      // Keep the real new-tab navigation, but never contact GitHub or another host from CI.
+      await context.route(/^https?:\/\//, async route => {
+        const url = route.request().url();
+        if (new URL(url).origin === service.url) return route.continue();
+        external.push(url);
+        await route.fulfill({ status: 200, contentType: "text/plain", body: "External navigation intercepted" });
+      });
+      expect(await (await request.get("/api/projects")).json()).toEqual([]);
+      expect(await (await request.get("/api/model-settings")).json()).toMatchObject({ source: "unconfigured" });
+      await page.goto("/");
+      await page.getByRole("dialog", { name: names.welcome, exact: true }).getByRole("button", { name: names.later, exact: true }).click();
+      const homeGear = page.getByRole("button", { name: names.home, exact: true });
+      await expect(homeGear).toBeFocused();
+      await page.keyboard.press("Enter");
+      const home = page.getByRole("dialog", { name: names.home, exact: true });
+      const models = home.getByRole("tab", { name: names.models, exact: true });
+      const about = home.getByRole("tab", { name: names.about, exact: true });
+      await expect(models).toHaveAttribute("aria-selected", "true");
+      await expect(home.getByRole("tab")).toHaveText(names.tabs);
+      // A draft must survive switching to About and back without a save.
+      await home.getByRole("textbox", { name: names.modelId, exact: true }).fill("unsaved-local-model");
+      await models.focus();
+      if (width === 360) await expect(about).not.toBeInViewport();
+      await page.keyboard.press("End");
+      await expect(about).toBeFocused();
+      await expect(about).toHaveAttribute("aria-selected", "true");
+      await expect.poll(() => about.evaluate(el => {
+        const item = el.getBoundingClientRect(), nav = el.parentElement!.getBoundingClientRect();
+        return item.left >= nav.left - 1 && item.right <= nav.right + 1;
+      })).toBe(true);
+
+      const panel = home.getByRole("tabpanel", { name: names.about, exact: true });
+      await expect(panel.getByRole("heading", { name: "PiDone", exact: true })).toBeVisible();
+      await expect(panel.getByText(names.version, { exact: true })).toBeVisible();
+      await expect(panel.getByText(names.intro, { exact: true })).toBeVisible();
+      const mark = panel.locator("img");
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveAttribute("src", await page.locator(".brand-logo").getAttribute("src") ?? "(missing brand asset)");
+      await expect.poll(() => mark.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath("about-home.png"), animations: "disabled" });
+      expect(service.starts).toEqual([]);
+      expect(external).toEqual([]);
+      expect(await (await request.get("/api/projects")).json()).toEqual([]);
+
+      const homeText = await panel.innerText();
+      await page.keyboard.press("Home");
+      await expect(home.getByRole("textbox", { name: names.modelId, exact: true })).toHaveValue("unsaved-local-model");
+      await page.keyboard.press("Escape");
+      await expect(homeGear).toBeFocused();
+      expect(service.starts).toEqual([]);
+
+      // Use a real project with a deliberately different manifest version.
+      const path = await repo(service.root, "about-project");
+      await writeFile(join(path, "package.json"), JSON.stringify({ name: "about-project", version: "98.76.54" }));
+      const response = await request.post("/api/projects", { data: { path } });
+      expect(response.status()).toBe(201);
+      const { id } = await response.json();
+      const projectUrl = `${service.url}/projects/${id}`;
+      await page.goto(projectUrl);
+      await page.getByRole("button", { name: "Chat", exact: true }).click();
+      const chat = page.getByRole("textbox", { name: names.input, exact: true });
+      await chat.fill("Unsent About draft");
+      const projectGear = page.getByRole("button", { name: names.settings, exact: true });
+      await projectGear.click();
+      const settings = page.getByRole("dialog", { name: names.settings, exact: true });
+      await expect(settings.getByRole("tab", { name: names.usage, exact: true })).toHaveAttribute("aria-selected", "true");
+      await settings.getByRole("button", { name: names.home, exact: true }).click();
+      await expect(settings.getByRole("tab")).toHaveText(names.tabs);
+      const projectAbout = settings.getByRole("tab", { name: names.about, exact: true });
+      await projectAbout.click();
+      const projectPanel = settings.getByRole("tabpanel", { name: names.about, exact: true });
+      await expect(projectPanel).toHaveText(homeText, { useInnerText: true });
+      expect(await projectPanel.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: info.outputPath("about-project.png"), animations: "disabled" });
+      expect(service.starts).toEqual([id]);
+      expect(external).toEqual([]);
+      expect(service.calls).toEqual([]);
+
+      const links = [
+        [names.guide, "https://github.com/pphboy/pidone/blob/main/docs/usage.md"],
+        [names.repository, "https://github.com/pphboy/pidone"],
+      ] as const;
+      await projectAbout.focus();
+      for (const [name, url] of links) {
+        const link = projectPanel.getByRole("link", { name, exact: true });
+        await expect(link).toHaveAttribute("href", url);
+        await page.keyboard.press("Tab");
+        await expect(link).toBeFocused();
+        const opened = context.waitForEvent("page");
+        await page.keyboard.press("Enter");
+        const tab = await opened;
+        await expect(tab).toHaveURL(url);
+        expect(await tab.evaluate(() => window.opener)).toBeNull();
+        await tab.close();
+        await page.bringToFront();
+        await expect(page).toHaveURL(projectUrl);
+        await expect(projectPanel).toBeVisible();
+        await expect(link).toBeFocused();
+      }
+      expect(external).toEqual(links.map(([, url]) => url));
+      await settings.getByRole("button", { name: names.close, exact: true }).click();
+      await expect(projectGear).toBeFocused();
+      await expect(chat).toHaveJSProperty("textContent", "Unsent About draft");
+    });
+  });
 }
 
 test("one service: empty home, shared library, and isolated project settings", async ({ page, request, service }, info) => {
