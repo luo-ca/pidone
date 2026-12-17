@@ -14,7 +14,109 @@ async function seed(page: Page, language: "en" | "zh-CN", sessionId: string, spl
   }, { projectId: project.split("/").at(-1), language, sessionId, split });
 }
 
-test("review policy is keyboard-selectable, retained on real creation failure and saved on retry", async ({ page, request }, info) => {
+const proposalCopy = {
+  en: { open: "View proposal", option: "Require human review before merge", details: "Merge and verification details",
+    create: "Create and run", back: "Back to chat", web: "Verification: pass tests, run the app, and check browser behavior.",
+    modes: "Both options require passing checks and submitting evidence. Leave unchecked to merge automatically, or check to require your approval." },
+  "zh-CN": { open: "查看提案", option: "合并前需要人工验收", details: "合并与核验说明", create: "创建并执行", back: "返回聊天",
+    web: "核验要求：通过测试，实际运行应用并验证浏览器行为。", modes: "两种方式都要通过核验并提交证据。未勾选时自动合并；勾选后等你批准再合并。" },
+} as const;
+
+test("compact proposal footer fits both languages on desktop and 390px and explains Web verification on demand", async ({ browser, request }, info) => {
+  const setup = await request.post("/__test/prototype-reader/setup");
+  expect(setup.ok(), await setup.text()).toBeTruthy();
+  const { session, pending } = await setup.json();
+  try {
+    for (const language of ["zh-CN", "en"] as const) for (const width of [1440, 390]) {
+      const copy = proposalCopy[language];
+      const context = await browser.newContext({ baseURL: new URL(setup.url()).origin,
+        viewport: { width, height: 844 }, hasTouch: width === 390, ignoreHTTPSErrors: setup.url().startsWith("https:") });
+      try {
+        const page = await context.newPage();
+        const submissions: string[] = [];
+        page.on("request", req => {
+          if (req.method() === "POST" && req.url().endsWith("/confirm")) submissions.push(req.url());
+        });
+        await seed(page, language, session.id);
+        await page.goto(project);
+        await page.getByRole("button", { name: "Chat", exact: true }).click();
+        const entry = page.locator(`[data-proposal-id="${pending.proposalId}"]`).getByRole("button", { name: copy.open });
+        await entry.click();
+        const dialog = page.getByRole("dialog", { name: pending.title });
+        await expect(dialog.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+        const footer = dialog.locator(".proposal-footer");
+        const panel = footer.locator(".proposal-policy-details");
+        const option = footer.getByRole("checkbox", { name: copy.option });
+        const trigger = footer.getByRole("button", { name: copy.details, exact: true });
+        const tooltip = trigger.locator(".proposal-policy-tooltip");
+        for (const name of [copy.back, copy.create]) await expect(footer.getByRole("button", { name, exact: true })).toBeInViewport();
+        await expect(option).not.toBeChecked();
+        await expect(option).toHaveAccessibleDescription(copy.modes);
+        await expect(footer.locator("p:visible")).toHaveCount(0);
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        await expect(panel).toBeHidden();
+        const geometry = await footer.evaluate(node => {
+          const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect().toJSON();
+          const dialog = node.closest("[role=dialog]")!;
+          const controls = node.querySelectorAll("label span, button");
+          return {
+            footer: node.getBoundingClientRect().toJSON(), policy: rect(".proposal-policy-inline"),
+            actions: rect(".proposal-action-buttons"), trigger: rect(".proposal-policy-info"),
+            overflow: document.documentElement.scrollWidth > innerWidth || dialog.scrollWidth > dialog.clientWidth || node.scrollWidth > node.clientWidth,
+            clipped: [...controls].some(el => el.scrollWidth > el.clientWidth + 1),
+          };
+        });
+        expect(geometry.overflow).toBe(false);
+        expect(geometry.clipped).toBe(false);
+        expect(geometry.trigger.width).toBeGreaterThanOrEqual(32);
+        expect(geometry.trigger.height).toBeGreaterThanOrEqual(32);
+        expect(geometry.trigger.left).toBeGreaterThan(geometry.policy.left);
+        expect(geometry.actions.right).toBeLessThan(geometry.footer.right);
+        if (width === 1440) expect(geometry.policy.top).toBeCloseTo(geometry.actions.top, 0);
+        else expect(geometry.actions.top).toBeGreaterThanOrEqual(geometry.policy.bottom);
+        await page.mouse.move(0, 0);
+        await expect(tooltip).toBeHidden();
+        await page.screenshot({ path: info.outputPath(`proposal-${language}-${width}-compact.png`) });
+        if (width === 390) await trigger.tap();
+        else {
+          await trigger.hover();
+          await expect(tooltip).toBeVisible();
+          await trigger.click();
+        }
+        await expect(trigger).toHaveAttribute("aria-controls", (await panel.getAttribute("id"))!);
+        await expect(trigger).toHaveAttribute("aria-expanded", "true");
+        await expect(panel.getByText(copy.modes, { exact: true })).toBeVisible();
+        await expect(panel.getByText(copy.web, { exact: true })).toBeVisible();
+        expect((await footer.boundingBox())!.height).toBe(geometry.footer.height);
+        const detail = (await panel.boundingBox())!;
+        const bounds = (await dialog.boundingBox())!;
+        expect(detail.y + detail.height).toBeLessThan(geometry.footer.top);
+        expect(detail.x).toBeGreaterThanOrEqual(bounds.x);
+        expect(detail.x + detail.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+        await expect(option).not.toBeChecked();
+        await page.screenshot({ path: info.outputPath(`proposal-${language}-${width}-details.png`) });
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeVisible();
+        await expect(panel).toBeHidden();
+        await expect(trigger).toBeFocused();
+        await option.focus();
+        await page.keyboard.press("Tab");
+        await expect(trigger).toBeFocused();
+        await expect(trigger).toHaveCSS("outline-width", "2px");
+        await expect(tooltip).toBeVisible();
+        await page.keyboard.press("Enter");
+        await expect(panel).toBeVisible();
+        await footer.getByRole("button", { name: copy.back, exact: true }).click();
+        await expect(entry).toBeFocused();
+        await entry.click();
+        await expect(trigger).toHaveAttribute("aria-expanded", "false");
+        expect(submissions).toEqual([]);
+      } finally { await context.close(); }
+    }
+  } finally { await request.post("/__test/prototype-reader/cleanup"); }
+});
+
+test("review policy is keyboard-selectable, retained on real creation failure and saved on retry", async ({ page, request }) => {
   const setup = await request.post("/__test/prototype-reader/setup");
   expect(setup.ok(), await setup.text()).toBeTruthy();
   const { session, pending, history } = await setup.json();
@@ -35,6 +137,7 @@ test("review policy is keyboard-selectable, retained on real creation failure an
     const old = page.getByRole("dialog", { name: history.title });
     await expect(old.getByRole("checkbox", { name: "Require human review before merge" })).toHaveCount(0);
     await expect(old.getByRole("button", { name: "Create and run" })).toHaveCount(0);
+    await expect(old.getByRole("button", { name: proposalCopy.en.details })).toHaveCount(0);
     await page.keyboard.press("Escape");
 
     const entry = proposalCard(proposalId).getByRole("button", { name: "View proposal" });
@@ -43,27 +146,61 @@ test("review policy is keyboard-selectable, retained on real creation failure an
     const dialog = page.getByRole("dialog", { name: pending.title });
     const option = dialog.getByRole("checkbox", { name: "Require human review before merge" });
     const create = dialog.getByRole("button", { name: "Create and run", exact: true });
+    const label = dialog.getByText(proposalCopy.en.option, { exact: true });
+    const details = dialog.getByRole("button", { name: proposalCopy.en.details });
     await expect(option).not.toBeChecked();
-    await expect(dialog.getByText("Verification: pass tests, run the app, and check browser behavior.")).toBeVisible();
+    await label.click();
+    await expect(option).toBeChecked();
+    await label.click();
+    await expect(option).not.toBeChecked();
     await option.focus();
     await page.keyboard.press("Space");
     await expect(option).toBeChecked();
-    expect(await option.evaluate(node => getComputedStyle(node).outlineWidth)).toBe("2px");
-    await expect(dialog.getByText("After verification passes and evidence is submitted, wait for your approval to merge.")).toBeVisible();
-    await page.screenshot({ path: info.outputPath("proposal-en-390.png") });
+    await expect(option).toHaveCSS("outline-width", "2px");
+    await page.keyboard.press("Space");
+    await expect(option).not.toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(option).toBeChecked();
 
     await dialog.getByRole("button", { name: "Show file directory" }).click();
     await dialog.locator(".proposal-prototype-button").first().click();
     await expect(dialog.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
-    expect(confirmations).toEqual([]);
+    await details.click();
+    await expect(details).toHaveAttribute("aria-expanded", "true");
+    await dialog.frameLocator(".prototype-render iframe").getByRole("button", { name: "切换阅读状态" }).press("Escape");
+    await expect(details).toBeFocused();
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog.locator(".prototype-render")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog.locator(".prototype-render")).toHaveCount(0);
     await expect(option).toBeChecked();
+    expect(confirmations).toEqual([]);
 
     expect((await block(true)).ok()).toBeTruthy();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**${api}/sessions/${session.id}/confirm`, async route => {
+      await gate;
+      await route.continue(); // The conflict response still comes from the real server.
+    }, { times: 1 });
     const failed = page.waitForResponse(res => res.url().endsWith(`${api}/sessions/${session.id}/confirm`));
-    await create.click();
-    expect((await failed).status()).toBe(409);
+    try {
+      await create.click();
+      await expect(option).toBeDisabled();
+      await label.click({ force: true, timeout: 5_000 });
+      await expect(option).toBeChecked();
+      // Returning to Chat and reopening must not clear the in-flight lock.
+      await dialog.getByRole("button", { name: "Back to chat" }).click();
+      await entry.click();
+      await expect(option).toBeDisabled();
+      const preparing = dialog.getByRole("button", { name: "Preparing task…" });
+      await expect(preparing).toBeDisabled();
+      await preparing.click({ force: true });
+      expect(confirmations).toHaveLength(1);
+    } finally { release(); }
+    const failure = await failed;
+    expect(failure.status()).toBe(409);
+    expect((await failure.json()).code).toBe("WORKTREE_PATH");
     await expect(dialog.getByRole("alert")).toBeVisible();
     await expect(option).toBeChecked();
     await expect(create).toBeEnabled();
@@ -79,22 +216,30 @@ test("review policy is keyboard-selectable, retained on real creation failure an
       .toEqual({ approval: "human", evidenceRequired: true });
   } finally {
     await block(false);
-    // The successful confirmation starts a real TaskLead. Stop it before
-    // removing its originating Main fixture, including on assertion failure.
+    // Confirmation also notifies Main asynchronously. Let that turn settle
+    // before removing the fixture session it writes to.
     const created = await request.get(`${api}/tasks/${createdTaskId}`);
-    if (created.ok()) expect((await request.post(`${api}/tasks/${createdTaskId}/delete`, { data: {} })).ok()).toBeTruthy();
+    if (created.ok()) {
+      await expect.poll(async () => {
+        const snapshot: Snapshot = await (await request.get(`${api}/snapshot`)).json();
+        return snapshot.busySessionIds.includes(session.id);
+      }).toBe(false);
+      expect((await request.post(`${api}/tasks/${createdTaskId}/delete`, { data: {} })).ok()).toBeTruthy();
+    }
     await request.post("/__test/prototype-reader/cleanup");
   }
 });
 
-test("a replacement new proposal resets the option; goal changes show verification without a policy selector", async ({ page, request }, info) => {
+test("a replacement proposal resets selection and shows its non-application requirements; goal changes keep their existing controls", async ({ page, request }) => {
   const setup = await request.post("/__test/prototype-reader/setup");
   expect(setup.ok(), await setup.text()).toBeTruthy();
   const { session, pending, task } = await setup.json();
   const pendingPath = `${api}/sessions/${session.id}/messages`;
   const messages: Message[] = await (await request.get(pendingPath)).json();
   const source = messages.find(message => message.role === "assistant" && message.proposal?.id === pending.proposalId)!;
-  const replacement = { ...source, id: "msg-ed0101", proposal: { ...source.proposal!, id: "P-ed0101", title: "新提案" } };
+  const replacement: Message = { ...source, id: "msg-ed0101", proposal: {
+    ...source.proposal!, id: "P-ed0101", title: "新提案", verification: "non_application",
+  } };
   const change: Message = { ...source, id: "msg-ed0102", proposal: {
     ...source.proposal!, review: undefined, id: "P-ed0102", title: "目标修改", taskId: task.id, verification: "non_application",
   } };
@@ -119,20 +264,24 @@ test("a replacement new proposal resets the option; goal changes show verificati
     await page.locator(`[data-proposal-id="${pending.proposalId}"]`).getByRole("button", { name: "查看提案" }).click();
     const original = page.getByRole("dialog", { name: pending.title });
     await original.getByRole("checkbox", { name: "合并前需要人工验收" }).check();
-    await page.screenshot({ path: info.outputPath("proposal-zh-desktop.png") });
     await original.getByRole("button", { name: "创建并执行" }).click();
     await expect(original.getByText("历史提案 · 仅供回看")).toBeVisible();
     await expect(original.getByRole("checkbox", { name: "合并前需要人工验收" })).toHaveCount(0);
+    await expect(original.getByRole("button", { name: proposalCopy["zh-CN"].details })).toHaveCount(0);
     await page.keyboard.press("Escape");
     const goal = page.locator(`[data-proposal-id="${change.proposal!.id}"]`);
     await expect(goal.getByText("核验要求：检查已确认的文件、报告或命令成果。")).toBeVisible();
     await expect(goal.getByRole("checkbox")).toHaveCount(0);
-    await page.locator(`[data-proposal-id="${replacement.proposal.id}"]`).getByRole("button", { name: "查看提案" }).click();
-    const revised = page.getByRole("dialog", { name: replacement.proposal.title });
+    await expect(goal.getByRole("button", { name: proposalCopy["zh-CN"].details })).toHaveCount(0);
+    await page.locator(`[data-proposal-id="${replacement.proposal!.id}"]`).getByRole("button", { name: "查看提案" }).click();
+    const revised = page.getByRole("dialog", { name: replacement.proposal!.title });
     await expect(revised.getByRole("checkbox", { name: "合并前需要人工验收" })).not.toBeChecked();
+    await revised.getByRole("button", { name: proposalCopy["zh-CN"].details }).click();
+    await expect(revised.getByText("核验要求：检查已确认的文件、报告或命令成果。")).toBeVisible();
+    await expect(revised.getByText(proposalCopy["zh-CN"].web)).toHaveCount(0);
     const attempt = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith(originalConfirm));
     await revised.getByRole("button", { name: "创建并执行" }).click();
-    expect((await attempt).postDataJSON()).toEqual({ proposalId: replacement.proposal.id, action: "confirm", approval: "auto" });
+    expect((await attempt).postDataJSON()).toEqual({ proposalId: replacement.proposal!.id, action: "confirm", approval: "auto" });
   } finally {
     await request.post("/__test/prototype-reader/cleanup");
   }

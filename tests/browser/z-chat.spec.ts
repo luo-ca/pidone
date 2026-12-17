@@ -1022,7 +1022,7 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
     }
     await expect(dialog.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
     await expect(dialog.getByRole("heading", { name: "阅读层次" })).toBeVisible();
-    const boxes = dialog.getByRole("checkbox");
+    const boxes = dialog.locator("[data-change-reader-body]").getByRole("checkbox");
     await expect(boxes).toHaveCount(2);
     await expect(boxes.nth(0)).not.toBeChecked();
     await expect(boxes.nth(1)).toBeChecked();
@@ -1179,12 +1179,18 @@ test("proposal creation reports real workspace conflict and recovers after repai
   await dialog.getByRole("button", { name: "创建并执行" }).click();
   const result = await response;
   expect(result.status()).toBe(409);
+  expect(result.request().postDataJSON()).toEqual({ proposalId, action: "confirm", approval: "auto" });
   expect((await result.json()).code).toBe("WORKTREE_PATH");
   await expect(dialog.getByRole("alert")).toContainText("无法确认任务工作区");
   await expect(dialog.getByRole("button", { name: "创建并执行" })).toBeEnabled();
   expect((await request.post("/__test/proposal/workspace-conflict", { data: { proposalId, blocked: false } })).ok()).toBe(true);
+  const retry = page.waitForResponse(r => r.url().endsWith(`/api/projects/P-000000000001/sessions/${session.id}/confirm`) && r.request().method() === "POST");
   await dialog.getByRole("button", { name: "创建并执行" }).click();
-  await expect.poll(async () => ((await (await request.get("/api/projects/P-000000000001/snapshot")).json()) as Snapshot).tasks.some(t => t.originMainSessionId === session.id)).toBe(true);
+  const saved = await retry;
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  expect(saved.request().postDataJSON()).toEqual({ proposalId, action: "confirm", approval: "auto" });
+  await expect.poll(async () => ((await (await request.get("/api/projects/P-000000000001/snapshot")).json()) as Snapshot)
+    .tasks.find(t => t.originMainSessionId === session.id)?.deliveryPolicy).toEqual({ approval: "auto", evidenceRequired: true });
 });
 
 test("proposal creation locks in flight and displays the actual error before retry", async ({ page, request }) => {
