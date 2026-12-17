@@ -46,6 +46,75 @@ it("reconstructs parallel contributions after fast-forward, deduplicates shared 
   } finally { await runner.close(); store.close(); }
 });
 
+it("batches recorded commit metadata and isolates missing objects and truncated batches", async () => {
+  const project = await gitProject(), store = new Store(":memory:"), runner = new CommandRunner(store);
+  try {
+    const fixture = await evolutionFixture(project, store);
+    const config = serverConfig(project, project, 4310);
+    const exec = runner.exec.bind(runner);
+    const spy = vi.spyOn(runner, "exec");
+    const batched = await readEvolution(config, store, runner);
+    const batchCalls = () => spy.mock.calls.filter(call => call[3].includes("--no-walk=unsorted"));
+    expect(batchCalls()).toHaveLength(1);
+    expect(spy.mock.calls.filter(call => call[3].includes("show"))).toHaveLength(0);
+    expect(batched.tasks.find(row => row.taskId === fixture.a.id)?.updateIds).toEqual([fixture.a1, fixture.a2]);
+
+    // A failed batch must fall back per object, preserving both the valid graph
+    // and the failed task, including when the command output is truncated.
+    spy.mockClear();
+    spy.mockImplementation(async (...args) => {
+      const result = await exec(...args);
+      return args[3].includes("--no-walk=unsorted") ? { ...result, truncated: true } : result;
+    });
+    expect(await readEvolution(config, store, runner)).toEqual(batched);
+    expect(spy.mock.calls.filter(call => call[3].includes("show")).length).toBeGreaterThan(0);
+    spy.mockRestore();
+    const bad = store.insertTask(taskFixture(store, { baseSha: "f".repeat(40), status: "failed" }));
+    const partial = await readEvolution(config, store, runner);
+    expect(partial.tasks.find(row => row.taskId === bad.id)?.historyUnavailable).toBe(true);
+    expect(partial.tasks.find(row => row.taskId === fixture.a.id)).toEqual(batched.tasks.find(row => row.taskId === fixture.a.id));
+    expect(partial.updates).toEqual(batched.updates);
+    const invalid = store.insertTask(taskFixture(store, { baseSha: "--all", status: "failed" }));
+    const invalidView = await readEvolution(config, store, runner);
+    expect(invalidView.tasks.find(row => row.taskId === invalid.id)?.historyUnavailable).toBe(true);
+    expect(invalidView.updates).toEqual(batched.updates);
+  } finally { await runner.close(); store.close(); }
+});
+
+it("validates both combined worktree outputs and rejects an unborn HEAD", async () => {
+  const project = await gitProject(), store = new Store(":memory:"), runner = new CommandRunner(store);
+  try {
+    const fixture = await evolutionFixture(project, store);
+    const task = await fixture.create("live", fixture.base);
+    const config = serverConfig(project, project, 4310);
+    const exec = runner.exec.bind(runner);
+    const spy = vi.spyOn(runner, "exec");
+    const original = await readEvolution(config, store, runner);
+    expect(original.tasks.find(row => row.taskId === task.id)?.historyUnavailable).toBe(false);
+    const calls = spy.mock.calls.filter(call => call[1] === task.worktree && call[3].includes("rev-parse"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![3]).toContain("HEAD^{commit}");
+    for (const mutation of [
+      (output: string) => output.split("\n")[0]!,
+      (output: string) => `${output}\nextra`,
+      (output: string) => `${output.split("\n")[0]}\nHEAD^{commit}`,
+    ]) {
+      spy.mockImplementation(async (...args) => {
+        const result = await exec(...args);
+        return args[1] === task.worktree && args[3].includes("rev-parse") ? { ...result, output: mutation(result.output) } : result;
+      });
+      const view = await readEvolution(config, store, runner);
+      expect(view.tasks.find(row => row.taskId === task.id)?.historyUnavailable).toBe(true);
+      expect(view.tasks.find(row => row.taskId === fixture.b.id)).toEqual(original.tasks.find(row => row.taskId === fixture.b.id));
+    }
+    spy.mockRestore();
+    await fixture.git(task.worktree!, "checkout", "--orphan", "unborn-evolution");
+    const unborn = await readEvolution(config, store, runner);
+    expect(unborn.tasks.find(row => row.taskId === task.id)?.historyUnavailable).toBe(true);
+    expect(unborn.tasks.find(row => row.taskId === task.id)?.tipId).toBe(fixture.base);
+  } finally { await runner.close(); store.close(); }
+});
+
 it("reuses the project first-parent path while preserving off-path integration history", async () => {
   const project = await gitProject(), store = new Store(":memory:"), runner = new CommandRunner(store);
   try {

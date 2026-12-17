@@ -2651,7 +2651,7 @@ details[open] > summary > .disclosure-icon,
 .evolution-lines path.evolution-work-path[data-link="execution"] { stroke: color-mix(in srgb, var(--aw-active) 62%, var(--aw-muted)); stroke-width: 1.8; stroke-dasharray: 4 5; }
 .evolution-work-overlay { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .evolution-work-port { fill: var(--aw-canvas); stroke: var(--aw-active); stroke-width: 1.5; }
-.evolution-lines path.evolution-work-light { fill: none; stroke: var(--aw-active); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: var(--light-dash, 12 88); stroke-dashoffset: 0; opacity: 0; filter: drop-shadow(0 0 2px rgb(61 112 93 / 32%)); animation: evolution-work-travel 5.6s linear var(--light-delay, 0ms) infinite; }
+.evolution-lines path.evolution-work-light { fill: none; stroke: var(--aw-active); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: var(--light-dash, 12 88); stroke-dashoffset: 0; opacity: 0; filter: drop-shadow(0 0 2px rgb(61 112 93 / 32%)); animation: evolution-work-travel var(--light-duration, 1.27s) linear var(--light-delay, 0ms) infinite; }
 [data-motion="off"] .evolution-lines path.evolution-work-light { display: none; animation: none; }
 @keyframes evolution-work-travel {
   0% { stroke-dashoffset: 0; opacity: 0; }
