@@ -116,6 +116,46 @@ pnpm exec vitest run tests/npm-cli.test.ts
 
 The verifier uses a fresh npm cache, temporary user data and a separate Git project. The workflow passes one artifact to all four native runners; release only an archive whose four checks pass with matching hashes.
 
+## Automated GitHub and npm release
+
+Start **Publish release** in GitHub Actions and enter a version such as `0.9.0` or `0.9.0-rc.1`. Supply optional English notes in `release_notes`; the workflow generates a summary from the commits when omitted. `publish_npm` defaults to true. Use the following command for the same entry point.
+
+```sh
+gh workflow run prepare-release.yml --ref main -f version=0.9.0 -f publish_npm=true
+```
+
+The [preparation workflow](../.github/workflows/prepare-release.yml) prepares the version commit from main and uses a normal atomic push to bind a candidate tag. It dispatches [Publish tagged release](../.github/workflows/publish-npm.yml) at that tag, so the checked-out source and publishing identity refer to the same commit. An existing tag retains its original commit.
+
+The release workflow reuses the existing package matrix. All four npm-install jobs compare their downloaded archive against the npm-pack job's SHA-256. After native and npm verification, GitHub publication checks the commit, version and all three attachment digests. The Release includes the packaging run, successful job IDs and a record that supports recovery. Ordinary push and pull request CI continues to package and verify.
+
+### Configure npm once
+
+Open the [npm package](https://www.npmjs.com/package/@pphboy/pidone), then Settings → Trusted publishing. Add a GitHub Actions publisher with these values.
+
+| Field | Value |
+| --- | --- |
+| Organization or user | pphboy |
+| Repository | pidone |
+| Workflow filename | publish-npm.yml |
+| Environment name | Leave blank |
+| Allowed actions | npm publish |
+
+Complete the initial successful publication within npm's two-day configuration window. The job uses a GitHub-hosted runner, Node 24, npm 11.5.1 or later, and OIDC authorization. It publishes the archived tarball from GitHub Release. Stable releases use latest; pre-releases use next. The workflow verifies the public registry version, dist-tag, dist.integrity, and downloaded SHA-256. See [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/).
+
+### Resume a release
+
+A partial GitHub draft reuses the archive set from its recorded successful packaging run. Retry the same version if a job fails; the workflow keeps matching attachments and reports conflicts or unavailable archives.
+
+To finish npm publishing for a GitHub release, run the publication workflow at the original candidate tag.
+
+```sh
+gh workflow run publish-npm.yml --ref v0.9.0 -f publish_npm=true
+```
+
+The job saves an attempt Artifact before sending a publish request. A confirmed rejection or unsubmitted request permits another attempt after correction. The workflow also checks historical submission steps when intent artifacts are missing or expired. An uncertain request triggers registry observation for up to 15 minutes per run. Dispatch the same tag again to continue observing if publication remains unverified. A conflict in the version, digest or expected dist-tag is reported. Resuming an older candidate preserves newer distribution tags. Releases whose tags predate these workflows retain their original manual publication procedure.
+
+Run `pnpm exec vitest run tests/release-prepare.test.mjs tests/release-publication.test.mjs tests/release-workflows.test.mjs` to check temporary Git repositories, controlled GitHub/npm responses, and workflow boundaries. The first real release is explicitly triggered by a maintainer and verified against the public endpoints and artifact digests. Controlled tests and actual public publication are separate evidence.
+
 ## Resources and Harness
 
 ```sh

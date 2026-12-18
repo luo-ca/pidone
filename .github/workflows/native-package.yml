@@ -5,6 +5,15 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        description: Immutable Git commit to build
+        required: true
+        type: string
+    outputs:
+      npm_sha256:
+        value: ${{ jobs.npm-pack.outputs.sha256 }}
 
 permissions:
   contents: read
@@ -13,15 +22,26 @@ jobs:
   npm-pack:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify package checkout
+        env:
+          EXPECTED_CHECKOUT: ${{ inputs.candidate || github.sha }}
+        run: node scripts/release-publication/artifacts.mjs checkout
       - run: pnpm install --frozen-lockfile
       - run: pnpm package:npm
+      - name: Record npm archive digest
+        id: archive
+        run: node scripts/release-publication/artifacts.mjs npm-sha release
       - uses: actions/upload-artifact@v4
         with:
           name: pidone-npm
@@ -52,11 +72,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify package checkout
+        env:
+          EXPECTED_CHECKOUT: ${{ inputs.candidate || github.sha }}
+        run: node scripts/release-publication/artifacts.mjs checkout
       - name: Confirm the native Node.js platform
         env:
           EXPECTED_PLATFORM: ${{ matrix.platform }}
@@ -68,6 +94,10 @@ jobs:
         with:
           name: pidone-npm
           path: release
+      - name: Confirm the same npm archive from npm-pack
+        env:
+          EXPECTED_NPM_SHA256: ${{ needs.npm-pack.outputs.sha256 }}
+        run: node scripts/release-publication/artifacts.mjs npm-check release
       - name: Verify the published layout with a fresh npm cache
         shell: bash
         run: node scripts/verify-package.mjs release/pphboy-pidone-*.tgz --npm
@@ -85,11 +115,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify package checkout
+        env:
+          EXPECTED_CHECKOUT: ${{ inputs.candidate || github.sha }}
+        run: node scripts/release-publication/artifacts.mjs checkout
       - run: git --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck

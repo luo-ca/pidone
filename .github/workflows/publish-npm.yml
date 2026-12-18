@@ -1,0 +1,121 @@
+name: Publish tagged release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: Optional English release notes
+        required: false
+        type: string
+      publish_npm:
+        description: Also publish to npm
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pidone-publication
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.inspect.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-publication/github.mjs inspect
+
+  packages:
+    needs: inspect
+    if: needs.inspect.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/native-package.yml
+    with:
+      candidate: ${{ github.sha }}
+
+  github-release:
+    needs: [inspect, packages]
+    if: ${{ !cancelled() && needs.inspect.result == 'success' && (needs.packages.result == 'success' || (needs.packages.result == 'skipped' && needs.inspect.outputs.build == 'false')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Publish qualified GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NPM_SHA256: ${{ needs.packages.outputs.npm_sha256 }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: node scripts/release-publication/github.mjs publish
+
+  npm-release:
+    needs: github-release
+    if: inputs.publish_npm
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+      - name: Check public registry and previous attempts
+        id: decide
+        run: node scripts/release-publication/npm.mjs decide
+      - name: Persist publication intent before submitting
+        if: steps.decide.outputs.action == 'submit'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-intent-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pidone-npm/intent.json
+          if-no-files-found: error
+      - name: Submit verified npm archive
+        if: steps.decide.outputs.action == 'submit'
+        id: submit
+        run: node scripts/release-publication/npm.mjs submit
+      - name: Persist confirmed unsubmitted or rejected attempt
+        if: always() && steps.submit.outputs.status == 'rejected'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-rejected-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pidone-npm/rejected.json
+          if-no-files-found: error
+      - name: Verify public npm version, tag and download
+        if: steps.decide.outputs.action == 'submit' || steps.decide.outputs.action == 'observe'
+        run: node scripts/release-publication/npm.mjs verify

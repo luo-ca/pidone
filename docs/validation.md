@@ -54,12 +54,50 @@ node scripts/verify-package.mjs "<解压目录>/pidone"
 | macOS Apple Silicon arm64 | `macos-15` |
 
 ```sh
-node scripts/verify-package.mjs "release/pphboy-pidone-0.8.0.tgz" --npm
+node scripts/verify-package.mjs "release/pphboy-pidone-<version>.tgz" --npm
 ```
 
 验收使用空 npm 缓存、临时用户数据目录和独立 Git 项目。核对安装后的许可证、依赖及 CLI 入口，并记录 Node.js 平台、架构、包摘要、网页、项目持久化及受控 SDK 的宿主 Git 和 OpenSpec 结果。[应用打包工作流](../.github/workflows/native-package.yml) 将单次构建的 `pidone-npm` Artifact 交给四种原生环境。公开发布使用四个验收任务均通过且 SHA-256 一致的归档。
 
 用 `pnpm exec vitest run tests/npm-cli.test.ts` 检查 npm 入口的支持矩阵、CLI 参数传递和未支持组合的退出诊断。
+
+## 自动 GitHub Release 与 npm 发布
+
+维护者从 GitHub Actions 的 **Publish release** 手动输入版本号（例如 `0.9.0` 或 `0.9.0-rc.1`）。`release_notes` 可填写英文说明，留空时依据实际提交生成概要。`publish_npm` 默认开启，也可只发布 GitHub。可使用以下 CLI 命令。
+
+```sh
+gh workflow run prepare-release.yml --ref main -f version=0.9.0 -f publish_npm=true
+```
+
+[版本准备入口](../.github/workflows/prepare-release.yml) 在当前 main 的已提交快照上准备版本提交，并用普通原子推送绑定候选标签。随后在该标签上触发 [Publish tagged release](../.github/workflows/publish-npm.yml)，实际构建和 npm 来源身份均使用候选 SHA。已有同版标签从原提交继续，不自动移动标签。
+
+发布 Job 复用现有打包工作流；四个 npm 验收环境在安装前显式比较同一 npm 归档的 SHA-256。两个原生包和四平台 npm 验收都成功后，核对版本、提交及三个归档的摘要，创建或补完 GitHub Release 草稿。Release 含打包验收链接、实际成功的 Job ID 及用于恢复的候选记录。三项附件核对齐全后才公开。日常 push 和 PR 继续走原打包检查。
+
+### 首次启用 npm
+
+在 [npm 包](https://www.npmjs.com/package/@pphboy/pidone) 的 Settings → Trusted publishing 中添加 GitHub Actions 身份，按表中字段配置并开启直接发布。
+
+| 字段 | 值 |
+| --- | --- |
+| Organization or user | pphboy |
+| Repository | pidone |
+| Workflow filename | publish-npm.yml |
+| Environment name | 留空 |
+| Allowed actions | npm publish |
+
+使用 GitHub 托管 runner、Node 24 及 npm 11.5.1 或更新版本。保存可信发布配置后按 npm 要求在两天内完成首次成功发布。工作流通过 OIDC 获取本次发布权限，使用 GitHub Release 中已验收的归档。稳定版使用 latest，预发行使用 next。公开 registry 可读取版本、标签和下载包后，核对 dist.integrity 及实际 SHA-256。参见 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/)。
+
+### 发布失败或处理中
+
+- GitHub 阶段未完成时，根据 Actions 中的具体失败重试。已存在的草稿使用其记录的原始合格 CI 归档，保留摘要相同的附件；冲突或原归档已不可用时报告原因。
+- GitHub 已公开而 npm 未完成时，在原候选标签执行以下命令续接。
+
+```sh
+gh workflow run publish-npm.yml --ref v0.9.0 -f publish_npm=true
+```
+
+- npm 发布前保存可追溯的 attempt Artifact，明确未提交或遭 registry 拒绝时保留对应记录，允许修正后再发起。即使 intent Artifact 已过期或丢失，也核对历史提交步骤。请求结果不确定时只观察 registry 本版结果，每次最多等待 15 分钟；超时会在 Actions 报告尚未核实，可再次启动同一标签继续观察。已有同版内容的摘要或 dist-tag 冲突时停止并提示具体原因。续发不会把渠道标签指回更旧的版本。旧版标签上不存在自动发布工作流时，沿用其原手动发布方式。
+- 本地验证使用 `pnpm exec vitest run tests/release-prepare.test.mjs tests/release-publication.test.mjs tests/release-workflows.test.mjs`，覆盖临时 Git 仓库、受控 GitHub/npm 响应及 workflow 触发和权限。实际首次发布需由维护者主动触发并核对公开版本与包摘要；受控结果不等于真实公开发行。
 
 ## 浏览器检查
 

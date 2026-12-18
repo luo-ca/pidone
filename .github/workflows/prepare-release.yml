@@ -1,0 +1,45 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version (for example 0.9.0 or 0.9.0-rc.1)
+        required: true
+        type: string
+      release_notes:
+        description: Optional English release notes
+        required: false
+        type: string
+      publish_npm:
+        description: Also publish to npm
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pidone-release-preparation
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Bind the version and dispatch publication at its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          PUBLISH_NPM: ${{ inputs.publish_npm }}
+        run: node scripts/release-publication/prepare.mjs
