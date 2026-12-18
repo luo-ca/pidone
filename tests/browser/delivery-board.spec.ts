@@ -138,15 +138,22 @@ test("review policy is keyboard-selectable, retained on real creation failure an
     await page.goto(project);
     await page.getByRole("button", { name: "Chat", exact: true }).click();
     const proposalCard = (id: string) => page.locator(`[data-proposal-id="${id}"]`);
-    await proposalCard(history.proposalId).getByRole("button", { name: "View proposal" }).click();
+    const historyEntry = proposalCard(history.proposalId).getByRole("button", { name: "View proposal" });
+    await historyEntry.click();
     const old = page.getByRole("dialog", { name: history.title });
+    await expect(old.getByText("Past proposal · Read only")).toBeVisible();
     await expect(old.getByRole("checkbox", { name: "Require human review before merge" })).toHaveCount(0);
     await expect(old.getByRole("button", { name: "Create and run" })).toHaveCount(0);
     await expect(old.getByRole("button", { name: proposalCopy.en.details })).toHaveCount(0);
+    // Wait for the Sheet's initial focus, not just the absence of policy controls.
+    await expect(old.getByRole("button", { name: "Close details" })).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(old).toBeHidden();
+    await expect(historyEntry).toBeFocused();
 
     const entry = proposalCard(proposalId).getByRole("button", { name: "View proposal" });
     await entry.focus();
+    await expect(entry).toBeFocused();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: pending.title });
     const option = dialog.getByRole("checkbox", { name: "Require human review before merge" });
