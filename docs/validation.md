@@ -219,9 +219,21 @@ TaskLead 预压缩用例在普通生成开始前核对动态，分别验证正�
 
 ### 会话命名
 
-受控服务端检查运行 `pnpm exec vitest run tests/session-name-generation.test.ts tests/session-names-api.test.ts`。先构建，再运行 `pnpm test:e2e tests/browser/chat-session-rename.spec.ts tests/browser/chat-session-copy.spec.ts --workers=1`，核对行内编辑、复制 ID、双语和窄栏。浏览器中的迟到标题由夹具经真实 SSE 推送，不代表真实上游请求。
+受控服务端检查运行 `pnpm exec vitest run tests/session-name-generation.test.ts tests/session-names-api.test.ts tests/store.test.ts tests/model-retry.test.ts tests/model-retry-sdk.test.ts`。浏览器先构建，再用独立于普通夹具的命名场景：
 
-真实模型检查运行 `pnpm exec tsx scripts/verify-session-naming.ts`。脚本只读复用 `~/.pidone` 模型库中 Main 的有效连接（可用 `PIDONE_TEST_MODEL_ID` 指定连接 ID），用独立 Git 仓库、运行数据、模型库和回环端口发送带多个 Skill 前缀的中文首轮。此检查会消耗模型 Token。脱敏结果保存在 `.pidone/session-naming-acceptance/<本次目录>/evidence.json`；核对自动标题与 HTTP 重读一致，并人工确认标题概括主题而非照抄前缀。
+```sh
+pnpm build
+PIDONE_NAMING_PREVIEW=1 pnpm test:e2e tests/browser/chat-session-naming-timing.spec.ts --workers=1
+pnpm test:e2e tests/browser/chat-session-rename.spec.ts tests/browser/chat-session-copy.spec.ts tests/browser/global-model-settings.spec.ts --workers=1
+```
+
+时序用例从 Web 新建 Main 并发送首问，实际 Pi SDK 连接隔离的回环上游。上游固定延迟后刷出 HTTP 200 成功响应头，再分别等到既定时点发送首段正文、结束 Main 流；标题独立返回，不解锁 Main。用例核对响应头前无命名请求、首段正文前名称可见、忙时列表/顶栏/搜索一致、编辑内容与焦点保留、排序不变、刷新保留及归属 Main 的用量。第二条浏览器命令补测手动改名、复制 ID、双语、窄栏和模型配置；其中直接测试 SSE 名称更新的用例只验证渲染，不作为自动命名触发证据。
+
+改前对照：用 `git worktree add --detach <临时目录> 08b45326c7cbf6a2e695ded2460d613b0e2b47a6` 单独检出；只从新版本复制 `tests/e2e-server.ts`、`tests/model-http.ts` 和 `tests/browser/chat-session-naming-timing.spec.ts` 到该副本，不覆盖产品源码。使用相同依赖、Node 与 Playwright Chromium，分别构建；在改前副本将同一个时序用例命令加上 `PIDONE_NAMING_CAPTURE=1`，允许旧的 User/Assistant 载荷和晚标题。比较两次独立输出的 `session-naming-timing.json`：同一次浏览器点击「发送消息」作为零点，记录上游实际刷出成功响应头、首段正文在浏览器可见、自动标题在顶栏可见、忙态消失，并另记上游结束写流时刻。使用相同输入、延迟计划和浏览器环境，不把上游与浏览器两个时点混为一谈，不将单次测量当作固定速度承诺。
+
+交互预览可在构建后用 `PIDONE_NAMING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts` 启动（遵循 `PORT`、回环 `HOST`；独立试跑可设 `HOST=127.0.0.1 PORT=4410` 或使用其他可用端口）。打开 `/projects/P-000000000001`，点「Chat」和「新建 Main 会话」，发送「请讨论如何让工作台在 Main 仍运行时就显示首问的自动标题。只讨论方案，不创建任务。」点顶栏打开会话列表。名称将从临时名变为「首问标题提前显示」，此时 Main 仍然忙碌。夹具不用付费模型、不注入名称，只适用于本地或受管回环预览，勿暴露到网络。
+
+独立真实模型样本运行 `pnpm exec tsx scripts/verify-session-naming.ts`。脚本只读复用 `~/.pidone` 模型库中 Main 的有效连接（可用 `PIDONE_TEST_MODEL_ID` 指定连接 ID），复制到隔离库，在新 Git 项目实际创建两个合成 Skill、仅对 Main 启用并通过会话候选核实，再发送带确认引用范围的中文首问。此检查会消耗模型 Token，含一次独立命名请求。脱敏结果保存在 `.pidone/session-naming-acceptance/<本次目录>/evidence.json`：分别记录实际提供方成功响应头、首段公开正文、标题和首轮空闲时点，检查 HTTP 重读和一次原连接的 Main 用量；仍要人工核对标题准确概括「Chat 手动改名与首问自动命名的协同」，而非照抄 Skill 前缀。真实提供方可能缓发头或限制并发，不要求单次样本一定先于正文或首轮结束，也不作为浏览器对照。日常使用的手动优先、费用和停止/失败边界见[使用指南](usage.md#chat-输入与参考材料)。
 
 ### Worker 命名与结果对应
 
