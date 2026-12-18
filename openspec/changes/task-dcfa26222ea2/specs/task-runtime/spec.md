@@ -51,9 +51,9 @@
 
 ### Requirement: Three fixed roles share current resource configuration
 
-每个项目 SHALL 维护 Main、TaskLead、Worker 三套角色配置。默认模型按用户级默认值及角色覆盖解析，全局模型设置未启用时沿用受支持的既有解析；默认 Skills 来自项目为角色选择的自管或外部项。已有任务选择的 TaskLead 和 Worker SHALL 改用该任务保存的模型连接及 Skill 选择，同任务所有 Worker 共用 Worker 选择。主 Harness 和补充 packages 沿用原配置归属，补充 AGENTS.md 按项目和角色加载。旧配置文本 SHALL 保留，旧非空内联 prompt 须明确迁移，MUST NOT 自动改写用户内容。
+每个项目 SHALL 配置 Main、TaskLead、Worker。默认模型取用户级默认和角色覆盖；未启用全局模型设置时沿用受支持的既有解析。默认 Skills 取项目角色选择的自管及外部项。TaskLead 和 Worker SHALL 优先用任务保存的模型及 Skill 选择，同任务 Worker 共用该选择；MUST NOT 复制密钥、另装资源或冻结文件内容。Harness 与补充 packages 归属不变，补充 AGENTS.md 按项目和角色加载。旧配置文本 SHALL 保留，旧非空内联 prompt 须明确迁移，不得自动改写。
 
-新建、恢复及空闲后的新调用 SHALL 使用当前适用的资源。进行中、初始化和已排队续接 SHALL 保留已接受的配置，结束或停止后采用适用更新，MUST NOT 虚报热切换。更新 MUST NOT 改变 Task、Scope、会话身份或清空上下文。系统 SHALL 保留完整 SDK 基础能力、项目指令、正常 extensions 和提示模板。Skill 发现范围不构成不可信代码隔离。任务只保存上述选择，MUST NOT 复制密钥、另行安装资源或冻结文件内容。
+新建、恢复和空闲后的新调用 SHALL 使用适用资源；进行中、初始化及已排队续接保留已接受配置，结束或停止后才采用更新，不得虚报热切换。更新 MUST NOT 更改 Task、Scope、会话身份或清空上下文。保留 SDK 基础能力、项目指令、正常 extensions 和提示模板。Skill 发现范围不构成不可信代码隔离。
 
 #### Scenario: A paused task resumes with updated configuration
 - **WHEN** 用户保存角色 Skills 或补充 AGENTS.md，再恢复已暂停的 Task
