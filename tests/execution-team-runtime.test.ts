@@ -91,6 +91,11 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
   });
   const responseTo = (id: string, after = 0) => requests.slice(after).find(request => request.recent.some(part => part.tool_use_id === `toolu_${id}`));
   const idle = (id: string) => waitFor(() => !runtime.snapshot().busySessionIds.includes(id), 12_000);
+  const deleteSkill = async (id: string) => {
+    const resources = runtime.factory.resources;
+    const detail = await resources.detail(id);
+    return resources.deleteSkill(id, detail.contentVersion!);
+  };
   const leadSession = (task: Task) => store.createSession(task.title, task.id).id;
   const skillCandidates = async (sessionId: string) => (await runtime.chatCandidates(sessionId, "skill", "")).flatMap(item => "id" in item ? [item.id] : []);
   const workerExecution = (task: Task, name: string) => store.executions(task.id).find(execution => execution.role === "worker" && execution.name === name);
@@ -146,6 +151,7 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
       const actual = store.executions(task.id).find(execution => execution.role === "taskLead")!;
       expect(actual.model).toBe(`pidone-${task.id === a.id ? alpha!.connectionId : beta!.connectionId}/same-model`);
     }
+    await expect(deleteSkill(lead.id)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
     start.release();
     await waitFor(() => !!store.session(sa).pendingQuestionId && !!store.session(sb).pendingQuestionId, 12_000);
     expect(requests.filter(r => r.recent.some(part => part.tool_use_id === "toolu_read_scope")).map(request => {
@@ -169,6 +175,7 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
     await runtime.send(sb, "dispatch-beta");
     await waitFor(() => byEvent("worker_assignment", a.id).length === 1 && workerExecution(b, "beta-only")?.status === "completed", 12_000);
     expect(store.workItemOutcomes(a.id, 1).find(item => item.id === "after")?.status).toBe("queued");
+    await expect(deleteSkill(worker.id)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
     const betaRequest = byEvent("worker_assignment", b.id)[0]!;
     verifyRequest(betaRequest, "beta", keyB);
     expectRoleIndex(betaRequest, [bWorker.name], [lead.name, worker.name, common.name]);
@@ -221,7 +228,8 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
         currentSettings.save({ ...alphaModel, id: alpha!.connectionId, apiKey: keyNew, expectedRevision: 5 });
       }
     });
-    await runtime.answer(sa, { questionId: store.session(sa).pendingQuestionId!, text: "Alpha question answer after restart", optionIds: [] });
+    const answeredQuestionId = store.session(sa).pendingQuestionId!;
+    await runtime.answer(sa, { questionId: answeredQuestionId, text: "Alpha question answer after restart", optionIds: [] });
     await waitFor(() => byEvent("question_answer").some(request => text(request.recent).includes("Alpha question answer after restart")), 12_000);
     verifyRequest(byEvent("question_answer").find(request => text(request.recent).includes("Alpha question answer after restart"))!, "alpha", keyAfterRestart);
     expect(await skillCandidates(sa)).toEqual([lead.id]);
@@ -249,13 +257,17 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
     await waitFor(() => !!responseTo("invalid", explicit), 12_000);
     expect(text(responseTo("invalid", explicit)!.recent)).toContain(bWorker.id);
     expect(workerExecution(a, "invalid-alpha")).toBeUndefined();
-    await idle(sa);
-    await runtime.scope(a.id).workerJobs.drain();
-    const activeResources = runtime.factory.resources;
-    for (const removed of [lead, worker]) {
-      const detail = await activeResources.detail(removed.id);
-      await activeResources.deleteSkill(removed.id, detail.contentVersion!);
-    }
+    const alphaScope = runtime.scope(a.id);
+    await alphaScope.workerJobs.drain();
+    // After the answer and Worker settlement, the scheduled Lead can take a new
+    // lease for task_continue even if the session briefly appears idle. Wait for
+    // its next question and the Lead turn to release the accepted resource slot.
+    await waitFor(() => {
+      const pending = store.session(sa).pendingQuestionId;
+      return !!pending && pending !== answeredQuestionId && !alphaScope.leadTurn && alphaScope.leadSlot?.users === 0;
+    }, 12_000);
+    await deleteSkill(lead.id);
+    await deleteSkill(worker.id);
     expect(await runtime.chatCandidates(sa, "skill", "")).toEqual([]);
     await expect(runtime.send(sa, "$alpha-lead", [], [{ kind: "skill", id: lead.id, name: lead.name, start: 0, end: 11 }])).rejects.toMatchObject({ code: "INVALID_REFERENCE" });
     await runtime.send(sa, "dispatch-removed");
