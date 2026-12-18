@@ -362,6 +362,7 @@ it("hands off accepted Main inputs in order when the Actor is still initializing
   try {
     f.runtime.factory.modelSettingsStore.save({ ...model, baseUrl: p.baseUrl, expectedRevision: 0 });
     const id = f.store.sessions()[0]!.id;
+    f.store.renameSession(id, "Initializing input handoff test");
     for (const text of ["init-A", "init-B", "init-C"]) await f.runtime.send(id, text);
     initialize();
     await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id), 15_000);

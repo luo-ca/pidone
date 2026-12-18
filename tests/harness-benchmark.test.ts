@@ -29,7 +29,7 @@ const regressionPath = resolve("benchmarks/harness/check-regression.mjs");
 const regressionChecker = { path: regressionPath, digest: computeDigest(readFileSync(regressionPath)) };
 const soloHarness = resolve("benchmarks/harness/solo");
 const secret = "model-secret-fixture";
-const model = { id: "MC-fixture", modelId: "fixture-model", protocol: "anthropic" as const,
+const model = { id: "MC-000000000001", modelId: "fixture-model", protocol: "anthropic" as const,
   baseUrl: "http://127.0.0.1:9/private", apiKey: secret };
 
 const cleanup: string[] = [];
@@ -46,21 +46,21 @@ it("lists the saved identities without selecting credentials for display and res
   const db = new Database(path);
   db.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY, value TEXT)");
   db.prepare("INSERT INTO settings VALUES (1, ?)").run(JSON.stringify({ models: [
-    model, { ...model, id: "MC-other" }, { ...model, id: "MC-sol", modelId: "gpt-6.2-sol" },
+    model, { ...model, id: "MC-000000000002" }, { ...model, id: "MC-000000000003", modelId: "gpt-6.2-sol" },
   ] }));
   db.close();
   const before = await readFile(path);
   expect(modelCatalog(path)).toEqual([
     { id: model.id, modelId: model.modelId, protocol: model.protocol },
-    { id: "MC-other", modelId: model.modelId, protocol: model.protocol },
-    { id: "MC-sol", modelId: "gpt-6.2-sol", protocol: model.protocol },
+    { id: "MC-000000000002", modelId: model.modelId, protocol: model.protocol },
+    { id: "MC-000000000003", modelId: "gpt-6.2-sol", protocol: model.protocol },
   ]);
   expect(selectModel(model.id, path)).toEqual(model);
-  expect(selectModel("gpt-6.2-sol", path).id).toBe("MC-sol");
+  expect(selectModel("gpt-6.2-sol", path).id).toBe("MC-000000000003");
   expect(() => selectModel(model.modelId, path)).toThrow(/多个连接/);
   expect(() => selectModel("unknown", path)).toThrow(/没有找到/);
   const pair = selectRoles("gpt-6.2-sol", model.id, path);
-  expect(pair.lead.id).toBe("MC-sol");
+  expect(pair.lead.id).toBe("MC-000000000003");
   expect(pair.worker).toEqual(model);
   expect(() => selectRoles(model.id, model.modelId, path)).toThrow(/Worker.*多个连接/);
   expect(() => selectRoles("missing", model.id, path)).toThrow(/TaskLead/);
@@ -72,7 +72,7 @@ it("lists the saved identities without selecting credentials for display and res
     const reader = new Database(isolated, { readonly: true });
     const config = JSON.parse(reader.prepare("SELECT value FROM settings").pluck().get() as string);
     reader.close();
-    expect(config.roles).toEqual({ main: "MC-sol", taskLead: "MC-sol", worker: worker.id });
+    expect(config.roles).toEqual({ main: "MC-000000000003", taskLead: "MC-000000000003", worker: worker.id });
     expect(config.models).toHaveLength(worker === pair.lead ? 1 : 2);
   }
   expect(await readFile(path)).toEqual(before);
@@ -745,7 +745,7 @@ it.each(["solo", "team"] as const)("pins the actual SDK requests to two isolated
   assert(address && typeof address !== "string");
   const url = "http://127.0.0.1:" + address.port;
   const lead = { ...model, modelId: "sol", baseUrl: url + "/lead", contextWindow: 64000 };
-  const worker = { ...model, id: "MC-worker", modelId: "terra", baseUrl: url + "/worker", apiKey: "worker-secret", contextWindow: 96000 };
+  const worker = { ...model, id: "MC-000000000004", modelId: "terra", baseUrl: url + "/worker", apiKey: "worker-secret", contextWindow: 96000 };
   try {
     const roles = await verifyHarnessLoads(api, join(root, "preflight"), lead, undefined, { worker, thinking: "medium" });
     expect(calls).toEqual([]);
