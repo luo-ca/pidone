@@ -20,7 +20,7 @@ import { createServer as createHttpsServer } from "node:https";
 import { previewHttpsProxy } from "../scripts/https-preview-proxy.js";
 import { once } from "node:events";
 import Database from "better-sqlite3";
-import { anthropicInterruptedText, anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
+import { anthropicInterruptedText, anthropicTextResponse, anthropicToolResponse, sessionNamingFixture } from "./model-http.js";
 import { AppError } from "../src/server/store.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
 import type { ModelSave } from "../src/shared/model-settings.js";
@@ -416,6 +416,14 @@ function wireFixtureModels(factory: AgentFactory, actual: AgentFactory) {
 }
 wireFixtureModels(fixture.factory, managedThinkingFactory);
 let modelMode: "success" | "auth" | "slow" = "success";
+// Opt-in for browser timing and managed preview only. Regular tests keep their
+// controlled actors. This upstream uses real HTTP and the normal SDK/Runtime.
+const namingEnabled = process.env.PIDONE_NAMING_PREVIEW === "1";
+const namingKey = "offline-naming-fixture-key";
+const namingStats = {
+  main: [] as { received: number; successHeadersFlushed?: number; firstTextWritten?: number; streamEnded?: number; matchedPrompt: boolean }[],
+  titles: [] as { received: number; streamEnded?: number; userOnly: boolean; legacyAssistant: boolean; toolsPresent: boolean; maxTokens: number }[],
+};
 const listKeys = { anthropic: "browser-list-anthropic-key", openai: "browser-list-openai-key" };
 const listModelIds = ["catalog/Primary", "catalog/Mini-42", ...Array.from({ length: 14 }, (_, index) => `catalog/model-${index + 1}`),
   "catalog/research-team/multi-lingual-reasoning-480b-a35b-instruct-2025-09-15-with-long-namespace-quantized-int8"];
@@ -442,7 +450,53 @@ const modelServer = createServer(async (request, reply) => {
     return;
   }
   if (request.method === "POST" && path.startsWith("/model-list/")) listFixtureStats.tests++;
-  for await (const _chunk of request) { /* consume real SDK HTTP input */ }
+  const timingCall = namingEnabled && request.method === "POST" && path === "/session-naming/v1/messages";
+  let raw = "";
+  for await (const chunk of request) { if (timingCall) raw += chunk; }
+  if (timingCall) {
+    const c = sessionNamingFixture;
+    const body = JSON.parse(raw) as { model: string; system: { text: string }[]; messages: { role: string; content: { type: string; text: string }[] }[]; tools?: unknown[]; max_tokens: number };
+    if (request.headers["x-api-key"] !== namingKey || body.model !== c.model) {
+      reply.writeHead(401).end();
+      return;
+    }
+    const title = body.system.some(part => part.text.startsWith("Name the conversation"));
+    const user = body.messages.length === 1 && body.messages[0]?.role === "user" && body.messages[0].content.length === 1 && body.messages[0].content[0]?.type === "text"
+      ? body.messages[0].content[0].text : undefined;
+    const timers: NodeJS.Timeout[] = [];
+    const later = (delay: number, action: () => void) => timers.push(setTimeout(() => { if (!reply.destroyed) action(); }, delay));
+    reply.once("close", () => timers.forEach(clearTimeout));
+    if (title) {
+      const entry: typeof namingStats.titles[number] = { received: Date.now(), userOnly: user === `User:\n${c.prompt}`,
+        legacyAssistant: user === `User:\n${c.prompt}\n\nAssistant:\n${c.firstText}${c.lastText}`,
+        toolsPresent: !!body.tools?.length, maxTokens: body.max_tokens };
+      namingStats.titles.push(entry);
+      later(c.delays.title, () => {
+        entry.streamEnded = Date.now();
+        reply.writeHead(200, { "Content-Type": "text/event-stream" });
+        reply.end(anthropicTextResponse(c.title, "end_turn", c.titleUsage));
+      });
+    } else {
+      const entry: typeof namingStats.main[number] = { received: Date.now(), matchedPrompt: user === c.prompt };
+      namingStats.main.push(entry);
+      const stream = anthropicTextResponse([c.firstText, c.lastText], "end_turn", c.mainUsage);
+      const split = stream.indexOf("event: content_block_delta", stream.indexOf("event: content_block_delta") + 1);
+      later(c.delays.headers, () => {
+        reply.writeHead(200, { "Content-Type": "text/event-stream" });
+        reply.flushHeaders();
+        entry.successHeadersFlushed = Date.now();
+        later(c.delays.bodyAfterHeaders, () => {
+          entry.firstTextWritten = Date.now();
+          reply.write(stream.slice(0, split));
+        });
+        later(c.delays.endAfterHeaders, () => {
+          entry.streamEnded = Date.now();
+          reply.end(stream.slice(split));
+        });
+      });
+    }
+    return;
+  }
   const mode = modelMode;
   const respond = () => {
     if (reply.destroyed) return;
@@ -590,6 +644,7 @@ const activityCreate: typeof createAgentSession = async (options) => {
 const activityFactory = new AgentFactory(config, store, activityCreate, { models: monitorModels, provider: "e2e-monitor", model: "fixture" });
 const originalCreateActor = fixture.factory.createActor.bind(fixture.factory);
 fixture.factory.createActor = (input) => {
+  if (namingEnabled && input.role === "main") return managedThinkingFactory.createActor(input);
   if (orderSessions.has(input.sessionId)) return monitorFactory.createActor({ ...input, preparedModel: undefined });
   if (activityFixtureSessions.has(input.sessionId) && input.role !== "worker") {
     if (input.onModelAvailability) availabilityControls.set(input.sessionId, input.onModelAvailability);
@@ -1286,6 +1341,12 @@ const app = await buildServer(config, store, {
   },
 });
 registerRuntimeRoutes(app, runtime);
+if (namingEnabled) {
+  const models = fixture.factory.modelSettingsStore;
+  models.save({ expectedRevision: models.read().revision, protocol: "anthropic", modelId: sessionNamingFixture.model,
+    baseUrl: `${handoffModelEndpoint}/session-naming`, apiKey: namingKey });
+  app.get("/__test/session-naming/stats", async () => namingStats);
+}
 // Seed two isolated registered projects for the real proposal and preset routes.
 // No task is inserted here: browser confirmation uses the production Runtime.
 async function seedExecutionHandoff() {
@@ -2997,6 +3058,7 @@ if (process.env.PIDONE_EXECUTION_HANDOFF_PREVIEW === "1") {
   const seeded = await seedExecutionHandoff();
   console.log(`Execution handoff test projects: ${seeded.projects.map(project => `/projects/${project.id}`).join(" ")}`);
 }
+if (namingEnabled) console.log(`Naming fixture: open /projects/P-000000000001 → Chat → New Main, then send: ${sessionNamingFixture.prompt}`);
 if (process.env.PIDONE_MODEL_LIST_PREVIEW === "1") {
   modelUnconfigured = true;
   console.log("Model list browser fixture: /__test/models/list-fixture; open / for first-run setup.");

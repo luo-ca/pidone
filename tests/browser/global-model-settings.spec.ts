@@ -449,7 +449,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   expect(messagePosts).toHaveLength(1);
   expect(service.calls).toHaveLength(2);
   expect(service.calls[0]!.body.messages).toMatchObject([{ role: "user", content: [{ type: "text", text: "Check the inherited model and its project usage" }] }]);
-  expect(service.calls[1]!.body).toMatchObject({ max_tokens: 80, messages: [{ role: "user", content: [{ type: "text", text: "User:\nCheck the inherited model and its project usage\n\nAssistant:\nOK" }] }], system: [{ text: expect.stringContaining("Name the conversation") }] });
+  expect(service.calls[1]!.body).toMatchObject({ max_tokens: 80, messages: [{ role: "user", content: [{ type: "text", text: "User:\nCheck the inherited model and its project usage" }] }], system: [{ text: expect.stringMatching(/^Name the conversation/) }] });
   await openProjectSettings(aPage);
   await aSettings.getByRole("button", { name: "项目设置", exact: true }).click();
   await expect(aSettings.getByRole("list", { name: "各模型用量" })).toContainText(firstModel);

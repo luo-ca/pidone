@@ -11,12 +11,12 @@ import type { ExecutionRole, ExecutionTeam } from "../shared/execution-presets.j
 import { ExecutionSelectionError, resolveExecutionTeam } from "./execution-presets.js";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { generateSessionName } from "./session-name-generation.js";
+import { firstQuestion, generateSessionName } from "./session-name-generation.js";
 import { aborted } from "node:util";
 import { realpath, rename } from "node:fs/promises";
 import { z } from "zod";
 import type { ImageContent } from "@earendil-works/pi-ai";
-import type { Actor, ModelResolution } from "./agents.js";
+import type { Actor, ModelResolution, RunHandoff } from "./agents.js";
 import { delegationInput, prepareDelegation, WorkerPool, WorkersActive, type Delegation, type WorkItem } from "./worker-dispatch.js";
 import { evidence, scopeSelector, type ScopeSelector } from "./scope-evidence.js";
 import { WorkItemSubmission, workItemResultJsonSchema } from "./work-item-result.js";
@@ -173,6 +173,7 @@ interface ActorSlot {
 interface ActorLease { slot: ActorSlot; release(): void }
 interface ConversationCall {
   cancelled: boolean;
+  naming?: AbortController;
   actor?: Actor;
   done?: Promise<void>;
 }
@@ -257,8 +258,7 @@ export class Runtime {
   private closed = false;
   private closing?: Promise<void>;
   private detachedOperations = new Set<Promise<unknown>>();
-  private titleAbort = new AbortController();
-  private titleCandidates = new Map<string, string>();
+  private readonly titleAbort = new AbortController();
   private taskConfirmations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
   private readonly taskSkillWarnings = new Map<string, string>();
   private mutations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
@@ -1492,29 +1492,6 @@ export class Runtime {
       role: "main", taskId: null, sessionId, name: "Main", cwd: this.config.project,
       tools: this.mainTools(sessionId), persistConversation: true, preparedModel: slot.prepared,
       resources: slot.resources,
-      onMainRunFinished: (run) => {
-        const candidate = this.titleCandidates.get(sessionId);
-        if (!candidate || !run.inputIds.includes(candidate)) return;
-        this.titleCandidates.delete(sessionId);
-        if (!run.completed || !run.finalMessageId || !run.finalAnchorId || !run.inputIds.includes(run.finalAnchorId) ||
-            !run.assistantIds.includes(run.finalMessageId) || !run.model || this.closed || this.store.sessionNameIsManual(sessionId)) return;
-        const messages = this.store.messages(sessionId);
-        const inputIds = new Set(run.inputIds), assistantIds = new Set(run.assistantIds);
-        const userText = messages.filter(message => message.role === "user" && inputIds.has(message.id)).map(message => message.content.trim()).filter(Boolean).join("\n");
-        const assistantText = messages.filter(message => message.role === "assistant" && assistantIds.has(message.id)).map(message => message.content.trim()).filter(Boolean).join("\n");
-        if (!userText || !assistantText) return;
-        const model = run.model;
-        if (model.provider !== slot.prepared.model.provider || model.id !== slot.prepared.model.id ||
-            model.api !== slot.prepared.model.api || model.baseUrl !== slot.prepared.model.baseUrl) return;
-        const operation = generateSessionName({ prepared: slot.prepared, model,
-          fetch: slot.prepared.connection ? this.factory.modelTransport.fetchFor(slot.prepared.connection) : undefined,
-          signal: this.titleAbort.signal, user: userText, assistant: assistantText, store: this.store,
-          sdkSessionId: run.sdkSessionId, executionId: run.executionId,
-        }).then(title => {
-          if (title && !this.closed) this.store.setAutomaticSessionName(sessionId, title);
-        }).catch(() => {});
-        this.trackOperation(operation);
-      },
       onModelAvailability: this.modelAvailability(sessionId, undefined, undefined, () => this.mainLayer.agents.get(sessionId) === slot),
     }).then((actor) => { slot.actor = actor; return actor; })
       .catch((error) => { slot.failed = true; throw error; });
@@ -1578,6 +1555,7 @@ export class Runtime {
     const lease = session.target === "main" ? await this.acquireMain(sessionId, validate)
       : await this.acquireLead(this.store.task(session.taskId!), validate);
     let message;
+    let titleQuestion: string | undefined;
     let referenceMaterials = "";
     try {
       if (references.length) {
@@ -1601,11 +1579,14 @@ export class Runtime {
         attachments: files,
       });
       if (firstMain) {
-        this.titleCandidates.set(sessionId, message.id);
-        const temporary = Array.from(content.trim() || message.attachments[0]?.name.trim() || session.name).slice(0, 28).join("").trim();
-        if (sessionNameSchema.safeParse(temporary).success) {
-          try { this.store.setAutomaticSessionName(sessionId, temporary); } catch { /* Naming must not prevent sending. */ }
-        }
+        try {
+          if (!this.store.sessionNameIsManual(sessionId)) {
+            titleQuestion = firstQuestion(content, references);
+            const temporary = Array.from(titleQuestion || message.attachments.map(file => file.name.trim()).find(Boolean) || "")
+              .slice(0, 28).join("").trim();
+            if (sessionNameSchema.safeParse(temporary).success) this.store.setAutomaticSessionName(sessionId, temporary);
+          }
+        } catch { /* Naming must not prevent sending. */ }
       }
     } catch (error) {
       lease.release();
@@ -1625,7 +1606,7 @@ export class Runtime {
         mimeType: file.mimeType,
         data: file.bytes.toString("base64"),
       }));
-    if (session.target === "main") this.tellMain(sessionId, text, images, lease, message.id);
+    if (session.target === "main") this.tellMain(sessionId, text, images, lease, message.id, titleQuestion);
     else {
       const task = this.store.task(session.taskId!);
       if (this.closed) { lease.release(); return { accepted: true, message }; }
@@ -1794,12 +1775,33 @@ export class Runtime {
     // The SDK chooses steering or a fresh turn after input processing.
     await this.runLeadTurn(scope, actor, text, { images, check, behavior: "steer" });
   }
+  private nameOnMainResponse(sessionId: string, call: ConversationCall, prepared: ModelResolution, first: string): NonNullable<RunHandoff["onMainResponseHeaders"]> {
+    let question: string | undefined = first;
+    return ({ model, apiKey, fetch, sdkSessionId, executionId }) => {
+      if (!question) return;
+      const user = question;
+      // Consume the opportunity synchronously, including if a manual name
+      // was saved after send. A retry or continuation cannot re-open it.
+      question = undefined;
+      if (this.closed || call.cancelled || this.store.sessionNameIsManual(sessionId)) return;
+      if (model.provider !== prepared.model.provider || model.id !== prepared.model.id ||
+          model.api !== prepared.model.api || model.baseUrl !== prepared.model.baseUrl) return;
+      const controller = call.naming = new AbortController();
+      const signal = AbortSignal.any([controller.signal, this.titleAbort.signal]);
+      this.trackOperation(generateSessionName({ prepared, model, apiKey, fetch, signal, user, store: this.store,
+        sdkSessionId, executionId,
+      }).then(title => {
+        if (title && !signal.aborted) this.store.setAutomaticSessionName(sessionId, title);
+      }).catch(() => {}).finally(() => { call.naming = undefined; }));
+    };
+  }
   private tellMain(
     sessionId: string,
     content: string,
     images: ImageContent[] = [],
     preparedLease?: ActorLease,
     userMessageId?: string,
+    titleQuestion?: string,
   ) {
     if (this.closed) { preparedLease?.release(); return; }
     const supplement = !!userMessageId && !!this.conversations.get(sessionId)?.size;
@@ -1823,12 +1825,19 @@ export class Runtime {
           const handoff = new Promise<void>(resolve => { started = resolve; });
           running = actor.run(content, userMessageId ? "steer" : "followUp", images, {
             started, userMessageId, supplement, cancelled: () => call.cancelled,
+            onMainResponseHeaders: titleQuestion && userMessageId
+              ? this.nameOnMainResponse(sessionId, call, lease.slot.prepared, titleQuestion) : undefined,
           });
           await Promise.race([handoff, running]);
         });
         await running;
+      } catch (error) {
+        call.naming?.abort();
+        throw error;
       } finally {
-        if (userMessageId && this.titleCandidates.get(sessionId) === userMessageId) this.titleCandidates.delete(sessionId);
+        // After a successful first run, a stop of any later call cannot
+        // cancel this detached title. Server shutdown still can.
+        call.naming = undefined;
         lease.release();
       }
     });
@@ -2228,7 +2237,6 @@ export class Runtime {
   }
   async stopSession(sessionId: string) {
     const session = this.store.session(sessionId);
-    this.titleCandidates.delete(sessionId);
     if (session.taskId) {
       const task = this.store.task(session.taskId);
       if (["running", "pausing"].includes(task.status) || this.mutations.has(task.id))
@@ -2245,6 +2253,7 @@ export class Runtime {
     const actors = new Set<Actor>();
     for (const call of this.conversations.get(sessionId) ?? []) {
       call.cancelled = true;
+      call.naming?.abort();
       if (call.actor) actors.add(call.actor);
     }
     if (scope?.lead) actors.add(scope.lead);
@@ -4455,7 +4464,6 @@ export class Runtime {
   private beginClosing() {
     this.closed = true;
     this.titleAbort.abort();
-    this.titleCandidates.clear();
     // Stop the timer source at the shutdown boundary; cleanup time is not run time.
     clearInterval(this.elapsedCheckpoint);
     this.store.settleElapsed();

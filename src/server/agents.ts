@@ -53,6 +53,22 @@ import type { ModelAttemptPurpose } from "../shared/contracts.js";
 const queuedInputWake = "pidone-queued-input";
 
 type PromptSource = "prompt" | "delegation";
+
+interface MainRequest {
+  model: Model<Api>;
+  apiKey?: string;
+  fetch?: typeof fetch;
+  sdkSessionId: string;
+  executionId: string;
+}
+export interface RunHandoff {
+  started(): void;
+  onMainResponseHeaders?(request: MainRequest): void;
+  userMessageId?: string;
+  cancelled?(): boolean;
+  supplement?: boolean;
+  background?: boolean;
+}
 interface SkillPrompt {
   skills: { id: string; name: string }[];
   source: PromptSource;
@@ -67,7 +83,7 @@ export interface Actor {
     text: string,
     behavior?: "steer" | "followUp",
     images?: ImageContent[],
-    handoff?: { started(): void; userMessageId?: string; cancelled?(): boolean; supplement?: boolean; background?: boolean },
+    handoff?: RunHandoff,
   ): Promise<string>;
   resumeQueuedInput(): Promise<string>;
   readonly hasHeldInputs?: boolean;
@@ -84,7 +100,6 @@ export interface ActorInput {
   startStrategyAction?: (action: string, signal?: AbortSignal, file?: string) => Promise<void>;
   endWorkerWaitTurn?: () => boolean;
   onModelAvailability?: (state: ModelAvailability) => void;
-  onMainRunFinished?: (run: { inputIds: string[]; assistantIds: string[]; finalMessageId?: string; finalAnchorId?: string; model?: Model<Api>; executionId: string; sdkSessionId: string; completed: boolean }) => void;
   /** Public summary for a Worker assignment carrying private Skill materials. */
   publicAssignment?: string;
   preparedModel?: ModelResolution;
@@ -604,11 +619,17 @@ export class AgentFactory {
     let failedStream: ModelStreamFailure | undefined;
     let modelActivity: ModelActivityCollector | undefined;
     let monitor: ExecutionMonitorCollector | undefined;
+    let mainHandoff: RunHandoff | undefined;
+    const requestHandoffs = new WeakMap<AbortSignal, RunHandoff>();
     session.agent.streamFunction = (model, context, options) => {
       input.submission?.checkGeneration();
       const controller = transportAbort;
       const signal = options?.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
-      const turn = !!options?.signal && options.signal === session.agent.signal;
+      const sdkSignal = options?.signal;
+      const turn = !!sdkSignal && sdkSignal === session.agent.signal;
+      const handoff = turn ? requestHandoffs.get(sdkSignal) : undefined;
+      if (turn) requestHandoffs.delete(sdkSignal);
+      const requestFetch = modelFetch ?? options?.fetch;
       if (modelActivity && failedStream && (turn ? !modelActivity.willRetryTurn : transportActive)) {
         return blockedModelStream(model, failedStream, signal.aborted);
       }
@@ -638,8 +659,10 @@ export class AgentFactory {
         diagnostic.key = options?.apiKey;
       }
       const protectRequest = diagnostic && !modelRuntime.isUsingOAuth(model.provider) ? protectLegacyRequest : undefined;
-      const requestMemory = turn && options?.signal && memoryContext?.take(options.signal);
+      const requestMemory = turn && memoryContext?.take(sdkSignal);
       const delivery = requestMemory && observeMemory(requestMemory, evidence => this.store.memoryHistory.record(record, evidence));
+      const observeMain = !!handoff?.onMainResponseHeaders;
+      const sdkSessionId = observeMain ? session.sessionManager.getSessionId() : undefined;
       const run = (requestSignal: AbortSignal, progress?: (state: ModelTransportProgress) => void,
         providerEvent?: (data: unknown) => void) => streamFunction(model, context, {
         ...options,
@@ -664,7 +687,16 @@ export class AgentFactory {
         timeoutMs: 2_147_483_647,
         fetch: modelRetryFetch((state) => {
           if (transportActive && !signal.aborted) input.onModelAvailability?.(state);
-        }, modelFetch ?? options?.fetch, options?.timeoutMs, progress, protectRequest),
+        }, requestFetch, options?.timeoutMs, observeMain ? state => {
+          progress?.(state);
+          if (state !== "response_headers" || !handoff?.onMainResponseHeaders || !transportActive || requestSignal.aborted) return;
+          const notify = handoff.onMainResponseHeaders;
+          handoff.onMainResponseHeaders = undefined;
+          try {
+            notify({ model, apiKey: options?.apiKey, fetch: requestFetch,
+              executionId: record.id, sdkSessionId: sdkSessionId! });
+          } catch { /* Naming cannot affect the Main response stream. */ }
+        } : progress, protectRequest),
       });
       if (!modelActivity) return run(signal);
       const purpose = turn ? callPurpose : session.isCompacting ? "compaction" : "summary";
@@ -818,11 +850,6 @@ export class AgentFactory {
     let reply: ReplyActivity | undefined;
     let replyMessageId: string | undefined;
     let anchorUserMessageId: string | undefined;
-    let runInputIds: string[] = [];
-    let runAssistantIds: string[] = [];
-    let runFinalMessageId: string | undefined;
-    let runFinalAnchorId: string | undefined;
-    let runFinalModel: Model<Api> | undefined;
     let segment: ReplySegment | undefined;
     let textStarted = false;
     const chatDelta = (text: string) => {
@@ -964,11 +991,7 @@ export class AgentFactory {
         case "summarization_retry_scheduled": modelActivity?.scheduleRetry(true); break;
         case "summarization_retry_finished": modelActivity?.finishRetry(true); break;
         case "message_start":
-          if (input.role === "main" && event.message.role === "user") {
-            const inputId = inputIds.get(event.message);
-            adoptMainInput(inputId);
-            if (inputId) runInputIds.push(inputId);
-          }
+          if (input.role === "main" && event.message.role === "user") adoptMainInput(inputIds.get(event.message));
           // The SDK emits a synthetic failed result for every tool in a
           // length-truncated message. No tool actually ran in this case.
           if (event.message.role === "user" ||
@@ -1136,7 +1159,6 @@ export class AgentFactory {
         });
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
-        if (input.role === "main") { runFinalMessageId = undefined; runFinalAnchorId = undefined; runFinalModel = undefined; }
         if (transportActive) lastAttempt = { message: event.message, retrying: false };
         const text = event.message.content
           .filter((part) => part.type === "text")
@@ -1207,13 +1229,6 @@ export class AgentFactory {
             },
           );
           replyMessageId = message.id;
-          if (input.role === "main") {
-            if (anchorUserMessageId && runInputIds.includes(anchorUserMessageId)) runAssistantIds.push(message.id);
-            const current = session.model;
-            runFinalMessageId = event.message.stopReason === "stop" && !event.message.content.some(part => part.type === "toolCall") ? message.id : undefined;
-            runFinalAnchorId = anchorUserMessageId;
-            runFinalModel = current && current.provider === event.message.provider && current.id === event.message.model ? current : undefined;
-          }
           if (reply) this.store.replyActivity({ ...reply, message });
           segment = undefined;
         }
@@ -1221,11 +1236,19 @@ export class AgentFactory {
     };
     if (input.role === "main") {
       const prepareRequest = session.agent.prepareRequest;
-      session.agent.prepareRequest = (request, signal) => {
+      session.agent.prepareRequest = async (request, signal) => {
         // All queued user events have now arrived. Allocate one position for
         // this request, even when the provider takes time to emit a first token.
         if (!replyMessageId || reply?.segment?.anchorUserMessageId !== anchorUserMessageId) beginSegment();
-        return prepareRequest?.(request, signal);
+        const handoff = mainHandoff;
+        const preparedRequest = await prepareRequest?.(request, signal);
+        if (signal && handoff?.onMainResponseHeaders && handoff.userMessageId &&
+            (preparedRequest?.context ?? request.context).messages.some(message => inputIds.get(message) === handoff.userMessageId)) {
+          // The SDK's canonical request still has the actual user objects;
+          // context extensions clone them before reaching streamFunction.
+          requestHandoffs.set(signal, handoff);
+        }
+        return preparedRequest ?? undefined;
       };
     }
     const unsubscribe = session.subscribe(onEvent);
@@ -1253,11 +1276,6 @@ export class AgentFactory {
       workerActivity?.start();
       segment = undefined;
       anchorUserMessageId = undefined;
-      runInputIds = [];
-      runAssistantIds = [];
-      runFinalMessageId = undefined;
-      runFinalAnchorId = undefined;
-      runFinalModel = undefined;
       if (input.role !== "worker") beginReply();
       this.store.putExecution(record, input.implementationWorker);
     };
@@ -1401,7 +1419,10 @@ export class AgentFactory {
         let releaseRun: (() => void) | undefined;
         const startRun = () => {
           ownsRun = true;
-          if (input.role === "main") mainRunFinished = new Promise(resolve => { releaseRun = resolve; });
+          if (input.role === "main") {
+            mainHandoff = handoff;
+            mainRunFinished = new Promise(resolve => { releaseRun = resolve; });
+          }
           beginRun(text, input.implementationWorker ? "delegation" : "unknown");
         };
         try {
@@ -1456,13 +1477,16 @@ export class AgentFactory {
           throw failure;
         } finally {
           if (ownsRun) {
-            try {
-              finishRun();
-              if (input.role === "main") input.onMainRunFinished?.({ inputIds: [...runInputIds], assistantIds: [...runAssistantIds], finalMessageId: runFinalMessageId, finalAnchorId: runFinalAnchorId,
-                model: runFinalModel, executionId: record.id, sdkSessionId: session.sessionManager.getSessionId(),
-                completed: record.status === "completed" && revision === abortRevision });
-            } finally {
-              if (releaseRun) { mainRunFinished = undefined; releaseRun(); }
+            try { finishRun(); }
+            finally {
+              if (releaseRun) {
+                // The SDK may retain fetch options for cache warming. Its
+                // later requests must not retain or reopen this opportunity.
+                if (mainHandoff) mainHandoff.onMainResponseHeaders = undefined;
+                mainHandoff = undefined;
+                mainRunFinished = undefined;
+                releaseRun();
+              }
             }
           }
         }
