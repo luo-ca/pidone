@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { loadSettings } from "../src/server/config.js";
 import { Runtime } from "../src/server/runtime.js";
 import { Store } from "../src/server/store.js";
+import { resolveExecutionTeam } from "../src/server/execution-presets.js";
 import type { Goal, Task } from "../src/shared/contracts.js";
 import { controlledFactory, invoke, waitFor, type Behavior } from "./fakes.js";
 import { exec, gitProject, reviewedProposalFixture, tempDir, testConfig } from "./helpers.js";
@@ -98,6 +99,42 @@ it("retries the same reviewed proposal after failed preparation and deduplicates
   }
 });
 
+it("rechecks a draft after workspace installation; invalid resources do not consume the card", async () => {
+  const f = await fixture();
+  try {
+    const proposalId = await f.newProposal(report);
+    const resources = f.runtime.factory.resources;
+    const skill = await resources.createSkill({ name: "ephemeral", description: "An installation removed during confirmation." });
+    const initial = await resolveExecutionTeam(f.runtime.factory);
+    const team = { ...initial, worker: { ...initial.worker, skillIds: [skill.id] } };
+    const actual = f.runtime.engineering.installReviewedPlan.bind(f.runtime.engineering);
+    const install = vi.spyOn(f.runtime.engineering, "installReviewedPlan").mockImplementationOnce(async (...args) => {
+      const installed = await actual(...args);
+      const detail = await resources.detail(skill.id);
+      await resources.deleteSkill(skill.id, detail.contentVersion!);
+      return installed;
+    });
+    const failed = await f.confirm(proposalId, { team });
+    expect(failed.statusCode, failed.body).toBe(409);
+    expect(failed.json()).toMatchObject({ code: "EXECUTION_SELECTION_INVALID", issues: [
+      { role: "worker", kind: "skill", skillId: skill.id, code: "SKILL_UNAVAILABLE" },
+    ] });
+    expect(f.store.session(f.sessionId).pendingProposal?.id).toBe(proposalId);
+    expect(f.store.listTasks()).toEqual([]);
+    expect((await f.confirm(proposalId, { team })).statusCode).toBe(409);
+    expect(install).toHaveBeenCalledTimes(1);
+    const retried = await f.confirm(proposalId, { team: initial, approval: "human" });
+    expect(retried.statusCode, retried.body).toBe(202);
+    const task = retried.json<Task>();
+    expect(f.store.taskExecutionTeam(task.id)).toEqual(initial);
+    expect(task.deliveryPolicy).toEqual(human);
+    const update = f.runtime.proposal(f.sessionId, report, { taskId: task.id, baseRevision: 1 }).proposalId;
+    expect((await f.confirm(update, { team: initial })).json().code).toBe("EXECUTION_TEAM_NOT_ALLOWED");
+    expect((await f.confirm(update, { team: initial, action: "reject" })).statusCode).toBe(400);
+    expect(f.store.session(f.sessionId).pendingProposal?.id).toBe(update);
+  } finally { await f.close(); }
+});
+
 it("uses Web and auto for an old client and keeps independent settings through labels, recycle recovery and SQLite reopen", async () => {
   const f = await fixture();
   try {
@@ -109,6 +146,8 @@ it("uses Web and auto for an old client and keeps independent settings through l
     expect(a.id).not.toBe(b.id);
     expect(a).toMatchObject({ deliveryPolicy: auto, verification: "web" });
     expect(b).toMatchObject({ deliveryPolicy: human, verification: "non_application" });
+    const team = f.store.taskExecutionTeam(a.id);
+    expect(team).toMatchObject({ taskLead: { model: { source: "legacy" }, skillIds: [] }, worker: { skillIds: [] } });
     const detail = (await f.request("GET", `/tasks/${a.id}`)).json<Task>();
     f.store.setTaskTags(b.id, ["Renamed"]);
     expect((await f.request("POST", `/tasks/${b.id}/delete`)).statusCode).toBe(200);
@@ -120,6 +159,8 @@ it("uses Web and auto for an old client and keeps independent settings through l
     await f.shutdown();
     const reopened = new Store(f.db);
     try {
+      expect(reopened.taskExecutionTeam(a.id)).toEqual(team);
+      expect(reopened.taskExecutionTeam(b.id)).toEqual(team);
       expect([detail, reopened.task(a.id)].map(saved => [saved.deliveryPolicy, saved.verification]))
         .toEqual([[auto, "web"], [auto, "web"]]);
       for (const saved of [restoredTask, reopened.task(b.id)])

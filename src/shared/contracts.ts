@@ -27,6 +27,7 @@ export * from "./delivery.js";
 import type { PreviewSummary } from "./visual-preview.js";
 import { prototypeReference, type PrototypeReference } from "./prototype.js";
 import { tagListSchema } from "./tags.js";
+import { executionTeamSchema } from "./execution-presets.js";
 export { attachmentLimits, attachmentKind, imageMimeTypes } from "./chat.js";
 export {
   normalizeTagList,
@@ -607,9 +608,13 @@ export const confirmInput = z.strictObject({
   action: z.enum(["confirm", "reject"]).default("confirm"),
   // Keep omission observable so Runtime can reject explicit selection on goal changes.
   approval: deliveryApprovalSchema.optional(),
+  team: executionTeamSchema.optional(),
 }).refine(({ action, approval }) => action !== "reject" || approval === undefined, {
   path: ["approval"],
   message: "Approval is only accepted when confirming a new task",
+}).refine(({ action, team }) => action !== "reject" || team === undefined, {
+  path: ["team"],
+  message: "Team is only accepted when confirming a new task",
 });
 export const answerInput = z.object({
   questionId: z.string().min(1).max(100),

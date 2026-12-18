@@ -33,6 +33,20 @@ The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port
 
 After building, run `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`. Starting with an empty project list on one isolated service, it rereads global settings from home and project views and checks project data boundaries using two separate Git projects. It uses fake keys, isolated Pi configuration and service data, and controlled tasks and usage; it does not contact an upstream model or change daily configuration. Desktop and 360px screenshots in both languages are saved in the printed Playwright output directory. If Node 24.2.0 reports `Unexpected module status 3` when loading the service inline, retry with a newer Node 24 (24.20.0 was used in the recorded check). The `settings-layout`, `global-model-settings`, `model-settings`, `model-usage`, `agent-resources`, `logs-settings` and `task-export` suites cover focused keyboard/focus, failure feedback, state retention and downloads.
 
+### Proposal handoff and execution presets
+
+Use Node 24, pnpm 10, Git 2.43+ and Playwright Chromium. Build first, then run the isolated workbench checks:
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/execution-presets.spec.ts
+pnpm exec vitest run tests/execution-presets.test.ts tests/execution-presets-api.test.ts tests/execution-team-runtime.test.ts
+```
+
+The browser tests use two temporary Git projects and controlled Actors with the real HTTP routes. They cover desktop and 360px in English and Simplified Chinese, reading position, selection and saving, cross-project reuse, and recovery before creation. Screenshots are under the current `test-results/` run. Separately, the integration test uses the real Pi SDK against a loopback Anthropic SSE endpoint. It checks actual requests, execution IDs, Skill indexes and usage records across parallel tasks, shared-setting changes, database reopen, resume and goal revision. It does not validate an external provider or autonomous model behavior.
+
+For a manual walkthrough, run `PIDONE_EXECUTION_HANDOFF_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`. Open either project address printed at startup and choose **View proposal** in Chat. This server exposes privileged test controls and binds only to loopback. Do not use it for production or expose it to untrusted users. Stop it after the walkthrough.
+
 ### Directory prototype HTTPS
 
 The real HTTPS entry and controlled proxy share the [forwarding rules](../scripts/https-preview-proxy.ts). The entry validates external Host and maps normal workbench origins to the local app. Sandbox `Origin: null` is forwarded unchanged only for read-only directory prototype subresources; the app still validates Host, ownership and files. OpenSSL is required to generate the temporary certificate; the controlled HTTPS service binds loopback, isolates certificates and data, and enables Chromium and Firefox. Playwright accepts the certificate only in this mode.

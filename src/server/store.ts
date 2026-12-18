@@ -1,4 +1,5 @@
 import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
+import { executionTeamSchema, type ExecutionTeam } from "../shared/execution-presets.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -329,6 +330,7 @@ export class Store {
       this.memoryHistory = new MemoryHistory(this.raw);
       this.raw.exec(`
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, confirmedGoal TEXT NOT NULL, criteria TEXT NOT NULL, attachmentIds TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', originMainSessionId TEXT NOT NULL, relatedTaskId TEXT, goalRevision INTEGER NOT NULL, status TEXT NOT NULL, phase TEXT NOT NULL, pauseReason TEXT, worktree TEXT, changeName TEXT NOT NULL, changeRoot TEXT, baseSha TEXT, baseBranch TEXT, commitSha TEXT, mergeSha TEXT, artifacts TEXT NOT NULL, result TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT, implementationStarted INTEGER, elapsed TEXT);
+        CREATE TABLE IF NOT EXISTS task_execution_teams (taskId TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, team TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL, taskId TEXT, sdkSessionFile TEXT, pendingProposal TEXT, pendingQuestionId TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS task_session ON sessions(taskId) WHERE target = 'task';
         CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, sessionId TEXT NOT NULL, role TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'normal', content TEXT NOT NULL, proposal TEXT, question TEXT, replyToQuestionId TEXT, delivery TEXT, taskId TEXT, createdAt TEXT NOT NULL);
@@ -1344,7 +1346,16 @@ export class Store {
     this.publish(this.db.transaction(() => this.writeNewTask(task)));
     return task;
   }
-  insertConfirmedTask(task: Task, proposal: Proposal, beforeWrite?: () => void) {
+  taskExecutionTeam(taskId: string): ExecutionTeam | undefined {
+    const row = this.raw.prepare("SELECT team FROM task_execution_teams WHERE taskId = ?").get(taskId) as { team: string } | undefined;
+    if (!row) return undefined; // Older tasks still use the project's role defaults.
+    try {
+      return executionTeamSchema.parse(JSON.parse(row.team));
+    } catch {
+      throw new AppError(500, "TASK_EXECUTION_TEAM_CORRUPT", `${taskId}：已保存的 TaskLead / Worker 执行方案无法读取`);
+    }
+  }
+  insertConfirmedTask(task: Task, proposal: Proposal, beforeWrite?: () => void, team?: ExecutionTeam) {
     const events = this.db.transaction(() => {
       const session = this.session(task.originMainSessionId);
       if (session.target !== "main" || session.pendingProposal?.id !== proposal.id)
@@ -1353,13 +1364,13 @@ export class Store {
       const confirmation = this.newMessage(session.id, "user", "创建任务", { proposal });
       const created = this.newMessage(session.id, "system",
         `已创建 ${task.id} · ${task.title}，TaskLead 将自动推进。`, { taskId: task.id });
-      return [
-        this.writeMessage(confirmation, session.name, {}, { pendingProposal: null }),
-        this.writeNewTask({ ...task, deliveryPolicy: deliveryPolicySchema.parse(task.deliveryPolicy),
-          verification: deliveryVerificationSchema.parse(task.verification) }),
-        this.writeSession(task.title, task.id).event,
-        this.writeMessage(created, session.name),
-      ];
+      const confirmed = this.writeMessage(confirmation, session.name, {}, { pendingProposal: null });
+      const inserted = this.writeNewTask({ ...task, deliveryPolicy: deliveryPolicySchema.parse(task.deliveryPolicy),
+        verification: deliveryVerificationSchema.parse(task.verification) });
+      if (team !== undefined)
+        this.raw.prepare("INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)")
+          .run(task.id, JSON.stringify(executionTeamSchema.parse(team)));
+      return [confirmed, inserted, this.writeSession(task.title, task.id).event, this.writeMessage(created, session.name)];
     }, { behavior: "immediate" });
     for (const event of events) this.publish(event);
     return this.task(task.id);

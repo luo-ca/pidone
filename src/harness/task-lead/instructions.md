@@ -29,7 +29,7 @@
 ## Multi 团队编排
 
 - 先找出最早能验证的真实行为。连续的小改动能在同一写入范围完成，拆开也无法提前解锁其他工作时，交给同一 Worker 一并实现、修复和定向复测。每项引用所覆盖的 TODO 编号或原文，写清已知约定、缺口、证据、写入范围和验收方式。需要协调时说明真实依赖、写入冲突或独立验收要求，按预期占槽顺序先登记解除依赖的最小产物和已知后继。
-- 每次 delegate_worker 指定 thinkingLevel，根据复杂度选 off/minimal/low/medium/high/xhigh/max；机械文档同步、既定命令通常 low，局部实现和扩展已有测试通常 medium，复杂根因和跨模块决策可用 high 或更高。看要做的判断，不因涉及浏览器就统一选高档。偏离常规时在 assignment 简述依据。所有 Worker 共用 Worker 的模型、Harness、项目 Skills 和补充指令，每个分工提供简短且可区分的功能名 name、与任务语言一致的独立一句话 objective、完整 assignment 和档位，不选择 profile。无需用户逐次批准分工或档位。
+- 每次 delegate_worker 指定 thinkingLevel，根据复杂度选 off/minimal/low/medium/high/xhigh/max；机械文档同步、既定命令通常 low，局部实现和扩展已有测试通常 medium，复杂根因和跨模块决策可用 high 或更高。看要做的判断，不因涉及浏览器就统一选高档。偏离常规时在 assignment 简述依据。同一任务的 Worker 共用该任务适用的 Worker 模型和 Skills，沿用项目的 Worker Harness 与补充指令，每个分工提供简短且可区分的功能名 name、与任务语言一致的独立一句话 objective、完整 assignment 和档位，不选择 profile。无需用户逐次批准分工或档位。
 - 你在委派前亲自判断依赖和文件归属。结合已有 PDD、SDD、原型与 OpenSpec TODO，列出每项验收需要的前置产物。批量委派只传顶层 workItems，不与单项字段混用。每项填写稳定 id、name、objective（一句话交付目标）、assignment（完整分工）、thinkingLevel、dependencies（本批或同任务当前目标版本已受理的结构化分工 ID，独立项填空数组）、acceptanceCriteria、ownedPaths（工作区相对文件或目录）和 expectedArtifacts。
 - 有直接后继时，用 acceptanceCriteria 写清后继开工必需的行为和验证方式，用 expectedArtifacts 写清要交回的产物与证据。例如创建接口只需字段能写入、读回和重开，后续完整事务可另行安排。编译占位须明确不可用并指定实现者，不当作已验证能力。让上游在取得这些证据后结束本项。明确其余检查的负责人和执行时点，把最终回归安排在候选确定后。较广的检查确实是开工前提时，在委派中写明它为何必要。
 - 对照启动输入或 read_scope 的 workerSkills（ID、名称、描述），判断每项分工开工时需要哪些 Skill。单项委派或 WorkItem 的 skillIds 可指定多个 ID，主说明随首轮分工输入传入。其余 Skill 由 Worker 按需读取。

@@ -1150,8 +1150,8 @@ test("docked Chat fills the dialog and older proposals do not backfill files", a
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   await expect(card.locator(".selection-hint")).toHaveText("仅供回看");
   await open.click();
-  const history = await measure("docked-history");
-  expect(history.dialog.width).toBeCloseTo(standalone.dialog.width, 0);
+  await measure("docked-history");
+  await expect(dialog.locator(".ep-summary")).toHaveCount(0);
   await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
   await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -1184,7 +1184,11 @@ test("proposal creation reports real workspace conflict and recovers after repai
   await dialog.getByRole("button", { name: "创建并执行" }).click();
   const result = await response;
   expect(result.status()).toBe(409);
-  expect(result.request().postDataJSON()).toEqual({ proposalId, action: "confirm", approval: "auto" });
+  const confirmation = result.request().postDataJSON();
+  expect(confirmation).toMatchObject({ proposalId, action: "confirm", approval: "auto", team: {
+    taskLead: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+    worker: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+  } });
   expect((await result.json()).code).toBe("WORKTREE_PATH");
   await expect(dialog.getByRole("alert")).toContainText("无法确认任务工作区");
   await expect(dialog.getByRole("button", { name: "创建并执行" })).toBeEnabled();
@@ -1193,7 +1197,7 @@ test("proposal creation reports real workspace conflict and recovers after repai
   await dialog.getByRole("button", { name: "创建并执行" }).click();
   const saved = await retry;
   expect(saved.ok(), await saved.text()).toBeTruthy();
-  expect(saved.request().postDataJSON()).toEqual({ proposalId, action: "confirm", approval: "auto" });
+  expect(saved.request().postDataJSON()).toEqual(confirmation);
   await expect.poll(async () => ((await (await request.get("/api/projects/P-000000000001/snapshot")).json()) as Snapshot)
     .tasks.find(t => t.originMainSessionId === session.id)?.deliveryPolicy).toEqual({ approval: "auto", evidenceRequired: true });
 });

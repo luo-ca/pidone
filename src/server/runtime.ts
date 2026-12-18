@@ -7,6 +7,8 @@ import { MemoryService } from "./memory.js";
 import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shared/memory.js";
 import { modelDiagnostic } from "./model-credentials.js";
 import { executionStrategySchema, roleSchema, sessionNameSchema } from "../shared/contracts.js";
+import type { ExecutionRole, ExecutionTeam } from "../shared/execution-presets.js";
+import { ExecutionSelectionError, resolveExecutionTeam } from "./execution-presets.js";
 import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { generateSessionName } from "./session-name-generation.js";
@@ -189,6 +191,7 @@ interface QuestionWaiter {
   taskId: string;
   owner: "task-run" | "control";
   control?: GoalControl;
+  acceptedLease?: ActorLease;
   promise: Promise<Message | null>;
   resolve(value: Message | null): void;
 }
@@ -257,6 +260,7 @@ export class Runtime {
   private titleAbort = new AbortController();
   private titleCandidates = new Map<string, string>();
   private taskConfirmations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
+  private readonly taskSkillWarnings = new Map<string, string>();
   private mutations = new Map<string, { controller: AbortController; done: Promise<Task> }>();
   private conversations = new Map<string, Set<ConversationCall>>();
   // A foreground submission can replace the conversation reservation while
@@ -574,8 +578,41 @@ export class Runtime {
       ? { changed, keys: this.factory.modelSettingsStore.savedKeysForExport() } : undefined;
     return { ...facts, ...evidence(this.store, task, handoff).summary, workItems };
   }
-  private async workerSkillIndex() {
-    const resources = await this.factory.resources.snapshot("worker");
+  private async taskModel(taskId: string, role: ExecutionRole) {
+    const selected = this.store.taskExecutionTeam(taskId)?.[role].model;
+    if (!selected) return role === "worker" ? this.factory.resolveModel(role, role) : this.factory.resolveModel(role);
+    try {
+      return await this.factory.resolveModel(role, role, undefined, selected);
+    } catch (error) {
+      const name = role === "worker" ? "Worker" : "TaskLead";
+      const identity = selected.source === "managed" ? selected.connectionId : `${selected.provider}/${selected.modelId}`;
+      const detail = error instanceof AppError ? error.message : "无法读取所选模型连接";
+      const reason = detail.startsWith(`${name}：`) ? detail.slice(name.length + 1) : detail;
+      throw new AppError(error instanceof AppError ? error.status : 409,
+        error instanceof AppError ? error.code : "EXECUTION_MODEL_UNAVAILABLE", `${taskId} · ${name} (${identity})：${reason}`);
+    }
+  }
+  private async taskResources(taskId: string, role: ExecutionRole): Promise<RoleResources>;
+  private async taskResources(taskId: string, role: ExecutionRole, acquire: true): Promise<RoleResourcesLease>;
+  private async taskResources(taskId: string, role: ExecutionRole, acquire = false) {
+    const ids = this.store.taskExecutionTeam(taskId)?.[role].skillIds;
+    const manager = this.factory.resources;
+    const resources = await (acquire ? manager.acquire(role, ids) : manager.snapshot(role, ids));
+    const key = `${taskId}:${role}`;
+    const issues = resources.skillIssues?.map(issue => ({ ...issue, role, kind: "skill" as const }));
+    if (!issues?.length) this.taskSkillWarnings.delete(key);
+    else {
+      const warning = new ExecutionSelectionError(issues);
+      if (this.taskSkillWarnings.get(key) !== warning.message) {
+        this.store.event({ taskId, role, kind: "system", summary: `${taskId} · ${warning.message}`,
+          data: { code: warning.code, issues } });
+        this.taskSkillWarnings.set(key, warning.message);
+      }
+    }
+    return resources;
+  }
+  private async workerSkillIndex(taskId: string) {
+    const resources = await this.taskResources(taskId, "worker");
     return roleSkillCatalog(resources).map(({ id, name, description }) => ({ id, name, description }));
   }
   private scopeTool(taskId: string, role: "worker" | "taskLead", checkCurrent?: () => void) {
@@ -586,7 +623,7 @@ export class Runtime {
         return evidence(this.store, task).detail(args);
       if (role === "worker") return args.view ? this.compactScope(taskId, false) : this.readScope(taskId);
       const { artifacts, todos } = await this.engineering.readChecklist(task, signal);
-      const workerSkills = await this.workerSkillIndex();
+      const workerSkills = await this.workerSkillIndex(taskId);
       const current = this.store.task(taskId);
       if (current.goalRevision !== task.goalRevision || current.changeRoot !== task.changeRoot)
         throw new AppError(409, "STALE_GOAL", "任务目标已变化，请重新读取");
@@ -898,6 +935,7 @@ export class Runtime {
     proposalId: string,
     action: "confirm" | "reject" = "confirm",
     approval?: DeliveryPolicy["approval"],
+    selectedTeam?: ExecutionTeam,
   ) {
     const session = this.store.session(sessionId),
       proposal = session.pendingProposal;
@@ -911,6 +949,8 @@ export class Runtime {
       throw new AppError(409, "TASK_CONFIRMATION_CANCELLED", "工作台正在关闭，请稍后重试");
     if (approval !== undefined && (action !== "confirm" || proposal.taskId))
       throw new AppError(400, "DELIVERY_POLICY_NOT_ALLOWED", "只可在确认创建新 Task 时选择交付策略");
+    if (selectedTeam !== undefined && (action !== "confirm" || proposal.taskId))
+      throw new AppError(400, "EXECUTION_TEAM_NOT_ALLOWED", "只可在确认创建新 Task 时选择执行方案");
     // A rejection only records the user's decision and hands the discussion
     // back to Main; it creates no Task and leaves the confirmed goal intact.
     if (action === "reject") {
@@ -933,16 +973,15 @@ export class Runtime {
       return { rejected: true, accepted: true };
     }
     const materials = this.readableCardMaterials(sessionId, proposal);
-    const checkModels = () => Promise.all([
-      this.factory.resolveModel("taskLead"), this.factory.resolveModel("worker"),
-    ]);
     if (proposal.taskId) {
       const { taskId, baseRevision } = proposal;
       if (!baseRevision)
         throw new AppError(409, "STALE_GOAL", "目标变更缺少有效版本，请重新确认");
       const accept = async (signal: AbortSignal) => {
         try {
-          await this.selectGoalModels(taskId, signal, checkModels);
+          await this.selectGoalModels(taskId, signal, () => Promise.all([
+            this.taskModel(taskId, "taskLead"), this.taskModel(taskId, "worker"),
+          ]));
           signal.throwIfAborted();
         } catch (error) {
           if (signal.aborted) throw new AppError(409, "GOAL_CONFIRMATION_CANCELLED", "本次目标变更确认已取消");
@@ -974,11 +1013,11 @@ export class Runtime {
     const deliveryPolicy = deliveryPolicySchema.parse(approval === undefined ? undefined : { evidenceRequired: true, approval });
     const controller = new AbortController();
     const { signal } = controller;
-    const done = checkModels().then(() => {
+    const done = resolveExecutionTeam(this.factory, selectedTeam).then((team) => {
       signal.throwIfAborted();
       if (this.store.session(sessionId).pendingProposal?.id !== proposalId)
         throw new AppError(409, "PROPOSAL_CHANGED", "当前目标摘要已变化，请刷新后确认");
-      return this.createConfirmedTask(sessionId, proposal, review, materials, deliveryPolicy, signal);
+      return this.createConfirmedTask(sessionId, proposal, review, materials, deliveryPolicy, team, signal);
     });
     this.taskConfirmations.set(proposalId, { controller, done });
     try {
@@ -989,7 +1028,7 @@ export class Runtime {
   }
   private async createConfirmedTask(
     sessionId: string, proposal: Proposal, review: ProposalReview, materials: Attachment[],
-    deliveryPolicy: DeliveryPolicy, signal: AbortSignal,
+    deliveryPolicy: DeliveryPolicy, team: ExecutionTeam, signal: AbortSignal,
   ) {
     // Retrying a pending proposal must target the same branch and checkout.
     const id = `T-${proposal.id.slice(2)}`;
@@ -1034,6 +1073,10 @@ export class Runtime {
       installed = await this.engineering.installReviewedPlan(task, this.proposalSnapshot(sessionId, proposal.id), review.files, signal);
       Object.assign(task, installed.plan);
       signal.throwIfAborted();
+      // Recheck the original identities after the asynchronous workspace work.
+      // Do not resolve omission a second time: public defaults may have changed.
+      await resolveExecutionTeam(this.factory, team);
+      signal.throwIfAborted();
       if (this.store.session(sessionId).pendingProposal?.id !== proposal.id)
         throw new AppError(409, "PROPOSAL_CHANGED", "当前目标摘要已变化，请刷新后确认");
       this.requireReviewedScope(sessionId, review.scopeId);
@@ -1051,6 +1094,7 @@ export class Runtime {
             task,
             refs.length ? { ...proposal, prototypes: refs } : proposal,
             beforeWrite,
+            team,
           );
         },
         true,
@@ -1380,18 +1424,18 @@ export class Runtime {
         const active = !!scope?.control || !!leadActive || !!(scope?.leadPromise && !scope.lead) || !!(slot && this.pinned(slot));
         return fileCandidates((active && (slot?.cwd ?? scope?.leadCwd)) || task?.worktree || this.config.project, query);
       }
-      const fresh = await this.factory.resources.snapshot(task ? "taskLead" : "main");
       if (!task) {
+        const fresh = await this.factory.resources.snapshot("main");
         const slot = this.mainLayer.agents.get(sessionId);
         return skillCandidates(slot && this.pinned(slot) ? slot.resources : fresh, query);
       }
       const scope = this.taskLayer.scopes.get(task.id);
       const slot = scope?.leadSlot;
-      const leadActive = scope?.lead && (!scope.lead.sdk.isIdle || scope.lead.sdk.pendingMessageCount > 0);
-      const resources = slot && (scope?.control || this.pinned(slot)) ? slot.resources
-        : scope?.control || leadActive || (scope?.leadPromise && !scope.lead) ? scope?.lead?.resources ?? scope?.leadResources ?? fresh
-        : fresh;
-      return skillCandidates(resources, query);
+      const leadActive = scope?.lead && (!scope.lead.sdk.isIdle || scope.lead.sdk.pendingMessageCount > 0 || scope.lead.hasHeldInputs);
+      const accepted = slot && !slot.failed && (scope?.control || this.pinned(slot)) ? slot.resources
+        : scope?.control || leadActive || (scope?.leadPromise && !scope.lead) ? scope?.lead?.resources ?? scope?.leadResources
+        : undefined;
+      return skillCandidates(accepted ?? await this.taskResources(task.id, "taskLead"), query);
     });
   }
   private async lease(slot: ActorSlot, forget: () => void): Promise<ActorLease> {
@@ -1629,7 +1673,8 @@ export class Runtime {
       const text = materialPrompt(this.config.dataDir, content, message.attachments);
       const images: ImageContent[] = files.filter(file => imageMimeTypes.includes(file.mimeType))
         .map(file => ({ type: "image", mimeType: file.mimeType, data: file.bytes.toString("base64") }));
-      this.startReviewCall(task, record, sessionId, "message", material ? `${text}\n\n用户选择的参考资料：\n${material}` : text, message.id, lease, images);
+      this.startReviewCall(task, record, sessionId, "message", material ? `${text}\n\n用户选择的参考资料：\n${material}` : text,
+        message.id, lease, images, references.filter(ref => ref.kind === "skill"));
       lease = undefined;
       return { accepted: true, message };
     } catch (error) {
@@ -1647,7 +1692,7 @@ export class Runtime {
     return this.reviewRecord(review.taskId, review.revision);
   }
   private startReviewCall(task: Task, record: DeliveryRecord, sessionId: string, kind: ReviewCall["kind"], text: string,
-    userMessageId?: string, preparedLease?: ActorLease, images?: ImageContent[]) {
+    userMessageId?: string, preparedLease?: ActorLease, images?: ImageContent[], skills: { id: string; name: string }[] = []) {
     const scope = this.scope(task.id);
     const controller = new AbortController();
     const review: ReviewCall = { taskId: task.id, revision: record.revision, controlRevision: this.store.deliveryControlRevision(task.id),
@@ -1672,6 +1717,7 @@ export class Runtime {
         check();
         const event = JSON.stringify({ event: "delivery_review_request", kind, userMessageId, version,
           candidateWorktree: checked.worktree, userRequest: text });
+        if (skills.length) actor.trackSkillPrompt(event, skills);
         await this.reviewTurn.run(review, () => this.runLeadTurn(scope, actor, event, { images, check }));
       } catch (error) {
         if (!controller.signal.aborted && isDeliveryDrift(error)) {
@@ -1880,6 +1926,7 @@ export class Runtime {
     const waiter = this.questionWaiters.get(questionId);
     if (!waiter) return;
     this.questionWaiters.delete(questionId);
+    waiter.acceptedLease?.release();
     if (this.sessionQuestionWaiters.get(waiter.sessionId) === questionId)
       this.sessionQuestionWaiters.delete(waiter.sessionId);
   }
@@ -1946,9 +1993,12 @@ export class Runtime {
       if (!questionId) return null;
       const answer = await this.waitForQuestion(questionId, sessionId, signal);
       if (answer) {
+        const waiter = this.questionWaiters.get(questionId);
+        const lease = waiter?.acceptedLease;
+        if (waiter) waiter.acceptedLease = undefined;
         this.dropQuestionWait(questionId);
         return {
-          answer,
+          answer, lease,
           question: this.store
             .messages(sessionId)
             .find((message) => message.id === questionId),
@@ -2042,49 +2092,57 @@ export class Runtime {
     const reviewing = session.taskId && this.store.task(session.taskId).status === "pending_review"
       ? this.store.currentDelivery(session.taskId) : undefined;
     const reviewControl = reviewing && this.store.deliveryControlRevision(session.taskId!);
-    await this.factory.resolveModel(
-      session.target === "main" ? "main" : "taskLead",
-    );
-    if (this.closed)
-      throw new DOMException("Server is closing", "AbortError");
-    if (session.taskId) {
-      const task = this.store.task(session.taskId);
-      this.ensureNotRemoving(task.id);
-      if (task.deletedAt)
-        throw new AppError(
-          409,
-          "TASK_DELETED",
-          "Task 已在回收站，恢复后才能回答",
-        );
-    }
-    if (session.taskId) {
-      const current = this.store.task(session.taskId);
-      if (current.status === "pending_review" || reviewing) {
-        if (!reviewing || reviewControl !== this.store.deliveryControlRevision(current.id)) throw deliveryChanged();
-        this.reviewRecord(current.id, reviewing.revision);
-        if (this.reviewIsBusy(current.id, true)) throw reviewBusy();
-        const message = this.store.answerQuestion(sessionId, input.questionId, content);
-        this.startReviewCall(current, reviewing, sessionId, "answer", this.answerPrompt(message, question));
-        return { accepted: true, message };
+    const bound = !!session.taskId && this.store.taskExecutionTeam(session.taskId) !== undefined;
+    let lease: ActorLease | undefined;
+    try {
+      if (session.target === "main") await this.factory.resolveModel("main");
+      else if (bound) lease = await this.acquireLead(this.store.task(session.taskId!));
+      else await this.factory.resolveModel("taskLead");
+      if (this.closed) throw new DOMException("Server is closing", "AbortError");
+      if (session.taskId) {
+        const current = this.store.task(session.taskId);
+        this.ensureNotRemoving(current.id);
+        if (current.deletedAt) throw new AppError(409, "TASK_DELETED", "Task 已在回收站，恢复后才能回答");
+        if (current.status === "pausing") throw new AppError(409, "TASK_PAUSING", "任务正在暂停，请稍后回答；草稿会保留");
+        if (current.status === "pending_review" || reviewing) {
+          if (!reviewing || reviewControl !== this.store.deliveryControlRevision(current.id)) throw deliveryChanged();
+          this.reviewRecord(current.id, reviewing.revision);
+          if (this.reviewIsBusy(current.id, true)) throw reviewBusy();
+          const message = this.store.answerQuestion(sessionId, input.questionId, content);
+          this.startReviewCall(current, reviewing, sessionId, "answer", this.answerPrompt(message, question), undefined, lease);
+          lease = undefined;
+          return { accepted: true, message };
+        }
       }
-    }
-    const message = this.store.answerQuestion(sessionId, input.questionId, content);
-    const waiter = this.questionWaiters.get(input.questionId),
-      owned = !!waiter && this.questionOwnerActive(waiter);
-    if (waiter) {
-      if (owned) waiter.resolve(message);
-      else this.resolveQuestionWait(input.questionId, message);
-    }
-    if (owned && waiter.owner === "task-run") this.scope(waiter.taskId).wake?.();
-    // An active run/control consumes the stored answer after its current turn.
-    // Every other owner uses the existing conversation delivery path.
-    if (!owned) this.deliverAnswer(sessionId, message, question);
-    return { accepted: true, message };
+      const message = this.store.answerQuestion(sessionId, input.questionId, content);
+      const waiter = this.questionWaiters.get(input.questionId);
+      const owned = !!waiter && this.questionOwnerActive(waiter);
+      if (waiter) {
+        if (owned) {
+          // The scheduled lead may be idle at this question. Pin its accepted
+          // answer configuration until the next turn takes ownership (or stops).
+          if (waiter.owner === "task-run" && lease) {
+            waiter.acceptedLease = lease;
+            lease = undefined;
+          }
+          waiter.resolve(message);
+        } else this.resolveQuestionWait(input.questionId, message);
+      }
+      if (owned && waiter.owner === "task-run") this.scope(waiter.taskId).wake?.();
+      // An active run/control consumes the stored answer after its current turn.
+      // Every other owner uses the existing conversation delivery path.
+      if (!owned) {
+        this.deliverAnswer(sessionId, message, question, lease);
+        lease = undefined;
+      }
+      return { accepted: true, message };
+    } finally { lease?.release(); }
   }
   private deliverAnswer(
     sessionId: string,
     answer: Message,
     question: Message | undefined,
+    acceptedLease?: ActorLease,
   ) {
     const text = this.answerPrompt(answer, question),
       session = this.store.session(sessionId);
@@ -2093,29 +2151,25 @@ export class Runtime {
       return;
     }
     const task = this.store.task(session.taskId!);
-    if (task.deletedAt || this.removals.has(task.id)) return;
-    void this.acquireLead(task)
-      .then((lease) => {
-        this.startConversation(sessionId, task.id, async (call) => {
-          try {
-            const actor = await this.startLead(lease.slot, task);
-            call.actor = actor;
-            const current = this.store.task(task.id),
-              stopping =
-                call.cancelled ||
-                this.removals.has(task.id) ||
-                !!current.deletedAt;
-            if (this.closed || stopping || current.status === "pausing") {
-              if (stopping) await actor.abort();
-              return;
-            }
-            await this.sendToLead(task.id, call, actor, text);
-          } finally {
-            lease.release();
+    if (task.deletedAt || this.removals.has(task.id)) { acceptedLease?.release(); return; }
+    const start = (lease: ActorLease) => {
+      if (this.closed) { lease.release(); return; }
+      this.startConversation(sessionId, task.id, async (call) => {
+        try {
+          const actor = await this.startLead(lease.slot, task);
+          call.actor = actor;
+          const current = this.store.task(task.id),
+            stopping = call.cancelled || this.removals.has(task.id) || !!current.deletedAt;
+          if (this.closed || stopping || current.status === "pausing") {
+            if (stopping) await actor.abort();
+            return;
           }
-        });
-      })
-      .catch((error) => this.chatError(sessionId, error, task.id));
+          await this.sendToLead(task.id, call, actor, text);
+        } finally { lease.release(); }
+      });
+    };
+    if (acceptedLease) start(acceptedLease);
+    else void this.acquireLead(task).then(start).catch((error) => this.chatError(sessionId, error, task.id));
   }
   async setMainThinkingLevel(level: ThinkingLevel) {
     const settings = await this.factory.mainSettings();
@@ -2692,32 +2746,34 @@ export class Runtime {
     return this.prepareActor(`lead:${task.id}`, async () => {
       const scope = this.scope(task.id);
       let slot = scope.leadSlot;
-      const fresh = await this.factory.resources.snapshot("taskLead");
+      const cwd = task.worktree ?? this.config.project;
+      const model = () => this.taskModel(task.id, "taskLead");
+      const resources = () => this.taskResources(task.id, "taskLead");
       if (scope.lead && slot?.actor !== scope.lead) {
         slot = {
-          prepared: scope.lead.preparedModel ?? await this.factory.resolveModel("taskLead"),
-          resources: scope.lead.resources ?? scope.leadResources ?? fresh,
-          cwd: scope.leadCwd ?? task.worktree ?? this.config.project,
+          prepared: scope.lead.preparedModel ?? scope.leadPrepared ?? await model(),
+          resources: scope.lead.resources ?? scope.leadResources ?? await resources(),
+          cwd: scope.leadCwd ?? cwd,
           users: 0, actor: scope.lead, promise: Promise.resolve(scope.lead), control: scope.control,
         };
       } else if (!slot && scope.leadPromise) {
         slot = {
-          prepared: scope.leadPrepared ?? await this.factory.resolveModel("taskLead"),
-          resources: scope.leadResources ?? fresh, cwd: scope.leadCwd ?? task.worktree ?? this.config.project, users: 0, promise: scope.leadPromise, control: scope.control,
+          prepared: scope.leadPrepared ?? await model(),
+          resources: scope.leadResources ?? await resources(), cwd: scope.leadCwd ?? cwd, users: 0, promise: scope.leadPromise, control: scope.control,
         };
         const pending = slot;
         void scope.leadPromise.then((actor) => { pending.actor = actor; }, () => { pending.failed = true; });
       }
-      const prepared = slot && (scope.control || this.pinned(slot)) ? slot.prepared : await this.factory.resolveModel("taskLead");
-      validate?.(prepared.model);
-      if (!slot || slot.failed || (!this.pinned(slot) && !scope.control && (
-        prepared.key !== slot.prepared.key || prepared.profile.harness !== slot.prepared.profile.harness ||
-        !!slot.control ||
-        slot.cwd !== (task.worktree ?? this.config.project) ||
-        fresh.key !== slot.resources.key
-      ))) {
-        slot?.actor?.dispose(); scope.lead = undefined;
-        slot = { prepared, resources: fresh, cwd: task.worktree ?? this.config.project, users: 0 };
+      if (slot && !slot.failed && (scope.control || this.pinned(slot))) validate?.(slot.prepared.model);
+      else {
+        const prepared = await model();
+        validate?.(prepared.model);
+        const fresh = await resources();
+        if (!slot || slot.failed || prepared.key !== slot.prepared.key || prepared.profile.harness !== slot.prepared.profile.harness ||
+            !!slot.control || slot.cwd !== cwd || fresh.key !== slot.resources.key) {
+          slot?.actor?.dispose(); scope.lead = undefined;
+          slot = { prepared, resources: fresh, cwd, users: 0 };
+        }
       }
       scope.leadSlot = slot;
       const selected = slot;
@@ -2944,6 +3000,7 @@ export class Runtime {
     const scope = this.scope(taskId);
     const signal = scope.controller.signal;
     let failedLead: Task | undefined;
+    let answerLease: ActorLease | undefined;
     try {
       this.ensureNotRemoving(taskId);
       const deliveryStart = scope.deliveryContinuation;
@@ -2992,7 +3049,8 @@ export class Runtime {
           current.status === "running" && current.goalRevision === task.goalRevision;
       };
       while (isCurrentRun()) {
-        const lease = await this.acquireLead(task);
+        const lease = answerLease ?? await this.acquireLead(task);
+        answerLease = undefined;
         let lead: Actor;
         try {
           signal.throwIfAborted();
@@ -3001,7 +3059,7 @@ export class Runtime {
           const compact = !lease.slot.prepared.profile.harness;
           // Discovery is a hint, never a lease. Admission still checks the live selection.
           const workerSkills = compact && !continuation && !input
-            ? await this.workerSkillIndex().catch(() => null) : undefined;
+            ? await this.workerSkillIndex(taskId).catch(() => null) : undefined;
           if (!isCurrentRun()) break;
           let accepted: (() => void) | undefined;
           let prompt: string | (() => string | undefined) = input ?? (() => {
@@ -3015,8 +3073,11 @@ export class Runtime {
           if (continuation) {
             // A foreground conversation may have started while we acquired the Actor.
             const lateAnswer = await this.waitForTaskAdvance(scope, sessionId, signal);
-            if (lateAnswer) prompt = this.taskAnswerPrompt(scope, lateAnswer);
-            else prompt = () => {
+            if (lateAnswer) {
+              // This turn already holds the same task slot while waiting.
+              lateAnswer.lease?.release();
+              prompt = this.taskAnswerPrompt(scope, lateAnswer);
+            } else prompt = () => {
               // The last idle wait can admit another foreground turn. Do not
               // spend the worker continuation before reserving the model turn.
               if (!isCurrentRun() || this.questionWaiterFor(sessionId) || !this.canReviewWorkers(scope)) return;
@@ -3050,11 +3111,8 @@ export class Runtime {
         } finally { lease.release(); }
         scope.endDeliveryTurn = false;
         if (!isCurrentRun()) break;
-        const answer = await this.waitForTaskAdvance(
-          scope,
-          lead.record.sessionId,
-          signal,
-        );
+        const answer = await this.waitForTaskAdvance(scope, lead.record.sessionId, signal);
+        answerLease = answer?.lease;
         if (!isCurrentRun()) break;
         if (!answer && !scope.workerJobs.size) {
           const cursor = this.deliveryCheckCursor(taskId);
@@ -3133,9 +3191,11 @@ export class Runtime {
           for (const waiter of [...this.questionWaiters.values()]) {
             if (waiter.taskId !== taskId || waiter.owner !== "task-run") continue;
             const answer = this.store.answerForQuestion(waiter.questionId);
+            const lease = answer ? waiter.acceptedLease : undefined;
+            if (lease) waiter.acceptedLease = undefined;
             this.resolveQuestionWait(waiter.questionId, answer ?? null);
             if (answer) this.deliverAnswer(waiter.sessionId, answer,
-              this.store.messages(waiter.sessionId).find(m => m.id === waiter.questionId));
+              this.store.messages(waiter.sessionId).find(m => m.id === waiter.questionId), lease);
           }
           if (scope.workerJobs.size) {
             try {
@@ -3162,6 +3222,7 @@ export class Runtime {
         else this.notify(taskId, "task_failed", { error: errorText(error) });
       }
     } finally {
+      answerLease?.release();
       // A run that ends unexpectedly must not leave an owner-only waiter
       // behind; a later answer then falls back to the normal conversation path.
       this.cancelQuestionWaitsForTask(taskId);
@@ -3245,21 +3306,31 @@ export class Runtime {
     const { worktree } = await this.engineering.verifyPreparedDelivery(record.prepared, signal);
     const task = this.store.task(taskId);
     const checkCurrent = () => { signal.throwIfAborted(); this.requireReviewCall(review); };
+    let model: ModelResolution | undefined;
+    let lease: RoleResourcesLease | undefined;
+    const release = () => lease?.release();
+    const boundTeam = this.store.taskExecutionTeam(taskId) !== undefined;
     const admission = await scope.workerJobs.dispatch({
       task: { ...task, worktree }, args, store: this.store, taskSignal: signal,
-      prepare: async () => { await this.engineering.verifyPreparedDelivery(record.prepared, signal); }, checkCurrent,
+      prepare: async admissionSignal => {
+        await this.engineering.verifyPreparedDelivery(record.prepared, admissionSignal);
+        if (boundTeam) {
+          model = await this.taskModel(taskId, "worker");
+          lease = await this.taskResources(taskId, "worker", true);
+        }
+      }, checkCurrent,
       execute: async (assignment, workerSignal, started) => {
         checkCurrent();
         const actor = await this.factory.createActor({ role: "worker", name: assignment.name, taskId, sessionId: review.sessionId,
           cwd: worktree, publicAssignment: assignment.objective, thinkingLevel: assignment.thinkingLevel,
-          tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
+          preparedModel: model, resources: lease, tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
         const cancel = () => { void actor.abort().catch(() => {}); };
         workerSignal.addEventListener("abort", cancel, { once: true });
         scope.workers.set(actor.record.id, actor);
         try {
           workerSignal.throwIfAborted();
           checkCurrent();
-          started(actor.record.id);
+          started(actor.record.id)();
           const result = await actor.run(JSON.stringify({ event: "delivery_review_worker", revision: review.revision,
             assignment: assignment.assignment, scope: this.compactScope(taskId, false) }));
           await this.engineering.verifyPreparedDelivery(record.prepared, workerSignal);
@@ -3271,8 +3342,9 @@ export class Runtime {
           await actor.dispose();
         }
       },
+      onSettled: release,
       onChange: () => {},
-    }, signal);
+    }, signal).catch(error => { release(); throw error; });
     await scope.workerJobs.drain();
     checkCurrent();
     await this.engineering.verifyPreparedDelivery(record.prepared, signal);
@@ -3295,8 +3367,12 @@ export class Runtime {
     const assignments = "workItems" in args ? args.workItems : [args];
     const skillIds = new Set(assignments.flatMap(assignment => assignment.skillIds ?? []));
     const materialsById = new Map<string, Awaited<ReturnType<typeof readSkillMaterial>>>();
-    let pendingPreloads = assignments.filter(assignment => assignment.skillIds?.length).length;
+    // Bound tasks reserve the whole catalog and connection on admission even
+    // without skillIds; legacy tasks keep the original per-job behavior.
+    const boundTeam = this.store.taskExecutionTeam(taskId) !== undefined;
+    let pendingPreloads = boundTeam ? assignments.length : assignments.filter(assignment => assignment.skillIds?.length).length;
     let skillResources: RoleResourcesLease | undefined;
+    let workerModel: ModelResolution | undefined;
     let workerHarness: string | undefined;
     const releaseSkills = () => skillResources?.release();
     const admission = scope.workerJobs.dispatch({
@@ -3304,22 +3380,24 @@ export class Runtime {
       prepare: async admissionSignal => {
         await this.engineering.requirePlan(task, admissionSignal);
         workerHarness = (await loadSettings(this.config)).roles.worker.harness;
-        if (!skillIds.size) return;
+        if (!pendingPreloads) return;
         admissionSignal.throwIfAborted();
-        skillResources = await this.factory.resources.acquire("worker");
+        skillResources = await this.taskResources(taskId, "worker", true);
         for (const id of skillIds) {
           admissionSignal.throwIfAborted();
           materialsById.set(id, await readSkillMaterial(skillResources, id));
         }
+        if (boundTeam) workerModel = await this.taskModel(taskId, "worker");
       },
       checkCurrent,
       execute: (assignment, workerSignal, bind, work) => {
         const materials = [...new Set(assignment.skillIds)].map(id => materialsById.get(id)!);
         return this.runWorker(taskId, assignment.name, assignment.objective, assignment.assignment, assignment.thinkingLevel,
-          workerSignal, bind, workerHarness, work, materials.length ? { resources: skillResources!, materials } : undefined);
+          workerSignal, bind, workerHarness, work,
+          boundTeam || materials.length ? { resources: skillResources!, materials, model: workerModel } : undefined);
       },
       onSettled: assignment => {
-        if (assignment.skillIds?.length && --pendingPreloads === 0) releaseSkills();
+        if ((boundTeam || assignment.skillIds?.length) && --pendingPreloads === 0) releaseSkills();
       },
       onChange: (continues, outcome) => {
         if (this.closed || taskSignal.aborted || scope.workerJobs.closing || scope.controller.signal !== taskSignal ||
@@ -3342,7 +3420,7 @@ export class Runtime {
     bind: (id: string) => () => void,
     workerHarness: string | undefined,
     work?: { item: WorkItem; prerequisites: { id: string; result?: string; workerId?: string }[]; onWrite(path: string): void },
-    preload?: { resources: RoleResources; materials: Awaited<ReturnType<typeof readSkillMaterial>>[] },
+    preload?: { resources: RoleResources; materials: Awaited<ReturnType<typeof readSkillMaterial>>[]; model?: ModelResolution },
   ) {
     const { task, scope } = this.requireRunning(taskId);
     if (!task.worktree) throw new Error("Missing workspace");
@@ -3357,7 +3435,7 @@ export class Runtime {
       ensureCurrent();
       if (this.store.task(taskId).implementationStarted === false)
         this.store.patchTask(taskId, { phase: "计划就绪，等待实施" });
-      if (!preload) resources = await this.factory.resources.acquire("worker");
+      if (!preload) resources = await this.taskResources(taskId, "worker", true);
       signal.throwIfAborted();
       const materials = preload?.materials ?? [];
       // Admission pins the content and role selection, but a queued item's
@@ -3374,7 +3452,7 @@ export class Runtime {
         }
       }
       const selected = materials.map(({ id, name }) => ({ id, name }));
-      const model = await this.factory.resolveModel("worker", "worker");
+      const model = preload?.model ?? await this.taskModel(taskId, "worker");
       // Keep the admitted package and projection together even when this item
       // waited for a predecessor while a later configuration was selected.
       const preparedModel = { ...model, profile: { ...model.profile, harness: workerHarness } };
@@ -3962,6 +4040,8 @@ export class Runtime {
       await this.stopTaskForRemoval(taskId, "彻底删除任务");
       for (const prepared of this.store.deliveryPreparedCandidates(taskId)) await this.releaseCandidate(prepared);
       this.store.purgeTaskRecords(taskId);
+      this.taskSkillWarnings.delete(`${taskId}:taskLead`);
+      this.taskSkillWarnings.delete(`${taskId}:worker`);
       this.cancelQuestionWaitsForTask(taskId);
       this.taskLayer.scopes.delete(taskId);
       this.mutations.delete(taskId);
@@ -4147,11 +4227,11 @@ export class Runtime {
         const session = this.store.createSession(task.title, taskId);
         let completed = false;
         const scope = this.scope(taskId);
-        goalResources = await this.factory.resources.acquire("taskLead");
+        goalResources = await this.taskResources(taskId, "taskLead", true);
         signal.throwIfAborted();
         // Model selection can finish after a pause. Only the lookup may keep
         // running; removal and shutdown already drain actor preparations.
-        const preparedModel = await this.selectGoalModels(taskId, signal, () => this.factory.resolveModel("taskLead"));
+        const preparedModel = await this.selectGoalModels(taskId, signal, () => this.taskModel(taskId, "taskLead"));
         signal.throwIfAborted();
         this.ensureNotRemoving(taskId);
         const turn = new AbortController();

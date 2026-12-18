@@ -84,9 +84,13 @@ test("opens model settings from a rejected confirmation and preserves the pendin
   await request.post("/__test/models/reset", { data: { unconfigured: true } });
   const response = page.waitForResponse(r => r.url().endsWith(`/api/projects/P-000000000001/sessions/${main.id}/confirm`) && r.request().method() === "POST");
   await confirm.click();
-  expect((await response).status()).toBe(400);
+  const rejected = await response;
+  expect(rejected.status()).toBe(409);
+  expect(await rejected.json()).toMatchObject({ code: "EXECUTION_SELECTION_INVALID", issues: expect.arrayContaining([
+    expect.objectContaining({ role: "taskLead", kind: "model" }), expect.objectContaining({ role: "worker", kind: "model" }),
+  ]) });
 
-  const error = page.getByRole("alert").filter({ hasText: "请先配置默认模型" });
+  const error = page.getByRole("alert").filter({ hasText: "请先配置默认模型" }).or(page.getByRole("alert").filter({ hasText: "连接不可用" }));
   const configure = error.getByRole("button", { name: "配置模型", exact: true });
   const dialog = page.getByRole("dialog", { name: "设置", exact: true });
   await expect(configure).toBeVisible();
@@ -98,13 +102,20 @@ test("opens model settings from a rejected confirmation and preserves the pendin
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(configure).toBeFocused();
-  await expect(confirm).toBeEnabled();
+  await expect(confirm).toBeDisabled();
 
   await configure.click();
   await fill(page, model);
   await dialog.getByRole("button", { name: "保存为默认模型", exact: true }).click();
   await expect(dialog.locator(".model-settings-library-list")).toContainText(model.modelId);
   await dialog.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await expect(confirm).toBeDisabled();
+  await page.getByRole("button", { name: "调整本次执行团队" }).click();
+  for (const role of ["TaskLead", "Worker"]) {
+    const select = page.getByRole("combobox", { name: `${role} 模型`, exact: true });
+    await expect(select.locator('option:not([disabled])').filter({ hasText: /fixture-model · anthropic/ })).toHaveCount(1);
+    await select.selectOption("0");
+  }
   await expect(confirm).toBeEnabled();
   await page.getByRole("button", { name: "返回聊天", exact: true }).click();
   await expect(input).toHaveJSProperty("textContent", "配置过程中保留的草稿");

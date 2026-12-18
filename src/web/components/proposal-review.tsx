@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eye, Info } from "lucide-react";
+import { Eye, Info, LoaderCircle, MessagesSquare, Play } from "lucide-react";
+import type { ExecutionTeam } from "../../shared/execution-presets";
 import type { Proposal } from "../../shared/contracts";
 import { api, ApiError } from "../api";
 import { useI18n } from "../i18n";
@@ -11,7 +12,8 @@ import { ChangeReader, type ChangeReaderHandle } from "./change-reader";
 import { PrototypeAttachment } from "./prototype-attachment";
 import { PreviewFrame } from "./preview-frame";
 import { isModelConfigurationError, useModelConfiguration } from "./model-settings";
-import { Button, Sheet } from "./ui";
+import { Button, Sheet, useNativeSelectEscape } from "./ui";
+import { ExecutionHandoffError, HandoffIcon, postExecutionHandoff, useExecutionHandoff } from "./execution-presets";
 import "./proposal-review.css";
 
 export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
@@ -53,13 +55,31 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
     client.invalidateQueries({ queryKey: ["snapshot"] }),
     client.invalidateQueries({ queryKey: ["messages", sessionId] }),
   ]);
+  const confirming = useRef(false);
   const create = useMutation({
-    mutationFn: (approval: "auto" | "human" | undefined) => api(`/api/sessions/${sessionId}/confirm`, {
-      proposalId: proposal.id, action: "confirm", ...(approval && { approval }),
-    }),
-    onSuccess: async () => { await refresh(); setOpen(false); },
-    onError: refresh,
+    mutationFn: ({ approval, team }: { approval?: "auto" | "human"; team?: ExecutionTeam }) => {
+      const path = `/api/sessions/${sessionId}/confirm`;
+      const body = { proposalId: proposal.id, action: "confirm", ...(approval && { approval }), ...(team && { team }) };
+      return team ? postExecutionHandoff(path, body) : api(path, body);
+    },
+    onSuccess: () => {
+      setOpen(false);
+      void refresh();
+    },
+    onError: (error, { team }) => {
+      if (error instanceof ExecutionHandoffError && team) handoff.reject(error, team);
+      void refresh();
+    },
+    onSettled: () => { confirming.current = false; },
   });
+  const handoff = useExecutionHandoff({ proposalId: proposal.id, active: canSelectPolicy, open, creating: create.isPending, onConfigure: models.openSettings });
+  useEffect(() => { if (handoff.menu || handoff.layer) setDetailsOpen(false); }, [handoff.menu, handoff.layer]);
+  const submit = () => {
+    if (confirming.current || handoff.busy || handoff.menu || handoff.layer || (canSelectPolicy && (handoff.blocked || !handoff.team))) return;
+    confirming.current = true;
+    create.mutate(canSelectPolicy ? { approval: humanReview ? "human" : "auto", team: handoff.team! } : {});
+  };
+  const blockedClose = () => handoff.busy && !create.isPending;
   const prototypes = proposal.prototypes ?? [];
   const prototype = selection === undefined ? undefined : prototypes[selection];
   const base = `/api/sessions/${sessionId}/proposals/${proposal.id}`;
@@ -77,7 +97,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
       target?.focus({ preventScroll: true });
     });
   };
-  const createError = create.isError && <div role="alert" className="proposal-error">
+  const createError = create.isError && !(canSelectPolicy && create.error instanceof ExecutionHandoffError && create.error.issues.length > 0) && <div role="alert" className="proposal-error">
     <p>{presentError(locale, create.error)}</p>
     {create.error instanceof ApiError && isModelConfigurationError(create.error.code) &&
       <Button type="button" size="small" variant="outline" onClick={event => models.openSettings(event.currentTarget)}>
@@ -100,15 +120,18 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
           setOpen(true);
         }}>{t(m, "viewProposal")}</Button>
     </div>
-    <Sheet open={open} onOpenChange={setOpen} title={proposal.title} wide className="proposal-review-dialog"
+    {open && canSelectPolicy && <NativePickerEscape />}
+    <Sheet open={open} onOpenChange={value => { if (value || !blockedClose()) setOpen(value); }} title={proposal.title} wide
+      className={`proposal-review-dialog${canSelectPolicy ? " proposal-handoff" : ""}${handoff.layer ? ` proposal-handoff-${handoff.layer}` : ""}`}
       onEscapeKeyDown={event => {
-        if (closePolicyDetails() || reader.current?.closeDirectory()) event.preventDefault();
+        if (event.isComposing || event.keyCode === 229 || blockedClose() || closePolicyDetails() || handoff.back() || reader.current?.closeDirectory()) event.preventDefault();
         else if (prototype) { event.preventDefault(); returnFromPrototype(); }
       }}>
       <div className="proposal-workspace">
+        <div className="proposal-reader-layer" data-obscured={!!handoff.layer || handoff.editPage} inert={!!handoff.layer || handoff.menu}>
         <ChangeReader ref={reader} identity={`proposal:${sessionId}:${proposal.id}`}
           directoryUrl={`${base}/change`} fileUrl={`${base}/file`}
-          onSelectFile={() => setSelection(undefined)}
+          onSelectFile={() => { setSelection(undefined); if (handoff.editPage) handoff.returnToReader(); }}
           back={prototype ? returnFromPrototype : undefined}
           notice={!pending && <><div className="proposal-history">{t(m, "proposalPastReadOnly")}</div>
             <p className="proposal-history">{verification}</p>{createError}</>}
@@ -120,6 +143,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
               return <div className="proposal-prototype-row" key={item.path}>
                 <button type="button" className="proposal-prototype-button" aria-label={label} title={label}
                   aria-current={selection === index || undefined} onClick={event => {
+                    if (handoff.editPage) handoff.returnToReader();
                     prototypeOrigin.current = event.currentTarget;
                     // The row is also the only reading entry while the narrow
                     // directory is open. Re-selecting the current prototype
@@ -139,10 +163,14 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
               reviewBase={`/api/prototypes/reviews/${sessionId}/${proposal.id}-${selection}`}
               frame={(source, onRetry) =>
                 <PreviewFrame key={source} source={source} title={prototype.title}
-                  onRetry={onRetry} onEscape={() => { if (!closePolicyDetails()) returnFromPrototype(); }} />} />,
+                  onRetry={onRetry} onEscape={() => { if (!closePolicyDetails() && !handoff.back()) returnFromPrototype(); }} />} />,
           }} />
+        </div>
+        {!handoff.layer && handoff.dialogBody}
+        {handoff.subpage}
       </div>
-      {pending && <footer className={canSelectPolicy ? "proposal-footer proposal-footer-inline" : "proposal-footer"}>
+      {!handoff.layer && handoff.teamToolbar}
+      {pending && !handoff.layer && <footer inert={handoff.menu} className={canSelectPolicy ? "proposal-footer proposal-footer-inline" : "proposal-footer"}>
         {createError}
         <div className="proposal-actions">
           {canSelectPolicy ? <div className="proposal-policy-inline">
@@ -167,15 +195,27 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
             <p>{verification}</p>
           </div>}
           <div className="proposal-action-buttons">
-            <Button type="button" size="default" onClick={() => setOpen(false)}>{t(m, "proposalBack")}</Button>
-            <Button type="button" size="default" variant="primary"
-              disabled={create.isPending}
-              onClick={() => create.mutate(canSelectPolicy ? (humanReview ? "human" : "auto") : undefined)}>
-              {proposal.taskId ? (create.isPending ? t(chatUiMessages, "proposalChanging") : t(m, "confirmChange")) : t(m, create.isPending ? "proposalCreating" : "proposalCreate")}
-            </Button>
+            {canSelectPolicy ? <>
+              <HandoffIcon icon={MessagesSquare} label={t(m, "proposalBack")} onClick={() => setOpen(false)} />
+              <span id={`${policyHintId}-execute`} className="sr-only">{t(m, "proposalExecute")}</span>
+              <HandoffIcon icon={create.isPending ? LoaderCircle : Play} className="proposal-run" variant="primary"
+                aria-describedby={`${policyHintId}-execute`} disabled={handoff.busy || handoff.blocked}
+                label={t(m, create.isPending ? "proposalCreating" : "proposalCreate")} onClick={submit} />
+              {create.isPending && <span role="status" className="sr-only">{t(m, "proposalCreating")}</span>}
+            </> : <>
+              <Button type="button" size="default" onClick={() => setOpen(false)}>{t(m, "proposalBack")}</Button>
+              <Button type="button" size="default" variant="primary" disabled={create.isPending} onClick={submit}>
+                {create.isPending ? t(chatUiMessages, "proposalChanging") : t(m, "confirmChange")}
+              </Button>
+            </>}
           </div>
         </div>
       </footer>}
     </Sheet>
   </div>;
+}
+
+function NativePickerEscape() {
+  useNativeSelectEscape();
+  return null;
 }
