@@ -24,8 +24,8 @@ npx @pphboy/pidone
 
 Open [http://127.0.0.1:4310](http://127.0.0.1:4310). To use another port, run `npx @pphboy/pidone serve --port 4400`. Press `Ctrl+C` in the terminal to stop PiDone.
 
-1. **Connect a model.** When the home page confirms no model is configured, it first opens **Global settings → Models** automatically. You can also open settings from the home page or configure a model later. Enter the API type, API address, API Key, and model ID; optionally select **Test connection**, then **Save default model**. You do not need to open a project first.
-2. **Open a project.** Add the root of a local Git repository or open a registered project. Different projects can be opened in separate browser tabs. Before creating a Task, the repository needs a usable branch, an initial commit, and a committed `openspec/config.yaml`.
+1. **Choose global Skills and connect a model.** When the home page first confirms there is neither a global default model nor a usable user-level Pi model configuration, onboarding opens **Global Skills** first. Select discovered external Skills to load, or switch to **Connect model** and enter the API type, API address, API Key, and model ID. Skills loading and model setup work independently. Optionally test the connection, then save the default model. No project is needed; you can also configure this later in global settings. See [model settings](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#model-settings).
+2. **Open a project.** Add the root of a local Git repository or open a registered project. Project-local external Skills are also discovered; discovery or loading does not authorize a role. Explicitly assign Skills to Main, TaskLead, or Worker in the project. See [Skills settings](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#project-skills-and-agent-settings). Projects can open in separate browser tabs. Before creating a Task, the repository needs a usable branch, an initial commit, and a committed `openspec/config.yaml`.
 3. **Create your first task.** Describe the change to Main. Review the scope, select **Draft proposal for this scope**, then **View proposal**. When the plan is ready, select **Create and run**. Follow progress on the task board and open the delivered result from the original Main conversation.
 
 Model settings are shared across projects for the current OS user; usage is tracked per project. Existing supported Pi model configurations can still be used when global model settings have not been enabled. Without model configuration, you can still manage projects and view history. You can also ask Main to start, stop, or restart an existing project.
@@ -47,7 +47,7 @@ node node_modules/@fission-ai/openspec/bin/openspec.js init "<path-to-your-proje
 
 Replace the placeholder with the repository root, review the generated files, commit the OpenSpec configuration and other files that belong in version control, then reopen the project. Already configured projects do not need to be initialized again.
 
-Install the matching Playwright Chromium before running browser checks on task results:
+Install the matching Playwright Chromium before running browser checks on task results; see [browser checks](https://github.com/pphboy/pidone/blob/main/docs/validation.en.md#browser-checks):
 
 ```sh
 npx playwright@1.65.0 install chromium
@@ -94,7 +94,7 @@ Each Task gets an OpenSpec change and a separate Git worktree. TaskLead keeps re
 
 ### 3. Verify delivery and see what changed
 
-After verification and integration, Main provides an entry to the running result. Task evolution shows where work diverged and what merged based on actual Git history, not activity logs.
+After verification and integration, Main provides a running entry for application deliveries; non-application deliveries are inspected through their actual artifacts and records. Task evolution shows where work diverged and what merged based on actual Git history, not activity logs.
 
 ![Task evolution showing delivered, parallel, and paused tasks](docs/assets/screenshots/04-evolution.png)
 
@@ -108,14 +108,12 @@ After verification and integration, Main provides an entry to the running result
 
 ## Documentation
 
-The detailed guides are currently in Chinese.
-
 | Looking for | Where to go |
 | --- | --- |
-| Projects, model setup, tasks, and chat | [User guide](https://github.com/pphboy/pidone/blob/main/docs/usage.md) |
+| Projects, model setup, tasks, and chat | [User guide](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md) |
 | Repository structure and development commands | [Developer guide](https://github.com/pphboy/pidone/blob/main/AGENTS.md) |
-| Agent roles, Harness packages, and resource loading | [Harness guide](https://github.com/pphboy/pidone/blob/main/docs/harness.md) |
-| Checks, packaging, and live model validation | [Validation guide](https://github.com/pphboy/pidone/blob/main/docs/validation.md) |
+| Agent roles, Harness packages, and resource loading | [Harness guide](https://github.com/pphboy/pidone/blob/main/docs/harness.en.md) |
+| Checks, packaging, and live model validation | [Validation guide](https://github.com/pphboy/pidone/blob/main/docs/validation.en.md) |
 | Run and compare models and Harness versions | [Harness Benchmark](https://github.com/pphboy/pidone/blob/main/benchmarks/harness/README.md) |
 | Historical model settings validation | [Model settings validation records](https://github.com/pphboy/pidone/blob/main/docs/model-settings-validation.md) |
 | Formal product requirements | [OpenSpec specifications](https://github.com/pphboy/pidone/tree/main/openspec/specs/) |
