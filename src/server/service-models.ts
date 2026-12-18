@@ -9,7 +9,7 @@ import { AppError } from "./store.js";
 export function registerServiceModelRoutes(app: FastifyInstance, config: ServiceConfig, projects: ProjectAccess) {
   const store = new ModelSettingsStore(serviceModelSettingsFile(config));
   const transport = createModelTransport();
-  const pendingTests = new Set<{ cancel(): void; done: Promise<void> }>();
+  const pendingRequests = new Set<{ cancel(): void; done: Promise<void> }>();
   let closing = false;
   registerModelRoutes(app, "/api", () => {
     if (closing) throw new AppError(503, "SERVICE_CLOSING", "PiDone 服务正在关闭");
@@ -18,9 +18,9 @@ export function registerServiceModelRoutes(app: FastifyInstance, config: Service
       changed: () => projects.broadcast("models"),
       onStop: cancel => {
         let finish!: () => void;
-        const test = { cancel, done: new Promise<void>(resolve => { finish = resolve; }) };
-        pendingTests.add(test);
-        return () => { pendingTests.delete(test); finish(); };
+        const request = { cancel, done: new Promise<void>(resolve => { finish = resolve; }) };
+        pendingRequests.add(request);
+        return () => { pendingRequests.delete(request); finish(); };
       },
     };
   });
@@ -28,9 +28,9 @@ export function registerServiceModelRoutes(app: FastifyInstance, config: Service
   // of any project shutdown; no project lease owns these requests.
   app.addHook("preClose", async () => {
     closing = true;
-    const tests = [...pendingTests];
-    for (const test of tests) test.cancel();
-    await Promise.all(tests.map(test => test.done));
+    const requests = [...pendingRequests];
+    for (const request of requests) request.cancel();
+    await Promise.all(requests.map(request => request.done));
     try { await transport.close(); }
     finally { store.close(); }
   });

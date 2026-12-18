@@ -36,7 +36,7 @@ export function Button({
   );
 }
 
-export function Select({ className, children, ...props }: React.ComponentPropsWithoutRef<"select">) {
+export function Select({ className, children, ...props }: React.ComponentPropsWithRef<"select">) {
   const customizable = typeof CSS !== "undefined" &&
     CSS.supports("appearance: base-select") && CSS.supports("selector(::picker(select))");
   return (

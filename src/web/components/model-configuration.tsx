@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Cable, CircleCheck, Cpu, KeyRound, LockKeyhole, Pencil, Plus, TriangleAlert } from "lucide-react";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError, globalModelSettingsKey, serviceApi } from "../api";
 import { useI18n } from "../i18n";
 import { modelUiMessages as m } from "../i18n/model-ui.messages";
+import { errorMessages } from "../i18n/errors.messages";
 import { contextMessages as c } from "../i18n/context.messages";
 import { ContextField, ContextForm, ThresholdPreview } from "./context-settings";
 import { formatToken } from "../tokens";
 import { presentError } from "../presentation";
-import type { ModelAssignments, ModelConnection, ModelSave, ModelSettings, ModelTest } from "../../shared/model-settings";
+import { modelListSchema, type ModelAssignments, type ModelConnection, type ModelSave, type ModelSettings, type ModelTest } from "../../shared/model-settings";
 import type { Role } from "../../shared/contracts";
 import { Avatar, Button, Select } from "./ui";
+import { ModelIdField, useProviderModelList } from "./model-list";
 
 const roles = [
   { id: "main", name: "Main", description: "mainDesc" },
@@ -48,8 +50,8 @@ function ModelPicker({ target, settings, onChange }: {
   </Select>;
 }
 
-export function ModelConfiguration({ query, pending, setPending, onClose, onFirstSaved, homeSetup = false }: {
-  scope: "global"; query: UseQueryResult<ModelSettings, Error>;
+export function ModelConfiguration({ query, pending, setPending, onClose, onFirstSaved, visible, homeSetup = false }: {
+  scope: "global"; query: UseQueryResult<ModelSettings, Error>; visible: boolean;
   pending: ModelWrite; setPending(value: ModelWrite): void;
   onClose(): void; onFirstSaved?: () => void; homeSetup?: boolean;
 }) {
@@ -147,7 +149,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const assignmentConflict = conflict(assignmentError);
   const setup = !!editor?.first;
   const form = editor && settings && <ModelForm context={settings.context} key={`${draftVersion}:${editor.existing?.id ?? editor.target ?? "library"}`} editor={editor}
-    setup={setup} request={serviceApi} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
+    setup={setup} visible={visible} request={serviceApi} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
     onCancel={setup && homeSetup ? onClose : !editor.first ? () => {
       setEditor(null);
       focusLibrary(".model-settings-add");
@@ -200,8 +202,8 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   </>;
 }
 
-function ModelForm({ editor, context, request, saving, unavailable, setup, onSave, onCancel, onReload }: {
-  editor: Editor; context: ModelSettings["context"]; request: typeof serviceApi; saving: boolean; unavailable: boolean; setup: boolean;
+function ModelForm({ editor, context, request, saving, unavailable, setup, visible, onSave, onCancel, onReload }: {
+  editor: Editor; context: ModelSettings["context"]; request: typeof serviceApi; saving: boolean; unavailable: boolean; setup: boolean; visible: boolean;
   onSave(input: ModelSave): Promise<void>; onCancel?: () => void; onReload(): Promise<void>;
 }) {
   const { t, locale } = useI18n();
@@ -214,6 +216,37 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, onSav
   const sameModel = existing && draft.modelId.trim() === existing.modelId && draft.protocol === existing.protocol && draft.baseUrl.trim() === existing.baseUrl;
   const previewWindow = draft.contextWindow ?? (sameModel ? existing.catalogWindow ?? context.defaultWindow : null);
   const [key, setKey] = useState("");
+  const providerList = useProviderModelList(visible);
+  const listErrorId = useId();
+  const protocolField = useRef<HTMLSelectElement>(null), addressField = useRef<HTMLInputElement>(null), keyField = useRef<HTMLInputElement>(null);
+  const [listIssue, setListIssue] = useState<
+    { field: "protocol" | "baseUrl" } | { field: "apiKey"; code: "API_KEY_REQUIRED" | "MODEL_LIST_KEY_REQUIRED_FOR_ADDRESS" } | null
+  >(null);
+  useEffect(() => { if (!visible) setListIssue(null); }, [visible]);
+  const listIssueAttrs = (field: "protocol" | "baseUrl" | "apiKey") => listIssue?.field === field
+    ? { "aria-describedby": listErrorId, "aria-invalid": true } : {};
+  const listIssueText = (field: "protocol" | "baseUrl" | "apiKey") => listIssue?.field === field &&
+    <span className="model-list-field-error" role="alert" id={listErrorId}>{listIssue.field === "apiKey" ? t(errorMessages, listIssue.code) : t(m, listIssue.field === "protocol" ? "listSelectProtocol" : "listValidAddress")}</span>;
+  const resetList = () => { providerList.dismiss(); setListIssue(null); };
+  const fetchList = () => {
+    const { protocol, baseUrl, id } = draft;
+    const apiKey = key.trim();
+    const parsed = modelListSchema.safeParse({ protocol, baseUrl, ...(id ? { id } : {}), ...(apiKey ? { apiKey } : {}) });
+    const showKeyIssue = (code: "API_KEY_REQUIRED" | "MODEL_LIST_KEY_REQUIRED_FOR_ADDRESS") => {
+      setListIssue({ field: "apiKey", code }); keyField.current?.focus();
+    };
+    if (!parsed.success) {
+      const field = parsed.error.issues.some(issue => issue.path[0] === "protocol") ? "protocol" : "baseUrl";
+      setListIssue({ field });
+      (field === "protocol" ? protocolField : addressField).current?.focus();
+      return false;
+    }
+    if (!apiKey && !existing?.hasApiKey) { showKeyIssue("API_KEY_REQUIRED"); return false; }
+    // A changed stored destination is authoritatively rejected by the Server before contacting the provider.
+    setListIssue(null);
+    void providerList.fetchList(parsed.data, showKeyIssue);
+    return true;
+  };
   const generation = useRef(0), controller = useRef<AbortController | null>(null);
   const [error, setError] = useState<unknown>(null), [test, setTest] = useState<{ state: "idle" | "testing" | "success" | "error"; message?: string; cause?: unknown }>({ state: "idle" });
   const [reloading, setReloading] = useState(false);
@@ -227,7 +260,10 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, onSav
     setTest({ state: "idle" });
     setError((current: unknown) => conflict(current) ? current : null);
   };
-  const change = (patch: Partial<ModelTest>) => { resetTest(); setDraft((current) => ({ ...current, ...patch })); };
+  const change = (patch: Partial<ModelTest>) => {
+    if (patch.protocol !== undefined || patch.baseUrl !== undefined) resetList();
+    resetTest(); setDraft((current) => ({ ...current, ...patch }));
+  };
   const payload = (): ModelTest => ({ ...draft, baseUrl: draft.baseUrl.trim(), modelId: draft.modelId.trim(), ...(key.trim() ? { apiKey: key.trim() } : {}) });
   const connectionTest = async (form: HTMLFormElement) => {
     if (!form.reportValidity()) return;
@@ -245,7 +281,7 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, onSav
     }
   };
   return <form className="model-settings-form" onSubmit={async (event) => {
-    event.preventDefault(); if (busy || unavailable || stale) return;
+    event.preventDefault(); if (providerList.result || busy || unavailable || stale) return;
     resetTest();
     try { await onSave({ ...payload(), expectedRevision: editor.revision, assignTo: editor.target }); setKey(""); }
     catch (error) { setError(error); }
@@ -256,10 +292,10 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, onSav
       <div className="global-model-team">{roles.map((role) => <span key={role.id}><RoleAvatar name={role.name} />{role.name}</span>)}<small>{t(m, "setupShared")}</small></div>
     </>}
     <fieldset className="model-settings-fields" disabled={saving}>
-      <label>{t(m, "protocol")}<Select autoFocus={focusOnMount} aria-label={t(m, "protocol")} value={draft.protocol} onChange={(event) => change({ protocol: event.target.value as ModelTest["protocol"] })}><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option></Select></label>
-      <label>{t(m, "address")}<input aria-label={t(m, "address")} type="url" autoComplete="off" spellCheck={false} value={draft.baseUrl} onChange={(event) => change({ baseUrl: event.target.value })} placeholder={draft.protocol === "anthropic" ? "https://your-service.example" : "https://your-service.example/v1"} required />{!setup && <small>{t(m, "addressHelp")}</small>}</label>
-      <label>{t(m, "apiKey")}<span className={setup ? "global-model-key" : undefined}>{setup && <KeyRound size={15} aria-hidden="true" />}<input aria-label={t(m, "apiKey")} type="password" autoComplete="off" value={key} onChange={(event) => { resetTest(); setKey(event.target.value); }} placeholder={existing?.hasApiKey ? t(m, "savedKey") : t(m, "enterKey")} required={!existing?.hasApiKey} /></span></label>
-      <label>{t(m, "modelId")}<input aria-label={t(m, "modelId")} autoComplete="off" spellCheck={false} value={draft.modelId} onChange={(event) => change({ modelId: event.target.value })} placeholder={t(m, "modelIdHelp")} required /></label>
+      <label>{t(m, "protocol")}<Select ref={protocolField} {...listIssueAttrs("protocol")} autoFocus={focusOnMount} aria-label={t(m, "protocol")} value={draft.protocol} onChange={(event) => change({ protocol: event.target.value as ModelTest["protocol"] })}><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option></Select>{listIssueText("protocol")}</label>
+      <label>{t(m, "address")}<input ref={addressField} {...listIssueAttrs("baseUrl")} aria-label={t(m, "address")} type="url" autoComplete="off" spellCheck={false} value={draft.baseUrl} onChange={(event) => change({ baseUrl: event.target.value })} placeholder={draft.protocol === "anthropic" ? "https://your-service.example" : "https://your-service.example/v1"} required />{listIssueText("baseUrl")}{!setup && <small>{t(m, "addressHelp")}</small>}</label>
+      <label>{t(m, "apiKey")}<span className={setup ? "global-model-key" : undefined}>{setup && <KeyRound size={15} aria-hidden="true" />}<input ref={keyField} {...listIssueAttrs("apiKey")} aria-label={t(m, "apiKey")} type="password" autoComplete="off" value={key} onChange={(event) => { resetList(); resetTest(); setKey(event.target.value); }} placeholder={existing?.hasApiKey ? t(m, "savedKey") : t(m, "enterKey")} required={!existing?.hasApiKey} /></span>{listIssueText("apiKey")}</label>
+      <ModelIdField value={draft.modelId} onChange={modelId => change({ modelId })} result={providerList.result} onFetch={fetchList} onDismiss={providerList.dismiss} />
       <ContextField field="window" value={draft.contextWindow ?? null} onChange={contextWindow => change({ contextWindow })} />
       {previewWindow == null
         ? <small>{t(c, "automaticHint", { window: formatToken(context.defaultWindow, locale)! })}</small>

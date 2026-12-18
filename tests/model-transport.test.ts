@@ -8,6 +8,8 @@ import {
   MANAGED_GO_AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS,
   type ModelTransport,
 } from "../src/server/model-transport.js";
+import { fetchModelList } from "../src/server/model-list.js";
+import { modelListTarget } from "../src/server/model-list-target.js";
 import type { StoredModel } from "../src/server/model-settings.js";
 
 /**
@@ -173,17 +175,20 @@ function controlledFactory(serverPort: number, routes: Route[], capture: Capture
   };
 }
 
-async function startServer() {
+async function startServer(body: object = { ok: true }) {
   const requests: string[] = [];
+  const bearer: (boolean | undefined)[] = [];
+  let status = 200;
   const server: Server = createServer((request, response) => {
     requests.push(request.url ?? "");
+    bearer.push(request.headers.authorization === undefined ? undefined : request.headers.authorization === `Bearer ${goConnection("").apiKey}`);
     request.resume();
-    response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ ok: true }));
+    response.writeHead(status, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(body));
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  return { server, port: (server.address() as net.AddressInfo).port, requests };
+  return { server, port: (server.address() as net.AddressInfo).port, requests, bearer, setStatus: (code: number) => { status = code; } };
 }
 
 const transports: ModelTransport[] = [];
@@ -257,6 +262,25 @@ describe("managed OpenCode Go model transport", () => {
     expect(globalThis.fetch).toBe(originalFetch);
     expect(getGlobalDispatcher()).toBe(originalDispatcher);
     expect(net.getDefaultAutoSelectFamilyAttemptTimeout()).toBe(nodeDefaultWindow);
+  });
+
+  it("uses the same managed routing policy for a single list GET and does not resend HTTP 421", async () => {
+    const { server, port, requests, bearer, setStatus } = await startServer({ data: [{ id: "Go/Vendor-Model" }] });
+    servers.push(server);
+    const capture: Capture = { windows: [], connectTimeouts: [], autoSelectFamily: [], lookups: [], attempts: [] };
+    const transport = track(createModelTransport({
+      factory: controlledFactory(port, [{ family: 4, address: "127.0.0.1", latencyMs: 0 }], capture),
+    }));
+    const draft = goConnection("https://opencode.ai/go/v1/?tenant=fixture");
+    const options = { signal: new AbortController().signal, fetch: transport.fetchFor(draft, { singleRequest: true }) };
+    expect(options.fetch).toBeDefined();
+    const list = () => fetchModelList({ ...draft, target: modelListTarget(draft), previousKey: undefined }, options);
+    await expect(list()).resolves.toEqual({ modelIds: ["Go/Vendor-Model"] });
+    setStatus(421);
+    await expect(list()).rejects.toMatchObject({ code: "MODEL_LIST_UNAVAILABLE" });
+    expect(requests).toEqual(["/go/v1/models?tenant=fixture", "/go/v1/models?tenant=fixture"]);
+    expect(bearer).toEqual([true, true]);
+    expect(capture.windows).toEqual([MANAGED_GO_AUTO_SELECT_FAMILY_ATTEMPT_TIMEOUT_MS]);
   });
 
   it("reproduces the short window abandoning a slow address and connects within the 2 s window", async () => {
