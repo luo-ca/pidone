@@ -1,8 +1,8 @@
 # 验证指南
 
-[返回 README](../README.zh-CN.md) · [使用指南](usage.md) · [Harness 维护指南](harness.md)
+[English](validation.en.md) · [返回 README](../README.zh-CN.md) · [使用指南](usage.md) · [Harness 维护指南](harness.md)
 
-按改动选择已有检查。以下命令是运行方法，文末的历史结果仅适用于原记录对应版本；新的检查以本次实际输出为准。
+按改动选择已有检查。受控检查验证接线和生命周期，真实模型验收验证实际行为，二者不可互换。以下专题内标出的历史块及文末历史记录只适用于原记录的版本和条件；新检查以本次实际输出为准。部分旧自动脚本已不适用于当前界面，具体见各节警告。
 
 ## 常规检查
 
@@ -77,6 +77,8 @@ pnpm test:e2e
 
 构建前端后运行 `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`。综合用例从同一个隔离服务的空项目列表开始，检查首页和项目的全局设置重读，再用两个独立 Git 项目核对项目设置的数据边界。用例使用假 Key、独立 Pi 配置和服务数据，任务及用量为受控数据，不连接上游模型或改写日常配置；双语桌面及 360px 截图写入命令打印的 Playwright 输出目录。若 Node 24.2.0 下内联加载服务模块报告 `Unexpected module status 3`，使用较新的 Node 24（本次验证用 24.20.0）重试。`settings-layout`、`global-model-settings`、`model-settings`、`model-usage`、`agent-resources`、`logs-settings` 和 `task-export` 另有键盘和焦点、失败反馈、状态保留及下载的定向回归。涉及重置共享服务夹具的用例应在一次运行内使用 `--workers=1`；可并行启动多个隔离的 `pnpm test:e2e` 命令。
 
+#### 历史实测：设置范围（非当前保证）
+
 2026-12-13 设置范围拆分验收：`pnpm typecheck`、`pnpm build` 通过；Node 24.2.0 下 `pnpm test --maxWorkers=4` 通过 69 文件、729 项。Node 24.20.0 下串行 Chromium 综合路径通过，生成首页和项目的中英文 1280px / 360px 共 8 张截图；核对了项目 A 保存后项目 B 与首页重读、两种下载的 UTC 文件名、ZIP 的项目边界及凭据脱敏。`chat-new-main`、`workbench`、`z-chat`、`task-elapsed-layout`、`board-language`、`project-navigation`、`multi-project` 共 160 项相邻回归通过。严格校验 `task-bcdac6dc62b8` 通过；正式归档后，严格校验结果与基线一致：12 份中 9 份通过、3 份有既有长需求警告，无新增警告。
 
 首次整合后 Chromium 回归通过 289/290 项。从提案错误进入设置的用例改为等待关闭按钮实际获得焦点再按 Escape，并断言弹窗关闭及焦点回到「配置模型」；模型与语言用例定向复测通过 15/15 项，包含首页、项目以鼠标与键盘打开原生下拉时的 Escape 顺序。在另一次重复运行中，有一轮已通过 Escape 和回焦断言，但最终任务创建未在 15 秒内完成。
@@ -117,6 +119,8 @@ PIDONE_BENCH_PORT=4593 PIDONE_DELIVERY_OUTPUT_DIR=/绝对路径/基线或候选 
 
 `samples` 是直接投影调用的耗时、累计 Git 耗时与调用数；`browserSamples` 从实际点击到全部卡和当前真实 HEAD 路径存在、画布可见、至少一张完整卡（长图须为执行卡）在画布内并经过两帧。长图共同门槛还要求至少一张完整执行卡的实际 SVG 接卡路径末端和端口均在画布内、与卡左缘中心对齐（屏幕坐标容差 2px）；小图无执行卡，仍要求完整卡。记录完整可见卡数、完整接点数与各接点线型；15 秒内未满足则报告原因并失败，不采半帧。此性能门槛不替代桌面两张执行卡同时可见等独立视觉验收。`refreshSamples` 先提交真实 Git 变更，基准服务经 Store 发 delivery 事件，以浏览器 EventSource 收到对应 change 为起点，到新 HEAD 路径出现并经过两帧；不包含提交或通知请求前半段。刷新前后检查 scroll 与缩放不变。接口分段和 Git 数各自报告；Git 数是直接投影的命令数，不是浏览器网络请求的调用追踪。基准不是模型验收，不能单凭它证明跨轨正确、所有视口交互或光流速度。端口可自行调整，结果受负载影响，不同历史或不同机器不可直接比较。
 
+#### 历史实测：两次任务演进对照（非当前保证）
+
 2026-12-17 待交付源码对照：以 `44760c757fc8b57a78af593ab204c6528bf317d6` 为基线，Node 24.20.0、Git 2.52.0、Chromium 158.0.8127.18（Linux x64）。使用同一脚本和上述隔离方法，每组 5 次；下表单位为 ms，Git 列为每次直接投影的调用数。
 
 | 场景 | 首开 前→后 | SSE 刷新 前→后 | 接口首开 前→后 | 接口刷新 前→后 | Git 调用 前→后 |
@@ -135,6 +139,8 @@ PIDONE_BENCH_PORT=4593 PIDONE_DELIVERY_OUTPUT_DIR=/绝对路径/基线或候选 
 
 30 任务 Git 分布从 rev-parse 62、show 18、merge-base 47、log 64 降为 62、18、17、17；首次请求中位数 396.5→253.8 ms，刷新请求 304.3→218.5 ms。2 任务首次打开差异 0.5 ms，不宜视为显著变化。基准仅覆盖受控数据和本机环境，不等于真实项目端到端体验。原始任务说明的 189 次、347–352 ms 来自未提供拓扑的另一隔离数据集，不能直接与此 fixture 比较。
 
+#### 当前受控检查：Chat 回复动态
+
 Chat 回复动态的定向检查使用 `pnpm exec playwright test tests/browser/reply-activity.spec.ts`。它在正式工作台中通过受控 SDK 事件检查 Main 与 TaskLead 的动态、正文、终态及会话隔离，并在 Playwright 输出目录保存桌面和窄屏截图；不是上游模型行为验收。测试服务的 `/__test/activity/enable` 与事件控制接口仅供该夹具使用，正常应用不注册。
 
 ## 项目资源检查
@@ -143,7 +149,7 @@ Chat 回复动态的定向检查使用 `pnpm exec playwright test tests/browser/
 pnpm verify:agent-resources
 ```
 
-受控资源验收在独立临时项目和隔离数据目录中导入包含 references 与二进制文件的 Skill，为 Worker 选择、读取真实 SDK 系统提示与原生文件工具，检查运行中使用保护、删除后角色引用清理和重启后的空库，并确认另一项目及来源目录未被修改。证据写入 `.pidone/agent-resources-acceptance/`，明确区分受控 SDK 验证与真实上游模型行为。正式界面流程由 [tests/browser/agent-resources.spec.ts](../tests/browser/agent-resources.spec.ts) 覆盖，截图证据保存在 `.pidone/agent-resources-ui-acceptance/`。
+受控资源验收在独立临时项目和隔离数据目录中导入包含 references 与二进制文件的 Skill，为 Worker 选择、读取真实 SDK 系统提示与原生文件工具，检查运行中使用保护、删除后列出的可用角色 Skill 为空和重启后的空库，并确认另一项目及来源目录未被修改。脚本不证明保存的旧选择已清除；删除后旧选择失效与规格差异见 [Harness 维护指南](harness.md#项目-skill-资源)。证据写入 `.pidone/agent-resources-acceptance/`，明确区分受控 SDK 验证与真实上游模型行为。正式界面流程由 [tests/browser/agent-resources.spec.ts](../tests/browser/agent-resources.spec.ts) 覆盖，截图证据保存在 `.pidone/agent-resources-ui-acceptance/`。
 
 单独运行正式资源 UI 用例时，先安装 Chromium 并构建前端，再执行：
 
@@ -169,7 +175,7 @@ PIDONE_TEST_HARNESS_ROOT="$PWD/dist/harness" pnpm exec vitest run tests/harness.
   定向复现：`pnpm exec vitest run tests/delivery-engineering-apply.test.ts tests/delivery-engineering-prepare.test.ts tests/delivery-workspace.test.ts`。应用测试会在隔离仓库的引用事务准备阶段暂停授权；只有解除阻塞后目标引用仍未变、原改动和暂存内容不丢失才算通过。若真实写入后响应丢失，再结合同一命名引用的 `git reflog show refs/heads/<分支>` 和祖先关系核对；不把进程退出码当作引用未写的证据。`pnpm exec vitest run tests/delivery-legacy-recovery.test.ts` 验证升级前实际已合入的未完成任务，须明确续接、只补同步与正式复验；检查目标与 reflog 未再写，也未生成历史审批。
 - **SQLite 与受控 SDK**：让两个任务同时待审，正常停止并重开同一数据库后核对版本、原会话、同版静态材料和停表；另一自动任务无需审核仍可结束。验证历史提醒、重试与批准/退改并发不会改投新版。逐条区分 `source`、`candidate`、`integrated`，即使 SHA 相同也不得代用，记录最新失败、实际写入后阻塞及补做的步骤。定向运行 `pnpm exec vitest run tests/delivery-restart-race.test.ts`；以 `PIDONE_TEST_DELIVERY_TRACE=1` 额外输出隔离任务、提交和检查阶段的取证摘要。
 - **实装浏览器**：先 `pnpm build`，共享重置夹具用 `--workers=1`。在简中／英文、宽屏／停靠 Chat 和 360px／390px 核对四列内横滚、验收材料、同版原会话、键盘往返回焦和审核提醒；断网或确认响应丢失时只重读原版。存截图时注明 viewport、语言、Task 和交付版，批准和完成各用独立断言；材料取件和在线入口从实际服务读取。
-- **真实模型**：按[本机接入与隔离](#本机接入与隔离)准备并构建，运行 `PIDONE_TEST_MODEL_ID=<已保存连接ID> pnpm exec tsx scripts/verify-delivery-review.ts --scenario=both`。自动和人工可分别用 `--scenario=auto`、`--scenario=human` 执行；默认每条路径最多 35 分钟，会消耗真实模型 Token。自正常提案确认起记录 Lead 的证据选择、待审停止、按需试用与补证、原会话退改和新版重送；人工只从当前验收页批准。脱敏结果、阶段检查、Git 前后与成品索引保存在 `.pidone/delivery-review-acceptance/run-*/{auto,human}/`。`--dry-run` 只核对 Git、SQLite 和回环服务的环境隔离，不算真实模型或界面验收。上游或本地依赖不可用时保留阻塞证据，不用受控 SDK 替代。
+- **真实模型**：`verify-delivery-review.ts` 的提案按钮选择器已为当前「创建并执行」（非旧 `test:live` 路径）；按[本机接入与隔离](#本机接入与隔离)准备并构建，运行 `PIDONE_TEST_MODEL_ID=<已保存连接ID> pnpm exec tsx scripts/verify-delivery-review.ts --scenario=both`。自动和人工可分别用 `--scenario=auto`、`--scenario=human` 执行；默认每条路径最多 35 分钟，会消耗真实模型 Token。自正常提案确认起记录 Lead 的证据选择、待审停止、按需试用与补证、原会话退改和新版重送；人工只从当前验收页批准。脱敏结果、阶段检查、Git 前后与成品索引保存在 `.pidone/delivery-review-acceptance/run-*/{auto,human}/`。`--dry-run` 只核对 Git、SQLite 和回环服务的环境隔离，不算真实模型或界面验收。上游或本地依赖不可用时保留阻塞证据，不用受控 SDK 替代。
 
 ## 上下文预算与恢复
 
@@ -235,6 +241,8 @@ pnpm exec playwright test tests/browser/z-chat.spec.ts --grep 'Main previews han
 
 ### 首次完整交付
 
+**历史流程，不是当前可直接运行的验收入口。** `scripts/live.ts` 仍按对话框中的旧按钮「创建任务」定位；现行提案按钮为「创建并执行」，因此 `pnpm test:live` 不能完成当前流程。不要把下列命令当作即用检查；目前未确认等价的首次完整交付自动入口。可按[交付证据与人工验收](#交付证据与人工验收)分别取得当前证据。以下保留原方法和条件。
+
 在独立、尚无 Task 的验证实例中运行。默认目录为 `.demo/project` 和 `.pidone/demo`；已有 Task 时选择新的空验证仓库及独立数据目录，不把旧交付当作首次交付重跑。
 
 ```sh
@@ -250,11 +258,15 @@ PIDONE_LIVE_URL=http://127.0.0.1:4310 pnpm test:live
 
 ### 模型设置
 
+**旧自动化流程，不能作为当前界面即用入口。** `scripts/verify-model-settings.ts` 仍要求旧设置对话框中的「完成」及旧的全局角色模型选择路径；现行设置已拆分，不能据此承诺完整执行。以下命令和方法保留原条件；当前设置的受控浏览器检查见[设置范围检查](#设置范围检查)，真实模型结果须另行取得，不以受控结果代替。
+
 ```sh
 pnpm exec tsx scripts/verify-model-settings.ts
 ```
 
 它复用既有 `cc_opdsf` 接入，在独立项目和隔离的全局模型库中，通过正式 UI 测试保存/Test、三角色连接选择、图片、Thinking 和空闲切换；脱敏报告与截图保存在 `.pidone/model-settings-acceptance/`，不改写日常模型库。报告区分实际可用的上游服务与本地 HTTP 协议覆盖。
+
+#### 当前协议边界
 
 协议由 Pi Provider/model 定义选择：Anthropic Messages 使用 SDK 的 `thinking` 参数映射，OpenAI Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`；应用复用同一份 Main 思考设置。支持的档位和关闭方式仍以对应模型定义为准。
 
@@ -284,13 +296,15 @@ pnpm exec vitest run tests/model-activity.test.ts --disableConsoleIntercept
 
 真实 Pi SDK 连接回环 Anthropic SSE 夹具，用可控时钟从响应头及首个有效片段对齐计时。安排在第 611 秒断开的静默流，在 90 秒时已被取消，半成品参数未派发，先前完成的编辑和用户输入各保留一次。活动流每 30 秒收到实际推理增量至第 600 秒，在第 611 秒由回环端断开并正常进入 SDK 重试。另一活动流持续 150 秒后正常返回。测试额外覆盖响应头前的等待、89 秒刷新、503 的 `Retry-After` 和取消、并行 Worker、前台与后台切换、压缩成败、重复正文和参数，以及持续 150 秒的工具执行。回环证据用于核对触发、恢复和取消边界。
 
-SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视诊断写入 5,000 次，新增 Task 事件 0 条。一次运行（Node 24.2.0，本机临时文件，WAL checkpoint 后）数据库大小 454,656 字节，增加 294,912 字节。监视查询 3.16 ms，完整 ZIP 导出 9.77 ms，ZIP 为 699,542 字节。导出计时包含读取和 ZIP 生成，不含下载；查询与导出中的诊断条目按执行和尝试 ID 一致。运行同一测试会输出本机测量值。
+**历史测量（非当前性能保证）。** SQLite 夹具以 1,000 次尝试和 200,000 个片段验证合并快照，监视诊断写入 5,000 次，新增 Task 事件 0 条。一次运行（Node 24.2.0，本机临时文件，WAL checkpoint 后）数据库大小 454,656 字节，增加 294,912 字节。监视查询 3.16 ms，完整 ZIP 导出 9.77 ms，ZIP 为 699,542 字节。导出计时包含读取和 ZIP 生成，不含下载；查询与导出中的诊断条目按执行和尝试 ID 一致。运行同一测试会输出本机测量值。
 
 真实模型对照按配对固定项目基线、已确认目标、原始材料、连接、档位和角色包；两组都采集，交替先跑仅采集或启用干预的变体。每次使用独立项目及数据目录。失败独占时间取已结束的失败尝试区间，扣除同一 Task 中其他模型尝试和工程工具的重叠区间。与 Task 自身累计执行时长分别报告。通过尝试和重试 ID 核对恢复结果，通过目标版本、提交、正式检查和交付事件核对交付。十分钟级失败独占时间下降 90% 是对照目标；如果配对未观察到可比故障，效果记为未证实。
 
 真实 OpenCode Go 复测使用隔离实例：独立临时项目、独立数据目录和专用端口，并按 [verify-model-settings.ts](../scripts/verify-model-settings.ts) 的方式为该进程指定独立的全局模型库文件。日常 `~/.pidone/model-settings.sqlite` 只读，不写入、不重启在线服务；不在隔离验证中修改系统代理或其他连接的传输行为。复用既有接入时，凭据只在隔离进程内使用，报告、截图和命令记录不包含 Key、代理地址、认证头或会话路由值。
 
 在基线和修正版各执行少量「测试连接」及一次使用该连接的 Agent 请求。记录 Node 版本、实际建连路径（直连或显式代理）、上游 HTTP 状态或流错误、阶段和耗时。可用 Undici 诊断事件确认 CONNECT 和模型请求实际用到的 socket；仅记录路由类别、计数与状态，不记录事件原文。受控证据与真实结果分列，不凭少量成功断言公网故障消失。
+
+#### 历史实测：模型建连复测（非当前保证）
 
 2026-12-08 隔离复测（Node v24.2.0 / Linux x64）。通过 Undici 请求 socket 和响应诊断确认两处调用的实际路由及上游状态；耗时为客户端请求到测试/Agent 完成，并非 TCP 建连耗时。
 
@@ -442,7 +456,13 @@ SDK 用例按原始序号交错投递工具开始与结束事件。预期在 761
 
 ### 实时日志
 
-`pnpm test:e2e` 覆盖首页成员自动同步及两种桌面尺寸下的运行中日志、布局和滚动。真实 Agent 日志验收使用新的独立实例，避免影响原来的任务：
+**历史真实模型流程，不是当前可直接运行的验收入口。** `scripts/live-logs.ts` 同样定位旧对话框按钮「创建任务」，现行提案按钮为「创建并执行」；`pnpm test:live-logs` 不适用于当前流程，未确认等价的真实日志自动入口。下列旧命令和条件仅保留作历史参考；受控浏览器检查仍可分别运行。
+
+当前受控浏览器入口 `pnpm test:e2e` 覆盖首页成员自动同步及两种桌面尺寸下的运行中日志、布局和滚动。
+
+#### 历史流程：真实 Agent 日志
+
+原方法使用新的独立实例，避免影响原来的任务：
 
 ```sh
 PIDONE_TEST_PROJECT=.demo/live-logs PIDONE_TEST_DATA=.pidone/live-logs PIDONE_TEST_PORT=4320 pnpm exec tsx scripts/serve-cc.ts
@@ -464,6 +484,8 @@ pnpm exec tsx scripts/verify-multi-project.ts
 ```
 
 前两类用例使用独立 Git 仓库及临时应用根，受控 SDK 验证并行执行、请求与事件归属、启停门禁和浏览器 Tab 隔离。真实 SDK 脚本只读选择用户已保存的 Main/默认连接（可用 `PIDONE_TEST_MODEL_ID` 指定），为两个测试 Git 仓库发起实际读取唯一标记的 Main 调用，确认各自读取和保存的 SDK session；不创建正式 Task、不修改日常项目或全局模型配置，临时模型凭据在检查结束后移除。截图和证据位于 `.pidone/multi-project-acceptance/`；真实调用证明项目归属，不替代 Task 正式交付行为验收。
+
+#### 历史实测及本机迁移（非当前保证）
 
 本次多项目变更（Node 24.2.0、pnpm 10.29.2、生产构建）的实际证据：`pnpm typecheck`、`pnpm build`、`pnpm test`（52 文件/450 项）通过。Chromium 全部 256 项在最终构建的三个独立服务夹具运行（其他规格 145、workbench 26、z-chat 85），均通过；受控 HTTPS 入口的 Chromium/Firefox 原型专项共 14 项通过。真实 SDK 使用本机已保存的 Main 连接 `gpt-6.2-sol`，两个独立项目均实际读取自己的唯一标记，SDK session 存放在所属项目数据目录，无跨项目标记或 Task 创建。独立 HOME、非 Git cwd 的构建产物 CLI 启动、登记和快照检查通过。证据为 `.pidone/multi-project-acceptance/` 下的测试日志、`real-sdk.json`、浏览器截图及 `compiled-serve.log`。
 
@@ -491,11 +513,15 @@ PIDONE_DETAIL_REAL_ZOOM=1 pnpm exec playwright test tests/browser/task-detail-re
 
 测量边界：1440×1000 视口、正常 CPU；分别从卡片激活测至任务页、从团队页签激活测至最新日志与任务头及可操作关闭入口共同可见，各经过两次 `requestAnimationFrame`。运行前先等待卡片自身的 TaskView 请求完成，因此这是暖缓存指标，不包含尚未取得数据时的网络等待；中位数只用于约定 fixture、机器与 Chromium 版本下的对照，不代表其他环境。
 
+### 历史实测：大日志复测（非当前保证）
+
 本次生产构建本机五轮（毫秒，任务 / 团队）：65.5 / 80.9、63.2 / 81.5、65.7 / 81.3、61.4 / 81.1、63.2 / 81.4；中位数分别为 63.2 / 81.3。原记录的测量边界不同，保留在下方历史区域，不直接比较。
 
 2026-12-10 合并正文片段后的复测使用同一 fixture、同一测量边界（1440×1000、正常 CPU、暖缓存、生产构建）。两次独立运行的五轮样本（毫秒，任务 / 团队）分别为 64.9 / 67.2、60.4 / 64.4、62.3 / 64.7、60.6 / 64.9、60.4 / 65.0（中位数 60.6 / 64.9），以及 45.3 / 80.3、61.5 / 64.0、64.8 / 81.0、64.4 / 81.1、62.0 / 81.2（中位数 62.0 / 81.0）。合并后的记录数仍为 500，团队页首开均低于约定的 100 ms；单次样本受本机负载影响，结论以同次中位数为准。
 
 ## 历史验收记录
+
+以下保留原语种及当时的版本、条件和证据，不代表当前版本的保证；本机 `.pidone/` 路径可能不在其他检出中。当前方法见上文，具体结果须重新检查。
 
 ### 2026-12-15 · TaskLead 执行效率三版对照
 
