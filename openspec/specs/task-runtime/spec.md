@@ -8,7 +8,7 @@
 
 ### Requirement: Fixed layers and role execution
 
-每个已启动项目的 Runtime MUST 独立具有固定的 Main Layer 和 Task Layer，Main 会话、Task Scope、Actor、执行状态及工程上下文归该项目，不跨项目复用。Main、TaskLead 和 Worker SHALL 使用同一种完整功能的 Agent，保留正常读取、搜索、命令执行、编辑与创建能力；应用 MUST NOT 根据角色、Review 分工、委派模式或 Task 状态裁剪基础工具。各角色 SHALL 加载对应 Harness package，以职责和方法组织协作；同一项目的所有 Worker 共用 Worker 配置，并以任务说明区分实际分工。默认 Main 理解和确认需求后创建 Task；每个 Task Scope 由 TaskLead 负责交付，按策略直接实施或组织 Workers 完成工程工作。协作工具 SHALL 在完整基础能力上追加。
+每个已启动项目的 Runtime MUST 独立具有固定的 Main Layer 和 Task Layer，Main 会话、Task Scope、Actor、执行状态及工程上下文归该项目，不跨项目复用。Main、TaskLead 和 Worker SHALL 使用同一种完整功能的 Agent，保留正常读取、搜索、命令执行、编辑与创建能力；应用 MUST NOT 根据角色、Review 分工、委派模式或 Task 状态裁剪基础工具。各角色 SHALL 加载对应 Harness package，以职责和方法组织协作；同一项目的所有 Worker 共用 Worker 的 Harness 与补充指令，同一任务的所有 Worker 共用该任务适用的 Worker 模型和 Skill 选择，并以任务说明区分实际分工。默认 Main 理解和确认需求后创建 Task；每个 Task Scope 由 TaskLead 负责交付，按策略直接实施或组织 Workers 完成工程工作。协作工具 SHALL 在完整基础能力上追加。
 
 #### Scenario: Create a scope without creating another layer
 - **WHEN** 一个新 Task 获准创建
@@ -262,20 +262,20 @@ TaskLead SHALL 能按同一个运行中 Task 的分工 ID 撤销当前已确认�
 
 ### Requirement: Three fixed roles share current resource configuration
 
-每个项目 SHALL 维护 Main、TaskLead、Worker 三套角色配置，同一项目的 Worker 共享 Worker 配置。模型 SHALL 按用户级默认值及角色覆盖解析，全局模型设置未启用时沿用受支持的既有解析。主 Harness 和补充 packages 沿用原配置归属，补充 AGENTS.md 按项目和角色加载。可用 Skills SHALL 限于当前项目为该角色选用的自管或外部 Skills。旧配置文本 SHALL 保留，旧非空内联 prompt 须明确迁移，MUST NOT 自动改写用户内容。
+每个项目 SHALL 配置 Main、TaskLead、Worker。默认模型取用户级默认和角色覆盖；未启用全局模型设置时沿用受支持的既有解析。默认 Skills 取项目角色选择的自管及外部项。TaskLead 和 Worker SHALL 优先用任务保存的模型及 Skill 选择，同任务 Worker 共用该选择；MUST NOT 复制密钥、另装资源或冻结文件内容。Harness 与补充 packages 归属不变，补充 AGENTS.md 按项目和角色加载。旧配置文本 SHALL 保留，旧非空内联 prompt 须明确迁移，不得自动改写。
 
-新建、恢复及空闲后的新调用 SHALL 使用当前适用的资源。进行中、初始化和已排队续接 SHALL 保留已接受的配置，结束或停止后采用更新，MUST NOT 虚报热切换。更新 MUST NOT 改变 Task、Scope、会话身份或清空上下文。系统 SHALL 保留完整 SDK 基础能力、项目指令、正常 extensions 和提示模板。Skill 发现范围不构成不可信代码隔离。MUST NOT 提供每 Task 的安装或配置快照。
+新建、恢复和空闲后的新调用 SHALL 使用适用资源；进行中、初始化及已排队续接保留已接受配置，结束或停止后才采用更新，不得虚报热切换。更新 MUST NOT 更改 Task、Scope、会话身份或清空上下文。保留 SDK 基础能力、项目指令、正常 extensions 和提示模板。Skill 发现范围不构成不可信代码隔离。
 
 #### Scenario: A paused task resumes with updated configuration
 - **WHEN** 用户保存角色 Skills 或补充 AGENTS.md，再恢复已暂停的 Task
-- **THEN** 后续调用使用当前角色配置并保持 Task、Scope 和会话历史
+- **THEN** 无独立选择的旧任务使用当前角色配置；有任务选择时仍使用原选择的有效 Skills，两类任务均加载当前适用的角色补充指令并保持 Task、Scope 和会话历史
 - **AND** 当前调用尚未结束或中止时，不虚报配置已切换生效
 
 #### Scenario: Preserve extensions while limiting Skill discovery
 - **WHEN** 正常用户 extension 与提示模板可用，而某角色只选择一个全局 Skill
-- **THEN** 该角色保留基础工具、扩展注册及提示模板，其可用 Skill 清单仅包含当前项目角色已选的全局资源
+- **THEN** 该角色保留基础工具、扩展注册及提示模板，其可用 Skill 清单仅包含该角色有效选择的全局资源
 - **AND** 限定 Skills 不降低普通读写、搜索与命令能力
-- **AND** Skill 清单以当前项目对该角色的实际选择为准。旧 skillPaths、用户与项目扫描及包来源 MUST NOT 混入未选资源
+- **AND** Skill 清单以对应任务选择或适用的项目分配为准。旧 skillPaths、用户与项目扫描及包来源 MUST NOT 混入未选资源
 
 #### Scenario: Role instructions preserve the normal agent foundation
 - **WHEN** 系统创建或恢复任一角色的 Agent
@@ -284,7 +284,7 @@ TaskLead SHALL 能按同一个运行中 Task 的分工 ID 撤销当前已确认�
 
 #### Scenario: Different Worker assignments use one shared configuration
 - **WHEN** TaskLead 委派 Worker 负责编写、测试、审查或其他分工
-- **THEN** Workers 使用本项目同一 Worker 模型、Harness、所选 Skills 与角色补充指令。委派使用名称、assignment 和 ThinkingLevel 表达工作，TaskLead 选择当次档位，系统按模型能力采用
+- **THEN** 同一任务的 Workers 使用该任务适用的同一 Worker 模型和所选 Skills，以及项目共用的 Worker Harness 和角色补充指令。委派使用名称、assignment 和 ThinkingLevel 表达工作，TaskLead 选择当次档位，系统按模型能力采用
 - **AND** 委派可用 `skillIds` 指定本次显式载入的 Worker Skills。工具 MUST NOT 提供 Worker profile 选择或返回可选预设清单
 - **AND** 即使多项分工采用不同档位，每个 Worker 仍保存本次分工和实际 ThinkingLevel
 
@@ -294,11 +294,11 @@ TaskLead SHALL 能按同一个运行中 Task 的分工 ID 撤销当前已确认�
 
 ### Requirement: TaskLead can select Worker Skills for one delegation
 
-TaskLead 的 `read_scope` SHALL 返回当前项目 Worker 已启用且有效的 Skill 清单，每项仅含稳定 ID、原生名称和描述。`delegate_worker` SHALL 接受可选的 `skillIds` 字符串数组，省略或空数组表示本次没有指定。系统 SHALL 在创建 Worker 前，按接受本次调用时的 Worker 资源清单校验所有指定 ID，并确认其主说明可读取。通过校验的 Skill 资源快照 SHALL 供对应的排队分工使用。任何一项无效、已取消、已删除或不可读时，工具 SHALL 向 TaskLead 返回标识该项和原因的错误，并拒绝整次委派。
+TaskLead 的 `read_scope` SHALL 返回该任务 Worker 角色已选且有效的 Skill 清单，每项仅含稳定 ID、原生名称和描述。`delegate_worker` SHALL 接受可选的 `skillIds` 字符串数组，省略或空数组表示本次没有指定。系统 SHALL 在创建 Worker 前，按接受本次调用时该任务的 Worker 资源清单校验所有指定 ID，并确认其主说明可读取。通过校验的 Skill 资源快照 SHALL 供对应的排队分工使用。任何一项无效、不属该清单、已删除或不可读时，工具 SHALL 向 TaskLead 返回标识该项和原因的错误，并拒绝整次委派。
 
 #### Scenario: Discover Skills independently of TaskLead's own selection
-- **WHEN** 项目为 Worker 启用 A，为 TaskLead 单独启用 B，TaskLead 调用 `read_scope`
-- **THEN** Worker 候选包含 A 的 ID、名称和描述，列表中没有 B，也没有 Skill 正文
+- **WHEN** 本任务为 Worker 启用 A，为 TaskLead 单独启用 B，项目默认另有 C，TaskLead 调用 `read_scope`
+- **THEN** Worker 候选包含 A 的 ID、名称和描述，列表中没有 B、C，也没有 Skill 正文
 
 #### Scenario: Delegate with the original arguments
 - **WHEN** 已接受的历史委派只有名称、assignment 和 ThinkingLevel，未指定 Skill
@@ -306,15 +306,15 @@ TaskLead 的 `read_scope` SHALL 返回当前项目 Worker 已启用且有效的 
 
 #### Scenario: Delegate without an explicit Skill selection
 - **WHEN** TaskLead 只提交名称、objective、assignment 和 ThinkingLevel，或另传 `skillIds: []`
-- **THEN** Runtime 按已有流程接受合法委派，Worker 从角色索引按需读取 Skill
+- **THEN** Runtime 按已有流程接受合法委派，Worker 从该任务的角色索引按需读取 Skill
 
 #### Scenario: Reject the entire selection before starting work
-- **WHEN** TaskLead 先查到 A 和 B，随后提交两者的 ID，而 B 已取消勾选、已删除，或其主说明在准备委派时无法读取
+- **WHEN** TaskLead 先查到 A 和 B，随后提交两者的 ID，而 B 已不属于本任务的有效清单、已删除，或其主说明在准备委派时无法读取
 - **THEN** TaskLead 收到指明 B 的错误，本次没有创建 Worker 或发起 Worker 模型请求，也没有任何一项的委派传入记录
 
 #### Scenario: Role membership is checked by installation ID
-- **WHEN** 所传 ID 只属于 TaskLead 的选择，或旧安装删除后同名 Skill 被重新导入并为 Worker 启用
-- **THEN** 只提供另一角色的 ID 或已删除安装的旧 ID 都会被拒绝，错误返回给 TaskLead
+- **WHEN** 所传 ID 只属于 TaskLead、项目默认或另一任务的选择，或旧安装删除后同名 Skill 被重新导入并为 Worker 启用
+- **THEN** 不属于该任务 Worker 的 ID 或已删除安装的旧 ID 都会被拒绝，错误返回给 TaskLead
 
 ### Requirement: Task history survives execution and delivery boundaries
 
@@ -785,7 +785,7 @@ Runtime MUST 在准入 Single 直接实施或接受实施委派前按当前 Task
 
 ### Requirement: Chat Skill candidates use the effective role selection
 
-Skill 候选 SHALL 仅来自该会话当前项目角色有效的 Skill 清单（自管安装和可见外部目录）。Main 使用 Main 清单，Task 使用 TaskLead 清单。候选和提交校验 SHALL 沿用当前活动调用、初始化及续接的资源生效边界，空闲后的新调用采用当前设置。查询候选本身 MUST NOT 启动模型调用。
+Skill 候选 SHALL 仅来自该会话角色的有效 Skill 清单（自管安装和可见外部目录）。Main 使用 Main 项目清单，Task 使用该任务 TaskLead 的选择，无独立选择的旧任务沿用项目分配。候选和提交校验 SHALL 沿用当前活动调用、初始化及续接的资源生效边界，空闲后的新调用按适用选择重新校验。查询候选本身 MUST NOT 启动模型调用。
 
 #### Scenario: Keep the accepted set while a reply is active
 - **WHEN** 用户在 Main 仍有进行中调用或续接时保存新的角色 Skill 清单
@@ -794,6 +794,10 @@ Skill 候选 SHALL 仅来自该会话当前项目角色有效的 Skill 清单（
 #### Scenario: Reject a stale external draft reference
 - **WHEN** 草稿中的外部 Skill ID 已失效或被切换为同名的另一项后，用户在空闲时发送该草稿
 - **THEN** 拒绝旧引用并明确指出不可用项，保留草稿，不把同名项的正文传给模型
+
+#### Scenario: Keep candidates and accepted references task specific
+- **WHEN** 本任务为 TaskLead 增选 A、移除默认 B，而 Worker 或另一任务有 C
+- **THEN** 该 Task Chat 可查到并显式传入 A，B、C 不进入候选，手工提交不属本清单的引用也被拒绝；Main 不受影响
 
 ### Requirement: Chat references reach the actual message recipient
 
@@ -1305,7 +1309,7 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 
 默认 TaskLead 的任务启动及后台续接、默认 Worker 的分工输入 SHALL 包含执行所需的任务身份、当前目标版本、验收约束、工作区与材料引用、适用的控制和阻塞事实，并以带归属的索引提供既有结果与检查。MUST NOT 在每次输入中自动展开无关历史结果和检查输出。保留明确选定的 Skill 正文、分工内容、必要前置结果和可用的实际 TODO。
 
-默认 TaskLead 的 task_start SHALL 同时提供当前项目 Worker 角色可用的 Skill 候选索引，与同一选择下的 read_scope 概览一致。候选仅含 ID、原生名称和描述。不可取得与确认为空 MUST 可区分。首次输入不授予使用资格，实际委派仍须重新校验目标、计划和资源。
+默认 TaskLead 的 task_start SHALL 同时提供本任务 Worker 角色可用的 Skill 候选索引，与同一选择下的 read_scope 概览一致。候选仅含 ID、原生名称和描述。不可取得与确认为空 MUST 可区分。首次输入不授予使用资格，实际委派仍须重新校验目标、计划和资源。
 
 对可确认变化范围的默认 TaskLead 后台续接，系统 SHALL 附带当前目标版本内新结算且原本可读的公开分工结果短摘要，标明分工、执行归属与截断情况。摘要只用于定位，不能授予开工或交付资格。
 
@@ -1320,16 +1324,16 @@ Main、TaskLead 和 Worker 在每次普通生成前 SHALL 按本次生效的窗�
 - **AND** 不复制其他成员私有对话、不删除显式委派的 Skill 正文、不改变模型和工具能力
 
 #### Scenario: Start with the actual checklist and scoped Worker candidates
-- **WHEN** 项目的 Worker 仅启用有效的 A，另有仅 TaskLead 启用的 B，当前任务已有可读计划
+- **WHEN** 本任务的 Worker 仅启用有效的 A，另有仅 TaskLead 启用的 B，当前任务已有可读计划
 - **THEN** 默认 TaskLead 在首次模型请求中收到实际 TODO、工件引用和仅含 A 的 Worker 候选索引，候选不携带主说明、支持文件或用户凭据
 - **AND** Worker 和自定义 TaskLead 既有输入、无参数 read_scope 及按 ID 查证的原有可见边界不变
 
 #### Scenario: No selection and failed discovery are distinguishable
-- **WHEN** 项目确实没有启用 Worker Skill，或列出候选时发生读取错误
+- **WHEN** 本任务确实没有启用 Worker Skill，或列出候选时发生读取错误
 - **THEN** 前者得到可用的空索引，后者得到明确的不可用事实或现有资源错误，不能沿用其他项目、其他角色或上一次成功读取的清单
 
 #### Scenario: A previously listed Skill or plan becomes invalid
-- **WHEN** 启动后撤销了已选 Skill，或任务计划变得不可读取，TaskLead 仍依据首轮资料派工
+- **WHEN** 启动后取消了已选 Skill 的全局加载，或任务计划变得不可读取，TaskLead 仍依据首轮资料派工并要求传入该 Skill 或使用该计划
 - **THEN** 受理时拒绝不再合法的整次请求，指出需要重新核对的对象，未登记分工、启动 Worker 或保留资源占用
 
 #### Scenario: A continued task only needs changed evidence
@@ -1514,7 +1518,6 @@ TaskLead 和 Worker SHALL 能按本角色原有可见范围取得紧凑概览，
 - **WHEN** 升级前任务无交付策略、交付版本或阶段信息
 - **THEN** 已完成任务的结果、会话和可核实材料继续可读，不回填虚假批准、截图或测试；未完成任务缺省沿用自动意图，续接核对真实状态，不将旧记录作为新候选的授权
 
-
 ### Requirement: Dependencies may reference previously accepted structured work
 
 结构化 WorkItem 的 `dependencies` SHALL 允许引用本批次或同一 Task、同一目标版本先前已受理的结构化 WorkItem。Runtime MUST 按分工 ID 核对，保留已受理分工的原依赖。仅已成功结算的前置满足依赖，后继开工时 SHALL 获得所属直接前置的执行身份和已保存结果。普通单项文本委派沿用原契约。
@@ -1646,3 +1649,21 @@ TaskLead 和 Worker SHALL 能按本角色原有可见范围取得紧凑概览，
 #### Scenario: A decision alone cannot start work
 - **WHEN** 任务仅选择了策略就被暂停，或首个实施动作尚未开始就被拒绝
 - **THEN** 仍可核对已受理的策略和真实阻塞，原先未开工的任务保持未开工，之前的运行时长照常保留
+
+### Requirement: Task confirmation binds final team selections to that task
+
+只有用户确认当前有效的新任务提案时，系统 SHALL 将经服务端校验的 TaskLead、Worker 最终模型连接和各自 Skill 选择随任务一并保存。没有调整时也保存实际默认选择；未提交团队字段的原确认方式按当次默认值解析。不得改写评审工件、提案归属、交付策略或已建任务。方案管理、普通对话和目标变更 MUST NOT 授予新建任务或重选已有团队的权限。
+
+#### Scenario: Confirm the exact selection once
+- **WHEN** 用户对当前新提案选好团队并确认，或未操作团队直接创建
+- **THEN** 两种路径均在调度前保存两个角色的实际选择，包括明确的空清单；不只保存方案名或随公共分配变化的引用
+- **AND** 保留当前提案、评审版本、材料、人工验收和防重复校验，重放同一确认不能创建第二个 Task 或改写原选择
+
+#### Scenario: Refuse invalid team input without consuming the proposal
+- **WHEN** 确认时有无效连接、越界或失效 Skill、同角色同名冲突、不完整的显式选择，或向拒绝、目标变更请求附带新团队
+- **THEN** 服务端明确拒绝并指出原因及适用的角色和资源，不启动执行、不创建部分任务、不改公共分配；有效提案可在更正后手动重试
+
+#### Scenario: Keep team configuration through lifecycle changes
+- **WHEN** 同一项目的两个任务以不同团队并行执行，用户调整默认模型、角色覆盖、项目分配、修改或删除来源方案，随后暂停、重启服务并恢复其中一个任务，再确认目标变更
+- **THEN** 两任务的实际调用始终分别使用各自的连接与选择，新启动 Worker、Task Chat、验收交流和目标变更控制调用也不改派
+- **AND** 既有暂停、恢复、目标版本和审批规则保持不变，不因设置变化主动启动调用；Main 和没有任务选择的历史任务仍由各自原配置决定
