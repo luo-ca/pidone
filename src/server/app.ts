@@ -1,4 +1,4 @@
-import Fastify, { LogController } from "fastify";
+import Fastify, { LogController, type FastifyRequest } from "fastify";
 import staticPlugin from "@fastify/static";
 import { z, ZodError } from "zod";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,14 @@ import { projectAddSchema, projectDirectorySchema, projectIdSchema, projectStopS
 import { diagnosticAttachment } from "./diagnostic-download.js";
 import { registerServiceModelRoutes } from "./service-models.js";
 import { registerServiceSkillsRoutes } from "./service-skills.js";
+
+function modelListLogPath(request: FastifyRequest) {
+  const path = request.url.split("?", 1)[0];
+  const route = request.routeOptions.url;
+  if (route === "/api/models/list" || path === "/api/models/list") return "/api/models/list";
+  const projectList = `${projectApiPrefix}/models/list`;
+  if (route === projectList || /^\/api\/projects\/[^/]+\/models\/list$/.test(path ?? "")) return projectList;
+}
 
 export async function buildServer(
   config: ServiceConfig,
@@ -40,7 +48,10 @@ export async function buildServer(
             ],
           },
     logController: new LogController({
-      disableRequestLogging: (request) => request.url.split("?")[0] === "/api/logs/tail" || request.url.split("?")[0] === "/api/logs/export",
+      disableRequestLogging: (request) => {
+        const path = request.url.split("?", 1)[0];
+        return path === "/api/logs/tail" || path === "/api/logs/export" || modelListLogPath(request) !== undefined;
+      },
     }),
     bodyLimit: 100_000,
   });
@@ -64,7 +75,20 @@ export async function buildServer(
     )
       throw new AppError(403, "INVALID_ORIGIN", "请求来源不被允许");
   });
+  // The default entry log includes the raw URL before input validation runs.
+  // Log only the fixed route path and outcome for credential-bearing list requests.
+  app.addHook("onResponse", async (request, reply) => {
+    const path = modelListLogPath(request);
+    if (path) request.log.info({ path, statusCode: reply.statusCode, responseTime: reply.elapsedTime }, "model list request completed");
+  });
   app.setErrorHandler((error, request, reply) => {
+    const listPath = modelListLogPath(request);
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (listPath) {
+      reply.header("Cache-Control", "no-store");
+      if (error instanceof ZodError || statusCode === 400 || statusCode === 415)
+        return reply.code(statusCode === 415 ? 415 : 400).send({ code: "INVALID_INPUT", message: "模型列表查询的请求格式不正确" });
+    }
     if (error instanceof ZodError)
       return reply.code(400).send({
         code: "INVALID_INPUT",
@@ -78,14 +102,15 @@ export async function buildServer(
       return reply
         .code(error.status)
         .send({ code: error.code, message: error.message });
-    if ((error as { statusCode?: number }).statusCode === 413)
+    if (statusCode === 413)
       return reply
         .code(413)
         .send({
           code: "REQUEST_TOO_LARGE",
           message: "消息或附件超过请求大小限制",
         });
-    request.log.error({ err: error }, "request failed");
+    if (listPath) request.log.error({ path: listPath, code: "INTERNAL_ERROR" }, "model list request failed");
+    else request.log.error({ err: error }, "request failed");
     return reply.code(500).send({
       code: "INTERNAL_ERROR",
       message: "操作未完成，请查看服务端诊断",

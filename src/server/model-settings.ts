@@ -4,10 +4,11 @@ import { dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  contextSchema, defaultContext, modelAssignmentsSchema, modelConnectionSchema, modelRolesSchema, modelSaveSchema, modelTestSchema,
-  type ModelAssignments, type ModelSave, type ModelSettings, type ModelTest,
+  contextSchema, defaultContext, modelAssignmentsSchema, modelConnectionSchema, modelListSchema, modelRolesSchema, modelSaveSchema, modelTestSchema,
+  type ModelAssignments, type ModelListRequest, type ModelSave, type ModelSettings, type ModelTest,
 } from "../shared/model-settings.js";
 import { connectionWindow } from "./model-runtime.js";
+import { modelListTarget, sameModelListDestination } from "./model-list-target.js";
 import { roleSchema } from "../shared/contracts.js";
 import { AppError, newId } from "./store.js";
 import {
@@ -154,6 +155,24 @@ export class ModelSettingsStore {
       baseUrl: input.baseUrl, modelId: input.modelId, apiKey,
       contextWindow: input.contextWindow === undefined ? previous?.contextWindow : input.contextWindow };
     return { connection, previousKey: previous?.apiKey, defaultWindow: config.context.defaultWindow };
+  }
+  listDraft(value: ModelListRequest) {
+    const input = modelListSchema.parse(value);
+    // Read a single snapshot of the named connection without initializing or
+    // writing the model library. New connections never need to open it.
+    const previous = input.id === undefined ? undefined : this.guard(() => {
+      if (!statSync(this.path, { throwIfNoEntry: false })) return undefined;
+      const db = new Database(this.path, { readonly: true, fileMustExist: true });
+      try { return this.readConfiguration(db).models.find(model => model.id === input.id); }
+      finally { db.close(); }
+    });
+    if (input.id !== undefined && !previous) throw new AppError(404, "MODEL_NOT_FOUND", "找不到该模型连接");
+    const target = modelListTarget(input);
+    if (input.apiKey === undefined && previous && !sameModelListDestination(previous, input, target))
+      throw new AppError(400, "MODEL_LIST_KEY_REQUIRED_FOR_ADDRESS", "请为此 API 地址填写新的 API Key");
+    const apiKey = input.apiKey ?? previous?.apiKey.trim();
+    if (!apiKey) throw new AppError(400, "API_KEY_REQUIRED", "请填写 API Key");
+    return { target, protocol: input.protocol, baseUrl: input.baseUrl, apiKey, previousKey: previous?.apiKey };
   }
   private withPresets<T>(action: (db: Database.Database) => T): T {
     try {

@@ -1,8 +1,10 @@
 import {
   Client,
+  Dispatcher1Wrapper,
   EnvHttpProxyAgent,
   Pool,
   fetch as undiciFetch,
+  getGlobalDispatcher,
   type buildConnector,
   type Agent,
   type Dispatcher,
@@ -28,8 +30,8 @@ interface ModelTransportOptions {
 }
 
 export interface ModelTransport {
-  /** A fetch for the managed OpenCode Go route; undefined for every other connection. */
-  fetchFor(connection: StoredModel): typeof fetch | undefined;
+  /** Fetch with the connection's routing policy. Ordinary SDK calls use their own default fetch. */
+  fetchFor(connection: Pick<StoredModel, "baseUrl">, options?: { singleRequest?: boolean }): typeof fetch | undefined;
   close(): Promise<void>;
 }
 
@@ -62,6 +64,36 @@ async function fetchThrough(
   }) as unknown as Response;
 }
 
+function singleRequestStatus(status: number) {
+  // Fetch resends a GET on 421 despite redirect: manual. Treat 421/407 as
+  // list-unavailable statuses, not transport retry or proxy-auth instructions.
+  return status === 421 || status === 407 ? 502 : status;
+}
+
+function singleRequestDispatcher(dispatcher: Dispatcher) {
+  return dispatcher.compose(dispatch => (options, handler) => {
+    const single = { ...options, idempotent: false, allowH2: false };
+    const onResponseStart: NonNullable<Dispatcher.DispatchHandler["onResponseStart"]> = (controller, status, headers, message) => {
+      handler.onResponseStart?.(controller, singleRequestStatus(status), headers, message);
+    };
+    return dispatch(single, new Proxy(handler, {
+      get(target, property) {
+        if (property === "onResponseStart") return onResponseStart;
+        const callback = Reflect.get(target, property);
+        // Fetch's callbacks store state on their original receiver.
+        return typeof callback === "function" ? callback.bind(target) : callback;
+      },
+    }));
+  });
+}
+
+export const fetchSingleModelRequest: typeof fetch = (input, init) => {
+  // Keep Node fetch and the default dispatcher for ordinary connections;
+  // the wrapper is local to this request, not a process-wide change.
+  const dispatcher = new Dispatcher1Wrapper(singleRequestDispatcher(getGlobalDispatcher()));
+  return fetch(input, { ...init, dispatcher } as RequestInit);
+};
+
 function transportClient(origin: string | URL, options: Client.Options) {
   const client = new Client(origin, options);
   // Undici reports a reset body through the fetch stream. As in the Pi CLI,
@@ -73,6 +105,7 @@ function transportClient(origin: string | URL, options: Client.Options) {
 export function createModelTransport(options: ModelTransportOptions = {}): ModelTransport {
   let dispatcher: EnvHttpProxyAgent | undefined;
   let managedFetch: typeof fetch | undefined;
+  let managedSingleRequest: Dispatcher | undefined;
   let closing: Promise<void> | undefined;
 
   const ensureDispatcher = () => {
@@ -106,8 +139,13 @@ export function createModelTransport(options: ModelTransportOptions = {}): Model
   };
 
   return {
-    fetchFor(connection) {
+    fetchFor(connection, options) {
       if (!isManagedGoConnection(connection)) return undefined;
+      if (options?.singleRequest) return (input, init) => {
+        const dispatcher = ensureDispatcher();
+        managedSingleRequest ??= singleRequestDispatcher(dispatcher);
+        return fetchThrough(managedSingleRequest, input, init);
+      };
       managedFetch ??= ((input, init) =>
         fetchThrough(ensureDispatcher(), input, init)) as typeof fetch;
       return managedFetch;

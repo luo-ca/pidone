@@ -29,6 +29,7 @@ export const modelSaveSchema = modelConnectionSchema.extend({
   assignTo: z.union([roleSchema, z.literal("default")]).optional(),
 }).strict();
 export const modelTestSchema = modelConnectionSchema.extend({ id: z.string().min(1).optional() }).strict();
+export const modelListSchema = modelTestSchema.pick({ protocol: true, baseUrl: true, id: true, apiKey: true }).strict();
 const reference = z.string().min(1).nullable();
 export const modelRolesSchema = z.object({ main: reference, taskLead: reference, worker: reference }).strict();
 export const modelAssignmentsSchema = z.object({
@@ -42,6 +43,8 @@ export const modelAssignmentsSchema = z.object({
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 export type ModelSave = z.infer<typeof modelSaveSchema>;
 export type ModelTest = z.infer<typeof modelTestSchema>;
+export type ModelListRequest = z.infer<typeof modelListSchema>;
+export interface ModelListResponse { modelIds: string[] }
 export type ModelAssignments = z.infer<typeof modelAssignmentsSchema>;
 export type ModelRoles = z.infer<typeof modelRolesSchema>;
 export interface ModelConnection {

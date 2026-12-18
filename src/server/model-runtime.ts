@@ -35,14 +35,14 @@ export const modelConnectionKey = (record: StoredModel) => createHash("sha256")
   .update(JSON.stringify(record)).digest("hex");
 
 /** Native provider the SDK would use for a stored connection, if any. */
-export function managedNativeProviderId(record: StoredModel): "opencode-go" | "opencode" | undefined {
+export function managedNativeProviderId(record: Pick<StoredModel, "baseUrl">): "opencode-go" | "opencode" | undefined {
   const url = new URL(record.baseUrl);
   if (url.hostname !== "opencode.ai") return undefined;
   return /(?:^|\/)go(?:\/|$)/.test(url.pathname) ? "opencode-go" : "opencode";
 }
 
 /** The managed OpenCode Go route that needs the server-side connection policy. */
-export const isManagedGoConnection = (record: StoredModel) =>
+export const isManagedGoConnection = (record: Pick<StoredModel, "baseUrl">) =>
   managedNativeProviderId(record) === "opencode-go";
 
 export function connectionWindow(record: StoredModel, fallback: number): Pick<ModelConnection, "effectiveWindow" | "windowSource" | "catalogWindow"> {

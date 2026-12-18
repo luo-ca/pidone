@@ -416,7 +416,32 @@ function wireFixtureModels(factory: AgentFactory, actual: AgentFactory) {
 }
 wireFixtureModels(fixture.factory, managedThinkingFactory);
 let modelMode: "success" | "auth" | "slow" = "success";
+const listKeys = { anthropic: "browser-list-anthropic-key", openai: "browser-list-openai-key" };
+const listModelIds = ["catalog/Primary", "catalog/Mini-42", ...Array.from({ length: 14 }, (_, index) => `catalog/model-${index + 1}`),
+  "catalog/research-team/multi-lingual-reasoning-480b-a35b-instruct-2025-09-15-with-long-namespace-quantized-int8"];
+const listPaths = new Set(["anthropic", "openai", "slow", "once", "empty", "unavailable", "network"].map(mode => `/model-list/${mode}/v1/models`));
+const listFixtureStats = { calls: [] as { path: string; authenticated: boolean }[], cancelled: 0, tests: 0 };
 const modelServer = createServer(async (request, reply) => {
+  const path = request.url?.split("?", 1)[0] ?? "";
+  if (request.method === "GET" && listPaths.has(path)) {
+    const openai = path === "/model-list/openai/v1/models";
+    const authenticated = openai
+      ? request.headers.authorization === `Bearer ${listKeys.openai}` && !request.headers["x-api-key"]
+      : request.headers["x-api-key"] === listKeys.anthropic && request.headers["anthropic-version"] === "2023-06-01" && !request.headers.authorization;
+    const first = !listFixtureStats.calls.some(call => call.path === path);
+    listFixtureStats.calls.push({ path, authenticated });
+    const respond = () => {
+      reply.writeHead(!authenticated || (first && path.includes("/once/")) ? 403 : path.includes("/unavailable/") ? 404 : 200, { "Content-Type": "application/json" });
+      reply.end(JSON.stringify({ data: (path.includes("/empty/") ? [] : listModelIds).map(id => ({ id })) }));
+    };
+    if (path.includes("/network/")) reply.destroy();
+    else if (path.includes("/slow/")) {
+      const timer = setTimeout(respond, 3500);
+      reply.once("close", () => { clearTimeout(timer); if (!reply.writableEnded) listFixtureStats.cancelled++; });
+    } else respond();
+    return;
+  }
+  if (request.method === "POST" && path.startsWith("/model-list/")) listFixtureStats.tests++;
   for await (const _chunk of request) { /* consume real SDK HTTP input */ }
   const mode = modelMode;
   const respond = () => {
@@ -1428,6 +1453,20 @@ app.post<{ Params: { session: string } }>(
   },
 );
 app.get("/__test/models/fixture", () => ({ protocol: "anthropic", baseUrl: `http://127.0.0.1:${modelAddress.port}`, modelId: "fixture-model", apiKey: "browser-test-model-key" }));
+app.get("/__test/models/list-fixture", () => ({
+  project: "/projects/P-000000000001", modelIds: listModelIds,
+  openai: { protocol: "openai", baseUrl: handoffModelEndpoint + "/model-list/openai/v1/", apiKey: listKeys.openai },
+  anthropic: { protocol: "anthropic", baseUrl: handoffModelEndpoint + "/model-list/anthropic", apiKey: listKeys.anthropic },
+  slow: handoffModelEndpoint + "/model-list/slow", once: handoffModelEndpoint + "/model-list/once",
+  empty: handoffModelEndpoint + "/model-list/empty", unavailable: handoffModelEndpoint + "/model-list/unavailable",
+  network: handoffModelEndpoint + "/model-list/network",
+}));
+app.get("/__test/models/list-stats", () => listFixtureStats);
+app.post("/__test/models/list-stats/reset", () => {
+  listFixtureStats.calls.length = 0;
+  listFixtureStats.cancelled = listFixtureStats.tests = 0;
+  return { ok: true };
+});
 app.post<{ Body: { unconfigured?: boolean; mode?: "success" | "auth" | "slow" } }>("/__test/models/reset", async (request) => {
   fixture.factory.modelSettingsStore.public();
   const db = new Database(config.globalModelSettingsFile);
@@ -2957,6 +2996,10 @@ if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
 if (process.env.PIDONE_EXECUTION_HANDOFF_PREVIEW === "1") {
   const seeded = await seedExecutionHandoff();
   console.log(`Execution handoff test projects: ${seeded.projects.map(project => `/projects/${project.id}`).join(" ")}`);
+}
+if (process.env.PIDONE_MODEL_LIST_PREVIEW === "1") {
+  modelUnconfigured = true;
+  console.log("Model list browser fixture: /__test/models/list-fixture; open / for first-run setup.");
 }
 const ownership = process.env.PIDONE_E2E_RUN;
 if (ownership) app.get("/__test/ready/" + ownership, async () => ({ port, ownership }));
