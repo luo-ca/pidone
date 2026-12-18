@@ -16,6 +16,7 @@ import {
   thinkingLevelSchema,
 } from "../shared/contracts.js";
 import { AppError, errorText } from "./store.js";
+import { ExecutionSelectionError } from "./execution-presets.js";
 import { existingWithin } from "./engineering.js";
 import type { Runtime } from "./runtime.js";
 import { projectRuntime, projectLease } from "./project-request.js";
@@ -25,6 +26,7 @@ import { diagnosticAttachment } from "./diagnostic-download.js";
 import { attachmentPath, requireReadableAttachments } from "./attachments.js";
 import { readEvolution } from "./evolution.js";
 import { registerModelRoutes } from "./model-routes.js";
+import { registerExecutionPresetRoutes } from "./execution-preset-routes.js";
 import { projectModelUsage } from "./model-usage.js";
 import {
   fileCreateSchema,
@@ -139,6 +141,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   registerPrototypeRoutes(app);
   registerMemoryRoutes(app);
   registerDeliveryRoutes(app);
+  registerExecutionPresetRoutes(app);
   const projectWorktrees = (runtime: Runtime) => [...runtime.store.listTasks(), ...runtime.store.listTrash()]
     .flatMap(task => task.worktree ? [task.worktree] : []);
   app.get("/project/files", (request, reply) => {
@@ -313,8 +316,13 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     const runtime = projectRuntime(request);
     const { id } = idParams.parse(request.params),
       body = confirmInput.parse(request.body);
-    const result = await runtime.confirm(id, body.proposalId, body.action, body.approval);
-    return reply.code(202).send(result);
+    try {
+      const result = await runtime.confirm(id, body.proposalId, body.action, body.approval, body.team);
+      return reply.code(202).send(result);
+    } catch (error) {
+      if (!(error instanceof ExecutionSelectionError)) throw error;
+      return reply.code(error.status).send({ code: error.code, message: error.message, issues: error.issues });
+    }
   });
   app.post("/sessions/:id/answers", async (request, reply) => {
     const runtime = projectRuntime(request);

@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 import { exec, tempDir, gitProject, taskFixture, writeFixturePlan, reviewedProposalFixture, previewTestTls, testConfig as serverConfig } from "./helpers.js";
 import { mkdir, writeFile, rm, rename } from "node:fs/promises";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { AgentFactory } from "../src/server/agents.js";
+import { AgentFactory, type ActorInput } from "../src/server/agents.js";
 import { controlledFactory, invoke } from "./fakes.js";
 import { Store, newId, now } from "../src/server/store.js";
 import { loadSettings, serviceConfig } from "../src/server/config.js";
@@ -403,13 +403,18 @@ const fixture = controlledFactory(
 let modelUnconfigured = false;
 let managedThinkingFixture = false;
 const managedThinkingFactory = new AgentFactory(config, store);
-const resolveFixture = fixture.factory.resolveModel.bind(fixture.factory);
-fixture.factory.resolveModel = async (name, role, configuration) => {
-  if (managedThinkingFixture) return managedThinkingFactory.resolveModel(name, role, configuration);
-  if (modelUnconfigured && !fixture.factory.modelSettingsStore.read().defaultModelId)
-    throw new AppError(400, "MODEL_CONFIGURATION_REQUIRED", "请先配置默认模型");
-  return resolveFixture(name, role, configuration);
-};
+function wireFixtureModels(factory: AgentFactory, actual: AgentFactory) {
+  const resolveFixture = factory.resolveModel.bind(factory);
+  factory.resolveModel = async (name, role, configuration, selected) => {
+    if (factory === fixture.factory && modelUnconfigured && !factory.modelSettingsStore.read().defaultModelId)
+      throw new AppError(400, "MODEL_CONFIGURATION_REQUIRED", "请先配置默认模型");
+    if (selected?.source === "managed" || (!selected && (configuration ?? factory.modelSettingsStore.read()).defaultModelId) ||
+        (factory === fixture.factory && managedThinkingFixture))
+      return actual.resolveModel(name, role, configuration, selected);
+    return resolveFixture(name, role, configuration, selected);
+  };
+}
+wireFixtureModels(fixture.factory, managedThinkingFactory);
 let modelMode: "success" | "auth" | "slow" = "success";
 const modelServer = createServer(async (request, reply) => {
   for await (const _chunk of request) { /* consume real SDK HTTP input */ }
@@ -428,6 +433,7 @@ const modelServer = createServer(async (request, reply) => {
 modelServer.listen(0, "127.0.0.1"); await once(modelServer, "listening");
 const modelAddress = modelServer.address();
 if (!modelAddress || typeof modelAddress === "string") throw new Error("No model fixture address");
+const handoffModelEndpoint = `http://127.0.0.1:${modelAddress.port}`;
 // A real SDK session for the monitor evidence chain: the first model call
 // reports usage and asks for a tool; the second reports more usage after a
 // delay, so the open B view can observe the SSE-driven update.
@@ -1217,8 +1223,15 @@ logs.append(Buffer.from("browser fixture old output\n"));
 // inside the same test HTTP server. The established seeded fixture stays intact.
 const multiConfig = prepareServiceRoot(serviceConfig(port, serviceRoot, config.piDir));
 const multiRegistry = new ProjectRegistry(multiConfig);
+const handoffFixtures = new Map<string, { calls: { taskId: string | null; role: ActorInput["role"]; modelId: string | undefined; connectionId: string | undefined; skillIds: string[] | undefined }[] }>();
 const multiProjects = new ProjectRuntimeManager(multiConfig, multiRegistry, (cfg, projectStore) => {
+  const handoff = cfg.projectId && handoffFixtures.get(cfg.projectId);
   const controlled = controlledFactory(cfg, projectStore, async (input, text, signal) => {
+    if (handoff && input.role !== "main") {
+      handoff.calls.push({ taskId: input.taskId, role: input.role, modelId: input.preparedModel?.model.id,
+        connectionId: input.preparedModel?.connection?.id, skillIds: input.resources?.skillIds });
+      return "Controlled handoff call recorded.";
+    }
     if (input.role === "main") return cfg.project;
     if (input.role === "taskLead") {
       await writeFixturePlan(projectStore.task(input.taskId!).changeRoot!);
@@ -1228,6 +1241,7 @@ const multiProjects = new ProjectRuntimeManager(multiConfig, multiRegistry, (cfg
     await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
     return "stopped";
   });
+  if (handoff) wireFixtureModels(controlled.factory, new AgentFactory(cfg, projectStore));
   return new Runtime(cfg, projectStore, controlled.factory);
 });
 const app = await buildServer(config, store, {
@@ -1247,6 +1261,57 @@ const app = await buildServer(config, store, {
   },
 });
 registerRuntimeRoutes(app, runtime);
+// Seed two isolated registered projects for the real proposal and preset routes.
+// No task is inserted here: browser confirmation uses the production Runtime.
+async function seedExecutionHandoff() {
+  const models = fixture.factory.modelSettingsStore;
+  const label = `handoff-${newId("case").slice(5)}-${"long-model-name-".repeat(4).slice(0, -1)}`;
+  const connection = { protocol: "anthropic" as const, modelId: label, apiKey: "browser-handoff-fixture-key" };
+  const first = models.save({ ...connection, baseUrl: `${handoffModelEndpoint}/one`, expectedRevision: models.read().revision });
+  const second = models.save({ ...connection, baseUrl: `${handoffModelEndpoint}/two`, expectedRevision: first.revision });
+  const leadModel = first.models.find(item => item.modelId === label)!;
+  const workerModel = second.models.find(item => item.modelId === label && item.id !== leadModel.id)!;
+  models.assign({ expectedRevision: second.revision, roles: { main: leadModel.id, taskLead: leadModel.id, worker: workerModel.id } });
+  const shared = await fixture.factory.resources.createSkill({ name: `shared-${newId("case").slice(5)}`, description: "Shared test fixture Skill" });
+  const projects = await Promise.all(["a", "b"].map(async name => {
+    const repo = await gitProject();
+    const local = `project-${name}-${newId("case").slice(5)}-${"long-skill-".repeat(3).slice(0, -1)}`;
+    const skillDir = join(repo, ".agents", "skills", local);
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(join(skillDir, "SKILL.md"), `---\nname: ${local}\ndescription: Project ${name.toUpperCase()} test fixture Skill\n---\n\nProject-only fixture.\n`);
+    const project = await multiProjects.add(repo);
+    handoffFixtures.set(project.id, { calls: [] });
+    const current = await multiProjects.start(project.id);
+    const localId = (await current.factory.resources.list()).skills.find(item => item.name === local)!.id;
+    await current.factory.resources.setRoleSkill("worker", localId, true, 0);
+    await current.factory.resources.setRoleSkill("taskLead", shared.id, true, 0);
+    const session = current.store.sessions().find(item => item.target === "main")!;
+    const title = `Execution Handoff ${name.toUpperCase()}`;
+    const goal = { title, goal: "Read the proposal before handing off this task.", criteria: ["Verify the implementation"] };
+    const { questionId } = current.reviewTaskScope(session.id, goal.goal);
+    current.store.answerQuestion(session.id, questionId, "按此范围拟提案");
+    const { changeName, writeDirectory } = await current.prepareTaskPlan(session.id, questionId);
+    await writeFixturePlan(writeDirectory);
+    await writeFile(join(writeDirectory, "design.md"), ["# Design", ...Array.from({ length: 32 }, (_, index) =>
+      `## Review detail ${index + 1}\n\nThis paragraph keeps the design long enough to verify the reader’s scroll anchor.`)].join("\n\n"));
+    const pending = await current.publishTaskProposal(session.id, goal, questionId, changeName);
+    return { id: project.id, sessionId: session.id, proposalId: pending.proposalId, title, local, localId, repo };
+  }));
+  return { projects, shared: { id: shared.id, name: shared.name }, label, leadModelId: leadModel.id, workerModelId: workerModel.id };
+}
+app.post("/__test/execution-handoff", async () => seedExecutionHandoff());
+app.post<{ Body: { projectId: string; title: string } }>("/__test/execution-handoff/proposal", async ({ body }) => {
+  if (!handoffFixtures.has(body.projectId)) throw new Error("Not a handoff fixture project");
+  const current = await multiProjects.start(body.projectId);
+  const session = current.store.sessions().find(item => item.target === "main")!;
+  return reviewedProposalFixture(current, session.id, { title: body.title, goal: "Review another handoff.", criteria: ["Verify the implementation"] });
+});
+app.get<{ Params: { projectId: string; taskId: string } }>("/__test/execution-handoff/:projectId/:taskId", async ({ params }) => {
+  const evidence = handoffFixtures.get(params.projectId);
+  if (!evidence) throw new Error("Not a handoff fixture project");
+  const current = await multiProjects.start(params.projectId);
+  return { team: current.store.taskExecutionTeam(params.taskId), calls: evidence.calls.filter(call => call.taskId === params.taskId) };
+});
 // Simulate an existing unowned checkout; production workspace ownership validation rejects it.
 app.post<{ Body: { proposalId: string; blocked: boolean } }>("/__test/proposal/workspace-conflict", async ({ body }) => {
   if (!/^P-[a-zA-Z0-9]+$/.test(body.proposalId)) throw new Error("Invalid proposal id");
@@ -2888,6 +2953,10 @@ if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
   const seeded = await setupPrototypeReaderFixture();
   app.get("/__test/prototype-reader/preview", () => seeded);
   console.log(`Prototype reader fixture: ${JSON.stringify(seeded)}`);
+}
+if (process.env.PIDONE_EXECUTION_HANDOFF_PREVIEW === "1") {
+  const seeded = await seedExecutionHandoff();
+  console.log(`Execution handoff test projects: ${seeded.projects.map(project => `/projects/${project.id}`).join(" ")}`);
 }
 const ownership = process.env.PIDONE_E2E_RUN;
 if (ownership) app.get("/__test/ready/" + ownership, async () => ({ port, ownership }));

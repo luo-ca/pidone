@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { chmodSync, mkdirSync, openSync, closeSync, statSync } from "node:fs";
 import { dirname } from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   contextSchema, defaultContext, modelAssignmentsSchema, modelConnectionSchema, modelRolesSchema, modelSaveSchema, modelTestSchema,
@@ -9,6 +10,9 @@ import {
 import { connectionWindow } from "./model-runtime.js";
 import { roleSchema } from "../shared/contracts.js";
 import { AppError, newId } from "./store.js";
+import {
+  executionPresetFieldsSchema, executionPresetSchema, type ExecutionPreset, type ExecutionPresetFields, type ManagedExecutionModel,
+} from "../shared/execution-presets.js";
 
 const recordSchema = modelConnectionSchema.extend({ id: z.string().min(1), apiKey: z.string().min(1) });
 const configurationSchema = z.object({
@@ -17,6 +21,23 @@ const configurationSchema = z.object({
 }).strict();
 export type StoredModel = z.infer<typeof recordSchema>;
 export type ModelConfiguration = z.infer<typeof configurationSchema> & { revision: number };
+
+/** Identity deliberately excludes keys, headers, URL userinfo/query/fragment, and context policy. */
+export function executionModelFingerprint(parts: string[], baseUrl: string): string {
+  const url = new URL(baseUrl);
+  return createHash("sha256").update(JSON.stringify([...parts, url.protocol, url.host, url.pathname])).digest("hex");
+}
+
+export function managedExecutionModel(record: StoredModel): ManagedExecutionModel {
+  return { source: "managed", connectionId: record.id,
+    fingerprint: executionModelFingerprint([record.protocol, record.modelId], record.baseUrl) };
+}
+
+type PresetRow = { id: string; version: number; value: string };
+const presetFromRow = (row: PresetRow): ExecutionPreset => executionPresetSchema.parse({
+  ...executionPresetFieldsSchema.parse(JSON.parse(row.value)), id: row.id, version: row.version,
+});
+const presetNameKey = (name: string) => name.normalize("NFC").toLowerCase();
 const empty = () => ({ models: [] as StoredModel[], defaultModelId: null as string | null,
   roles: { main: null, taskLead: null, worker: null } });
 
@@ -133,6 +154,47 @@ export class ModelSettingsStore {
       baseUrl: input.baseUrl, modelId: input.modelId, apiKey,
       contextWindow: input.contextWindow === undefined ? previous?.contextWindow : input.contextWindow };
     return { connection, previousKey: previous?.apiKey, defaultWindow: config.context.defaultWindow };
+  }
+  private withPresets<T>(action: (db: Database.Database) => T): T {
+    try {
+      const db = this.database();
+      db.exec(`CREATE TABLE IF NOT EXISTS execution_presets (
+        id TEXT PRIMARY KEY, name_key TEXT NOT NULL UNIQUE, version INTEGER NOT NULL, value TEXT NOT NULL
+      )`);
+      return action(db);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(503, "EXECUTION_PRESETS_UNAVAILABLE", "无法读取或保存执行方案，请检查本机配置目录及权限");
+    }
+  }
+  listExecutionPresets(): ExecutionPreset[] {
+    return this.withPresets(db => (db.prepare("SELECT id, version, value FROM execution_presets ORDER BY name_key, id").all() as PresetRow[]).map(presetFromRow));
+  }
+  saveExecutionPreset(fields: ExecutionPresetFields, previous?: { id: string; expectedVersion: number }): ExecutionPreset {
+    const value = executionPresetFieldsSchema.parse(fields);
+    return this.withPresets(db => db.transaction(() => {
+      if (previous) this.requirePresetVersion(db, previous.id, previous.expectedVersion);
+      const id = previous?.id ?? newId("EP");
+      const version = previous ? previous.expectedVersion + 1 : 1;
+      const key = presetNameKey(value.name);
+      if (db.prepare("SELECT 1 FROM execution_presets WHERE name_key = ? AND id != ?").get(key, id))
+        throw new AppError(409, "EXECUTION_PRESET_NAME_CONFLICT", "已有同名执行方案，请使用其他名称");
+      if (previous) db.prepare("UPDATE execution_presets SET name_key = ?, version = ?, value = ? WHERE id = ?")
+        .run(key, version, JSON.stringify(value), id);
+      else db.prepare("INSERT INTO execution_presets VALUES (?, ?, ?, ?)").run(id, key, version, JSON.stringify(value));
+      return { ...value, id, version };
+    }).immediate());
+  }
+  private requirePresetVersion(db: Database.Database, id: string, expectedVersion: number) {
+    const current = db.prepare("SELECT version FROM execution_presets WHERE id = ?").get(id) as { version: number } | undefined;
+    if (current?.version !== expectedVersion)
+      throw new AppError(409, "EXECUTION_PRESET_VERSION_CONFLICT", "方案已被修改或删除，请重新读取并核对后保存");
+  }
+  deleteExecutionPreset(id: string, expectedVersion: number) {
+    this.withPresets(db => db.transaction(() => {
+      this.requirePresetVersion(db, id, expectedVersion);
+      db.prepare("DELETE FROM execution_presets WHERE id = ?").run(id);
+    }).immediate());
   }
   close() { this.db?.close(); this.db = undefined; }
 }

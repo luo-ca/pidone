@@ -12,7 +12,7 @@ import {
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import Database from "better-sqlite3";
-import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { loadSkills, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 
 import type { ServerConfig } from "./config.js";
 import { AppError, newId } from "./store.js";
@@ -37,6 +37,18 @@ import type { Role } from "../shared/contracts.js";
 import { ExternalSkillsDiscovery, externalRoots } from "./external-skills.js";
 import { ExternalSkillCache } from "./external-skill-cache.js";
 import type { DiscoveredSkillsView, GlobalSkillSummary } from "../shared/agent-resources.js";
+import {
+  executionRoles, type ExecutionRole, type ExecutionSelectionIssue, type ExecutionSkillDefaults,
+  type ExecutionSkillIssue, type ExecutionSkillOption,
+} from "../shared/execution-presets.js";
+
+interface IndexedSkill extends ExecutionSkillOption {
+  dir: string;
+  external: boolean;
+  version: string;
+}
+
+type ExecutionSkillCheck = IndexedSkill | ExecutionSkillIssue;
 
 interface SkillRecord {
   id: string;
@@ -53,6 +65,8 @@ export interface RoleResources {
   skillDirs: string[];
   skillVersions?: string[];
   skillCatalog?: { id: string; name: string; description: string }[];
+  /** Explicit selections only: invalid items excluded from this call's index. */
+  skillIssues?: ExecutionSkillIssue[];
   readAcceptedExternalFile?: (id: string, relative: string) => Promise<string>;
   resolveAcceptedExternalFile?: (id: string, relative: string) => Promise<string>;
   instruction: string;
@@ -616,7 +630,7 @@ export class AgentResources {
   refreshProject(): Promise<AgentResourcesView> {
     return this.locked(async () => { await this.globalCache.refresh(); await this.projectCache?.refresh(); }).then(() => this.list());
   }
-  private async resolveExternalLocked(id: string, options?: { accepted?: boolean; expectedName?: string }): Promise<GlobalSkillSummary> {
+  private async resolveExternalLocked(id: string, options?: { accepted?: boolean; expectedName?: string; explicit?: boolean }): Promise<GlobalSkillSummary> {
     const global = await this.globalCache.read();
     const project = await this.projectCache?.read();
     const cache = global.skills.some(item => item.id === id) ? this.globalCache : project?.skills.some(item => item.id === id) ? this.projectCache : undefined;
@@ -624,7 +638,8 @@ export class AgentResources {
     const selection = this.selections[id];
     const selectedExternal = selection && agentResourceRoles.some(role => selection.roles[role]) ? selection.external : undefined;
     const saved = cache === this.globalCache ? (await this.globalSelection()).skills.find(item => item.id === id) : selectedExternal;
-    if (cache === this.globalCache && !options?.accepted && !saved) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 未加载");
+    if (cache === this.globalCache && !options?.accepted && !saved)
+      throw new AppError(404, options?.explicit ? "SKILL_NOT_LOADED" : "SKILL_NOT_FOUND", "Skill 未加载");
     const live = await cache.discovery.resolve(id);
     const projectSaved = selectedExternal;
     if (!live || (!options?.accepted && ((saved && saved.name !== live.name) || (projectSaved && projectSaved.name !== live.name))) || (options?.expectedName && options.expectedName !== live.name)) throw new AppError(404, "SKILL_NOT_FOUND", "Skill 不可用");
@@ -1033,15 +1048,118 @@ export class AgentResources {
     }
     return { path: null, content: "", version: emptyVersion };
   }
-  /** Snapshot the selected resources and instruction for a new accepted call. */
-  snapshot(role: Role): Promise<RoleResources> {
-    void this.root;
-    return this.locked(() => this.snapshotLocked(role));
+  /** Available options and raw role assignments (including stale IDs, for correction). */
+  executionSkillCandidates(): Promise<{ skills: ExecutionSkillOption[]; defaults: ExecutionSkillDefaults; issues: ExecutionSelectionIssue[] }> {
+    return this.locked(async () => {
+      const managed = await this.hasManagedLibrary() ? await this.records() : [];
+      const external = await this.externalSummariesLocked(true);
+      const options: ExecutionSkillOption[] = [
+        ...managed.filter(record => skillNameSchema.safeParse(record.name).success)
+          .map(record => ({ id: record.id, name: record.name, description: "", scope: "global" as const, sources: ["pidone" as const], available: false })),
+        ...external.map(({ id, name, description, scope, sources }) => ({ id, name, description, scope, sources, available: false })),
+      ];
+      const assigned = (role: ExecutionRole) => Object.entries(this.selections).filter(([, value]) => value.roles[role]).map(([id]) => id);
+      const ids = new Set([...options.map(skill => skill.id), ...assigned("taskLead"), ...assigned("worker")]);
+      const checks = await this.checkExecutionSkills([...ids], false);
+      const checked = new Map(checks.map(check => ["code" in check ? check.skillId : check.id, check]));
+      const skills = options.map(option => {
+        const check = checked.get(option.id);
+        if (!check || "code" in check) return option;
+        const { id, name, description, scope, sources, available } = check;
+        return { id, name, description, scope, sources, available };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+      const projectIds = new Set(skills.filter(skill => skill.scope === "project").map(skill => skill.id));
+      const issues: ExecutionSelectionIssue[] = [];
+      const defaultsFor = (role: ExecutionRole) => {
+        const skillIds = assigned(role);
+        const { issues: invalid } = this.validExecutionSkills(skillIds.map(id => checked.get(id)!));
+        issues.push(...invalid.map(issue => ({ role, kind: "skill" as const, ...issue })));
+        return { skillIds, projectSkillIds: skillIds.filter(id => projectIds.has(id)) };
+      };
+      return { skills, defaults: { taskLead: defaultsFor("taskLead"), worker: defaultsFor("worker") }, issues };
+    });
   }
-  private async snapshotLocked(role: Role): Promise<RoleResources> {
+  /** Validate a team together against the current legal library, not project role membership. */
+  validateExecutionSkills(selection: Record<ExecutionRole, readonly string[]>, globalOnly = false): Promise<ExecutionSelectionIssue[]> {
+    return this.locked(async () => {
+      const ids = [...new Set([...selection.taskLead, ...selection.worker])];
+      const checked = new Map((await this.checkExecutionSkills(ids, false, globalOnly))
+        .map(check => ["code" in check ? check.skillId : check.id, check]));
+      return executionRoles.flatMap(role => this.validExecutionSkills(selection[role].map(id => checked.get(id)!)).issues
+        .map(issue => ({ role, kind: "skill" as const, ...issue })));
+    });
+  }
+  private async hasManagedLibrary() {
+    try {
+      return (await lstat(dirname(this.skillsRoot))).isDirectory() && (await lstat(this.skillsRoot)).isDirectory();
+    } catch { return false; }
+  }
+  private async checkExecutionSkills(ids: readonly string[], includeVersion: boolean, globalOnly = false): Promise<ExecutionSkillCheck[]> {
+    const managedLibraryAvailable = ids.some(id => !id.startsWith("S-x")) && await this.hasManagedLibrary();
+    return Promise.all(ids.map(async (id): Promise<ExecutionSkillCheck> => {
+      let name: string | undefined;
+      try {
+        if (id.startsWith("S-x")) {
+          name = this.selections[id]?.external?.name;
+          const skill = await this.resolveExternalLocked(id, { explicit: true });
+          name = skill.name;
+          if (globalOnly && skill.scope !== "global") return { code: "SKILL_PROJECT_ONLY", skillId: id, name };
+          const cache = skill.scope === "global" ? this.globalCache : this.projectCache;
+          const file = await cache?.discovery.resolveFile(id, "SKILL.md");
+          if (!file) throw new Error("Missing Skill entry point");
+          const native = this.nativeSkill(join(skill.directory, "SKILL.md"));
+          if (!native || native.name !== name) throw new Error("Invalid external Skill entry point");
+          return { id, name, description: native.description, scope: skill.scope, sources: skill.sources,
+            available: true, dir: skill.directory, external: true, version: includeVersion ? await this.fileVersion(file) : "" };
+        }
+        if (!managedLibraryAvailable || !(await lstat(this.skillRoot(id))).isDirectory() || !(await lstat(this.recordPath(id))).isFile())
+          throw new Error("Invalid managed Skill directory");
+        const record = await this.readRecord(id);
+        name = skillNameSchema.parse(record.name);
+        if (name !== record.name) throw new Error("Invalid managed Skill name");
+        const dir = this.contentRoot(record), main = join(dir, "SKILL.md");
+        for (const path of [dirname(dir), dir, main]) {
+          const info = await lstat(path);
+          if (path === main ? !info.isFile() : !info.isDirectory()) throw new Error("Unexpected managed Skill path");
+        }
+        const meta = this.nativeSkill(main);
+        if (!meta || meta.name !== name) throw new Error("Invalid managed Skill entry point");
+        return { id, name, description: meta.description, scope: "global", sources: ["pidone"],
+          available: true, dir, external: false, version: includeVersion ? await this.directoryVersion(dir) : "" };
+      } catch (error) {
+        return { code: error instanceof AppError && error.code === "SKILL_NOT_LOADED" ? "SKILL_NOT_LOADED" : "SKILL_UNAVAILABLE",
+          skillId: id, ...(name && { name }) };
+      }
+    }));
+  }
+  private nativeSkill(path: string) {
+    if (!("project" in this.config)) throw new Error("Project resources require project configuration");
+    return loadSkills({ cwd: this.config.project, agentDir: this.config.piDir, skillPaths: [path], includeDefaults: false }).skills[0];
+  }
+  private validExecutionSkills(checks: ExecutionSkillCheck[]) {
+    const selected: IndexedSkill[] = [], issues: ExecutionSkillIssue[] = [];
+    const counts = new Map<string, number>();
+    for (const check of checks) if (!("code" in check)) counts.set(check.name, (counts.get(check.name) ?? 0) + 1);
+    for (const check of checks) {
+      if ("code" in check) issues.push(check);
+      else if (counts.get(check.name)! > 1) issues.push({ code: "SKILL_NAME_CONFLICT", skillId: check.id, name: check.name });
+      else selected.push(check);
+    }
+    return { selected, issues };
+  }
+  /** Snapshot the selected resources and instruction for a new accepted call. */
+  snapshot(role: Role, skillIds?: readonly string[]): Promise<RoleResources> {
+    void this.root;
+    return this.locked(() => this.snapshotLocked(role, skillIds));
+  }
+  private async snapshotLocked(role: Role, skillIds?: readonly string[]): Promise<RoleResources> {
+    if (skillIds !== undefined) {
+      const { selected, issues } = this.validExecutionSkills(await this.checkExecutionSkills(skillIds, true));
+      return this.roleSnapshot(role, selected, issues);
+    }
     await this.ensureRoot();
     const records = (await this.records()).filter((record) => record.roles[role]);
-    const selected: { id: string; name: string; description: string; version: string; dir: string; external: boolean }[] = [];
+    const selected: Pick<IndexedSkill, "id" | "name" | "description" | "version" | "dir" | "external">[] = [];
     for (const record of records) {
       const dir = this.contentRoot(record);
       try {
@@ -1064,6 +1182,9 @@ export class AgentResources {
         // Unavailable external selections remain saved but are not enabled.
       }
     }
+    return this.roleSnapshot(role, selected);
+  }
+  private async roleSnapshot(role: Role, selected: Pick<IndexedSkill, "id" | "name" | "description" | "version" | "dir" | "external">[], skillIssues?: ExecutionSkillIssue[]): Promise<RoleResources> {
     const external = new Map(selected.filter(skill => skill.external).map(skill => [skill.id, skill]));
     const instruction = await this.instruction(role);
     const resolveAcceptedExternalFile = (id: string, relative: string) => this.locked(async () => {
@@ -1087,6 +1208,7 @@ export class AgentResources {
       skillDirs: selected.map((skill) => skill.dir),
       skillVersions: selected.map((skill) => skill.version),
       skillCatalog: selected.map(({ id, name, description }) => ({ id, name, description })),
+      ...(skillIssues && { skillIssues }),
       resolveAcceptedExternalFile,
       readAcceptedExternalFile: async (id, relative) => readFile(await resolveAcceptedExternalFile(id, relative), "utf8"),
       instruction: instruction.content,
@@ -1129,10 +1251,10 @@ export class AgentResources {
     return this.locked(() => this.reserve(resources));
   }
   /** Snapshot and reserve resources in one serialized step. */
-  acquire(role: Role): Promise<RoleResourcesLease> {
+  acquire(role: Role, skillIds?: readonly string[]): Promise<RoleResourcesLease> {
     void this.root;
     return this.locked(async () => {
-      const resources = await this.snapshotLocked(role);
+      const resources = await this.snapshotLocked(role, skillIds);
       const release = await this.reserve(resources);
       return { ...resources, release };
     });

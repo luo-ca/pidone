@@ -83,6 +83,20 @@ pnpm test:e2e
 
 首次整合后 Chromium 回归通过 289/290 项。从提案错误进入设置的用例改为等待关闭按钮实际获得焦点再按 Escape，并断言弹窗关闭及焦点回到「配置模型」；模型与语言用例定向复测通过 15/15 项，包含首页、项目以鼠标与键盘打开原生下拉时的 Escape 顺序。在另一次重复运行中，有一轮已通过 Escape 和回焦断言，但最终任务创建未在 15 秒内完成。
 
+### 提案交接与执行方案
+
+使用 Node 24、pnpm 10、Git 2.43+ 和 Playwright Chromium。先构建，再运行隔离的实际工作台：
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/execution-presets.spec.ts
+pnpm exec vitest run tests/execution-presets.test.ts tests/execution-presets-api.test.ts tests/execution-team-runtime.test.ts
+```
+
+浏览器用两份临时 Git 项目及受控 Actor，通过真实 HTTP 路由核对简中与英文的桌面和 360px 交接、阅读位置、选择和另存、跨项目复用及失败后创建。截图写入本次 `test-results/` 目录。SDK 集成用例另以真实 Pi SDK 连接回环 Anthropic SSE，核对并行任务在公共设置变动、数据库重开、恢复及目标变更之后发出的实际模型请求、执行 ID、Skill 索引和使用记录；不代表外部模型服务或模型自主行为的验收。
+
+手动试用可运行 `PIDONE_EXECUTION_HANDOFF_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`，打开启动日志列出的两个项目地址，在 Chat 中打开「查看提案」。测试服务包含强权限测试接口、只允许绑定回环地址，不得用于生产或向不可信用户开放；试用完成后停止。
+
 ### 目录原型 HTTPS 检查
 
 实际 HTTPS 入口和受控代理使用同一套 [转发规则](../scripts/https-preview-proxy.ts)。入口校验外部 Host，将正常工作台来源映射到本机应用。沙箱的 `Origin: null` 仅随目录原型只读子资源请求原样转发，应用继续校验 Host、引用归属和文件。`pnpm exec vitest run tests/app.test.ts tests/prototype.test.ts` 核对两层规则。

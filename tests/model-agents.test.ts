@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { AgentFactory } from "../src/server/agents.js";
+import { AgentFactory, executionModelReference } from "../src/server/agents.js";
+import { executionCandidates, resolveExecutionTeam } from "../src/server/execution-presets.js";
+import { managedExecutionModel } from "../src/server/model-settings.js";
 import { createManagedModelRuntime, managedProviderId } from "../src/server/model-runtime.js";
 import { loadSettings } from "../src/server/config.js";
 import { Store } from "../src/server/store.js";
@@ -64,6 +65,78 @@ it("keeps same-named models and credentials in separate SDK connections", async 
   expect(one.baseUrl).not.toBe(two.baseUrl);
   expect((await runtime.getAuth(one))?.auth.apiKey).toBe(first.apiKey);
   expect((await runtime.getAuth(two))?.auth.apiKey).toBe(other.apiKey);
+});
+
+it("resolves a non-default connection by identity, preserves active credentials, and does not switch on endpoint changes", async () => {
+  const root = await tempDir(), config = testConfig(root, root, 4310), store = new Store(":memory:");
+  await loadSettings(config);
+  const factory = new AgentFactory(config, store), settings = factory.modelSettingsStore;
+  try {
+    settings.save({ ...main, expectedRevision: 0 });
+    const baseUrl = "https://second.example.test/v1?api_key=test-private-query";
+    const second = { ...main, baseUrl, apiKey: "test-second-key" };
+    settings.save({ ...second, expectedRevision: 1 });
+    const item = settings.read().models[1]!;
+    const ref = managedExecutionModel(item);
+    const old = await factory.resolveModel("worker", "worker", undefined, ref);
+    expect(old.model.provider).toBe(managedProviderId(item));
+    expect(old.model.baseUrl).toBe(baseUrl);
+    expect((await old.modelRuntime.getAuth(old.model))?.auth.apiKey).toBe(second.apiKey);
+    const include = { ...second, id: item.id, apiKey: "test-replacement-key", expectedRevision: 2, contextWindow: 123_000 };
+    settings.save(include);
+    const next = await factory.resolveModel("worker", "worker", undefined, ref);
+    expect(executionModelReference(next)).toEqual(ref);
+    expect(JSON.stringify(ref)).not.toMatch(/example|test-second|api_key/);
+    expect(next.key).not.toBe(old.key);
+    expect(next.model.contextWindow).toBe(123_000);
+    expect((await next.modelRuntime.getAuth(next.model))?.auth.apiKey).toBe(include.apiKey);
+    expect((await old.modelRuntime.getAuth(old.model))?.auth.apiKey).toBe(second.apiKey);
+    settings.save({ ...include, expectedRevision: 3, baseUrl: "https://second.example.test/another" });
+    await expect(factory.resolveModel("worker", "worker", undefined, ref)).rejects.toMatchObject({ code: "EXECUTION_MODEL_UNAVAILABLE", message: expect.stringContaining("Worker：") });
+    expect((await factory.resolveModel("worker")).model.provider).not.toBe(old.model.provider);
+  } finally { settings.close(); store.close(); }
+});
+
+it("keeps partial defaults correctable and confirms a legacy choice independently of current Pi or managed defaults", async () => {
+  const root = await tempDir(), config = testConfig(root, root, 4310), store = new Store(":memory:");
+  const profiles = await loadSettings(config);
+  await mkdir(config.piDir, { recursive: true });
+  const factory = new AgentFactory(config, store), library = factory.modelSettingsStore;
+  const piModel = { id: main.modelId, name: "Same name", reasoning: false, input: ["text"], contextWindow: 50_000, maxTokens: 1000, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  const piConnection = { api: "anthropic-messages", baseUrl: "https://pi.example.test/original", apiKey: "PI_PRIVATE_KEY", headers: { Authorization: "PI_PRIVATE_AUTH_HEADER" }, models: [piModel] };
+  const piCatalog = join(config.piDir, "models.json");
+  await writeFile(piCatalog, JSON.stringify({ providers: { fixture: piConnection } }));
+  await writeFile(join(config.piDir, "settings.json"), JSON.stringify({ defaultProvider: "fixture", defaultModel: main.modelId }));
+  profiles.roles.worker = { ...profiles.roles.worker, model: "missing" };
+  await writeFile(config.settingsFile, JSON.stringify(profiles));
+  try {
+    const catalog = await executionCandidates(factory);
+    const ref = catalog.defaults.taskLead.model!;
+    expect(ref).toMatchObject({ source: "legacy", provider: "fixture", modelId: main.modelId });
+    expect(catalog.models).toEqual([expect.objectContaining({ ref })]);
+    expect(catalog.defaults.worker.model).toBeNull();
+    expect(catalog.issues).toEqual([expect.objectContaining({ role: "worker", code: "MODEL_CONFIGURATION_REQUIRED" })]);
+    await expect(resolveExecutionTeam(factory)).rejects.toMatchObject({ code: "MODEL_CONFIGURATION_REQUIRED" });
+    expect(JSON.stringify(catalog)).not.toMatch(/PI_PRIVATE|pi\.example/);
+    const selected = { taskLead: { model: ref, skillIds: [] }, worker: { model: ref, skillIds: [] } };
+    expect(await resolveExecutionTeam(factory, selected)).toEqual(selected);
+    profiles.roles.worker = { ...profiles.roles.worker, model: main.modelId };
+    await writeFile(config.settingsFile, JSON.stringify(profiles));
+    expect(await resolveExecutionTeam(factory)).toEqual(selected);
+    library.save({ ...main, expectedRevision: 0 });
+    await writeFile(join(config.piDir, "settings.json"), "malformed JSON");
+    expect(await resolveExecutionTeam(factory, selected)).toEqual(selected);
+    const old = await factory.resolveModel("taskLead", "taskLead", undefined, ref);
+    expect(old.model.baseUrl).toBe(piConnection.baseUrl);
+    expect((await old.modelRuntime.getAuth(old.model))?.auth.apiKey).toBe(piConnection.apiKey);
+    await writeFile(piCatalog, JSON.stringify({ providers: { fixture: { ...piConnection, apiKey: "PI_REPLACEMENT_TEST_KEY" } } }));
+    const next = await factory.resolveModel("taskLead", "taskLead", undefined, ref);
+    expect(next.key).not.toBe(old.key);
+    expect((await next.modelRuntime.getAuth(next.model))?.auth.apiKey).toBe("PI_REPLACEMENT_TEST_KEY");
+    expect((await old.modelRuntime.getAuth(old.model))?.auth.apiKey).toBe(piConnection.apiKey);
+    await writeFile(piCatalog, JSON.stringify({ providers: { fixture: { ...piConnection, baseUrl: "https://pi.example.test/rebound" } } }));
+    await expect(factory.resolveModel("taskLead", "taskLead", undefined, ref)).rejects.toMatchObject({ code: "EXECUTION_MODEL_UNAVAILABLE" });
+  } finally { await factory.resources.close(); library.close(); store.close(); }
 });
 
 it("selects the same catalog, override or default window in the library and SDK", async () => {

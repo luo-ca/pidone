@@ -18,14 +18,16 @@ import {
   getSupportedThinkingLevels,
 } from "@earendil-works/pi-ai/compat";
 import { z } from "zod";
-import { mkdir, realpath } from "node:fs/promises";
+import { mkdir, realpath, stat } from "node:fs/promises";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { roleConfig, loadSettings, type ServerConfig, type RoleConfig } from "./config.js";
 import { AppError, newId, now, errorText, Store } from "./store.js";
 import { modelDiagnostic } from "./model-credentials.js";
-import { ModelSettingsStore, type ModelConfiguration, type StoredModel } from "./model-settings.js";
+import { executionModelFingerprint, managedExecutionModel, ModelSettingsStore, type ModelConfiguration, type StoredModel } from "./model-settings.js";
+import type { ExecutionModel } from "../shared/execution-presets.js";
+import { executionModelsEqual } from "../shared/execution-presets.js";
 import { createManagedModelRuntime, mainManagedModel, managedProviderId, modelConnectionKey } from "./model-runtime.js";
 import { piModelPaths, readPiModelDefaults, resolveLegacyModel } from "./legacy-models.js";
 import { createModelTransport, type ModelTransport } from "./model-transport.js";
@@ -108,6 +110,13 @@ export interface ModelResolution {
   context?: ContextSettings;
 }
 
+/** Public/persistent identity, not the internal actor cache key. */
+export function executionModelReference(resolution: ModelResolution): ExecutionModel {
+  if (resolution.connection) return managedExecutionModel(resolution.connection);
+  const { provider, id: modelId, api, baseUrl } = resolution.model;
+  return { source: "legacy", provider, modelId, fingerprint: executionModelFingerprint([provider, modelId, api], baseUrl) };
+}
+
 export function tool<T extends z.ZodType>(
   name: string,
   description: string,
@@ -168,7 +177,7 @@ export class BackgroundModelFailure extends AppError {
 }
 
 export class AgentFactory {
-  private modelRuntime?: Promise<ModelRuntime>;
+  private legacyRuntime?: { revision: string; value: Promise<ModelRuntime> };
   private managedRuntime?: { revision: number; value: Promise<ModelRuntime> };
   public readonly modelTransport: ModelTransport = createModelTransport();
   readonly modelSettingsStore: ModelSettingsStore;
@@ -188,10 +197,18 @@ export class AgentFactory {
     this.modelSettingsStore = new ModelSettingsStore(config.globalModelSettingsFile);
     this.resources = new AgentResources(config);
   }
-  models() {
-    return (this.modelRuntime ??= this.override
-      ? Promise.resolve(this.override.models)
-      : ModelRuntime.create(piModelPaths(this.config.piDir)));
+  async models() {
+    if (this.override) return this.override.models;
+    const paths = piModelPaths(this.config.piDir);
+    const info = await stat(paths.modelsPath, { bigint: true }).catch(error => {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    });
+    const revision = info ? [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":") : "absent";
+    // Do not refresh a registry already held by an accepted call. Only new
+    // resolutions see changes to the on-disk catalog; auth remains SDK-owned.
+    if (this.legacyRuntime?.revision !== revision)
+      this.legacyRuntime = { revision, value: ModelRuntime.create(paths) };
+    return this.legacyRuntime.value;
   }
   private managedModels(config: ModelConfiguration) {
     if (this.managedRuntime?.revision !== config.revision)
@@ -204,7 +221,7 @@ export class AgentFactory {
       };
     return this.managedRuntime.value;
   }
-  async resolveModel(profileName: string, role?: Role, configuration?: ModelConfiguration): Promise<ModelResolution> {
+  async resolveModel(profileName: string, role?: Role, configuration?: ModelConfiguration, selected?: ExecutionModel): Promise<ModelResolution> {
     const modelRole = role ?? (profileName === "main" || profileName === "taskLead" ? profileName : "worker");
     const roleName = { main: "Main", taskLead: "TaskLead", worker: "Worker" }[modelRole];
     const profile = await roleConfig(this.config, profileName);
@@ -218,21 +235,41 @@ export class AgentFactory {
     }
     const context = global.context;
     const policyKey = context.autoCompact ? context.thresholdPercent : "off";
-    if (global.defaultModelId) {
-      const connection = global.models.find((item) => item.id === (global.roles[modelRole] ?? global.defaultModelId))!;
-      const modelRuntime = await this.managedModels(global);
-      const model = modelRuntime.getModel(managedProviderId(connection), connection.modelId)!;
-      return {
-        profile, defaults: {}, modelRuntime, model: modelRole !== "worker" ? mainManagedModel(model) : model,
-        key: [modelConnectionKey(connection), model.contextWindow, policyKey].join(":"), connection, context,
-      };
+    const unavailable = () => new AppError(409, "EXECUTION_MODEL_UNAVAILABLE",
+      `${roleName}：所选模型连接不可用或身份已改变，请检查连接配置`);
+    if (selected?.source === "managed" || (!selected && global.defaultModelId)) {
+      const id = selected?.connectionId ?? global.roles[modelRole] ?? global.defaultModelId;
+      const connection = global.models.find(item => item.id === id);
+      if (!connection || (selected && !executionModelsEqual(selected, managedExecutionModel(connection)))) throw unavailable();
+      try {
+        const modelRuntime = await this.managedModels(global);
+        const model = modelRuntime.getModel(managedProviderId(connection), connection.modelId);
+        if (!model) throw unavailable();
+        return {
+          profile, defaults: {}, modelRuntime, model: modelRole !== "worker" ? mainManagedModel(model) : model,
+          key: [modelConnectionKey(connection), model.contextWindow, policyKey].join(":"), connection, context,
+        };
+      } catch (error) {
+        if (selected) throw unavailable();
+        throw error;
+      }
     }
-    const defaults = await readPiModelDefaults(this.config.piDir, `${roleName}：`);
-    const provider = profile.provider ?? this.override?.provider ?? defaults.defaultProvider;
-    const modelId = profile.model ?? this.override?.model ?? defaults.defaultModel;
-    const { model: original, modelRuntime } = await resolveLegacyModel(() => this.models(), provider, modelId, `${roleName}：`);
-    const model = original.contextWindow > 0 ? original : { ...original, contextWindow: context.defaultWindow };
-    return { profile, defaults, modelRuntime, model, context, key: `legacy:${policyKey}:${model.provider}/${model.id}:${JSON.stringify(model)}` };
+    // A stored Pi choice names the original provider/model. Do not consult
+    // the role's current defaults or fall through to a managed connection.
+    try {
+      const defaults = selected ? {} : await readPiModelDefaults(this.config.piDir, `${roleName}：`);
+      const provider = selected?.provider ?? profile.provider ?? this.override?.provider ?? defaults.defaultProvider;
+      const modelId = selected?.modelId ?? profile.model ?? this.override?.model ?? defaults.defaultModel;
+      const { model: original, modelRuntime } = await resolveLegacyModel(() => this.models(), provider, modelId, `${roleName}：`);
+      const model = original.contextWindow > 0 ? original : { ...original, contextWindow: context.defaultWindow };
+      const resolution = { profile, defaults, modelRuntime, model, context,
+        key: `legacy:${this.legacyRuntime?.revision ?? "external"}:${policyKey}:${model.provider}/${model.id}:${JSON.stringify(model)}` };
+      if (selected && (modelRuntime.getError() || !executionModelsEqual(selected, executionModelReference(resolution)))) throw unavailable();
+      return resolution;
+    } catch (error) {
+      if (selected) throw unavailable();
+      throw error;
+    }
   }
   async modelSettings(): Promise<ModelSettings> {
     const configuration = this.modelSettingsStore.read();

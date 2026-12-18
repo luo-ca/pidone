@@ -10,6 +10,46 @@ import {
 } from "../src/server/store.js";
 import { taskFixture, tempDir } from "./helpers.js";
 import { materialPrompt } from "../src/server/attachments.js";
+import type { ExecutionTeam } from "../src/shared/execution-presets.js";
+
+it("keeps an explicit empty team distinct from legacy and rolls back a team insert failure", async () => {
+  const db = join(await tempDir(), "team.sqlite");
+  let store = new Store(db);
+  const model = { source: "legacy" as const, provider: "fixture", modelId: "test", fingerprint: "a".repeat(64) };
+  const team: ExecutionTeam = { taskLead: { model, skillIds: [] }, worker: { model, skillIds: [] } };
+  try {
+    const legacy = store.insertTask(taskFixture(store));
+    const task = taskFixture(store);
+    const sessionId = task.originMainSessionId;
+    const proposal = { id: newId("P"), title: task.title, goal: task.confirmedGoal, criteria: task.criteria };
+    store.patchSession(sessionId, { pendingProposal: proposal });
+    const initialEvents = store.lastSeq;
+    const initialMessages = store.messages(sessionId);
+    store.raw.exec("CREATE TRIGGER block_team BEFORE INSERT ON task_execution_teams BEGIN SELECT RAISE(ABORT, 'team insert failed'); END");
+    expect(() => store.insertConfirmedTask(task, proposal, undefined, team)).toThrow("team insert failed");
+    expect(store.session(sessionId).pendingProposal).toEqual(proposal);
+    expect(store.messages(sessionId)).toEqual(initialMessages);
+    expect(store.listTasks()).toHaveLength(1);
+    expect(store.sessions().some(session => session.taskId === task.id)).toBe(false);
+    expect(store.lastSeq).toBe(initialEvents);
+    store.raw.exec("DROP TRIGGER block_team");
+    expect(store.insertConfirmedTask(task, proposal, undefined, team)).not.toHaveProperty("team");
+    expect(store.eventList(task.id).find(event => event.data.task)?.data.task).not.toHaveProperty("team");
+    store.patchTask(task.id, { title: "Revised", goalRevision: 2 });
+    store.close();
+    store = new Store(db);
+    expect(store.taskExecutionTeam(legacy.id)).toBeUndefined();
+    expect(store.taskExecutionTeam(task.id)).toEqual(team);
+    expect(store.task(task.id)).toMatchObject({ title: "Revised", goalRevision: 2 });
+    for (const corrupt of ["{", JSON.stringify({ ...team, worker: { ...team.worker, apiKey: "should not leak" } })]) {
+      store.raw.prepare("UPDATE task_execution_teams SET team = ? WHERE taskId = ?").run(corrupt, task.id);
+      expect(() => store.taskExecutionTeam(task.id)).toThrow(expect.objectContaining({ code: "TASK_EXECUTION_TEAM_CORRUPT" }));
+      expect(store.task(task.id).title).toBe("Revised");
+    }
+    store.purgeTaskRecords(task.id);
+    expect(store.taskExecutionTeam(task.id)).toBeUndefined();
+  } finally { store.close(); }
+});
 
 it("preserves stored results and existing masks on replay and task reads", () => {
   const store = new Store(":memory:");

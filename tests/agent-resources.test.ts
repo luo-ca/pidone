@@ -1,7 +1,9 @@
 import { it, expect } from "vitest";
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AgentResources } from "../src/server/agent-resources.js";
+import { ExternalSkillsDiscovery, externalRoots } from "../src/server/external-skills.js";
+import { ExternalSkillCache } from "../src/server/external-skill-cache.js";
 import { loadSettings } from "../src/server/config.js";
 import type { ResourceFileNode } from "../src/shared/agent-resources.js";
 import { tempDir, testConfig } from "./helpers.js";
@@ -256,4 +258,61 @@ it("saves independent role selections and instructions across restarts", async (
   expect(mainResources.key).not.toBe(workerResources.key);
   await reopened.writeInstruction("main", "MAIN_CHANGED", (await reopened.list()).roles[0]!.instructionVersion);
   expect((await reopened.snapshot("main")).key).not.toBe(mainResources.key);
+});
+
+it("indexes explicit unassigned Skills, excludes invalid and conflicting identities, and preserves leases", async () => {
+  const project = await tempDir(), home = await tempDir();
+  const config = { ...testConfig(project, await tempDir(), 4310),
+    globalSkillCache: new ExternalSkillCache(new ExternalSkillsDiscovery("global", externalRoots({ scope: "global", home, env: {} }))) };
+  const resources = new AgentResources(config);
+  const localDir = join(project, ".agents/skills/local"), globalDir = join(home, ".agents/skills/global");
+  const contents = (name: string, description = "Test description.") => `---\nname: ${name}\ndescription: ${description}\n---\n\n# on demand\n`;
+  await mkdir(localDir, { recursive: true }); await mkdir(globalDir, { recursive: true });
+  await writeFile(join(localDir, "SKILL.md"), contents("local"));
+  await writeFile(join(globalDir, "SKILL.md"), contents("duplicate"));
+  const alternate = new AgentResources({ ...config, project: await tempDir(), dataDir: await tempDir() });
+  try {
+    const managed = await resources.createSkill({ name: "duplicate", description: "Managed copy." });
+    const other = await resources.createSkill({ name: "other", description: "Other managed Skill." });
+    const local = (await resources.list()).skills.find(row => row.name === "local")!;
+    const discovered = await resources.discovered();
+    const global = discovered.skills.find(row => row.name === "duplicate")!;
+    expect((await resources.snapshot("worker")).skillIds).toEqual([]);
+    expect(await resources.validateExecutionSkills({ taskLead: [], worker: [global.id] })).toMatchObject([{ role: "worker", code: "SKILL_NOT_LOADED", skillId: global.id }]);
+    const loaded = await resources.loadGlobal([global.id], discovered.revision);
+    expect((await resources.snapshot("worker", [])).skillIds).toEqual([]);
+    expect((await resources.snapshot("worker", [local.id])).skillIds).toEqual([local.id]);
+    expect((await alternate.snapshot("worker", [local.id])).skillIssues).toMatchObject([{ code: "SKILL_UNAVAILABLE", skillId: local.id }]);
+    const conflicted = await resources.snapshot("worker", [global.id, managed.id, local.id]);
+    expect(conflicted.skillIds).toEqual([local.id]);
+    expect(conflicted.skillIssues).toEqual([
+      { code: "SKILL_NAME_CONFLICT", skillId: global.id, name: "duplicate" },
+      { code: "SKILL_NAME_CONFLICT", skillId: managed.id, name: "duplicate" },
+    ]);
+    expect(await resources.validateExecutionSkills({ taskLead: [managed.id], worker: [global.id] })).toEqual([]);
+    const lease = await resources.acquire("worker", [global.id, other.id, local.id]);
+    const before = await resources.readFile(other.id, "SKILL.md");
+    expect(lease.skillIds).toEqual([global.id, other.id, local.id]);
+    await expect(alternate.saveFile(other.id, "SKILL.md", contents("other"), before.version)).rejects.toMatchObject({ code: "SKILL_IN_USE" });
+    await resources.setRoleSkill("worker", other.id, true, 0);
+    await resources.setRoleSkill("worker", other.id, false, 1);
+    expect((await resources.snapshot("worker", [other.id])).skillIds).toEqual([other.id]);
+    await resources.loadGlobal([], loaded.revision);
+    expect(await lease.readAcceptedExternalFile?.(global.id, "SKILL.md")).toContain("on demand");
+    const unloaded = await resources.snapshot("worker", [global.id, other.id]);
+    expect(unloaded.skillIds).toEqual([other.id]);
+    expect(unloaded.skillIssues).toMatchObject([{ code: "SKILL_NOT_LOADED", skillId: global.id }]);
+    lease.release();
+    await resources.saveFile(other.id, "SKILL.md", contents("other", "Updated content."), before.version);
+    const updated = await resources.snapshot("worker", [other.id]);
+    expect(updated.skillVersions?.[0]).not.toBe(lease.skillVersions?.[1]);
+    expect(updated.skillCatalog?.[0]?.description).toBe("Updated content.");
+    const outside = join(home, "outside");
+    await rename(localDir, outside); await symlink(outside, localDir, "dir");
+    const managedRoot = join(other.directory, "SKILL.md");
+    await rename(managedRoot, join(outside, "OTHER.md")); await symlink(join(outside, "OTHER.md"), managedRoot);
+    const escaped = await resources.snapshot("worker", [local.id, other.id]);
+    expect(escaped.skillIds).toEqual([]);
+    expect(escaped.skillIssues?.map(({ skillId, code }) => [skillId, code])).toEqual([[local.id, "SKILL_UNAVAILABLE"], [other.id, "SKILL_UNAVAILABLE"]]);
+  } finally { await resources.close(); await alternate.close(); }
 });

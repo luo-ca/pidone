@@ -50,6 +50,7 @@ test("compact proposal footer fits both languages on desktop and 390px and expla
         const trigger = footer.getByRole("button", { name: copy.details, exact: true });
         const tooltip = trigger.locator(".proposal-policy-tooltip");
         for (const name of [copy.back, copy.create]) await expect(footer.getByRole("button", { name, exact: true })).toBeInViewport();
+        await expect(footer.getByRole("button", { name: copy.create, exact: true })).toBeEnabled();
         await expect(option).not.toBeChecked();
         await expect(option).toHaveAccessibleDescription(copy.modes);
         await expect(footer.locator("p:visible")).toHaveCount(0);
@@ -72,8 +73,12 @@ test("compact proposal footer fits both languages on desktop and 390px and expla
         expect(geometry.trigger.height).toBeGreaterThanOrEqual(32);
         expect(geometry.trigger.left).toBeGreaterThan(geometry.policy.left);
         expect(geometry.actions.right).toBeLessThan(geometry.footer.right);
-        if (width === 1440) expect(geometry.policy.top).toBeCloseTo(geometry.actions.top, 0);
-        else expect(geometry.actions.top).toBeGreaterThanOrEqual(geometry.policy.bottom);
+        const wraps = geometry.actions.top >= geometry.policy.bottom;
+        if (width === 1440) expect(wraps).toBe(false);
+        if (!wraps) {
+          expect(geometry.actions.left).toBeGreaterThanOrEqual(geometry.policy.right);
+          expect(geometry.policy.top + geometry.policy.height / 2).toBeCloseTo(geometry.actions.top + geometry.actions.height / 2, 0);
+        }
         await page.mouse.move(0, 0);
         await expect(tooltip).toBeHidden();
         await page.screenshot({ path: info.outputPath(`proposal-${language}-${width}-compact.png`) });
@@ -133,15 +138,22 @@ test("review policy is keyboard-selectable, retained on real creation failure an
     await page.goto(project);
     await page.getByRole("button", { name: "Chat", exact: true }).click();
     const proposalCard = (id: string) => page.locator(`[data-proposal-id="${id}"]`);
-    await proposalCard(history.proposalId).getByRole("button", { name: "View proposal" }).click();
+    const historyEntry = proposalCard(history.proposalId).getByRole("button", { name: "View proposal" });
+    await historyEntry.click();
     const old = page.getByRole("dialog", { name: history.title });
+    await expect(old.getByText("Past proposal · Read only")).toBeVisible();
     await expect(old.getByRole("checkbox", { name: "Require human review before merge" })).toHaveCount(0);
     await expect(old.getByRole("button", { name: "Create and run" })).toHaveCount(0);
     await expect(old.getByRole("button", { name: proposalCopy.en.details })).toHaveCount(0);
+    // Wait for the Sheet's initial focus, not just the absence of policy controls.
+    await expect(old.getByRole("button", { name: "Close details" })).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(old).toBeHidden();
+    await expect(historyEntry).toBeFocused();
 
     const entry = proposalCard(proposalId).getByRole("button", { name: "View proposal" });
     await entry.focus();
+    await expect(entry).toBeFocused();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: pending.title });
     const option = dialog.getByRole("checkbox", { name: "Require human review before merge" });
@@ -210,7 +222,11 @@ test("review policy is keyboard-selectable, retained on real creation failure an
     const saved = await retried;
     expect(saved.ok(), await saved.text()).toBeTruthy();
     await expect(dialog).toBeHidden();
-    expect(confirmations).toEqual(Array(2).fill({ proposalId, action: "confirm", approval: "human" }));
+    expect(confirmations[0]).toMatchObject({ proposalId, action: "confirm", approval: "human", team: {
+      taskLead: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+      worker: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+    } });
+    expect(confirmations).toEqual(Array(2).fill(confirmations[0]));
     const snapshot: Snapshot = await (await request.get(`${api}/snapshot`)).json();
     expect(snapshot.tasks.find(task => task.originMainSessionId === session.id)?.deliveryPolicy)
       .toEqual({ approval: "human", evidenceRequired: true });
@@ -268,6 +284,7 @@ test("a replacement proposal resets selection and shows its non-application requ
     await expect(original.getByText("历史提案 · 仅供回看")).toBeVisible();
     await expect(original.getByRole("checkbox", { name: "合并前需要人工验收" })).toHaveCount(0);
     await expect(original.getByRole("button", { name: proposalCopy["zh-CN"].details })).toHaveCount(0);
+    await expect(original.locator(".ep-summary")).toHaveCount(0);
     await page.keyboard.press("Escape");
     const goal = page.locator(`[data-proposal-id="${change.proposal!.id}"]`);
     await expect(goal.getByText("核验要求：检查已确认的文件、报告或命令成果。")).toBeVisible();
@@ -281,7 +298,10 @@ test("a replacement proposal resets selection and shows its non-application requ
     await expect(revised.getByText(proposalCopy["zh-CN"].web)).toHaveCount(0);
     const attempt = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith(originalConfirm));
     await revised.getByRole("button", { name: "创建并执行" }).click();
-    expect((await attempt).postDataJSON()).toEqual({ proposalId: replacement.proposal!.id, action: "confirm", approval: "auto" });
+    expect((await attempt).postDataJSON()).toMatchObject({ proposalId: replacement.proposal!.id, action: "confirm", approval: "auto", team: {
+      taskLead: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+      worker: { model: { source: "legacy" }, skillIds: expect.any(Array) },
+    } });
   } finally {
     await request.post("/__test/prototype-reader/cleanup");
   }

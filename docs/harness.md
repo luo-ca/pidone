@@ -18,7 +18,7 @@ SDK 工作请求的 `context` 阶段临时加入适用记忆，不写入 SDK 历
 
 ## 默认包和配置
 
-默认包位于 `src/harness/main/`、`src/harness/task-lead/` 和 `src/harness/worker/`，各含 `package.json`、extension `index.ts` 和 `instructions.md`。`roles.<role>.harness` 可选 Pi 本地路径、npm 或 Git 主包，未配置采用对应默认包；所有 Worker 共用 Worker 配置。`packages` 是补充资源来源，不自动扩大角色 Skill 清单。旧 `skillPaths` 和包声明保留原文本，但不绕过项目选择。模型的全局默认与角色覆盖见[模型设置](usage.md#模型设置)。
+默认包位于 `src/harness/main/`、`src/harness/task-lead/` 和 `src/harness/worker/`，各含 `package.json`、extension `index.ts` 和 `instructions.md`。`roles.<role>.harness` 可选 Pi 本地路径、npm 或 Git 主包，未配置采用对应默认包；同项目所有 Worker 共用 Worker 主包和补充指令，同一任务共用该任务适用的 Worker 模型和 Skills。`packages` 是补充资源来源，不自动扩大角色 Skill 清单。旧 `skillPaths` 和包声明保留原文本，但不绕过项目选择。模型的全局默认与角色覆盖见[模型设置](usage.md#模型设置)。
 
 项目数据目录 `config.json` 示例：
 
@@ -60,7 +60,11 @@ Daemon 从 `os.homedir()` 发现 `.claude/skills`、`.codex/skills`、`.agents/s
 
 每个角色选择自管、已加载的全局外部或当前项目发现项；同角色同名只启用一份，换源需确认并原子替换。创建、导入、发现和加载均不自动分配。SDK `includeDefaults: false`，只索引有效明确选择，系统提示含名称、描述和路径；Agent 按任务读取主说明，再按需读取支持文件。显式委派 `skillIds` 时，Runtime 按快照校验并将各不同 ID 的主说明和目录传入首轮；失效或不可读即报错，不按同名替换。Chat 中显式 `$` 引用也按 ID 校验；失效只报错，不按同名补选。带正文的委派若模型调用失败，向 TaskLead 和公开日志报告失败摘要，而不换源重试。省略或空数组仍按需读取。默认 Main 包内的 `openspec-explore`、`openspec-propose` 是按阶段读取的流程资源，独立于项目 Skill 索引，不需分配。
 
-角色选择或指令保存后，下一次空闲调用比较资源 key；已初始化、执行、工具处理或排队续接的调用保留已接受配置。自管项被活动调用引用时，资源管理 API 拒绝内容修改或删除；仅改选择或指令不触发保护。外部源可能被其他进程改动，已接受调用不热切换选择，但按需读取不保证字节冻结。角色指令在正常项目／用户上下文之后追加，不逐轮累加；空内容表示无补充。
+审核后的新任务在确认创建时将 TaskLead 和 Worker 的实际模型身份与 Skill ID 清单一并写入项目数据库。即使未调整，也保存当次默认值；空清单不是继承。Main 和无记录的旧任务继续使用原设置。个人方案可跨项目应用，但任务不跟踪来源方案；修改公共设置、方案、项目角色分配或确认目标变更均不重选团队。任务不复制密钥、指令或 Skill 文件；Harness、角色补充指令及原有思考强度设置不属于团队选择。
+
+新空闲调用校验选中的连接及当前资源。连接失效时不切换模型；不可用 Skills 不进入新索引，并在 Task 日志中提示角色和资源，显式传入无效 ID 时拒绝该请求。Task Chat `$` 候选使用 TaskLead 清单；`task_start`、TaskLead 的 `read_scope` 和实际委派使用 Worker 清单。选中或出现在索引中不计为已使用，未显式传入时仍按需读取。
+
+下一次空闲调用比较资源 key；已在初始化、执行、工具处理或排队续接的调用保留已接受配置。自管项被活动调用引用时，资源管理 API 拒绝内容修改或删除；仅改选择或指令不触发保护。外部源可能被其他进程改动，已接受调用不热切换选择，但按需读取不保证字节冻结。角色指令在正常项目／用户上下文之后追加，不逐轮累加；空内容表示无补充。
 
 规格边界：[Delete a shared Skill 场景](../openspec/specs/project-skills/spec.md#scenario-delete-a-shared-skill)称从选择中移除；[实现](../src/server/agent-resources.ts)将自管目录移出后使其不可加载和不可在库及角色列表中显示，但不主动清除各项目保存的选择 ID。外部不可用项则可在列表显示为不可用；不要将两者混同。重新导入自管项不会恢复旧 ID 的选择。本文如实记录差异，未修改规格或代码。
 
