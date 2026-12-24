@@ -7,7 +7,7 @@ import {
   Eye, Info, Layers, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Search, Trash2, X,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, serviceApi, ApiError, useAgentResources, useProjectSkill, useSkillFile } from "../api";
+import { api, serviceApi, ApiError, useAgentResources, useMcpGrants, useProjectSkill, useSkillFile } from "../api";
 import { Avatar, Button, DialogCloseButton, DialogHeader, Select, cn } from "./ui";
 import type { MainSettings, Role, ThinkingLevel } from "../../shared/contracts";
 import type {
@@ -21,6 +21,7 @@ import { chatUiMessages as uiMessages } from "../i18n/chat-ui.messages";
 import { getLocale } from "../i18n";
 import { presentError } from "../presentation";
 import { SkillRoleAssignment } from "./skill-role-assignment";
+import { McpRoleSetting } from "./mcp-role-settings";
 import { GlobalSkillLoading } from "./global-skill-loading";
 import { SkillIcon, SkillsSearch } from "./skills-settings-controls";
 import "./agent-resources.css";
@@ -652,6 +653,7 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
 function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName: string }) {
   const { t } = useI18n();
   const library = useAgentResources(enabled), client = useQueryClient();
+  const mcpGrants = useMcpGrants(enabled);
   const [selection, setSelection] = useState<{ role: Role; opener: HTMLButtonElement; openerSkillId?: string } | null>(null);
   const [instruction, setInstruction] = useState<{ role: Role; opener: HTMLButtonElement } | null>(null);
   const [projectOpener, setProjectOpener] = useState<HTMLButtonElement | null>(null);
@@ -713,6 +715,7 @@ function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName
             onClick={(event) => openSkillSelection(entry.id, event.currentTarget, id)}>{skill(id)!.name}</button>)}
           {!role(entry.id).skillIds.length && <small>{t(m, "noAdditionalSkillsSelected")}</small>}
         </div>
+        <McpRoleSetting role={entry.id} catalog={mcpGrants} />
         <button type="button" className="ar-agent-instructions"
           aria-label={t(m, "editRole", { name: entry.name })} onClick={(event) => {
             setInstruction({ role: entry.id, opener: event.currentTarget });

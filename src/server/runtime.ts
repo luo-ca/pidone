@@ -8,7 +8,10 @@ import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shar
 import { isManagedKeyError, modelDiagnostic } from "./model-credentials.js";
 import { fetchSingleModelRequest } from "./model-transport.js";
 import { executionStrategySchema, roleSchema, sessionNameSchema } from "../shared/contracts.js";
-import type { ExecutionRole, ExecutionTeam } from "../shared/execution-presets.js";
+import { executionRoles, type ExecutionRole, type ExecutionTeam } from "../shared/execution-presets.js";
+import { McpGrantAuthority } from "./mcp-grants.js";
+import { actorMcpCeilingKey, type ActorMcpInput } from "./mcp-session.js";
+import { mcpRoleScopeSchema, type McpRoleScope } from "../shared/mcp-grants.js";
 import { ExecutionSelectionError, resolveExecutionTeam } from "./execution-presets.js";
 import { createHash, randomBytes } from "node:crypto";
 import { ACTION_SLUG_MAX_LENGTH, isActionSlug, isSemanticChangeName, proposalTaskId } from "../shared/task-identity.js";
@@ -22,9 +25,12 @@ import type { Actor, ModelResolution, RunHandoff } from "./agents.js";
 import { delegationInput, prepareDelegation, WorkerPool, WorkersActive, type Delegation, type WorkItem } from "./worker-dispatch.js";
 import { evidence, scopeSelector, type ScopeSelector } from "./scope-evidence.js";
 import { WorkItemSubmission, workItemResultJsonSchema } from "./work-item-result.js";
-import { AgentFactory, BackgroundModelFailure, mainSkillWake, tool } from "./agents.js";
+import { AgentFactory, BackgroundModelFailure, hasMainRequestEntry, mainSkillWake, tool } from "./agents.js";
 import { MainSkillActions, type MainSkillContinuation } from "./main-skill-actions.js";
 import type { SkillActionDecision } from "../shared/main-skill-actions.js";
+import { MainMcpActions } from "./main-mcp-actions.js";
+import { MainMcpActionStore } from "./main-mcp-action-store.js";
+import type { MainMcpActionDecision } from "../shared/main-mcp-actions.js";
 import type { RoleResources, RoleResourcesLease } from "./agent-resources.js";
 import { fileCandidates, readSkillMaterial, referencePrompt, roleSkillCatalog, skillCandidates } from "./chat-candidates.js";
 import {
@@ -142,6 +148,7 @@ interface Scope {
   leadTurn?: { ready: Promise<void>; done: Promise<string> };
   job?: Promise<void>;
   stopping: boolean;
+  stopRevision: number;
   deliveryContinuation?: { revision: number; event: "delivery_authorized" | "delivery_changes_requested"; feedback?: string };
   explicitResume?: true;
   endDeliveryTurn?: boolean;
@@ -165,6 +172,7 @@ interface Scope {
   leadPrepared?: ModelResolution;
   leadResources?: RoleResources;
   leadCwd?: string;
+  leadRun?: AbortSignal;
 }
 interface ActorSlot {
   prepared: ModelResolution;
@@ -175,6 +183,9 @@ interface ActorSlot {
   promise?: Promise<Actor>;
   failed?: boolean;
   control?: GoalControl;
+  mcpCeiling?: McpRoleScope;
+  mcpStale?: boolean;
+  leadRun?: AbortSignal;
 }
 interface ActorLease { slot: ActorSlot; release(): void }
 interface ConversationCall {
@@ -249,7 +260,9 @@ const ELAPSED_CHECKPOINT_INTERVAL_MS = 15_000;
 export class Runtime {
   readonly prototypeFiles: PrototypeFiles;
   readonly memory: MemoryService;
+  readonly mcpGrants?: McpGrantAuthority;
   private readonly mainSkillActions: MainSkillActions;
+  private readonly mainMcpActions?: MainMcpActions;
   readonly mainLayer = new MainLayer();
   readonly taskLayer = new TaskLayer();
   readonly runner: CommandRunner;
@@ -276,6 +289,8 @@ export class Runtime {
   // the scheduled SDK call is still handling its tools.
   private scheduledLead = new AsyncLocalStorage<{ taskId: string; waitingForWorkers: boolean }>();
   private actorPreparations = new Map<string, Promise<void>>();
+  private readonly actorAborts = new WeakMap<Actor, Promise<void>>();
+  private readonly mainQuestionCeilings = new Map<string, { questionId: string; ceiling: McpRoleScope }>();
   private questionWaiters = new Map<string, QuestionWaiter>();
   private sessionQuestionWaiters = new Map<string, string>();
   // One in-memory guard per task covers the delete/purge stop boundary. It is
@@ -293,6 +308,30 @@ export class Runtime {
     this.factory.memory = this.memory;
     this.prototypeFiles = new PrototypeFiles(config.dataDir);
     try {
+      if (config.mcpTests) {
+        this.mcpGrants = new McpGrantAuthority(config.dataDir, config.mcpTests.library);
+        this.mcpGrants.subscribe(event => {
+          // Native sessions permanently withdraw invalidated definitions.
+          // Recreate an idle Main even when a revoke/regrant restores the
+          // exact same ceiling; never mutate a busy slot's admission.
+          for (const slot of this.mainLayer.agents.values()) {
+            if (slot.mcpCeiling?.some(scope => event.source === "project" ? event.roles.includes("main") : scope.serverId === event.serverId))
+              slot.mcpStale = true;
+          }
+          if (event.source === "project") store.event({ kind: "system", summary: "项目 MCP 授权已更新", data: { mcpGrants: true } });
+        });
+        if (config.projectId && config.mcpTestBinding) {
+          this.mainMcpActions = new MainMcpActions({ projectId: config.projectId, store: new MainMcpActionStore(store.raw),
+            tests: config.mcpTests, binding: config.mcpTestBinding, grants: this.mcpGrants,
+            validateRequest: (sessionId, request) => {
+              const session = store.session(sessionId);
+              return session.target === "main" && hasMainRequestEntry(config.dataDir, config.project, session.sdkSessionFile,
+                request, this.mainLayer.agents.get(sessionId)?.actor?.sdk.sessionManager);
+            },
+            notify: sessionId => store.event({ sessionId, kind: "system", summary: "Main MCP 操作状态已更新", data: { mainMcpActions: true } }),
+          });
+        }
+      }
       this.mainSkillActions = new MainSkillActions(store, factory.resources);
       this.memory.discardOrphanedProposals(id => store.hasSession(id));
       store.recoverPrototypeMoves(this.prototypeFiles);
@@ -319,7 +358,7 @@ export class Runtime {
         }
       }, ELAPSED_CHECKPOINT_INTERVAL_MS);
       this.elapsedCheckpoint.unref?.();
-    } catch (error) { this.memory.close(); throw error; }
+    } catch (error) { this.mcpGrants?.close(); this.memory.close(); throw error; }
   }
   snapshot(): Snapshot {
     const pendingMainActionIds = this.store.pendingMainActions().map(item => item.id);
@@ -352,7 +391,8 @@ export class Runtime {
     // Reservations are registered before the first await of input/confirmation,
     // and release only after the conversation or next owner has taken over.
     // All checks and the SQLite commit run in the same synchronous turn.
-    return this.store.deleteMainSession(sessionId, () => {
+    const cleanup: { pending?: Promise<void> } = {};
+    const result = this.store.deleteMainSession(sessionId, () => {
       const slot = this.mainLayer.agents.get(sessionId);
       if (this.mainOperations.has(sessionId) || this.conversations.has(sessionId) ||
           (slot && this.pinned(slot)) || this.questionWaiterFor(sessionId) ||
@@ -364,17 +404,25 @@ export class Runtime {
       for (const controller of this.mainNaming.get(sessionId) ?? []) controller.abort();
       this.mainNaming.delete(sessionId);
       this.mainSkillActions.stop(sessionId);
+      const stoppedMcp = this.mainMcpActions?.stop(sessionId, true);
+      this.mainQuestionCeilings.delete(sessionId);
       const slot = this.mainLayer.agents.get(sessionId);
       this.mainLayer.agents.delete(sessionId);
       // Cleanup cannot undo a committed deletion. None of these objects can
       // be addressed by session ID once the Store row is gone.
-      try { slot?.actor?.dispose(); }
-      catch (error) { console.error("Deleted Main actor cleanup failed:", errorText(error)); }
+      cleanup.pending = stoppedMcp?.then(() => {});
+      try {
+        const disposed = slot?.actor?.dispose();
+        if (disposed) cleanup.pending = Promise.all([stoppedMcp, disposed]).then(() => {});
+      } catch (error) { console.error("Deleted Main actor cleanup failed:", errorText(error)); }
       // Proposals are in a separate database. If cleanup cannot finish now,
       // they are unreachable and the next Runtime startup retries it.
       try { this.memory.discardSessionProposals(sessionId); }
       catch (error) { console.error("Deleted Main memory cleanup failed:", errorText(error)); }
     });
+    return cleanup.pending ? this.trackOperation(cleanup.pending.catch(error => {
+      console.error("Deleted Main actor cleanup failed:", errorText(error));
+    }).then(() => result)) : result;
   }
   private reserveMainOperation(sessionId: string) {
     this.mainOperations.set(sessionId, (this.mainOperations.get(sessionId) ?? 0) + 1);
@@ -423,6 +471,7 @@ export class Runtime {
         workerJobs: new WorkerPool(this.workerSlots),
         workerContinuation: 0,
         stopping: false,
+        stopRevision: 0,
       };
       this.taskLayer.scopes.set(taskId, scope);
     }
@@ -840,6 +889,10 @@ export class Runtime {
     return this.publishProposal(sessionId, {
       ...proposal,
       review: { scopeId, changeName, files: captured.files, preview: captured.preview },
+      ...(this.mcpGrants && { mcpReview: {
+        taskLead: this.mcpGrants.snapshot("taskLead"),
+        worker: this.mcpGrants.snapshot("worker"),
+      } }),
     });
   }
   async readProposalChange(sessionId: string, proposalId: string): Promise<ChangeDirectory> {
@@ -1127,7 +1180,7 @@ export class Runtime {
       signal.throwIfAborted();
       if (this.store.session(sessionId).pendingProposal?.id !== proposalId)
         throw new AppError(409, "PROPOSAL_CHANGED", "当前目标摘要已变化，请刷新后确认");
-      return this.createConfirmedTask(sessionId, proposal, review, materials, deliveryPolicy, team, signal);
+      return this.createConfirmedTask(sessionId, proposal, review, materials, deliveryPolicy, this.validateTaskMcp(proposal, team), signal);
     });
     this.taskConfirmations.set(confirmationKey, { sessionId, controller, done });
     try {
@@ -1135,6 +1188,25 @@ export class Runtime {
     } finally {
       this.taskConfirmations.delete(confirmationKey);
     }
+  }
+  private validateTaskMcp(proposal: Proposal, team: ExecutionTeam): ExecutionTeam {
+    if (!team.mcp) return team; // Old confirmations never opt into the displayed defaults.
+    const mcp = { ...team.mcp };
+    for (const role of executionRoles) {
+      // Reducing a role to zero is safe even if its reviewed authorization is stale.
+      if (!mcp[role].length) continue;
+      const reviewed = proposal.mcpReview?.[role];
+      if (!reviewed || !this.mcpGrants)
+        throw new AppError(409, "MCP_SCOPE_UNAVAILABLE", `${role} 的 MCP 工具不在当前提案的已核对范围内`);
+      try {
+        mcp[role] = this.mcpGrants.validateSnapshot(role, mcp[role], reviewed);
+      } catch (error) {
+        if (error instanceof AppError && error.code === "MCP_GRANT_VERSION_CONFLICT")
+          throw new AppError(error.status, error.code, `${role} 的项目 MCP 授权已变化，请清空该角色的 MCP 选择或重新发布提案`);
+        throw error;
+      }
+    }
+    return { ...team, mcp };
   }
   private async createConfirmedTask(
     sessionId: string, proposal: Proposal, review: ProposalReview, materials: Attachment[],
@@ -1204,7 +1276,7 @@ export class Runtime {
             task,
             refs.length ? { ...proposal, prototypes: refs } : proposal,
             beforeWrite,
-            team,
+            this.validateTaskMcp(proposal, team),
           );
         },
         true,
@@ -1564,24 +1636,61 @@ export class Runtime {
       if (!slot.users && (!slot.promise || slot.failed)) forget();
     } };
   }
-  private acquireMain(sessionId: string, validate?: (model: ModelResolution["model"]) => void) {
+  private actorMcp(ceiling: McpRoleScope = []): ActorMcpInput | undefined {
+    if (!this.mcpGrants || !this.config.mcpTests) return;
+    return { authority: this.mcpGrants, library: this.config.mcpTests.library, ceiling };
+  }
+  private mainMcpCeiling(sessionId: string, userInput: boolean): McpRoleScope {
+    // Supplements and SDK follow-ups are part of the already admitted turn.
+    // Only a fresh, ordinary user input can opt into newly saved grants.
+    const slot = this.mainLayer.agents.get(sessionId);
+    if (slot && !slot.failed && this.pinned(slot)) return slot.mcpCeiling ?? [];
+    try { return userInput ? this.mcpGrants?.snapshot("main").scopes ?? [] : []; }
+    catch { return []; } // A bad grant file must not grant tools or disable ordinary chat.
+  }
+  private acquireMain(sessionId: string, ceiling: McpRoleScope, validate?: (model: ModelResolution["model"]) => void) {
     return this.prepareActor(`main:${sessionId}`, async () => {
       this.store.session(sessionId);
-      let slot = this.mainLayer.agents.get(sessionId);
       const fresh = await this.factory.resources.snapshot("main");
-      const prepared = slot && this.pinned(slot) ? slot.prepared : await this.factory.resolveModel("main");
+      let slot = this.mainLayer.agents.get(sessionId);
+      const pinned = slot && !slot.failed && this.pinned(slot) ? slot : undefined;
+      let mcpCeiling = ceiling;
+      if (pinned) {
+        // Another intake may have reserved this slot during resource/model
+        // selection. Joining it is safe only if its ceiling fits this request.
+        const accepted = pinned.mcpCeiling ?? [];
+        const overlap = accepted.flatMap(scope => {
+          const limit = ceiling.find(item => item.serverId === scope.serverId && item.connectionVersion === scope.connectionVersion);
+          const toolNames = scope.toolNames.filter(name => limit?.toolNames.includes(name));
+          return toolNames.length ? [{ ...scope, toolNames }] : [];
+        });
+        if (actorMcpCeilingKey(overlap) !== actorMcpCeilingKey(accepted))
+          throw new AppError(409, "MCP_SCOPE_CHANGED", "Main 正在处理不同 MCP 授权范围的请求，请在本轮结束后重试");
+        mcpCeiling = accepted;
+      }
+      const prepared = pinned?.prepared ?? await this.factory.resolveModel("main");
       validate?.(prepared.model);
-      const resources = slot && this.pinned(slot) ? slot.resources : fresh;
-      if (!slot || slot.failed || (!this.pinned(slot) && (
-        prepared.key !== slot.prepared.key || fresh.key !== slot.resources.key
+      this.store.session(sessionId);
+      if (!slot || slot.failed || (!pinned && (
+        prepared.key !== slot.prepared.key || fresh.key !== slot.resources.key || slot.mcpStale ||
+        actorMcpCeilingKey(mcpCeiling) !== actorMcpCeilingKey(slot.mcpCeiling)
       ))) {
-        slot?.actor?.dispose(); slot = { prepared, resources, users: 0 };
+        try { await slot?.actor?.dispose(); }
+        finally { this.mainLayer.agents.delete(sessionId); }
+        if (this.closed) throw new DOMException("Server is closing", "AbortError");
+        this.store.session(sessionId);
+        slot = { prepared, resources: fresh, users: 0, mcpCeiling };
         this.mainLayer.agents.set(sessionId, slot);
       }
       const selected = slot;
-      return this.lease(selected, () => {
+      const lease = await this.lease(selected, () => {
         if (this.mainLayer.agents.get(sessionId) === selected) this.mainLayer.agents.delete(sessionId);
       });
+      if (this.closed) {
+        lease.release();
+        throw new DOMException("Server is closing", "AbortError");
+      }
+      return lease;
     });
   }
   private modelAvailability(sessionId: string, taskId?: string, worker?: () => Actor | undefined, isCurrent: () => boolean = () => true) {
@@ -1607,7 +1716,14 @@ export class Runtime {
     return slot.promise ??= this.factory.createActor({
       role: "main", taskId: null, sessionId, name: "Main", cwd: this.config.project,
       tools: this.mainTools(sessionId), persistConversation: true, preparedModel: slot.prepared,
-      mainSkillTools: (accepted, origin) => this.mainSkillActions.tools(sessionId, accepted, origin),
+      mcp: this.actorMcp(slot.mcpCeiling),
+      mainMcpTools: this.mainMcpActions && (origin => this.mainMcpActions!.tools(sessionId, origin)),
+      mainSkillTools: (accepted, origin) => this.mainSkillActions.tools(sessionId, accepted, signal => {
+        const request = origin(signal);
+        // The trusted Skill card request carries the original bound ceiling,
+        // not a new read of project defaults when the continuation wakes.
+        return request && { ...request, mcpCeiling: slot.mcpCeiling };
+      }),
       resources: slot.resources,
       onModelAvailability: this.modelAvailability(sessionId, undefined, undefined, () => this.mainLayer.agents.get(sessionId) === slot),
     }).then((actor) => { slot.actor = actor; return actor; })
@@ -1662,6 +1778,8 @@ export class Runtime {
   }
   private async sendNormal(session: ReturnType<Store["session"]>, content: string, inputs: AttachmentInput[], references: ChatReference[]) {
     const sessionId = session.id;
+    const ceiling = session.target === "main" ? this.mainMcpCeiling(sessionId, true) : undefined;
+    const stopRevision = session.taskId ? this.scope(session.taskId).stopRevision : 0;
     const files = await prepareAttachments(inputs);
     const validate = (model: ModelResolution["model"]) => {
       if (files.some((file) => imageMimeTypes.includes(file.mimeType)) && !model.input.includes("image"))
@@ -1671,8 +1789,8 @@ export class Runtime {
           "当前会话模型不支持图片，请移除图片或配置支持视觉的模型",
         );
     };
-    const lease = session.target === "main" ? await this.acquireMain(sessionId, validate)
-      : await this.acquireLead(this.store.task(session.taskId!), validate);
+    const lease = ceiling ? await this.acquireMain(sessionId, ceiling, validate)
+      : await this.acquireLead(this.store.task(session.taskId!), validate, stopRevision);
     let message;
     let titleQuestion: string | undefined;
     let referenceMaterials = "";
@@ -1686,7 +1804,10 @@ export class Runtime {
       }
       await saveAttachmentFiles(this.config.dataDir, files);
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
-      if (session.taskId && this.store.task(session.taskId).status === "pending_review") throw deliveryChanged();
+      if (session.taskId) {
+        this.checkLeadAdmission(session.taskId, stopRevision);
+        if (this.store.task(session.taskId).status === "pending_review") throw deliveryChanged();
+      }
       // Decide synchronously before inserting: concurrent sends cannot both be first.
       // A bound SDK file may contain earlier system-driven conversation even
       // when the UI has no user messages. Conservatively exclude it without
@@ -1963,6 +2084,16 @@ export class Runtime {
     const release = this.reserveMainOperation(sessionId);
     return this.trackOperation(this.mainSkillActions.decide(sessionId, id, decision).finally(release));
   }
+  listMainMcpActions(sessionId: string) {
+    if (!this.mainMcpActions) throw new AppError(503, "MAIN_MCP_UNAVAILABLE", "此项目未连接到受管 MCP 操作服务");
+    return this.mainMcpActions.list(sessionId);
+  }
+  decideMainMcpAction(sessionId: string, id: string, decision: MainMcpActionDecision, signal: AbortSignal) {
+    if (this.closed) throw new AppError(409, "PROJECT_STOPPING", "项目正在停止");
+    if (!this.mainMcpActions) throw new AppError(503, "MAIN_MCP_UNAVAILABLE", "此项目未连接到受管 MCP 操作服务");
+    // No Main conversation lease or continuation: only the service operation runs.
+    return this.trackOperation(this.mainMcpActions.decide(sessionId, id, decision, signal));
+  }
   private resumeMainSkill(sessionId: string) {
     if (this.closed || !this.mainSkillActions.hasQueued(sessionId) || this.mainOperations.has(sessionId) ||
       this.conversations.has(sessionId) || !this.store.hasSession(sessionId) || this.store.session(sessionId).pendingQuestionId) return;
@@ -1973,6 +2104,7 @@ export class Runtime {
   }
   private async runMainSkill(sessionId: string, call: ConversationCall, next: MainSkillContinuation) {
     const { cardId, request, authorization } = next;
+    const ceiling = mcpRoleScopeSchema.safeParse((request as { mcpCeiling?: unknown }).mcpCeiling);
     if (!this.mainSkillActions.continuation(sessionId, cardId, "queued", { status: "running" })) return;
     let lease: ActorLease | undefined;
     let materials: Awaited<ReturnType<AgentFactory["resources"]["acquireMainSkillMaterial"]>> | undefined;
@@ -1981,18 +2113,20 @@ export class Runtime {
       if (call.cancelled || this.closed) throw new DOMException("Main Skill continuation stopped", "AbortError");
     };
     try {
+      canStart();
+      lease = await this.acquireMain(sessionId, ceiling.success ? ceiling.data : []);
+      const slot = lease.slot;
       await this.prepareActor(`delivery:${sessionId}`, async () => {
         canStart();
-        lease = await this.acquireMain(sessionId);
-        canStart();
-        actor = await this.startMain(lease.slot, sessionId);
+        actor = await this.startMain(slot, sessionId);
         call.actor = actor;
         canStart();
-        materials = await this.factory.resources.acquireMainSkillMaterial(authorization, lease.slot.resources);
+        materials = await this.factory.resources.acquireMainSkillMaterial(authorization, slot.resources);
         canStart();
         // Inputs accepted after this continuation keep their leases but wait at
         // the dispatch gate; they cannot steer this private material into their turn.
-        await actor.run(mainSkillWake, "followUp", [], { started() {}, cancelled: () => call.cancelled, mainSkill: { request, material: materials.material } });
+        await actor.run(mainSkillWake, "followUp", [], { started() {}, cancelled: () => call.cancelled,
+          mcpCeiling: slot.mcpCeiling, mainSkill: { request, material: materials.material } });
       });
       canStart();
       this.mainSkillActions.continuation(sessionId, cardId, "running", { status: "completed" });
@@ -2020,8 +2154,9 @@ export class Runtime {
   ) {
     if (this.closed || !this.store.hasSession(sessionId)) { preparedLease?.release(); return; }
     const supplement = !!userMessageId && !!this.conversations.get(sessionId)?.size;
+    const ceiling = preparedLease?.slot.mcpCeiling ?? this.mainMcpCeiling(sessionId, false);
     this.startConversation(sessionId, null, async (call) => {
-      const lease = preparedLease ?? await this.acquireMain(sessionId);
+      const lease = preparedLease ?? await this.acquireMain(sessionId, ceiling);
       try {
         let running: Promise<string> | undefined;
         await this.prepareActor(`delivery:${sessionId}`, async () => {
@@ -2039,7 +2174,7 @@ export class Runtime {
           let started!: () => void;
           const handoff = new Promise<void>(resolve => { started = resolve; });
           running = actor.run(content, userMessageId ? "steer" : "followUp", images, {
-            started, userMessageId, supplement, cancelled: () => call.cancelled,
+            started, userMessageId, supplement, cancelled: () => call.cancelled, mcpCeiling: lease.slot.mcpCeiling,
             onMainResponseHeaders: titleQuestion && userMessageId
               ? this.nameOnMainResponse(sessionId, call, lease.slot.prepared, titleQuestion) : undefined,
           });
@@ -2105,6 +2240,9 @@ export class Runtime {
       },
       { role: session.target === "main" ? "main" : "taskLead" },
     );
+    if (session.target === "main") this.mainQuestionCeilings.set(sessionId, {
+      questionId: message.id, ceiling: this.mainLayer.agents.get(sessionId)?.mcpCeiling ?? [],
+    });
     const owner = control
       ? "control"
       : taskId && this.isScheduledLead(taskId, sessionId)
@@ -2313,6 +2451,7 @@ export class Runtime {
         "问题已更新或失效，请读取当前问题",
       );
     const content = this.answerText(question, input);
+    const stopRevision = session.taskId ? this.scope(session.taskId).stopRevision : 0;
     const reviewing = session.taskId && this.store.task(session.taskId).status === "pending_review"
       ? this.store.currentDelivery(session.taskId) : undefined;
     const reviewControl = reviewing && this.store.deliveryControlRevision(session.taskId!);
@@ -2320,15 +2459,14 @@ export class Runtime {
     const release = session.target === "main" ? this.reserveMainOperation(sessionId) : undefined;
     let lease: ActorLease | undefined;
     try {
-      if (session.target === "main") await this.factory.resolveModel("main");
-      else if (bound) lease = await this.acquireLead(this.store.task(session.taskId!));
+      if (session.target === "main") {
+        const admission = this.mainQuestionCeilings.get(sessionId);
+        lease = await this.acquireMain(sessionId, admission?.questionId === input.questionId ? admission.ceiling : []);
+      } else if (bound) lease = await this.acquireLead(this.store.task(session.taskId!), undefined, stopRevision);
       else await this.factory.resolveModel("taskLead");
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
       if (session.taskId) {
-        const current = this.store.task(session.taskId);
-        this.ensureNotRemoving(current.id);
-        if (current.deletedAt) throw new AppError(409, "TASK_DELETED", "Task 已在回收站，恢复后才能回答");
-        if (current.status === "pausing") throw new AppError(409, "TASK_PAUSING", "任务正在暂停，请稍后回答；草稿会保留");
+        const current = this.checkLeadAdmission(session.taskId, stopRevision);
         if (current.status === "pending_review" || reviewing) {
           if (!reviewing || reviewControl !== this.store.deliveryControlRevision(current.id)) throw deliveryChanged();
           this.reviewRecord(current.id, reviewing.revision);
@@ -2340,6 +2478,8 @@ export class Runtime {
         }
       }
       const message = this.store.answerQuestion(sessionId, input.questionId, content);
+      if (session.target === "main" && this.mainQuestionCeilings.get(sessionId)?.questionId === input.questionId)
+        this.mainQuestionCeilings.delete(sessionId);
       const waiter = this.questionWaiters.get(input.questionId);
       const owned = !!waiter && this.questionOwnerActive(waiter);
       if (waiter) {
@@ -2372,7 +2512,7 @@ export class Runtime {
     const text = this.answerPrompt(answer, question),
       session = this.store.session(sessionId);
     if (session.target === "main") {
-      this.tellMain(sessionId, text);
+      this.tellMain(sessionId, text, [], acceptedLease);
       return;
     }
     const task = this.store.task(session.taskId!);
@@ -2451,6 +2591,21 @@ export class Runtime {
       taskId,
     });
   }
+  private abortActor(actor: Actor) {
+    let stopping = this.actorAborts.get(actor);
+    if (!stopping) {
+      stopping = actor.abort();
+      this.actorAborts.set(actor, stopping);
+      const remove = () => { this.actorAborts.delete(actor); };
+      void stopping.then(remove, remove);
+    }
+    return stopping;
+  }
+  private async disposeActors(actors: Iterable<Actor>) {
+    const results = await Promise.allSettled([...new Set(actors)].map(async actor => { await actor.dispose(); }));
+    for (const result of results) if (result.status === "rejected")
+      console.error("Agent cleanup failed:", errorText(result.reason));
+  }
   async stopSession(sessionId: string) {
     const session = this.store.session(sessionId);
     if (session.taskId) {
@@ -2467,6 +2622,7 @@ export class Runtime {
       review?.controller.abort();
     }
     if (session.target === "main") this.mainSkillActions.stop(sessionId);
+    const stoppedMcp = session.target === "main" ? this.mainMcpActions?.stop(sessionId) : undefined;
     const actors = new Set<Actor>();
     for (const call of this.conversations.get(sessionId) ?? []) {
       call.cancelled = true;
@@ -2474,9 +2630,14 @@ export class Runtime {
       if (call.actor) actors.add(call.actor);
     }
     if (scope?.lead) actors.add(scope.lead);
+    const pendingLead = scope?.leadPromise;
     const release = session.target === "main" ? this.reserveMainOperation(sessionId) : undefined;
     try {
-      await Promise.all([...actors].map((actor) => actor.abort()));
+      await Promise.all([
+        ...[...actors].map(actor => this.abortActor(actor)),
+        pendingLead?.then(actor => actors.has(actor) ? undefined : this.abortActor(actor), () => {}),
+        stoppedMcp,
+      ]);
       this.store.event({
         sessionId,
         kind: "system",
@@ -2973,11 +3134,18 @@ export class Runtime {
         z.strictObject({ summary: z.string().trim().min(1).max(8000) }), ({ summary }) => this.finish(taskId, summary).catch(gateResult)),
     ];
   }
-  private acquireLead(task: Task, validate?: (model: ModelResolution["model"]) => void) {
+  private checkLeadAdmission(taskId: string, stopRevision: number) {
+    const task = this.store.task(taskId);
+    this.ensureNotRemoving(taskId);
+    if (this.closed || this.scope(taskId).stopRevision !== stopRevision || task.deletedAt || task.status === "pausing")
+      throw new AppError(409, "TASK_EXECUTION_CHANGED", "任务已停止或执行状态已变化，请重试");
+    return task;
+  }
+  private acquireLead(task: Task, validate?: (model: ModelResolution["model"]) => void, stopRevision = this.scope(task.id).stopRevision) {
     return this.prepareActor(`lead:${task.id}`, async () => {
       const scope = this.scope(task.id);
       let slot = scope.leadSlot;
-      const cwd = task.worktree ?? this.config.project;
+      const cwd = this.checkLeadAdmission(task.id, stopRevision).worktree ?? this.config.project;
       const model = () => this.taskModel(task.id, "taskLead");
       const resources = () => this.taskResources(task.id, "taskLead");
       if (scope.lead && slot?.actor !== scope.lead) {
@@ -2985,12 +3153,13 @@ export class Runtime {
           prepared: scope.lead.preparedModel ?? scope.leadPrepared ?? await model(),
           resources: scope.lead.resources ?? scope.leadResources ?? await resources(),
           cwd: scope.leadCwd ?? cwd,
-          users: 0, actor: scope.lead, promise: Promise.resolve(scope.lead), control: scope.control,
+          users: 0, actor: scope.lead, promise: Promise.resolve(scope.lead), control: scope.control, leadRun: scope.leadRun,
         };
       } else if (!slot && scope.leadPromise) {
         slot = {
           prepared: scope.leadPrepared ?? await model(),
-          resources: scope.leadResources ?? await resources(), cwd: scope.leadCwd ?? cwd, users: 0, promise: scope.leadPromise, control: scope.control,
+          resources: scope.leadResources ?? await resources(), cwd: scope.leadCwd ?? cwd, users: 0,
+          promise: scope.leadPromise, control: scope.control, leadRun: scope.leadRun,
         };
         const pending = slot;
         void scope.leadPromise.then((actor) => { pending.actor = actor; }, () => { pending.failed = true; });
@@ -3001,14 +3170,20 @@ export class Runtime {
         validate?.(prepared.model);
         const fresh = await resources();
         if (!slot || slot.failed || prepared.key !== slot.prepared.key || prepared.profile.harness !== slot.prepared.profile.harness ||
-            !!slot.control || slot.cwd !== cwd || fresh.key !== slot.resources.key) {
-          slot?.actor?.dispose(); scope.lead = undefined;
-          slot = { prepared, resources: fresh, cwd, users: 0 };
+            !!slot.control || slot.cwd !== cwd || fresh.key !== slot.resources.key || slot.leadRun !== scope.controller.signal) {
+          this.checkLeadAdmission(task.id, stopRevision);
+          try { await slot?.actor?.dispose(); }
+          finally { scope.lead = undefined; scope.leadSlot = undefined; }
+          slot = { prepared, resources: fresh, cwd, users: 0, leadRun: scope.controller.signal };
         }
       }
+      this.checkLeadAdmission(task.id, stopRevision);
       scope.leadSlot = slot;
       const selected = slot;
-      return this.lease(selected, () => { if (scope.leadSlot === selected) scope.leadSlot = undefined; });
+      const lease = await this.lease(selected, () => { if (scope.leadSlot === selected) scope.leadSlot = undefined; });
+      try { this.checkLeadAdmission(task.id, stopRevision); }
+      catch (error) { lease.release(); throw error; }
+      return lease;
     });
   }
   private async startStrategyAction(taskId: string, sessionId: string, action: string, signal?: AbortSignal, file?: string) {
@@ -3039,13 +3214,16 @@ export class Runtime {
   private startLead(slot: ActorSlot, task: Task) {
     if (slot.promise) return slot.promise;
     const scope = this.scope(task.id);
+    if (this.closed || scope.leadSlot !== slot)
+      throw new DOMException("TaskLead slot is no longer current", "AbortError");
     const session = this.store.createSession(task.title, task.id);
     scope.leadPrepared = slot.prepared;
     scope.leadResources = slot.resources;
+    scope.leadRun = slot.leadRun;
     scope.leadCwd = slot.cwd ?? task.worktree ?? this.config.project;
     const promise = this.factory.createActor({
       role: "taskLead", taskId: task.id, sessionId: session.id, name: "TaskLead",
-      cwd: scope.leadCwd,
+      cwd: scope.leadCwd, mcp: this.actorMcp(this.store.taskMcpCeiling(task.id, "taskLead")),
       tools: this.leadTools(session.id, task.id),
       startStrategyAction: (name, signal, file) => this.startStrategyAction(task.id, session.id, name, signal, file),
       endWorkerWaitTurn: () => {
@@ -3251,13 +3429,8 @@ export class Runtime {
         task = await this.engineering.prepare(task, scope.controller.signal);
       scope.controller.signal.throwIfAborted();
       scope.endDeliveryTurn = false;
-      if (scope.lead) {
-        await scope.lead.abort();
-        scope.lead.dispose();
-        scope.lead = undefined;
-      }
-      scope.leadSlot = undefined;
-      scope.leadResources = undefined;
+      // Actor replacement is owned by acquireLead, never a parallel cache reset
+      // while a foreground message may still be preparing or starting this slot.
       const resumeDelivery = this.deliveryCheckCursor(taskId) ? await this.advanceDelivery(taskId, signal) : undefined;
       task = this.store.task(taskId);
       const historical = !this.store.currentDelivery(taskId) ? this.store.deliveryList(taskId).versions[0] : undefined;
@@ -3554,8 +3727,10 @@ export class Runtime {
         checkCurrent();
         const actor = await this.factory.createActor({ role: "worker", name: assignment.name, taskId, sessionId: review.sessionId,
           cwd: worktree, publicAssignment: assignment.objective, thinkingLevel: assignment.thinkingLevel,
+          mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "worker")),
           preparedModel: model, resources: lease, tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
-        const cancel = () => { void actor.abort().catch(() => {}); };
+        let stopping: Promise<void> | undefined;
+        const cancel = () => { stopping ??= this.abortActor(actor); };
         workerSignal.addEventListener("abort", cancel, { once: true });
         scope.workers.set(actor.record.id, actor);
         try {
@@ -3569,8 +3744,8 @@ export class Runtime {
           return { workerId: actor.record.id, result };
         } finally {
           workerSignal.removeEventListener("abort", cancel);
-          scope.workers.delete(actor.record.id);
-          await actor.dispose();
+          try { await stopping; await actor.dispose(); }
+          finally { scope.workers.delete(actor.record.id); }
         }
       },
       onSettled: release,
@@ -3707,6 +3882,7 @@ export class Runtime {
         sessionId: workerSession.id,
         name,
         cwd: task.worktree,
+        mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "worker")),
         onModelAvailability: this.modelAvailability(workerSession.id, taskId, () => actor, () => !signal.aborted && this.store.task(taskId).status === "running" && this.store.task(taskId).goalRevision === task.goalRevision),
         tools: [
           ...this.memoryTools("worker"),
@@ -4088,6 +4264,7 @@ export class Runtime {
       scope = this.scope(taskId),
       pauseStatus = task.status !== "completed";
     scope.stopping = true;
+    scope.stopRevision++;
     scope.controller.abort();
     if (pauseStatus)
       this.store.patchTask(taskId, {
@@ -4098,19 +4275,26 @@ export class Runtime {
     this.cancelQuestionWaitsForTask(taskId);
     this.reviewCalls.get(taskId)?.controller.abort();
     const calls = this.cancelConversationsForTask(taskId);
-    if (scope.leadPromise) await scope.leadPromise.catch(() => {});
-    await Promise.all([
-      scope.lead?.abort(),
-      this.runner.abort(taskId),
-      this.previews.stop(taskId),
+    const resolvingLead = scope.lead ?? scope.leadPromise;
+    let lead: Actor | undefined;
+    const settled = await Promise.allSettled([
+      Promise.resolve(resolvingLead).then(actor => {
+        lead = actor;
+        return actor && this.abortActor(actor);
+      }), this.runner.abort(taskId), this.previews.stop(taskId),
     ]);
-    await scope.job;
-    await scope.workerJobs.drain();
-    await Promise.allSettled(calls.map((call) => call.done));
-    await this.takePreparedPreview(scope)?.workspace.release();
-    scope.lead?.dispose();
-    scope.lead = undefined;
-    scope.leadSlot = undefined;
+    // Join Actor work, not the preparation queue: a cancelled goal model
+    // lookup can outlive pause, but its signal and stopRevision still reject
+    // stale goal updates and Lead admissions.
+    await Promise.allSettled([scope.job, scope.workerJobs.drain(), ...calls.map(call => call.done)]);
+    try {
+      await this.disposeActors([...(lead ? [lead] : []), ...(scope.lead ? [scope.lead] : [])]);
+    } finally {
+      scope.lead = undefined;
+      scope.leadSlot = undefined;
+      await this.takePreparedPreview(scope)?.workspace.release();
+    }
+    for (const result of settled.slice(1)) if (result.status === "rejected") throw result.reason;
     if (pauseStatus)
       this.store.patchTask(taskId, {
         status: "paused",
@@ -4134,7 +4318,7 @@ export class Runtime {
       for (const call of this.conversations.get(session.id) ?? []) {
         call.cancelled = true;
         calls.push(call);
-        if (call.actor) void call.actor.abort();
+        if (call.actor) void this.abortActor(call.actor);
       }
     }
     return calls;
@@ -4479,6 +4663,7 @@ export class Runtime {
         scope.leadSlot = undefined;
         scope.leadPrepared = preparedModel;
         scope.leadResources = goalResources;
+        scope.leadRun = undefined;
         scope.leadCwd = task.worktree!;
         scope.leadPromise = this.factory
           .createActor({
@@ -4490,6 +4675,7 @@ export class Runtime {
             sessionId: session.id,
             name: "TaskLead · 目标更新",
             cwd: task.worktree!,
+            mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "taskLead")),
             onModelAvailability: this.modelAvailability(session.id, taskId, undefined, () => scope.control === control && !control.signal.aborted),
             persistConversation: true,
             tools: [
@@ -4523,9 +4709,8 @@ export class Runtime {
         scope.lead = actor;
         let stoppingActor: Promise<void> | undefined;
         const cancel = () => {
-          stoppingActor = actor.abort();
+          stoppingActor = this.abortActor(actor);
           // The finally block joins SDK cleanup after the current run settles.
-          void stoppingActor.catch(() => {});
         };
         control.signal.addEventListener("abort", cancel, { once: true });
         try {
@@ -4620,11 +4805,13 @@ export class Runtime {
           try {
             await stoppingActor;
           } finally {
-            actor.dispose();
-            scope.lead = undefined;
-            scope.leadSlot = undefined;
-            scope.leadResources = undefined;
-            scope.control = undefined;
+            try { await actor.dispose(); }
+            finally {
+              scope.lead = undefined;
+              scope.leadSlot = undefined;
+              scope.leadResources = undefined;
+              scope.control = undefined;
+            }
           }
         }
         this.ensureNotRemoving(taskId);
@@ -4688,6 +4875,7 @@ export class Runtime {
   private beginClosing() {
     this.closed = true;
     this.mainSkillActions.close();
+    this.mainQuestionCeilings.clear();
     this.titleAbort.abort();
     // Stop the timer source at the shutdown boundary; cleanup time is not run time.
     clearInterval(this.elapsedCheckpoint);
@@ -4703,38 +4891,38 @@ export class Runtime {
     for (const calls of this.conversations.values())
       for (const call of calls) call.cancelled = true;
   }
-  private async abortOwnedActors() {
-    const actors = new Set<Actor>();
-    for (const slot of this.mainLayer.agents.values()) {
-      const actor = slot.actor ?? await slot.promise?.catch(() => undefined);
-      if (actor) actors.add(actor);
-    }
-    for (const scope of this.taskLayer.scopes.values()) {
-      const lead = scope.lead ?? await scope.leadPromise?.catch(() => undefined);
-      if (lead) actors.add(lead);
-      // WorkerPool receives the aborted scope signal and owns cancellation
-      // and disposal of its jobs; do not issue a second concurrent abort.
-    }
-    await Promise.all([...actors].map(actor => actor.abort()));
-    return actors;
+  private async abortOwnedActors(actors: Set<Actor>) {
+    // Abort an existing Actor while a different Actor is still initializing.
+    // WorkerPool owns cancellation/disposal of its admitted Worker jobs.
+    const abort = async (pending?: Actor | Promise<Actor>) => {
+      const actor = await pending;
+      if (!actor || actors.has(actor)) return;
+      actors.add(actor);
+      await this.abortActor(actor);
+    };
+    await Promise.allSettled([
+      ...[...this.mainLayer.agents.values()].map(slot => abort(slot.actor ?? slot.promise)),
+      ...[...this.taskLayer.scopes.values()].map(scope => abort(scope.lead ?? scope.leadPromise)),
+    ]);
   }
   close(waitForRequests: Promise<void> = Promise.resolve()) {
     if (this.closing) return this.closing;
     this.beginClosing();
-    return this.closing = this.finishClosing(waitForRequests);
+    return this.closing = this.finishClosing(waitForRequests).finally(() => this.mcpGrants?.close());
   }
   private async finishClosing(waitForRequests: Promise<void>) {
     // Abort accepted work before waiting on HTTP handlers: confirmation and
     // tool requests may themselves be waiting for the cancelled work.
-    const actors = await this.abortOwnedActors();
-    await this.runner.close();
-    await waitForRequests;
+    const actors = new Set<Actor>();
+    const [, ...requestAndRunner] = await Promise.allSettled([
+      this.abortOwnedActors(actors), this.runner.close(), waitForRequests, this.mainMcpActions?.close(),
+    ]);
     this.beginClosing();
     await Promise.allSettled([...this.actorPreparations.values()]);
-    for (const actor of await this.abortOwnedActors()) actors.add(actor);
+    await this.abortOwnedActors(actors);
     await Promise.allSettled([...this.taskLayer.scopes.values()].map(scope => scope.job));
     await Promise.allSettled([...this.taskLayer.scopes.values()].map(scope => scope.workerJobs.drain()));
-    await Promise.all([...this.conversations.values()].flatMap((calls) =>
+    await Promise.allSettled([...this.conversations.values()].flatMap((calls) =>
       [...calls].map((call) => call.done),
     ));
     await Promise.allSettled([...this.mutations.values()].map(mutation => mutation.done));
@@ -4742,7 +4930,8 @@ export class Runtime {
     await Promise.allSettled([...this.actorPreparations.values()]);
     await Promise.allSettled([...this.removals.values()].map(removal => removal.job));
     await Promise.allSettled([...this.detachedOperations]);
-    for (const actor of actors) actor.dispose();
+    await this.abortOwnedActors(actors);
+    await this.disposeActors(actors);
     // A late-started job must not leave an unconfirmed tail after shutdown.
     this.store.freezeElapsed();
     await this.runner.close();
@@ -4753,5 +4942,6 @@ export class Runtime {
     await this.factory.modelTransport.close();
     this.factory.modelSettingsStore.close();
     this.memory.close();
+    for (const result of requestAndRunner) if (result.status === "rejected") throw result.reason;
   }
 }

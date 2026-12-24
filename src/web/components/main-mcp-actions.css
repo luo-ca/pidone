@@ -1,0 +1,36 @@
+.main-mcp-context { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 12px; }
+.main-mcp-context strong,.main-mcp-card h4 { color:var(--aw-ink); font-weight:600; }
+.main-mcp-target { display:grid; gap:4px; }
+.main-mcp-target > h4 { margin:0; }
+.main-mcp-card .mcp-target { border:1px solid var(--aw-line); background:var(--aw-canvas); }
+.main-mcp-card :is(.mcp-credentials ul,.mcp-tools,.main-mcp-role-list) { margin:0; padding:0; list-style:none; }
+.main-mcp-steps { gap:0; }
+.main-mcp-steps li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline; gap:3px 10px; padding:5px 0; border-bottom:1px solid var(--aw-line); }
+.main-mcp-steps li > p { grid-column:1/-1; color:var(--aw-secondary); font-size:var(--aw-text-meta); }
+.main-mcp-steps [data-status="success"] strong { color:var(--aw-success); }
+.main-mcp-steps [data-status="running"] strong { color:var(--aw-accent); }
+.main-mcp-choices { display:grid; grid-template-columns:minmax(94px,1fr) minmax(0,2fr); gap:10px; min-width:0; border:1px solid var(--aw-line); border-radius:var(--aw-radius-md); background:var(--aw-canvas); }
+.main-mcp-role-list { border-inline-end:1px solid var(--aw-line); }
+.main-mcp-role-list li + li { border-top:1px solid var(--aw-line); }
+.main-mcp-role-list button { width:100%; padding-inline:8px; }
+.main-mcp-role-list button[aria-current="true"] { background:var(--aw-selected); }
+.main-mcp-role-detail { display:grid; align-content:start; gap:6px; min-width:0; padding:6px 10px 6px 0; }
+.main-mcp-role-head { display:flex; align-items:center; gap:6px; }
+.main-mcp-role-head .main-mcp-back { display:none; }
+.main-mcp-back[data-tooltip]::after { inset-inline:0 auto; }
+.main-mcp-card .mcp-tools li { align-items:center; padding-block:0; }
+.main-mcp-card .mcp-check input { width:16px; height:16px; accent-color:var(--aw-accent); }
+.main-mcp-controls,.main-mcp-read-error { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.main-mcp-controls { justify-content:flex-end; }
+.main-mcp-controls .mcp-icon[aria-disabled="true"] { opacity:.55; cursor:default; }
+.main-mcp-controls .mcp-icon.btn[data-tooltip]::after { inset-block:auto calc(100% + 2px); }
+.main-mcp-card .skill-action-head h3:focus-visible { outline:2px solid var(--aw-focus); outline-offset:2px; }
+@media (max-width:580px) {
+  .main-mcp-choices { display:block; }
+  .main-mcp-choices[data-reading="true"] .main-mcp-role-list,
+  .main-mcp-choices[data-reading="false"] .main-mcp-role-detail { display:none; }
+  .main-mcp-role-list { border-inline-end:0; }
+  .main-mcp-role-detail { padding-inline:8px; }
+  .main-mcp-role-head .main-mcp-back { display:grid; }
+  .main-mcp-card .mcp-check { min-width:40px; min-height:40px; }
+}

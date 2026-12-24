@@ -4,6 +4,7 @@ import {
   DefaultPackageManager,
   ModelRuntime,
   SessionManager,
+  parseSessionEntries,
   SettingsManager,
   loadSkills,
   type AgentSession,
@@ -19,6 +20,7 @@ import {
 } from "@earendil-works/pi-ai/compat";
 import { z } from "zod";
 import { mkdir, realpath, stat } from "node:fs/promises";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -52,6 +54,8 @@ import { WorkerActivityCollector } from "./worker-activity.js";
 import { configureCompaction, hasCompactableHistory, localOverflow, preservePendingInput, requestBudget } from "./context-budget.js";
 import { localModelError, blockedModelStream, observeModelStream, modelStreamDiagnostics, protectModelStream, type ModelStreamFailure } from "./model-stream.js";
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
+import type { McpRoleScope } from "../shared/mcp-grants.js";
+import { ActorMcpSession, actorMcpCeilingKey, type ActorMcpInput } from "./mcp-session.js";
 
 const queuedInputWake = "pidone-queued-input";
 export const mainSkillWake = "<!--pidone-main-skill-continuation-->";
@@ -79,6 +83,8 @@ export interface RunHandoff {
   supplement?: boolean;
   background?: boolean;
   mainSkill?: { request: MainSkillRequest; material: Awaited<ReturnType<typeof readSkillMaterial>> };
+  /** Main only: each run must match the Actor's admitted ceiling. This never grants tools. */
+  mcpCeiling?: McpRoleScope;
 }
 interface SkillPrompt {
   skills: { id: string; name: string }[];
@@ -100,9 +106,11 @@ export interface Actor {
   readonly hasHeldInputs?: boolean;
   trackSkillPrompt(text: string, skills: SkillPrompt["skills"], source?: PromptSource): void;
   abort(): Promise<void>;
-  dispose(): void;
+  dispose(): void | Promise<void>;
 }
 export interface ActorInput {
+  /** Trusted host input: Main admission or the task's confirmed role snapshot. Missing ceiling grants nothing. */
+  mcp?: ActorMcpInput;
   /** This Worker will run an admitted implementation assignment. */
   implementationWorker?: boolean;
   submission?: WorkItemSubmission;
@@ -120,7 +128,8 @@ export interface ActorInput {
   name: string;
   cwd: string;
   tools: ToolDefinition[];
-  mainSkillTools?: (accepted: RoleResources, origin: (signal?: AbortSignal) => MainSkillRequest | undefined) => ToolDefinition[];
+  mainSkillTools?: (accepted: RoleResources, origin: MainRequestOrigin) => ToolDefinition[];
+  mainMcpTools?: (origin: MainRequestOrigin) => ToolDefinition[];
   thinkingLevel?: ThinkingLevel;
   persistConversation?: boolean;
   /** Resources accepted for this call; omitted callers snapshot the role now. */
@@ -146,6 +155,25 @@ export function executionModelReference(resolution: ModelResolution): ExecutionM
   return { source: "legacy", provider, modelId, fingerprint: executionModelFingerprint([provider, modelId, api], baseUrl) };
 }
 
+type MainRequestOrigin = (signal?: AbortSignal) => MainSkillRequest | undefined;
+
+/** Recheck persisted Main input without starting an AgentSession or opening a writable SDK session. */
+export function hasMainRequestEntry(dataDir: string, cwd: string, sessionFile: string | null,
+  request: Readonly<MainSkillRequest>, live?: SessionManager): boolean {
+  if (!sessionFile || sessionFile !== request.sdkSessionFile || !isAbsolute(sessionFile)) return false;
+  const hasUser = (manager: SessionManager) => manager.getBranch().some(entry =>
+    entry.id === request.sdkEntryId && entry.type === "message" && entry.message.role === "user");
+  try {
+    const root = join(dataDir, "sessions");
+    within(root, sessionFile);
+    within(realpathSync(root), realpathSync(sessionFile));
+    if (!lstatSync(sessionFile).isFile()) return false;
+    if (live && (live.getSessionFile() !== sessionFile || !hasUser(live))) return false;
+    const entries = parseSessionEntries(readFileSync(sessionFile, "utf8"));
+    return entries[0]?.type === "session" && hasUser(SessionManager.inMemory(cwd, undefined, entries));
+  } catch { return false; }
+}
+
 export function tool<T extends z.ZodType>(
   name: string,
   description: string,
@@ -155,13 +183,14 @@ export function tool<T extends z.ZodType>(
     signal: AbortSignal | undefined,
     context: Parameters<ToolDefinition["execute"]>[4],
   ) => Promise<unknown> | unknown,
+  parameters: Record<string, unknown> = z.toJSONSchema(schema),
 ): ToolDefinition {
   return {
     name,
     label: name,
     description,
     promptSnippet: description,
-    parameters: Type.Unsafe(z.toJSONSchema(schema)),
+    parameters: Type.Unsafe(parameters),
     executionMode: "sequential",
     execute: async (_callId, params, signal, _update, context) => {
       signal?.throwIfAborted();
@@ -197,6 +226,25 @@ class RoleResourceLoader extends DefaultResourceLoader {
         .filter(Boolean).join("\n"),
     });
   }
+}
+
+function disposeActorSession(session: AgentSession | undefined, mcp: ActorMcpSession | undefined, cleanup?: () => void) {
+  // Keep non-MCP disposal synchronous. SDK dispose does not emit session_shutdown.
+  if (!mcp) {
+    try { cleanup?.(); }
+    finally { session?.dispose(); }
+    return;
+  }
+  return (async () => {
+    let closing: Promise<void> | undefined;
+    try {
+      // Begin now, before other cleanup: close blocks dispatch synchronously.
+      closing = mcp.close(session);
+    } finally {
+      try { cleanup?.(); }
+      finally { await closing; }
+    }
+  })().finally(() => session?.dispose());
 }
 
 // Only a settled SDK model outcome can take the isolated background path.
@@ -375,6 +423,22 @@ export class AgentFactory {
     }
   }
   async createActor(input: ActorInput): Promise<Actor> {
+    const binding = input.mcp && { ...input.mcp, cwd: input.cwd };
+    const setup: { mcp?: ActorMcpSession; session?: AgentSession } = {};
+    try {
+      if (binding) setup.mcp = input.role === "main"
+        ? ActorMcpSession.forMainRequest(binding, { mcpCeiling: binding.ceiling })
+        : new ActorMcpSession({ ...binding, role: input.role });
+      return await this.buildActor(input, setup);
+    } catch (error) {
+      try { await disposeActorSession(setup.session, setup.mcp); }
+      catch { /* Preserve the original setup failure. */ }
+      throw error;
+    }
+  }
+  private async buildActor(input: ActorInput, setup: { mcp?: ActorMcpSession; session?: AgentSession }): Promise<Actor> {
+    const { mcp } = setup;
+    const mainMcpCeiling = input.role === "main" ? actorMcpCeilingKey(input.mcp?.ceiling) : undefined;
     const prepared = input.preparedModel ?? await this.resolveModel(input.role, input.role);
     const roleResources = input.resources ?? await this.resources.snapshot(input.role);
     const profile = prepared.profile;
@@ -482,7 +546,7 @@ export class AgentFactory {
             event.input.command = `${bundledOpenSpecPowerShellPrefix()}\n${event.input.command}`;
           }
         });
-      }],
+      }, ...(mcp?.extensionFactories ?? [])],
       additionalExtensionPaths: supplemental(resources.extensions),
       additionalPromptTemplatePaths: supplemental(resources.prompts),
       additionalThemePaths: supplemental(resources.themes),
@@ -569,7 +633,7 @@ export class AgentFactory {
     const sessionManager = saved
       ? SessionManager.open(uiSession.sdkSessionFile!, sessionDir, input.cwd)
       : SessionManager.create(input.cwd, sessionDir);
-    let mainSkillOrigin: (signal?: AbortSignal) => MainSkillRequest | undefined = () => undefined;
+    let mainRequestOrigin: MainRequestOrigin = () => undefined;
     const sdkSkills = new Map(selectedSkills.skills.map(skill => [skill.filePath, skill]));
     const mainSkillSources: RoleResources["mainSkillSources"] = roleResources.mainSkillSources?.map(entry => {
       const sdkSkill = sdkSkills.get(join(entry.source.directory, "SKILL.md"));
@@ -588,9 +652,12 @@ export class AgentFactory {
       sessionManager,
       settingsManager,
       resourceLoader: loader,
-      customTools: input.role === "main" && input.mainSkillTools
-        ? [...input.tools, ...input.mainSkillTools({ ...roleResources, mainSkillSources }, signal => mainSkillOrigin(signal))] : input.tools,
+      customTools: input.role === "main" ? [...input.tools,
+        ...(input.mainSkillTools?.({ ...roleResources, mainSkillSources }, signal => mainRequestOrigin(signal)) ?? []),
+        ...(input.mainMcpTools?.(signal => mainRequestOrigin(signal)) ?? []),
+      ] : input.tools,
     }));
+    setup.session = session;
     await withModelErrors(() => session.bindExtensions({}));
     const finishTurn = session.agent.finishTurn;
     session.agent.finishTurn = async (turn, signal) => {
@@ -811,7 +878,7 @@ export class AgentFactory {
         }
         return submission.exit(() => prompt(message));
       };
-      mainSkillOrigin = signal => {
+      mainRequestOrigin = signal => {
         const message = currentMainUser;
         const requestId = message && inputIds.get(message);
         if (!requestId || !transportActive || transportAbort.signal.aborted || signal?.aborted) return;
@@ -1002,7 +1069,8 @@ export class AgentFactory {
     const outputs = new Map<string, ActivityOutput>();
     const leadToolsInFlight = new Set<string>();
     const writeCalls = new Map<string, string>();
-    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory", "search_skills", "propose_skill_action"]);
+    const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory", "search_skills", "propose_skill_action",
+      "mcp_status", "propose_mcp_action"]);
     const startMessage = () => {
       messageOutput?.flush();
       messageActivityId = input.taskId ? newId("msg") : undefined;
@@ -1176,7 +1244,7 @@ export class AgentFactory {
         }
         addReplyEvent("tool_start", toolCategory(event.toolName));
         messageOutput?.flush();
-        const action = event.toolName === "propose_memory" ? event.toolName : toolAction(event.toolName, event.args);
+        const action = ["propose_memory", "propose_mcp_action"].includes(event.toolName) ? event.toolName : toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
         if (!prototypeRead && !hiddenTools.has(event.toolName) &&
@@ -1326,6 +1394,7 @@ export class AgentFactory {
     const unsubscribe = session.subscribe(onEvent);
     let abortRevision = 0;
     let disposed = false;
+    let disposing: void | Promise<void>;
     // Serialize only startup/preflight, not the lifetime of an SDK run. The
     // SDK itself queues subsequent prompts once preflight has started it.
     let starting: Promise<void> | undefined;
@@ -1396,8 +1465,9 @@ export class AgentFactory {
     ) => {
       const revision = abortRevision;
       const checkAbort = () => {
-        if (revision !== abortRevision) throw new DOMException("Agent execution aborted", "AbortError");
+        if (disposed || revision !== abortRevision) throw new DOMException("Agent execution aborted", "AbortError");
       };
+      checkAbort();
       while (starting) await starting;
       checkAbort();
       if (text === undefined && (!session.isIdle || !session.pendingMessageCount)) return "";
@@ -1481,7 +1551,10 @@ export class AgentFactory {
         else skillPrompts.delete(text);
       },
       run: (text, behavior = "followUp", images, handoff) => withModelErrors(async () => {
+        if (disposed) throw new DOMException("Agent execution aborted", "AbortError");
         if (input.role === "taskLead") return runLead(text, behavior, images, handoff?.started, handoff?.background);
+        if (input.role === "main" && actorMcpCeilingKey(handoff?.mcpCeiling) !== mainMcpCeiling)
+          throw new AppError(409, "MCP_SCOPE_CHANGED", "Main 请求的 MCP 授权范围与会话绑定不一致");
         const revision = abortRevision;
         const checkAbort = () => {
           if (revision !== abortRevision)
@@ -1530,7 +1603,7 @@ export class AgentFactory {
               if (mainRunFinished) await mainRunFinished;
               if (!cancelled()) startRun();
             } };
-          if (ordinary && dispatch.cancelled() && dispatch.supplement) {
+          if (!disposed && ordinary && dispatch.cancelled() && dispatch.supplement) {
             await submission.run(dispatch, () => session.steer(text, images));
             return "";
           }
@@ -1608,25 +1681,29 @@ export class AgentFactory {
         }
       },
       dispose: () => {
-        if (disposed) return;
+        if (disposed) return disposing;
         disposed = true;
-        transportActive = false;
-        transportAbort.abort();
-        abortRevision++;
-        skillPrompts.clear();
-        skillReadCalls.clear();
-        flushOutputs();
-        if (record.status === "running") monitor?.finishRun();
-        sampleProjectUsage();
-        monitor?.stop();
-        workerActivity?.finish();
-        unsubscribe();
-        session.dispose();
-        if (record.status === "running") {
-          record.status = "paused";
-          record.updatedAt = now();
-          this.store.putExecution(record);
-        }
+        return disposing = disposeActorSession(session, mcp, () => {
+          transportActive = false;
+          transportAbort.abort();
+          abortRevision++;
+          skillPrompts.clear();
+          skillReadCalls.clear();
+          try {
+            flushOutputs();
+            if (record.status === "running") monitor?.finishRun();
+            sampleProjectUsage();
+            workerActivity?.finish();
+            if (record.status === "running") {
+              record.status = "paused";
+              record.updatedAt = now();
+              this.store.putExecution(record);
+            }
+          } finally {
+            monitor?.stop();
+            unsubscribe();
+          }
+        });
       },
     };
     return actor;

@@ -16,8 +16,8 @@ One local service registers multiple Git repositories; its launch directory does
 
 | Scope | Contents and location |
 | --- | --- |
-| Same machine and user | Project registry `~/.pidone/projects.sqlite`; model library and assignments `~/.pidone/model-settings.sqlite`; Global memory `~/.pidone/memory.sqlite`; global Skills `~/.pidone/agent-resources/skills/` |
-| Registered project | `~/.pidone/projects/<ProjectID>/`: tasks, sessions, SDK context, attachments, prototypes, reports, deliveries and evidence, project memory, role configuration and Skill selections; role configuration is `config.json` there |
+| Same machine and user | Project registry `~/.pidone/projects.sqlite`; model library and assignments `~/.pidone/model-settings.sqlite`; Global memory `~/.pidone/memory.sqlite`; global Skills `~/.pidone/agent-resources/skills/`; MCP server library `~/.pidone/mcp/servers.sqlite` |
+| Registered project | `~/.pidone/projects/<ProjectID>/`: tasks, sessions, SDK context, attachments, prototypes, reports, deliveries and evidence, project memory, role configuration, Skill selections and MCP grants; role configuration is `config.json` there |
 | Target repository | New Task worktrees in `.pidone/worktrees/<TaskID>`; existing Tasks retain a saved valid workspace path |
 | PiDone process | Service diagnostics in `~/.pidone/logs/` |
 | Browser | Project-specific drafts, references and layout; language and task notification preferences per browser origin |
@@ -100,6 +100,32 @@ Project settings → Task execution records exports selected current-project Tas
 Model activity diagnostics distinguish invalid tool arguments and repeated output, for which affected tools are not executed; repeated output also prevents accepting a work assignment report. Diagnostics contain identifiers, classifications, times and counts, not full content. See the [repetition criteria source](../src/server/model-repetition.ts), [stream handling](../src/server/model-stream.ts) and [focused verification](validation.en.md#model-testing-streams-and-diagnostics).
 
 At the start of the export, PiDone reads the model library’s currently saved keys, including whole references and their values available in the service environment at that time. It applies matching to the copy only, without contacting a provider or changing the original records. Matches in records and attachment names are replaced with `[REDACTED]`; unsafe or missing files are listed in `missing-files.txt`. A failure to read settings or write a required entry safely fails the export. Short keys may match ordinary text and filenames. Draft or old keys, other credentials and text inside images may remain. Prototype and service-log downloads are separate and do not receive this matching. Review material before sharing.
+
+## MCP servers
+
+### Manage and test connections
+
+Open **Global settings → MCP** from Home, or **Settings → Global settings → MCP** inside a project. Both use the same user-level library. You can manage and test it with no registered project or model; these global settings do not start a project Runtime. Search by server or tool, or filter by test status. Select a server name to view details. Use the labeled icon actions to add, edit, enable, disable, test or delete it, or **Import JSON** to paste a standard `mcpServers` object. Invalid entries, duplicate names and stale changes are rejected; reload before trying again. Browsing, saving, importing and enabling do not themselves connect or grant access.
+
+- **STDIO:** enter an executable (`command`), a JSON array of exact arguments (`args`), optional working directory (`cwd`) and optional `env` object. Prefer absolute paths; Windows requires a local absolute `.exe`, not a `.cmd` or `.bat` shim. Without `cwd`, a Home test uses the private `mcp/test-cwd` under the app data directory; a test opened inside the project uses its root. Relative `cwd` is resolved against that test context. Run-time STDIO instead uses the actual role directory as its base (Main's project or the task workspace).
+- **Streamable HTTP:** enter the exact `http` or `https` endpoint (`url`) and optional `headers` object. Redirects are not followed. These are direct connections, not an OAuth setup flow.
+- Enter secrets only in credential fields, never in the URL, command, arguments, chat or repository. Use `${VAR}` in `env` and `${VAR}` or `Bearer ${VAR}` in `headers`; define variables in the PiDone service environment. Missing or empty values fail before connection. Settings do not show the saved value. The server receives only the credentials explicitly configured for it; STDIO does not inherit your full environment.
+
+**Test connection** first shows the redacted target, STDIO's resolved executable, arguments and actual working directory or the HTTP URL, and the risk. Review the source and purpose before confirming. A local process runs with your account's privileges; this is not a sandbox. A remote server can receive the configured headers. The independent test initializes, lists tools and closes; it invokes no business tool and assigns no permissions. You can cancel while it runs. **Last test** is not online status: distinguish an untested or disabled server, a success with zero tools, and failure or cancellation. A previously listed inventory can remain visible after a failed test; a new grant requires a successful current test. See the [STDIO and HTTP examples and isolated preview](validation.en.md#native-mcp-validation).
+
+### Assign tools and limit a task
+
+Go to **Project settings → Agent**, and open **Select MCP for Main**, **TaskLead** or **Worker**. Grants are separate and empty by default. A server name opens details; its checkbox selects all tools in the current tested list, not future tools. Select individual tools for a partial grant and save the role. Narrow screens show one pane at a time; use Back to return to the role or server list.
+
+When confirming a task proposal, open the execution team and use **MCP tools for this task** to narrow TaskLead and Worker separately. The selection cannot exceed the reviewed project grants; if those grants changed, remove the invalid choices or request a new proposal. This does not change project settings and is not carried by personal execution presets. A task without a saved MCP selection has no MCP access. Adding project permissions does not widen an existing task, including after pause, restart or further delegation.
+
+### Ask Main to manage MCP
+
+Ask “Which MCP tools are assigned to Main and Worker in this project?” for read-only status. To add a server, specify a trusted origin, the exact non-secret configuration and the intended roles. For the isolated preview, use the prompt printed by the preview command. For an existing server, name it clearly and say whether to test or grant access. Do not send keys in chat; supply them in Settings or use environment references.
+
+Review the card under the original user message. Confirm saving or testing only after reviewing the target. If the inventory is unknown, confirm the test first; after it lists real tools, select the desired tools per role on the same card and confirm the grants separately. An already valid inventory can go directly to tool selection. Unselected roles are unchanged. Check each step when a test fails, is cancelled or only part of the request succeeded; cancelling a later step does not undo a successful save. After disconnect or restart, recheck the card rather than resubmitting a decision. Settings show the applied grants. Replying “yes” in chat does not approve a card, and this workflow does not create a Task. Edit, disable and delete in Settings.
+
+A newly admitted Main request can use newly granted tools; a supplement to an active request cannot expand it. Revoking a tool, disabling or deleting the server blocks further calls by all affected actors, including old tasks. Changing the connection target or recreating the same name does not transfer grants; test and grant again. Work already sent to the server is not rolled back. See [Harness activation and cleanup](harness.en.md#managed-mcp).
 
 ## Workbench and project files
 

@@ -266,7 +266,7 @@ test("save both modes, reuse across projects, preserve a chosen team, and correc
   await editorOf(other).getByRole("checkbox", { name: `Worker: ${b.local}` }).uncheck();
   const accepted = await submit(otherPage, b, creation);
   expect(accepted.status(), await accepted.text()).toBe(202);
-  const chosen: ExecutionTeam = { taskLead: { model: leadRef, skillIds: [] }, worker: { model: leadRef, skillIds: [] } };
+  const chosen: ExecutionTeam = { taskLead: { model: leadRef, skillIds: [] }, worker: { model: leadRef, skillIds: [] }, mcp: { taskLead: [], worker: [] } };
   expect(accepted.request().postDataJSON()).toEqual({ proposalId: b.proposalId, action: "confirm", approval: "human", team: chosen });
   await expect(other).toBeHidden();
   const { id: taskId } = await accepted.json() as Task;
@@ -297,7 +297,7 @@ test("a new proposal starts independently and default confirmation persists the 
   await expect(revised.getByRole("checkbox", { name: baseCopy.approval })).not.toBeChecked();
   await expect(summary(revised, "worker").locator(".ep-count")).toHaveAttribute("title", `Available Skills: ${project.local}`);
   const { defaults } = await catalogs(request, project);
-  const expected = { taskLead: { model: defaults.taskLead.model, skillIds: defaults.taskLead.skillIds }, worker: { model: defaults.worker.model, skillIds: defaults.worker.skillIds } };
+  const expected = { taskLead: { model: defaults.taskLead.model, skillIds: defaults.taskLead.skillIds }, worker: { model: defaults.worker.model, skillIds: defaults.worker.skillIds }, mcp: { taskLead: [], worker: [] } };
   const accepted = await submit(page, project, revised.getByRole("button", { name: baseCopy.create, exact: true }));
   expect(accepted.status(), await accepted.text()).toBe(202);
   expect(accepted.request().postDataJSON()).toEqual({ proposalId, action: "confirm", approval: "auto", team: expected });

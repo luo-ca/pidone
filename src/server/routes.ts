@@ -4,6 +4,7 @@ import { listProjectFiles, readProjectFile, searchProjectFiles } from "./project
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
+import { finished } from "node:stream/promises";
 import { join } from "node:path";
 import {
   answerInput,
@@ -28,6 +29,7 @@ import { attachmentPath, requireReadableAttachments } from "./attachments.js";
 import { readEvolution } from "./evolution.js";
 import { registerModelRoutes } from "./model-routes.js";
 import { registerExecutionPresetRoutes } from "./execution-preset-routes.js";
+import { registerMcpGrantRoutes } from "./mcp-grant-routes.js";
 import { projectModelUsage } from "./model-usage.js";
 import {
   fileCreateSchema,
@@ -47,6 +49,7 @@ import {
 } from "../shared/delivery.js";
 import { DeliveryDecisionCredentials, currentDeliveryReview } from "./delivery-credentials.js";
 import { skillActionDecisionSchema } from "../shared/main-skill-actions.js";
+import { mainMcpActionDecisionSchema } from "../shared/main-mcp-actions.js";
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9-]+$/) });
 const deliveryPath = "/tasks/:id/deliveries";
@@ -144,6 +147,10 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   registerMemoryRoutes(app);
   registerDeliveryRoutes(app);
   registerExecutionPresetRoutes(app);
+  registerMcpGrantRoutes(app, runtime => {
+    if (!runtime.mcpGrants) throw new AppError(503, "MCP_GRANTS_UNAVAILABLE", "此项目未连接到受管 MCP 服务器库");
+    return runtime.mcpGrants;
+  });
   const projectWorktrees = (runtime: Runtime) => [...runtime.store.listTasks(), ...runtime.store.listTrash()]
     .flatMap(task => task.worktree ? [task.worktree] : []);
   app.get("/project/files", (request, reply) => {
@@ -275,6 +282,49 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
     }
     return card;
   });
+  const mainMcpPath = "/sessions/:id/mcp-actions";
+  const mainMcpParams = idParams.extend({ projectId: projectIdSchema }).strict();
+  const invalidMcpDecision = () => new AppError(400, "MAIN_MCP_INVALID_INPUT", "MCP 操作请求格式无效");
+  app.get(mainMcpPath, (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const params = mainMcpParams.safeParse(request.params);
+    if (!params.success || !emptyQuery.safeParse(request.query).success) throw invalidMcpDecision();
+    return projectRuntime(request).listMainMcpActions(params.data.id);
+  });
+  const mainMcpDecisionParams = mainMcpParams.extend({ cardId: z.string().regex(/^MC-[a-f0-9]{12}$/) });
+  app.post(`${mainMcpPath}/:cardId/decision`, {
+    onRequest: async (request, reply) => {
+      reply.header("Cache-Control", "private, no-store");
+      const message = "MCP 决定仅接受同源工作台请求";
+      assertWorkbenchOrigin(request, message);
+      if (request.headers["sec-fetch-site"] !== "same-origin") throw new AppError(403, "INVALID_ORIGIN", message);
+    },
+    errorHandler(error: Error & { statusCode?: number }, request, reply) {
+      if (!(error instanceof AppError) && (error.statusCode === 400 || error.statusCode === 415)) {
+        const safe = invalidMcpDecision();
+        return reply.code(error.statusCode).send({ code: safe.code, message: safe.message });
+      }
+      return app.errorHandler(error, request, reply);
+    },
+  }, async (request, reply) => {
+    const params = mainMcpDecisionParams.safeParse(request.params);
+    const body = mainMcpActionDecisionSchema.safeParse(request.body);
+    if (!params.success || !body.success || !emptyQuery.safeParse(request.query).success) throw invalidMcpDecision();
+    const { runtime, onStop } = projectLease(request);
+    const { id, cardId } = params.data;
+    await untilRequestCloses(request, reply, onStop, async signal => {
+      const card = await runtime.decideMainMcpAction(id, cardId, body.data, signal);
+      if (!reply.raw.destroyed) {
+        // Keep observing disconnect until the socket finishes writing, not just
+        // until Fastify queues the response. Server-side stop may still reply.
+        reply.send(card);
+        await finished(reply.raw, { readable: false, cleanup: true }).catch(error => {
+          if (!signal.aborted) throw error;
+        });
+      }
+    });
+    return reply;
+  });
   app.get("/sessions/:id/messages", async (request) =>
     projectRuntime(request).store.messages(idParams.parse(request.params).id),
   );
@@ -365,10 +415,13 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   });
   app.post("/sessions/:id/confirm", async (request, reply) => {
     const runtime = projectRuntime(request);
-    const { id } = idParams.parse(request.params),
-      body = confirmInput.parse(request.body);
+    const { id } = idParams.parse(request.params);
+    const parsed = confirmInput.safeParse(request.body);
+    // Strict validation can include arbitrary extra property names in its diagnostics.
+    if (!parsed.success) throw new AppError(400, "INVALID_INPUT", "确认请求格式不正确");
+    const { proposalId, action, approval, team } = parsed.data;
     try {
-      const result = await runtime.confirm(id, body.proposalId, body.action, body.approval, body.team);
+      const result = await runtime.confirm(id, proposalId, action, approval, team);
       return reply.code(202).send(result);
     } catch (error) {
       if (!(error instanceof ExecutionSelectionError)) throw error;

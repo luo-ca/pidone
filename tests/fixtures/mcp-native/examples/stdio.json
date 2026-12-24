@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "native-fixture-stdio": {
+      "command": "ABSOLUTE_NODE_EXECUTABLE",
+      "args": ["ABSOLUTE_FIXTURE_SCRIPT", "stdio", "ABSOLUTE_STDIO_LEDGER"]
+    }
+  }
+}

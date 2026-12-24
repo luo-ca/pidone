@@ -1,4 +1,4 @@
-import { projectApiPath } from "../project-context";
+import { currentProjectId, projectApiPath } from "../project-context";
 import React, { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { workspaceMessages } from "../i18n/workspace.messages";
@@ -26,6 +26,7 @@ import {
   Pencil,
   Pause,
   Plus,
+  RotateCcw,
   Search,
   Square,
   SquarePen,
@@ -46,7 +47,11 @@ import { UserQuestion } from "./user-question";
 import { ProposalReviewCard } from "./proposal-review";
 import { MemoryProposals } from "./memory-proposals";
 import { MainSkillAction } from "./main-skill-actions";
+import { MainMcpAction } from "./main-mcp-actions";
+import { McpIconButton } from "./mcp-split";
+import type { MainMcpActionCard } from "../../shared/main-mcp-actions";
 import type { MainSkillActionCard } from "../../shared/main-skill-actions";
+import { mainMcpActionMessages as mcpActionMessages } from "../i18n/main-mcp-actions.messages";
 import { mainSkillActionMessages as skillActionMessages } from "../i18n/main-skill-actions.messages";
 import { SessionMemory } from "./memory-records";
 import { isModelConfigurationError, useModelConfiguration } from "./model-settings";
@@ -64,6 +69,7 @@ import {
   taskDeliveriesKey,
   useMainSettings,
   useMainSkillActions,
+  useMainMcpActions,
   useMessages,
 } from "../api";
 import { useUI, type DraftFile } from "../state";
@@ -1191,7 +1197,12 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
   const history = useMessages(session?.id ?? null),
     messages = history.data ?? emptyMessages;
   const sessionId = session?.id ?? "";
-  const skillActions = useMainSkillActions(!review && session?.target === "main" ? sessionId : null);
+  const mainSessionId = !review && session?.target === "main" ? sessionId : null;
+  const skillActions = useMainSkillActions(mainSessionId);
+  const mcpActions = useMainMcpActions(mainSessionId);
+  const { refetch: refetchMcpActions } = mcpActions;
+  const recheckMcpActions = useCallback(() => void refetchMcpActions(), [refetchMcpActions]);
+  const eventsConnected = useUI(state => state.eventsConnected);
   const { segmentId, anchorUserMessageId, createdAt, legacyMessageId } = useUI(useShallow(state => {
     const activity = state.replyActivities[sessionId];
     const segment = activity?.status === "running" ? activity.segment : undefined;
@@ -1268,6 +1279,17 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
     }
     return groups;
   }, [historyIndex, review, session?.target, sessionId, skillActions.data]);
+  const mcpActionsAfter = useMemo(() => {
+    const groups = new Map<string, MainMcpActionCard[]>();
+    if (!mainSessionId) return groups;
+    for (const card of mcpActions.data ?? []) {
+      if (card.projectId !== currentProjectId || card.sessionId !== mainSessionId || historyIndex.byId.get(card.requestId)?.role !== "user") continue;
+      const group = groups.get(card.requestId) ?? [];
+      group.push(card);
+      groups.set(card.requestId, group);
+    }
+    return groups;
+  }, [historyIndex, mainSessionId, mcpActions.data]);
   useLayoutEffect(() => setInputExpanded(false), [sessionId]);
   useLayoutEffect(() => {
     const editor = input.current;
@@ -1740,6 +1762,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
                       ? t(uiMessages, "uiAskAboutProgressOrAdjust")
                       : t(uiMessages, "uiDescribeYourGoalAndOptionally")}
                   </p>
+                  {mainSessionId && <p>{t(mcpActionMessages, "example")}</p>}
                 </div>
               )
             )}
@@ -1747,14 +1770,20 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
               {row}
               {skillActionsAfter.get(displayed[index]!.id)?.map(card => <MainSkillAction key={card.id} card={card}
                 readError={skillActions.isError} recheck={() => void skillActions.refetch()} />)}
+              {mcpActionsAfter.get(displayed[index]!.id)?.map(card => <MainMcpAction key={card.id} card={card} projectName={data.project}
+                readError={mcpActions.isError} connected={eventsConnected} recheck={recheckMcpActions} />)}
             </React.Fragment>)}
             {session.target === "main" && skillActions.isError && !skillActions.data?.length && <p className="chat-notice" role="alert">
               {t(skillActionMessages, "readError")}{" "}
               <Button type="button" size="small" onClick={() => void skillActions.refetch()}>{t(skillActionMessages, "recheck")}</Button>
             </p>}
+            {mainSessionId && mcpActions.isError && !mcpActions.data?.length && <div className="chat-notice main-mcp-read-error" role="alert">
+              <span>{t(mcpActionMessages, "readError")}</span>
+              <McpIconButton label={t(mcpActionMessages, "recheck")} onClick={recheckMcpActions}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+            </div>}
             {session.target === "main" && <ChatMemoryProposals key={session.id} sessionId={session.id} />}
             {!segmentId && <LegacyReply sessionId={session.id} busy={busy} senderName={targetName} />}
-            <ChatFollowBottom sessionId={session.id} messageCount={messages.length + (skillActions.data?.length ?? 0)} showSessions={showSessions} follow={followBottom} />
+            <ChatFollowBottom sessionId={session.id} messageCount={messages.length + (skillActions.data?.length ?? 0) + (mcpActions.data?.length ?? 0)} showSessions={showSessions} follow={followBottom} />
           </div>
         </div>
       {!review && error?.message && (

@@ -29,6 +29,51 @@ pnpm test:e2e
 
 The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port to Playwright and the [controlled server](../tests/e2e-server.ts), verifies its run ID and uses independent `test-results/<run-id>/<attempt>/` directories. `--https` also selects a TLS port; explicitly set `PIDONE_E2E_PORT` and `PIDONE_E2E_HTTPS_PORT` take precedence and fail if occupied. Automatic ports retry binding races up to three times. Direct `pnpm exec playwright test` defaults to port 4410. The server serves the existing build; screenshots and traces go into the test output directory. Tests resetting shared fixtures should use `--workers=1` within a run; separate isolated runs can run concurrently.
 
+<a id="native-mcp-validation"></a>
+
+### Native MCP validation
+
+From the repository root, use the versions in [`.node-version`](../.node-version) and [`package.json`](../package.json), with system Git and OpenSpec on `PATH` for the isolated Main project. Build once, then select a preview mode:
+
+```sh
+pnpm build
+pnpm exec tsx scripts/preview-native-mcp.ts global
+# Or, as a separate run with its own temporary data:
+pnpm exec tsx scripts/preview-native-mcp.ts controlled-main
+```
+
+For a managed preview use one of the two entry commands after building. They use the supplied `PORT` (otherwise a free port) and require loopback `HOST=127.0.0.1` if set. Open the URL printed by the command. They use temporary PiDone and Pi directories, not your normal libraries. Keep previews on loopback; isolation of app data and Git does not sandbox native tools.
+
+- **Global, no model or project:** defer onboarding, open **Global settings → MCP → Import JSON**, and paste the contents of the two generated files from the printed `examples` directory. The repository's [STDIO](../tests/fixtures/mcp-native/examples/stdio.json) and [Streamable HTTP](../tests/fixtures/mcp-native/examples/http.json) templates are rendered with real absolute paths and the live loopback address; do not test the literal placeholders or sample port. For each row, click **Test connection**, verify its target, then **Confirm and test**. Expect three tools: `fixture_read`, `fixture_write`, `fixture_echo`. The STDIO process starts only when confirmed and exits after listing. The preview starts the independent HTTP fixture before import; PiDone makes no MCP connection to it until confirmed and closes its MCP session after listing.
+- **Controlled Main:** the URL opens a synthetic Git project with a scripted Anthropic-shaped model endpoint. Startup confirms a real STDIO list-only test for `native-fixture-team`, grants tools from that sample only to TaskLead and Worker, and publishes a demo proposal. The `native-fixture-fail` and `native-fixture-slow` STDIO samples are saved but not tested or granted. The Main card proposes a separate server. The controlled model does not prove live model reasoning or a Main business call.
+
+**Controlled browser walkthrough:** keep the same project and browser context. The exact accessible names below use English (set **Global settings → Language** to **English** if needed).
+
+1. **Settings → Global settings → MCP**. Select `native-fixture-team` in **MCP servers**; the **3 tools** list contains `fixture_read` without another test.
+2. Select `native-fixture-fail` → **Test connection** → **Confirm and test**. The test dialog's alert starts with `Test failed: Could not complete the handshake`. Click **Done**. Select `native-fixture-slow` and confirm its test; when the dialog reports `Connecting and reading the tool list`, click **Cancel test** and assert `Test cancelled and the connection is closed.` Click **Done → Close settings**.
+3. Open **Chat**. In `#chat-draft`, enter `Add and test the local Main MCP preview fixture, then let me review Main and Worker tool grants.` and press Enter. In the original card (`[data-mcp-action-id]` immediately after the user message), click **Confirm save and test**. Assert that the same card switches to `data-action="grant"` and its `[data-step="test"]` has `data-status="success"`. Open **Main** under **Roles in this request**, check **Select fixture_read for Main**, and click **Confirm selected tool grants**. Assert `[data-step="grant"][data-status="success"]` on the same card.
+4. On the `Review task MCP scope` entry, click **View proposal → Adjust team for this task**. In **MCP tools for this task**, open `native-fixture-team`. Uncheck **Worker: select fixture_write**; **TaskLead: select fixture_read** and **TaskLead: select fixture_echo** must stay checked. Click **Back to proposal, keep this selection**, then reopen the team editor and the sample to verify that the Worker tool stays unchecked. Do not create or run a task.
+
+Both modes use the same real [MCP fixture](../tests/fixtures/mcp-native/README.md) as the browser suite. Ctrl+C/SIGTERM closes PiDone, reaps the companion HTTP fixture and removes the generated examples, logs and project. Never use daily settings or production secrets to reproduce this setup.
+
+```sh
+pnpm exec tsx scripts/verify-native-mcp.ts --fixtures
+pnpm exec vitest run tests/{mcp-library-api,mcp-test,mcp-transport,mcp-native-probe,mcp-session-policy,mcp-runtime-actors,task-export,i18n}.test.ts
+pnpm test:e2e tests/browser/{mcp-settings,mcp-role-team,main-mcp-actions}.spec.ts --workers=1
+```
+
+Run the grouped commands in a shell with brace expansion (or list each path explicitly). The import check uses the production HTTP routes; it asserts no implicit starts, three listed tools and zero business calls, then checks STDIO `exit` and HTTP session `DELETE`. For actual business calls and denials inspect `tools/call` in the fixture ledger: an allowed call records the exact tool, denied/stale calls add no entry, uncertain writes are not replayed, and cleanup is observable separately from the model's reply. The native probe and session/runtime suites exercise real transports with controlled model responses or lower-level policy fixtures (see the individual test); they are not live-provider proof. Browser checks cover the workbench and original Main card using a controlled model for applicable steps. Windows executable/path rules are simulated by `mcp-transport.test.ts` when run on Linux; that does not establish Windows process-tree or browser behavior.
+
+**Dedicated live Main (opt-in):** set `PIDONE_MCP_TEST_PROTOCOL` (`anthropic` or `openai`), `PIDONE_MCP_TEST_MODEL_ID`, `PIDONE_MCP_TEST_BASE_URL` (dedicated HTTPS API base) and `PIDONE_MCP_TEST_API_KEY` via a secure environment, not command-line arguments. Allow outbound traffic to that designated test provider and use only a dedicated account/credential. Shell syntax for environment assignment varies by OS. Run:
+
+```sh
+pnpm exec tsx scripts/verify-native-mcp.ts --live
+```
+
+This does not read or copy the daily model library or use a fallback. It sends natural-language Main requests through production endpoints: first query status without connecting, then propose the known STDIO fixture without side effects, confirm the exact original card through the decision endpoint in two steps, and send a fresh request to read the now-authorized ledger. It requires observed upstream 2xx responses, successful SDK tool results, exactly one `fixture_read` on the wire, and STDIO cleanup. It does not force tool choice; a model that fails to propose or use the tool fails the check. The sanitized JSON reports `passed` (exit 0), `failed` and the failing stage (exit 1), or missing/invalid dedicated configuration (exit 2). Save that output with the tested Git revision, platform and Node version; it contains no prompts, credentials, endpoints or raw model responses. This is a Main-only STDIO acceptance, not a Windows or live-model HTTP/three-role test.
+
+**Documentation/entry smoke check:** Linux, base `a419f64` plus candidate edits. With Node 24.20.0, `--fixtures` passed for both imports with real STDIO/HTTP, typecheck passed, and the three browser suites passed 23/23. Node 24.2.0 failed to load the Playwright server fixture (`Unexpected module status 3`); use the newer Node 24 patch for that suite. The direct Chromium smoke check opened both preview modes, imported/tested both configurations in global settings, and resolved both controlled Main decisions. A later Chromium walkthrough on the managed `controlled-main` entry verified the pretested inventory, confirmed STDIO failure and cancellation, and retained the Worker-only reduction after returning to the proposal. The fixture ledger showed no starts before confirmation for the three browser-tested servers, no tool calls, and an exit for each STDIO process; SIGTERM removed the temporary project and data and stopped the companion HTTP process. `--live` returned exit 2 without dedicated upstream configuration and exit 1 against an intentionally unreachable loopback endpoint. Neither result verifies a real upstream model. Windows hardware was not tested. Record final candidate/integration evidence separately.
+
 ### Workbench background updates: regression and performance
 
 Use the Chromium installation command and `pnpm build` above. The isolated temporary Git project and data directory contain 124 synthetic Main and 100 Task sessions, 15 messages in the selected Chat, and a 500-public-event task window. No user sessions, logs, credentials, or upstream model calls are used. Run each command separately, without other performance runs in parallel:

@@ -27,7 +27,7 @@ export * from "./delivery.js";
 import type { PreviewSummary } from "./visual-preview.js";
 import { prototypeReference, type PrototypeReference } from "./prototype.js";
 import { tagListSchema } from "./tags.js";
-import { executionTeamSchema } from "./execution-presets.js";
+import { executionTeamSchema, type ExecutionMcpReview } from "./execution-presets.js";
 export { attachmentLimits, attachmentKind, imageMimeTypes } from "./chat.js";
 export {
   normalizeTagList,
@@ -201,6 +201,8 @@ export interface ProposalReview {
 export interface Proposal extends Goal {
   id: string;
   review?: ProposalReview;
+  /** Server-captured MCP defaults for this reviewed new-task card, not reusable project defaults. */
+  mcpReview?: ExecutionMcpReview;
   taskId?: string;
   baseRevision?: number;
   /** Identifies interrupted directory moves for recovery. The input is the attachment reference. */

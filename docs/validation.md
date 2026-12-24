@@ -111,6 +111,51 @@ pnpm test:e2e
 
 受控 SDK、HTTP 和浏览器夹具用于验证路由、暂停、目标更新、布局、交互及交付门槛，不作为真实模型自主交付的证据。
 
+<a id="native-mcp-validation"></a>
+
+### 原生 MCP 验证
+
+在仓库根目录使用 [`.node-version`](../.node-version) 和 [`package.json`](../package.json) 指定的版本；隔离 Main 项目需要 PATH 中的系统 Git 与 OpenSpec。先构建，再任选一种试用模式：
+
+```sh
+pnpm build
+pnpm exec tsx scripts/preview-native-mcp.ts global
+# 或另起一轮，使用独立临时数据：
+pnpm exec tsx scripts/preview-native-mcp.ts controlled-main
+```
+
+受管试用先构建，再选一个入口命令。遵守传入的 `PORT`（未传则选可用端口）；如设置 `HOST`，须为回环 `127.0.0.1`。打开命令打印的地址。两种模式都使用临时 PiDone 与 Pi 目录，不读日用库。只在回环试用；数据和 Git 目录隔离不是原生工具的系统沙箱。
+
+- **无模型、无项目的全局入口**：跳过首次引导，打开 **全局设置 → MCP → 导入 JSON**，分别粘贴命令打印的 `examples` 目录中两个生成文件的内容。仓库里的 [STDIO](../tests/fixtures/mcp-native/examples/stdio.json) 和 [Streamable HTTP](../tests/fixtures/mcp-native/examples/http.json) 模板会替换为实际绝对路径与回环地址；不要用模板字面占位符或示意端口测试。每个服务器单独点击 **测试连接**，核对目标后确认；预期列出 `fixture_read`、`fixture_write`、`fixture_echo` 三项。STDIO 仅在确认后启动，列清单后退出。预览提前启动独立的 HTTP 夹具进程；PiDone 在确认前不会连接，列完工具后关闭 MCP 会话。
+- **受控 Main 入口**：地址进入带合成 Git 项目的工作台，模型端点按脚本返回 Anthropic 格式响应。启动时为 `native-fixture-team` 确认一次真实 STDIO 列表测试，仅向 TaskLead 和 Worker 授予该样本的工具，并发布示范提案。`native-fixture-fail`、`native-fixture-slow` 两个 STDIO 样本只保存、不测试、不授权。Main 原卡提议的是另一台服务器。受控模型不证明真实模型判断或 Main 业务调用。
+
+**受控浏览器走查**：全程使用同一项目与浏览器上下文。以下选择器使用精确英文无障碍名称；如需切换，在 **全局设置 → 语言** 选择 **English**。
+
+1. 打开 **Settings → Global settings → MCP**。在 **MCP servers** 中选择 `native-fixture-team`；无需再次测试，**3 tools** 清单应含 `fixture_read`。
+2. 选择 `native-fixture-fail` → **Test connection** → **Confirm and test**；断言测试弹窗的警告以 `Test failed: Could not complete the handshake` 开头，点 **Done**。选择 `native-fixture-slow` 并确认测试，弹窗显示 `Connecting and reading the tool list` 后点 **Cancel test**，断言 `Test cancelled and the connection is closed.`，点 **Done → Close settings**。
+3. 打开 **Chat**。在 `#chat-draft` 输入 `Add and test the local Main MCP preview fixture, then let me review Main and Worker tool grants.`，按 Enter。在用户消息紧邻的原卡（`[data-mcp-action-id]`）点 **Confirm save and test**，断言仍是同一卡，变为 `data-action="grant"`，且 `[data-step="test"]` 为 `data-status="success"`。从 **Roles in this request** 打开 **Main**，勾选 **Select fixture_read for Main**，点 **Confirm selected tool grants**；断言同卡出现 `[data-step="grant"][data-status="success"]`。
+4. 在 `Review task MCP scope` 提案上点 **View proposal → Adjust team for this task**，在 **MCP tools for this task** 打开 `native-fixture-team`。取消勾选 **Worker: select fixture_write**；**TaskLead: select fixture_read** 和 **TaskLead: select fixture_echo** 应保持勾选。点 **Back to proposal, keep this selection**，重新打开团队与样本，确认 Worker 的该工具仍未勾选。不创建或启动任务。
+
+两种模式复用浏览器套件中的同一套[真实 MCP 夹具](../tests/fixtures/mcp-native/README.md)。Ctrl+C/SIGTERM 关闭 PiDone、回收配套 HTTP 进程、移除临时示例、日志与项目。不要用日常配置或生产密钥演示。
+
+```sh
+pnpm exec tsx scripts/verify-native-mcp.ts --fixtures
+pnpm exec vitest run tests/{mcp-library-api,mcp-test,mcp-transport,mcp-native-probe,mcp-session-policy,mcp-runtime-actors,task-export,i18n}.test.ts
+pnpm test:e2e tests/browser/{mcp-settings,mcp-role-team,main-mcp-actions}.spec.ts --workers=1
+```
+
+组合命令用支持大括号展开的 Shell，其他 Shell 可分别列出路径。导入检查走生产 HTTP 路由，断言无隐式启动、列出三个工具且零业务调用，并核对 STDIO `exit` 和 HTTP 会话 `DELETE`。实际调用与拒绝以夹具端 `tools/call` 记录为准：允许调用记录精确工具名，拒绝或已失效调用无新增记录，结果不明的写操作不重放，退出另行验证，不依赖模型回复。原生探针、会话策略和 Runtime 检查的传输是真实的，但模型受控或使用较低层策略夹具（见各用例），不代表真实上游。浏览器检查覆盖工作台与 Main 原卡，适用步骤使用受控模型。Linux 上运行 `mcp-transport.test.ts` 的 Windows 路径和可执行文件规则只属模拟，不代表 Windows 实机进程树或浏览器通过。
+
+**专用真实 Main 验收（显式启用）**：在安全的环境变量配置中提供 `PIDONE_MCP_TEST_PROTOCOL`（`anthropic` 或 `openai`）、`PIDONE_MCP_TEST_MODEL_ID`、`PIDONE_MCP_TEST_BASE_URL`（专用 HTTPS API 基址）和 `PIDONE_MCP_TEST_API_KEY`，不要通过命令行参数传密钥。须允许访问该专用上游，只使用测试账号/凭据；环境变量设置方式随平台而异。运行：
+
+```sh
+pnpm exec tsx scripts/verify-native-mcp.ts --live
+```
+
+入口不读取或复制日用模型库，不使用回退服务。它经生产接口发送自然语言 Main 请求：先查状态而不连接，然后提议添加已知 STDIO 夹具但不改变配置，再经决定入口对原卡两步确认，发起新的 Main 请求读取已授权的账本。验收要求观察到上游 2xx、成功的 SDK 工具结果、线上恰好一次 `fixture_read` 和 STDIO 清理。不会强制工具选择；模型未能提议或调用时验证失败。脱敏 JSON 输出 `passed`（退出 0）、`failed` 及失败阶段（退出 1），或缺少/无效专用配置（退出 2）。保留输出、被测 Git 版本、平台和 Node 版本；输出不含提示词、凭据、端点或原始模型响应。这是 Main 的 STDIO 验收，不代表 Windows 或 HTTP / 三角色使用真实模型已验。
+
+**文档与入口实测**：Linux、`a419f64` 加候选工作树改动。Node 24.20.0 下，`--fixtures` 两种导入及真实传输通过，类型检查通过，三个浏览器套件 23/23。Node 24.2.0 加载 Playwright 服务夹具报 `Unexpected module status 3`，请用较新的 Node 24 补丁运行该套件。Chromium 直接打开两个试用入口，全局导入并测试两种传输，受控 Main 完成原卡两步决定。随后在受管 `controlled-main` 入口用 Chromium 复验预装清单、确认后的 STDIO 失败与取消，以及仅缩减 Worker 工具并返回保留草稿。夹具记录确认三个浏览器测试目标在确认前均未启动、全程无工具调用、每个 STDIO 进程均退出；SIGTERM 清理了临时项目及数据并停止配套 HTTP 进程。未配专用上游时 `--live` 退出 2；使用故意不可达的回环地址时退出 1，均不证明真实上游模型通过。未验证 Windows 实机；候选和整合正式结果另行记录。
+
 ### 工作台后台更新回归与性能对照
 
 先用上文的 Chromium 安装命令和 `pnpm build`。专项使用隔离的临时 Git 项目与数据目录，合成 124 个 Main、100 个 Task 会话、所选 Chat 的 15 条消息及任务的 500 条公开事件；不读取用户会话、日志或凭据，不调用上游模型。各命令单独运行，不与其他压测并行：

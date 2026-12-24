@@ -1,6 +1,7 @@
 import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
 import { proposalTaskId } from "../shared/task-identity.js";
-import { executionTeamSchema, type ExecutionTeam } from "../shared/execution-presets.js";
+import { executionTeamSchema, type ExecutionRole, type ExecutionTeam } from "../shared/execution-presets.js";
+import type { McpRoleScope } from "../shared/mcp-grants.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -1373,12 +1374,16 @@ export class Store {
   }
   taskExecutionTeam(taskId: string): ExecutionTeam | undefined {
     const row = this.raw.prepare("SELECT team FROM task_execution_teams WHERE taskId = ?").get(taskId) as { team: string } | undefined;
-    if (!row) return undefined; // Older tasks still use the project's role defaults.
+    if (!row) return undefined; // Older tasks still use project defaults for models and Skills only.
     try {
       return executionTeamSchema.parse(JSON.parse(row.team));
     } catch {
       throw new AppError(500, "TASK_EXECUTION_TEAM_CORRUPT", `${taskId}：已保存的 TaskLead / Worker 执行方案无法读取`);
     }
+  }
+  /** Never substitute project defaults for a missing task ceiling. */
+  taskMcpCeiling(taskId: string, role: ExecutionRole): McpRoleScope {
+    return this.taskExecutionTeam(taskId)?.mcp?.[role] ?? [];
   }
   insertConfirmedTask(task: Task, proposal: Proposal, beforeWrite?: () => void, team?: ExecutionTeam) {
     const events = this.db.transaction(() => {

@@ -5,6 +5,8 @@ export const settingsMessages = defineMessages(
   { globalSettings: "Global settings", projectSettings: "Project settings", scope: "Settings scope", sharedScope: "Cross-project and browser preferences", projectScope: "Current project only", usage: "Model usage", records: "Task execution records", logs: "Service logs", about: "About", settings: "Settings", description: "Settings categories are shown by scope. Press Escape to close.", closeSettings: "Close settings", close: "Close", categories: "Settings categories", models: "Models", skills: "Skills", agent: "Agent", notifications: "Notifications", trash: "Trash", serviceLogs: "Service logs", logRecent: "Recent output", logFormat: "File format: .log", logScope: "The tail of the entire PiDone process output (not project task logs). Export includes all retained logs.", logRefresh: "Refresh", logExport: "Export full log", logLoading: "Loading logs…", logEmpty: "No logs yet.", logIncomplete: "Log capture stopped; the displayed and exported saved output may be incomplete.", logReadError: "Could not read logs. Please retry.", logExportError: "Could not export logs. The log may be empty or unavailable.", languageScope: "Your language choice is saved in this browser for this address. Clearing site data restores the browser default." },
 );
 
+export const mcpCategoryMessages = defineMessages({ mcp: "MCP" }, { mcp: "MCP" });
+
 export const aboutMessages = defineMessages(
   { version: "版本 {version}", intro: "PiDone 是在本机与 AI 协作开发和交付任务的工作台。", guide: "使用指南", repository: "GitHub 仓库" },
   { version: "Version {version}", intro: "PiDone is a local workbench for developing and delivering tasks with AI.", guide: "User guide", repository: "GitHub repository" },

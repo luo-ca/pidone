@@ -4,6 +4,7 @@ import { resolve, join, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { AppError } from "./store.js";
+import type { McpTestProjectBinding, McpTestService } from "./mcp-test.js";
 import { ExternalSkillCache } from "./external-skill-cache.js";
 import { ExternalSkillsDiscovery, externalRoots } from "./external-skills.js";
 import {
@@ -63,6 +64,9 @@ export interface ServerConfig {
   globalSkillsDir?: string;
   globalSkillCache?: ExternalSkillCache;
   projectSkillCache?: ExternalSkillCache;
+  /** Managed projects borrow the service-owned authority; Runtime must not close it. */
+  mcpTests?: McpTestService;
+  mcpTestBinding?: McpTestProjectBinding;
 }
 export interface ServiceConfig {
   readonly root: string;

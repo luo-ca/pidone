@@ -102,10 +102,12 @@ After verification and integration, Main provides a running entry for applicatio
 
 ![Task evolution showing delivered, parallel, and paused tasks](docs/assets/screenshots/04-evolution.png)
 
+**Managed MCP.** Add and test STDIO or Streamable HTTP servers in global settings, or confirm a proposal on the original Main message. Grant exact tools per project and role, and narrow the grants per task. See [MCP setup](docs/usage.en.md#mcp-servers) and the [isolated preview](docs/validation.en.md#native-mcp-validation).
+
 ## Data and runtime boundaries
 
 - **Local by default.** PiDone listens on `127.0.0.1` by default and validates the host and browser origin. The app and workbench data stay on your machine; the server sends model requests to your configured provider and does not return saved API keys to the browser in plaintext.
-- **Multiple projects.** One local service can manage several Git repositories. Project data is stored under `~/.pidone/projects/<ProjectID>/`. Model settings, global Skills, and Global memory are shared by the OS user; browser preferences are stored separately.
+- **Multiple projects.** One local service can manage several Git repositories. Project data is stored under `~/.pidone/projects/<ProjectID>/`. Model settings, the MCP server library, global Skills, and Global memory are shared by the OS user; browser preferences are stored separately.
 - **Worktrees are not a sandbox.** When a confirmed Task is created, PiDone creates a worktree under `.pidone/worktrees/<TaskID>` in the target repository before showing the task card. Agents retain native file and command access.
 - **Reference files.** Chat accepts PNG, JPEG, and WebP images when the model supports them, and UTF-8 text and code files. PDF, Office, and archive files are not supported.
 - **Restart behavior.** A normal shutdown stops managed result processes but retains code and reports. On restart, interrupted Tasks are marked accordingly and are not resumed automatically; the user must decide how to proceed.

@@ -3,10 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BookmarkPlus, Check, ChevronDown, Folder, Plus, Pencil, RotateCcw, Save, Search, Settings, SlidersHorizontal, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import {
   applyExecutionPreset, executionModelsEqual, executionRoles, portableExecutionPreset,
-  type ExecutionCandidates, type ExecutionModel, type ExecutionModelOption, type ExecutionPreset, type ExecutionPresetFields,
+  type ExecutionCandidates, type ExecutionMcpReview, type ExecutionModel, type ExecutionModelOption, type ExecutionPreset, type ExecutionPresetFields,
   type ExecutionRole, type ExecutionSelectionIssue, type ExecutionSkillOption, type ExecutionTeam,
 } from "../../shared/execution-presets";
-import { api, ApiError } from "../api";
+import { api, ApiError, useMcpGrants } from "../api";
+import { mcpRoleMessages as mcpMessages } from "../i18n/mcp-role.messages";
+import { isMcpTeamConflict, mcpToolCount, teamMcpReview, TeamMcpSelection, type TeamMcp } from "./mcp-role-selection";
+import { McpIconButton } from "./mcp-split";
 import { useI18n } from "../i18n";
 import { executionPresetMessages as m } from "../i18n/execution-presets.messages";
 import { presentError } from "../presentation";
@@ -349,14 +352,22 @@ function PresetForm({ form, draft, data, models, skills, search, setSearch, save
 
 /** The card owns the lifetime of the draft. Sheets and subviews never reload it
  * from a preset record or from updated project defaults once initialized. */
-export function useExecutionHandoff({ proposalId, active, open, creating, onConfigure }: {
-  proposalId: string; active: boolean; open: boolean; creating: boolean; onConfigure(anchor: HTMLElement): void;
+export function useExecutionHandoff({ proposalId, active, open, creating, mcpReview, onConfigure }: {
+  proposalId: string; active: boolean; open: boolean; creating: boolean; mcpReview?: ExecutionMcpReview; onConfigure(anchor: HTMLElement): void;
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const settings = useModelConfiguration();
   const settingsRevision = useRef(settings.query.data?.revision);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // MCP belongs to this proposal, never to the personal preset Draft.
+  const [mcpDraft, setMcpDraft] = useState<TeamMcp | undefined>(() => mcpReview && ({ taskLead: mcpReview.taskLead.scopes, worker: mcpReview.worker.scopes }));
+  const [inspectedMcp, setInspectedMcp] = useState<string>();
+  const mcpOrigin = useRef<{ anchor: HTMLButtonElement; scrollTop: number }>(null);
+  const teamScroll = useRef<HTMLDivElement>(null);
+  const mcpCatalog = useMcpGrants(active && open && !!mcpReview && executionRoles.some(role => mcpReview[role].scopes.length > 0));
+  const mcpAvailability = useMemo(() => mcpReview && teamMcpReview(mcpReview, mcpCatalog.data), [mcpReview, mcpCatalog.data]);
+  const mcpInvalid = !!(mcpDraft && mcpAvailability?.invalid(mcpDraft));
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -399,7 +410,16 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
   const onCloseMenu = () => { setMenu(false); focus(() => trigger.current); };
   const onCloseManage = () => { setManaging(false); setConfirmDelete(null); focus(() => trigger.current); };
   const onCloseForm = (target = form) => { setForm(null); focus(() => target?.kind === "edit" ? target.origin : saveAs.current); };
-  const leaveEditor = (restoreFocus = true) => { setEditing(false); setSearch(""); if (restoreFocus) focus(() => tune.current); };
+  const inspectMcp = (id: string | undefined, origin?: HTMLButtonElement) => {
+    setInspectedMcp(id);
+    if (id && origin) mcpOrigin.current = { anchor: origin, scrollTop: teamScroll.current?.scrollTop ?? 0 };
+    else focus(() => {
+      const previous = mcpOrigin.current;
+      if (previous && teamScroll.current) teamScroll.current.scrollTop = previous.scrollTop;
+      return previous?.anchor.isConnected ? previous.anchor : teamBack.current;
+    });
+  };
+  const leaveEditor = (restoreFocus = true) => { setEditing(false); setSearch(""); setInspectedMcp(undefined); if (restoreFocus) focus(() => tune.current); };
   const enterEditor = (check = false) => {
     setEditing(true); setMenu(false);
     if (check) setSearch("");
@@ -451,19 +471,24 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
     else if (form) onCloseForm();
     else if (confirmDelete) cancelRemoval();
     else if (managing) onCloseManage();
+    else if (inspectedMcp) inspectMcp(undefined);
     else if (editing && search) { setSearch(""); focus(() => matrix.current?.querySelector(".ep-search input")); }
     else if (editing) leaveEditor();
     else return false;
     return true;
   };
   const resetView = () => {
-    setEditing(false); setMenu(false); setManaging(false); setForm(null); setConfirmDelete(null); setSearch("");
+    setEditing(false); setMenu(false); setManaging(false); setForm(null); setConfirmDelete(null); setSearch(""); setInspectedMcp(undefined);
     setNotice(null);
   };
   useEffect(() => { if (!open || !active) resetView(); }, [open, active]);
 
   const issues = draft && data ? issuesFor(draft.current, data, report) : [];
   const reject = (error: ExecutionHandoffError, choice: Choice) => {
+    if (isMcpTeamConflict(error)) {
+      void mcpCatalog.refetch();
+      enterEditor();
+    }
     if (!error.issues.length) return;
     setReport({ choice, issues: error.issues });
     void candidates.refetch();
@@ -472,7 +497,8 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
   const health = candidates.isError && <div className="ep-health" role="alert">
     <span>{t(m, "teamFailed")} {presentError(locale, candidates.error)}</span><HandoffIcon label={t(m, "retryTeam")} icon={RotateCcw} onClick={refresh} disabled={candidates.isFetching || busy} />
   </div>;
-  const team = draft && complete(draft.current);
+  const execution = draft && complete(draft.current);
+  const team = execution && (mcpDraft ? { ...execution, mcp: mcpDraft } : execution);
   const adjust = !!draft && isAdjusted(draft);
   const activeName = draft?.source?.name ?? t(m, "defaultPreset");
   const presets = library.data?.presets ?? [];
@@ -504,6 +530,9 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
               {invalidModel ? t(m, "modelChanged", { model }) : model}
             </span>
             <span className="ep-count" title={t(m, "skillList", { names: ids.map(id => skills.find(skill => skill.id === id)?.name ?? id).join(", ") || t(m, "noSkills") })}>{t(m, "skillCount", { count: ids.length })}</span>
+            {mcpDraft && !!mcpAvailability?.rows.length && <span className="mcp-team-count" title={t(mcpMessages, "teamCount", { count: mcpToolCount(mcpDraft[role]) })}>
+              {t(mcpMessages, "teamCount", { count: mcpToolCount(mcpDraft[role]) })}
+            </span>}
           </div>;
         })}</div>
         <div className="ep-tools">
@@ -514,8 +543,11 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
         </div>
       </>}
     </section>
-    {(health || issues.length > 0) && <div className="ep-problems" inert={menu || !!layer}>
+    {(health || issues.length > 0 || mcpInvalid) && <div className="ep-problems" inert={menu || !!layer}>
       {health}
+      {mcpInvalid && <div className="ep-health" role="alert"><span>{t(mcpMessages, "teamStaleTool")}</span>
+        {!editing && <McpIconButton label={t(m, "checkTeam")} onClick={() => enterEditor()} disabled={busy}><SlidersHorizontal size={16} aria-hidden="true" /></McpIconButton>}
+      </div>}
       {draft && issues.length > 0 && <div className="ep-health" role="alert">
         <IssueList issues={issues} choice={draft.current} models={models} skills={skills} />
         <div className="ep-tools">
@@ -527,10 +559,13 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
     </div>}
   </>;
   const dialogBody = active && data && draft && <>
-    {editing && <section ref={matrix} className="ep-panel ep-editor" aria-label={t(m, "currentTeam")} inert={menu || !!layer}>
-      <div className="ep-panel-head"><h2>{t(m, "currentTeam")}</h2><HandoffIcon ref={teamBack} label={t(m, "backToProposal")} icon={ArrowLeft} onClick={() => leaveEditor()} disabled={busy} /></div>
-      <div className="ep-scroll"><p className="ep-hint">{t(m, "teamHint")}</p>
+    {editing && <section ref={matrix} className={`ep-panel ep-editor${inspectedMcp ? " ep-editor-mcp-detail" : ""}`} aria-label={t(m, "currentTeam")} inert={menu || !!layer}>
+      <div className="ep-panel-head" hidden={!!inspectedMcp}><h2>{t(m, "currentTeam")}</h2><HandoffIcon ref={teamBack} label={t(m, "backToProposal")} icon={ArrowLeft} onClick={() => leaveEditor()} disabled={busy} /></div>
+      <div className="ep-scroll" ref={teamScroll}><div hidden={!!inspectedMcp}><p className="ep-hint">{t(m, "teamHint")}</p>
         <Matrix data={data} knownModels={models} knownSkills={skills} choice={draft.current} base={draft.base} update={update} search={search} setSearch={setSearch} disabled={busy} issues={issues} />
+        </div>
+        {mcpReview && mcpDraft && mcpAvailability && <TeamMcpSelection review={mcpReview} draft={mcpDraft} onChange={setMcpDraft}
+          inspectedId={inspectedMcp} onInspect={inspectMcp} availability={mcpAvailability} unavailable={mcpCatalog.isError} disabled={busy} />}
       </div>
     </section>}
     {menu && <Plans presets={presets} data={data} draft={draft} models={models} status={libraryStatus} select={apply}
@@ -576,7 +611,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
         activeWrite.current = true; save.mutate({ fields, target: form });
       }} />}
   </>;
-  return { team, blocked: !team || !!issues.length, busy, back, editPage, menu: active && menu, layer, teamToolbar, dialogBody, subpage, reject,
+  return { team, blocked: !team || !!issues.length || mcpInvalid, busy, back, editPage, menu: active && menu, layer, teamToolbar, dialogBody, subpage, reject,
     returnToReader: () => leaveEditor(false),
   };
 }

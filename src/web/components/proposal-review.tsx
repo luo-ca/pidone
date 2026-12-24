@@ -7,6 +7,8 @@ import { api, ApiError } from "../api";
 import { useI18n } from "../i18n";
 import { chatMessages as m } from "../i18n/chat.messages";
 import { chatUiMessages } from "../i18n/chat-ui.messages";
+import { mcpRoleMessages } from "../i18n/mcp-role.messages";
+import { isMcpTeamConflict } from "./mcp-role-selection";
 import { presentError } from "../presentation";
 import { ChangeReader, type ChangeReaderHandle } from "./change-reader";
 import { PrototypeAttachment } from "./prototype-attachment";
@@ -72,7 +74,8 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
     },
     onSettled: () => { confirming.current = false; },
   });
-  const handoff = useExecutionHandoff({ proposalId: proposal.id, active: canSelectPolicy, open, creating: create.isPending, onConfigure: models.openSettings });
+  const handoff = useExecutionHandoff({ proposalId: proposal.id, active: canSelectPolicy, open, creating: create.isPending,
+    mcpReview: proposal.mcpReview, onConfigure: models.openSettings });
   useEffect(() => { if (handoff.menu || handoff.layer) setDetailsOpen(false); }, [handoff.menu, handoff.layer]);
   const submit = () => {
     if (confirming.current || handoff.busy || handoff.menu || handoff.layer || (canSelectPolicy && (handoff.blocked || !handoff.team))) return;
@@ -98,7 +101,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
     });
   };
   const createError = create.isError && !(canSelectPolicy && create.error instanceof ExecutionHandoffError && create.error.issues.length > 0) && <div role="alert" className="proposal-error">
-    <p>{presentError(locale, create.error)}</p>
+    <p>{isMcpTeamConflict(create.error) ? t(mcpRoleMessages, "teamConflict") : presentError(locale, create.error)}</p>
     {create.error instanceof ApiError && isModelConfigurationError(create.error.code) &&
       <Button type="button" size="small" variant="outline" onClick={event => models.openSettings(event.currentTarget)}>
         {t(chatUiMessages, "uiConfigureModel")}
