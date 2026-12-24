@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/pidone-logo.jpg" width="112" alt="PiDone logo" />
+  <img src="docs/assets/pidone-logo.svg" width="112" alt="PiDone logo" />
 </p>
 
 # PiDone
