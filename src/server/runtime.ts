@@ -8,7 +8,7 @@ import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shar
 import { isManagedKeyError, modelDiagnostic } from "./model-credentials.js";
 import { fetchSingleModelRequest } from "./model-transport.js";
 import { executionStrategySchema, roleSchema, sessionNameSchema } from "../shared/contracts.js";
-import type { ExecutionRole, ExecutionTeam } from "../shared/execution-presets.js";
+import type { ExecutionRole, ExecutionTeam, TaskExecutionTeamInput } from "../shared/execution-presets.js";
 import { ExecutionSelectionError, resolveExecutionTeam } from "./execution-presets.js";
 import { createHash, randomBytes } from "node:crypto";
 import { ACTION_SLUG_MAX_LENGTH, isActionSlug, isSemanticChangeName, proposalTaskId } from "../shared/task-identity.js";
@@ -53,7 +53,6 @@ import { matchesDeliveryScope, projectDeliveryVerification, type DeliveryVerific
 import type { ChangeDirectory, ChangeFile } from "../shared/change-reader.js";
 import { projectProtectedPaths } from "./project-files.js";
 import {
-  loadSettings,
   saveMainThinkingLevel,
   saveTaskLeadThinkingLevel,
   type ServerConfig,
@@ -647,8 +646,36 @@ export class Runtime {
       ? { changed, keys: this.factory.modelSettingsStore.savedKeyInputs() } : undefined;
     return { ...facts, ...evidence(this.store, task, handoff).summary, workItems };
   }
-  private async taskModel(taskId: string, role: ExecutionRole) {
-    const selected = this.store.taskExecutionTeam(taskId)?.[role].model;
+  private requireExecutionTeamTask(taskId: string) {
+    if (this.closed) throw new AppError(409, "PROJECT_NOT_RUNNING", "工作台正在关闭，请稍后重试");
+    this.ensureNotRemoving(taskId);
+    if (this.store.task(taskId).deletedAt)
+      throw new AppError(409, "TASK_DELETED", "Task 在回收站中，恢复后才能使用执行方案");
+  }
+  taskExecutionTeam(taskId: string): ExecutionTeam | null {
+    this.requireExecutionTeamTask(taskId);
+    return this.store.taskExecutionTeam(taskId) ?? null;
+  }
+  async applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput) {
+    this.requireExecutionTeamTask(taskId);
+    try {
+      // A Worker preparing its configuration owns this boundary until its
+      // admission is registered. Validate after waiting for that admission.
+      return await this.prepareWorkerAdmission(taskId, async () => {
+        this.requireExecutionTeamTask(taskId);
+        const validated = await resolveExecutionTeam(this.factory, team);
+        this.requireExecutionTeamTask(taskId);
+        return this.store.applyTaskExecutionTeam(taskId, { expectedTeam, team: validated });
+      });
+    } catch (error) {
+      this.requireExecutionTeamTask(taskId);
+      throw error;
+    }
+  }
+  // Callers pass the same binding to model and resources. Undefined is this
+  // invocation's inherited selection, not a request to look the binding up again.
+  private async taskModel(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined) {
+    const selected = team?.[role].model;
     if (!selected) return role === "worker" ? this.factory.resolveModel(role, role) : this.factory.resolveModel(role);
     try {
       return await this.factory.resolveModel(role, role, undefined, selected);
@@ -661,27 +688,33 @@ export class Runtime {
         error instanceof AppError ? error.code : "EXECUTION_MODEL_UNAVAILABLE", `${taskId} · ${name} (${identity})：${reason}`);
     }
   }
-  private async taskResources(taskId: string, role: ExecutionRole): Promise<RoleResources>;
-  private async taskResources(taskId: string, role: ExecutionRole, acquire: true): Promise<RoleResourcesLease>;
-  private async taskResources(taskId: string, role: ExecutionRole, acquire = false) {
-    const ids = this.store.taskExecutionTeam(taskId)?.[role].skillIds;
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined): Promise<RoleResources>;
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined, acquire: true): Promise<RoleResourcesLease>;
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined, acquire = false) {
+    const ids = team?.[role].skillIds;
     const manager = this.factory.resources;
-    const resources = await (acquire ? manager.acquire(role, ids) : manager.snapshot(role, ids));
-    const key = `${taskId}:${role}`;
-    const issues = resources.skillIssues?.map(issue => ({ ...issue, role, kind: "skill" as const }));
-    if (!issues?.length) this.taskSkillWarnings.delete(key);
-    else {
-      const warning = new ExecutionSelectionError(issues);
-      if (this.taskSkillWarnings.get(key) !== warning.message) {
-        this.store.event({ taskId, role, kind: "system", summary: `${taskId} · ${warning.message}`,
-          data: { code: warning.code, issues } });
-        this.taskSkillWarnings.set(key, warning.message);
+    const lease = acquire ? await manager.acquire(role, ids) : undefined;
+    const resources = lease ?? await manager.snapshot(role, ids);
+    try {
+      const key = `${taskId}:${role}`;
+      const issues = resources.skillIssues?.map(issue => ({ ...issue, role, kind: "skill" as const }));
+      if (!issues?.length) this.taskSkillWarnings.delete(key);
+      else {
+        const warning = new ExecutionSelectionError(issues);
+        if (this.taskSkillWarnings.get(key) !== warning.message) {
+          this.store.event({ taskId, role, kind: "system", summary: `${taskId} · ${warning.message}`,
+            data: { code: warning.code, issues } });
+          this.taskSkillWarnings.set(key, warning.message);
+        }
       }
+      return resources;
+    } catch (error) {
+      lease?.release();
+      throw error;
     }
-    return resources;
   }
   private async workerSkillIndex(taskId: string) {
-    const resources = await this.taskResources(taskId, "worker");
+    const resources = await this.taskResources(taskId, "worker", this.store.taskExecutionTeam(taskId));
     return roleSkillCatalog(resources).map(({ id, name, description }) => ({ id, name, description }));
   }
   private scopeTool(taskId: string, role: "worker" | "taskLead", checkCurrent?: () => void) {
@@ -1088,8 +1121,8 @@ export class Runtime {
         throw new AppError(409, "STALE_GOAL", "目标变更缺少有效版本，请重新确认");
       const accept = async (signal: AbortSignal) => {
         try {
-          await this.selectGoalModels(taskId, signal, () => Promise.all([
-            this.taskModel(taskId, "taskLead"), this.taskModel(taskId, "worker"),
+          await this.selectGoalConfiguration(taskId, signal, team => Promise.all([
+            this.taskModel(taskId, "taskLead", team), this.taskModel(taskId, "worker", team),
           ]));
           signal.throwIfAborted();
         } catch (error) {
@@ -1505,8 +1538,8 @@ export class Runtime {
       ),
     ];
   }
-  // Serialize only connection selection/cache binding, never SDK initialization
-  // or model execution. Pending accepted messages reserve their original slot.
+  // Serialize configuration preparation and registration, never SDK
+  // initialization or model execution. Pending inputs retain their slot.
   private async prepareActor<T>(key: string, action: () => Promise<T>): Promise<T> {
     const previous = this.actorPreparations.get(key) ?? Promise.resolve();
     let release!: () => void;
@@ -1521,6 +1554,9 @@ export class Runtime {
       release();
       if (this.actorPreparations.get(key) === tail) this.actorPreparations.delete(key);
     }
+  }
+  private prepareWorkerAdmission<T>(taskId: string, accept: () => Promise<T>) {
+    return this.prepareActor(`worker-admission:${taskId}`, accept);
   }
   private pinned(slot: ActorSlot) {
     return slot.users > 0 || (!!slot.promise && !slot.actor && !slot.failed) ||
@@ -1548,7 +1584,7 @@ export class Runtime {
       const accepted = slot && !slot.failed && (scope?.control || this.pinned(slot)) ? slot.resources
         : scope?.control || leadActive || (scope?.leadPromise && !scope.lead) ? scope?.lead?.resources ?? scope?.leadResources
         : undefined;
-      return skillCandidates(accepted ?? await this.taskResources(task.id, "taskLead"), query);
+      return skillCandidates(accepted ?? await this.taskResources(task.id, "taskLead", this.store.taskExecutionTeam(task.id)), query);
     });
     this.store.session(sessionId);
     return result;
@@ -1807,9 +1843,9 @@ export class Runtime {
       try {
         const check = () => { this.requireReviewCall(review); };
         check();
-        const checked = await this.engineering.verifyPreparedDelivery(record.prepared, controller.signal);
-        check();
         lease ??= await this.acquireLead(task);
+        check();
+        const checked = await this.engineering.verifyPreparedDelivery(record.prepared, controller.signal);
         check();
         const actor = await this.startLead(lease.slot, task);
         call.actor = actor;
@@ -2321,13 +2357,11 @@ export class Runtime {
     const reviewing = session.taskId && this.store.task(session.taskId).status === "pending_review"
       ? this.store.currentDelivery(session.taskId) : undefined;
     const reviewControl = reviewing && this.store.deliveryControlRevision(session.taskId!);
-    const bound = !!session.taskId && this.store.taskExecutionTeam(session.taskId) !== undefined;
     const release = session.target === "main" ? this.reserveMainOperation(sessionId) : undefined;
     let lease: ActorLease | undefined;
     try {
       if (session.target === "main") await this.factory.resolveModel("main");
-      else if (bound) lease = await this.acquireLead(this.store.task(session.taskId!));
-      else await this.factory.resolveModel("taskLead");
+      else lease = await this.acquireLead(this.store.task(session.taskId!));
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
       if (session.taskId) {
         const current = this.store.task(session.taskId);
@@ -2987,8 +3021,9 @@ export class Runtime {
       const scope = this.scope(task.id);
       let slot = scope.leadSlot;
       const cwd = task.worktree ?? this.config.project;
-      const model = () => this.taskModel(task.id, "taskLead");
-      const resources = () => this.taskResources(task.id, "taskLead");
+      const team = this.store.taskExecutionTeam(task.id);
+      const model = () => this.taskModel(task.id, "taskLead", team);
+      const resources = () => this.taskResources(task.id, "taskLead", team);
       if (scope.lead && slot?.actor !== scope.lead) {
         slot = {
           prepared: scope.lead.preparedModel ?? scope.leadPrepared ?? await model(),
@@ -3551,18 +3586,19 @@ export class Runtime {
     let model: ModelResolution | undefined;
     let lease: RoleResourcesLease | undefined;
     const release = () => lease?.release();
-    const boundTeam = this.store.taskExecutionTeam(taskId) !== undefined;
     const admission = await scope.workerJobs.dispatch({
       task: { ...task, worktree }, args, store: this.store, taskSignal: signal,
+      serializeAdmission: accept => this.prepareWorkerAdmission(taskId, accept),
       prepare: async admissionSignal => {
         await this.engineering.verifyPreparedDelivery(record.prepared, admissionSignal);
-        if (boundTeam) {
-          model = await this.taskModel(taskId, "worker");
-          lease = await this.taskResources(taskId, "worker", true);
-        }
+        const team = this.store.taskExecutionTeam(taskId);
+        model = await this.taskModel(taskId, "worker", team);
+        admissionSignal.throwIfAborted();
+        lease = await this.taskResources(taskId, "worker", team, true);
       }, checkCurrent,
       execute: async (assignment, workerSignal, started) => {
         checkCurrent();
+        if (!model || !lease) throw new Error("Missing admitted Worker configuration");
         const actor = await this.factory.createActor({ role: "worker", name: assignment.name, taskId, sessionId: review.sessionId,
           cwd: worktree, publicAssignment: assignment.objective, thinkingLevel: assignment.thinkingLevel,
           preparedModel: model, resources: lease, tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
@@ -3609,38 +3645,34 @@ export class Runtime {
     const assignments = "workItems" in args ? args.workItems : [args];
     const skillIds = new Set(assignments.flatMap(assignment => assignment.skillIds ?? []));
     const materialsById = new Map<string, Awaited<ReturnType<typeof readSkillMaterial>>>();
-    // Bound tasks reserve the whole catalog and connection on admission even
-    // without skillIds; legacy tasks keep the original per-job behavior.
-    const boundTeam = this.store.taskExecutionTeam(taskId) !== undefined;
-    let pendingPreloads = boundTeam ? assignments.length : assignments.filter(assignment => assignment.skillIds?.length).length;
-    let skillResources: RoleResourcesLease | undefined;
-    let workerModel: ModelResolution | undefined;
-    let workerHarness: string | undefined;
-    const releaseSkills = () => skillResources?.release();
+    // Reserve the whole catalog and connection at admission, including inherited
+    // defaults for old tasks and jobs with no explicit Skill materials.
+    let remaining = assignments.length;
+    let resources: RoleResourcesLease | undefined;
+    let model: ModelResolution | undefined;
+    const releaseSkills = () => resources?.release();
     const admission = scope.workerJobs.dispatch({
       task: { ...task, worktree: task.worktree }, args, store: this.store, taskSignal,
+      serializeAdmission: accept => this.prepareWorkerAdmission(taskId, accept),
       prepare: async admissionSignal => {
         await this.engineering.requirePlan(task, admissionSignal);
-        workerHarness = (await loadSettings(this.config)).roles.worker.harness;
-        if (!pendingPreloads) return;
-        admissionSignal.throwIfAborted();
-        skillResources = await this.taskResources(taskId, "worker", true);
+        const team = this.store.taskExecutionTeam(taskId);
+        resources = await this.taskResources(taskId, "worker", team, true);
         for (const id of skillIds) {
           admissionSignal.throwIfAborted();
-          materialsById.set(id, await readSkillMaterial(skillResources, id));
+          materialsById.set(id, await readSkillMaterial(resources, id));
         }
-        if (boundTeam) workerModel = await this.taskModel(taskId, "worker");
+        admissionSignal.throwIfAborted();
+        model = await this.taskModel(taskId, "worker", team);
       },
       checkCurrent,
       execute: (assignment, workerSignal, bind, work) => {
+        if (!model || !resources) throw new Error("Missing admitted Worker configuration");
         const materials = [...new Set(assignment.skillIds)].map(id => materialsById.get(id)!);
         return this.runWorker(taskId, assignment.name, assignment.objective, assignment.assignment, assignment.thinkingLevel,
-          workerSignal, bind, workerHarness, work,
-          boundTeam || materials.length ? { resources: skillResources!, materials, model: workerModel } : undefined);
+          workerSignal, bind, model, resources, materials, work);
       },
-      onSettled: assignment => {
-        if ((boundTeam || assignment.skillIds?.length) && --pendingPreloads === 0) releaseSkills();
-      },
+      onSettled: () => { if (--remaining === 0) releaseSkills(); },
       onChange: (continues, outcome) => {
         if (this.closed || taskSignal.aborted || scope.workerJobs.closing || scope.controller.signal !== taskSignal ||
           this.store.task(taskId).goalRevision !== task.goalRevision) return;
@@ -3660,14 +3692,14 @@ export class Runtime {
     thinkingLevel: ThinkingLevel,
     signal: AbortSignal,
     bind: (id: string) => () => void,
-    workerHarness: string | undefined,
+    preparedModel: ModelResolution,
+    resources: RoleResources,
+    materials: Awaited<ReturnType<typeof readSkillMaterial>>[],
     work?: { item: WorkItem; prerequisites: { id: string; result?: string; workerId?: string }[]; onWrite(path: string): void },
-    preload?: { resources: RoleResources; materials: Awaited<ReturnType<typeof readSkillMaterial>>[]; model?: ModelResolution },
   ) {
     const { task, scope } = this.requireRunning(taskId);
     if (!task.worktree) throw new Error("Missing workspace");
     let actor: Actor | undefined;
-    let resources: RoleResourcesLease | undefined;
     const ensureCurrent = () => {
       signal.throwIfAborted();
       if (this.requireActiveExecution(taskId).task.goalRevision !== task.goalRevision)
@@ -3677,27 +3709,19 @@ export class Runtime {
       ensureCurrent();
       if (this.store.task(taskId).implementationStarted === false)
         this.store.patchTask(taskId, { phase: "计划就绪，等待实施" });
-      if (!preload) resources = await this.taskResources(taskId, "worker", true);
-      signal.throwIfAborted();
-      const materials = preload?.materials ?? [];
-      // Admission pins the content and role selection, but a queued item's
-      // external path may have been redirected before its invocation begins.
-      // Revalidate through the accepted lease without replacing pinned content.
-      if (preload) for (const material of materials) {
+      // A queued item's external path may have been redirected. Revalidate
+      // through the accepted lease without replacing admitted material.
+      for (const material of materials) {
         if (material.id.startsWith("S-x")) {
           try {
-            if (!preload.resources.resolveAcceptedExternalFile) throw new Error("Missing accepted external resolver");
-            await preload.resources.resolveAcceptedExternalFile(material.id, "SKILL.md");
+            if (!resources.resolveAcceptedExternalFile) throw new Error("Missing accepted external resolver");
+            await resources.resolveAcceptedExternalFile(material.id, "SKILL.md");
           } catch {
             throw new AppError(400, "INVALID_REFERENCE", `${material.id}：Skill 已不可用`);
           }
         }
       }
       const selected = materials.map(({ id, name }) => ({ id, name }));
-      const model = preload?.model ?? await this.taskModel(taskId, "worker");
-      // Keep the admitted package and projection together even when this item
-      // waited for a predecessor while a later configuration was selected.
-      const preparedModel = { ...model, profile: { ...model.profile, harness: workerHarness } };
       ensureCurrent();
       const workerSession = this.store.createSession(task.title, taskId);
       const submission = work && new WorkItemSubmission(() => {
@@ -3714,7 +3738,7 @@ export class Runtime {
       };
       actor = await this.factory.createActor({
         preparedModel,
-        resources: preload?.resources ?? resources,
+        resources,
         implementationWorker: true, submission,
         onWorkerWrite: work?.onWrite,
         publicAssignment: objective,
@@ -3796,10 +3820,7 @@ export class Runtime {
       throw error;
     } finally {
       try { await actor?.dispose(); }
-      finally {
-        if (actor) scope.workers.delete(actor.record.id);
-        resources?.release();
-      }
+      finally { if (actor) scope.workers.delete(actor.record.id); }
     }
   }
   private async runDelivery(taskId: string, sessionId: string, args: z.infer<typeof deliveryInput>, signal?: AbortSignal) {
@@ -4387,10 +4408,10 @@ export class Runtime {
     return this.startGoalUpdate(sessionId, taskId, baseRevision, goal).done;
   }
 
-  private selectGoalModels<T>(taskId: string, signal: AbortSignal, select: () => Promise<T>): Promise<T> {
+  private selectGoalConfiguration<T>(taskId: string, signal: AbortSignal, select: (team: ExecutionTeam | undefined) => Promise<T>): Promise<T> {
     const selection = this.prepareActor(`lead:${taskId}`, () => {
       signal.throwIfAborted();
-      return select();
+      return select(this.store.taskExecutionTeam(taskId));
     });
     return Promise.race([
       selection, aborted(signal, selection).then((): never => { throw signal.reason; }),
@@ -4476,11 +4497,17 @@ export class Runtime {
         const session = this.store.createSession(task.title, taskId);
         let completed = false;
         const scope = this.scope(taskId);
-        goalResources = await this.taskResources(taskId, "taskLead", true);
-        signal.throwIfAborted();
-        // Model selection can finish after a pause. Only the lookup may keep
-        // running; removal and shutdown already drain actor preparations.
-        const preparedModel = await this.selectGoalModels(taskId, signal, () => this.taskModel(taskId, "taskLead"));
+        // Preparation can finish after a pause; late resources must not keep
+        // a lease and the control must not start. Removal drains this gate.
+        const preparedModel = await this.selectGoalConfiguration(taskId, signal, async team => {
+          const model = await this.taskModel(taskId, "taskLead", team);
+          signal.throwIfAborted();
+          const resources = await this.taskResources(taskId, "taskLead", team, true);
+          if (signal.aborted) resources.release();
+          signal.throwIfAborted();
+          goalResources = resources;
+          return model;
+        });
         signal.throwIfAborted();
         this.ensureNotRemoving(taskId);
         const turn = new AbortController();

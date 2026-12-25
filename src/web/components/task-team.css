@@ -3,7 +3,10 @@
 .task-team-source { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .task-team-toolbar { flex: none; min-width: 0; padding: 10px 20px 0; }
 .task-team-heading, .task-team-log-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.task-team-heading { justify-content: space-between; min-height: 34px; }
+.task-team-heading { min-height: 36px; }
+.task-team-heading > .ep-icon .ep-tooltip { inset: calc(100% + 3px) auto auto 0; }
+.task-team-heading > .ep-icon { color: var(--aw-secondary); }
+.task-team-arrows { margin-inline-start: auto; }
 .task-team-heading h2, .task-team-log-heading h2 { margin: 0; font-size: 16px; line-height: 1.3; white-space: nowrap; }
 .task-team-heading h2 span { color: var(--aw-muted); font-size: 13px; font-weight: 400; }
 .task-team-arrows { display: flex; }

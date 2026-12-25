@@ -15,17 +15,17 @@ import { Avatar, Button, Select } from "./ui";
 import { useModelConfiguration } from "./model-settings";
 import "./execution-presets.css";
 
-const roleName = { taskLead: "TaskLead", worker: "Worker" } as const;
+export const roleName = { taskLead: "TaskLead", worker: "Worker" } as const;
 const modelReasons = {
   MODEL_CONFIGURATION_REQUIRED: "modelSetup", MODEL_SETTINGS_UNAVAILABLE: "modelRead", MODEL_INTERFACE_UNSUPPORTED: "modelInterface",
   INLINE_PROMPT_MIGRATION_REQUIRED: "modelMigration",
 } as const;
-type Choice = Record<ExecutionRole, { model: ExecutionModel | null; skillIds: string[] }>;
+export type Choice = Record<ExecutionRole, { model: ExecutionModel | null; skillIds: string[] }>;
 type Draft = { source: ExecutionPreset | null; base: Choice; current: Choice };
-type Form = { kind: "copy" } | { kind: "edit"; record: ExecutionPreset | null; origin: HTMLElement };
-type IssueReport = { choice: Choice; issues: ExecutionSelectionIssue[] };
-const presetPath = "/api/execution-presets";
-const presetsKey = ["execution-presets", currentProjectId];
+export type PresetFormTarget = { kind: "copy" } | { kind: "edit"; record: ExecutionPreset | null; origin: HTMLElement };
+export type IssueReport = { choice: Choice; issues: ExecutionSelectionIssue[] };
+export const presetPath = "/api/execution-presets";
+export const presetsKey = ["execution-presets", currentProjectId];
 
 // These write responses carry actionable, role-scoped issues in addition to the
 // standard ApiError fields. Keep them scoped to the handoff that submitted them.
@@ -45,18 +45,19 @@ export async function postExecutionHandoff<T = unknown>(path: string, body: unkn
   throw new ExecutionHandoffError(response.status, value);
 }
 
-function sameModel(a: ExecutionModel | null, b: ExecutionModel | null) {
+export function sameModel(a: ExecutionModel | null, b: ExecutionModel | null) {
   return a && b ? executionModelsEqual(a, b) : a === b;
 }
 function sameSkills(a: string[], b: string[]) { return a.length === b.length && a.every(id => b.includes(id)); }
-function isAdjusted({ base, current }: Draft) {
-  return executionRoles.some(role => !sameModel(current[role].model, base[role].model) || !sameSkills(current[role].skillIds, base[role].skillIds));
+export function sameChoice(a: Choice, b: Choice) {
+  return executionRoles.every(role => sameModel(a[role].model, b[role].model) && sameSkills(a[role].skillIds, b[role].skillIds));
 }
-function complete(choice: Choice): ExecutionTeam | null {
+function isAdjusted({ base, current }: Draft) { return !sameChoice(base, current); }
+export function complete(choice: Choice): ExecutionTeam | null {
   const { taskLead, worker } = choice;
   return taskLead.model && worker.model ? { taskLead: { ...taskLead, model: taskLead.model }, worker: { ...worker, model: worker.model } } : null;
 }
-function defaultsOf({ defaults }: ExecutionCandidates): Choice {
+export function defaultsOf({ defaults }: ExecutionCandidates): Choice {
   return {
     taskLead: { model: defaults.taskLead.model, skillIds: defaults.taskLead.skillIds },
     worker: { model: defaults.worker.model, skillIds: defaults.worker.skillIds },
@@ -69,7 +70,7 @@ function newDraft(data: ExecutionCandidates, source: ExecutionPreset | null): Dr
 function updateRole(choice: Choice, role: ExecutionRole, fields: Partial<Choice[ExecutionRole]>): Choice {
   return { ...choice, [role]: { ...choice[role], ...fields } };
 }
-function issuesFor(choice: Choice, data: ExecutionCandidates, report?: IssueReport | null): ExecutionSelectionIssue[] {
+export function issuesFor(choice: Choice, data: ExecutionCandidates, report?: IssueReport | null): ExecutionSelectionIssue[] {
   const options = new Map(data.skills.map(item => [item.id, item]));
   return executionRoles.flatMap(role => {
     const { model, skillIds } = choice[role];
@@ -101,7 +102,7 @@ function issuesFor(choice: Choice, data: ExecutionCandidates, report?: IssueRepo
 }
 
 const modelDetails = ({ modelId, provider, endpointHost }: ExecutionModelOption) => [modelId, provider, endpointHost].filter(Boolean).join(" · ");
-function modelLabel(model: ExecutionModel | null, options: ExecutionModelOption[]): string | undefined {
+export function modelLabel(model: ExecutionModel | null, options: ExecutionModelOption[]): string | undefined {
   if (!model) return;
   const option = options.find(item => sameModel(item.ref, model));
   if (!option) return model.source === "legacy" ? `${model.modelId} · ${model.provider}` : model.connectionId;
@@ -109,7 +110,7 @@ function modelLabel(model: ExecutionModel | null, options: ExecutionModelOption[
   return model.source === "managed" && options.some(item => !sameModel(item.ref, model) && details === modelDetails(item))
     ? `${details} · ${model.connectionId.slice(3)}` : details;
 }
-function mergeKnown<T>(current: T[], previous: T[], same: (a: T, b: T) => boolean) {
+export function mergeKnown<T>(current: T[], previous: T[], same: (a: T, b: T) => boolean) {
   return [...current, ...previous.filter(old => !current.some(item => same(item, old)))];
 }
 
@@ -122,7 +123,7 @@ export function HandoffIcon({ icon: Icon, label, className = "", ...props }: Com
 function Role({ role }: { role: ExecutionRole }) {
   return <span className="ep-role"><span aria-hidden="true"><Avatar seed={roleName[role]} small /></span><strong>{roleName[role]}</strong></span>;
 }
-function IssueList({ issues, choice, models, skills }: { issues: ExecutionSelectionIssue[]; choice: Choice; models: ExecutionModelOption[]; skills: ExecutionSkillOption[] }) {
+export function IssueList({ issues, choice, models, skills }: { issues: ExecutionSelectionIssue[]; choice: Choice; models: ExecutionModelOption[]; skills: ExecutionSkillOption[] }) {
   const { t } = useI18n();
   return <ul className="ep-issues">
     {issues.map(issue => <li key={`${issue.role}:${issue.kind === "skill" ? issue.skillId : "model"}`}>
@@ -135,7 +136,7 @@ function IssueList({ issues, choice, models, skills }: { issues: ExecutionSelect
   </ul>;
 }
 
-function Matrix({ data, knownModels, knownSkills, choice, base, update, personal, modelsOnly, search, setSearch, disabled, issues }: {
+export function Matrix({ data, knownModels, knownSkills, choice, base, update, personal, modelsOnly, search, setSearch, disabled, issues }: {
   data: ExecutionCandidates; knownModels: ExecutionModelOption[]; knownSkills: ExecutionSkillOption[];
   choice: Choice; base: Choice; update(value: Choice): void; personal?: boolean; modelsOnly?: boolean;
   search: string; setSearch(value: string): void; disabled?: boolean; issues: ExecutionSelectionIssue[];
@@ -181,10 +182,11 @@ function Matrix({ data, knownModels, knownSkills, choice, base, update, personal
     {!modelsOnly && <>
       <div className="ep-subhead">
         <strong>{t(m, personal ? "sharedSkills" : "availableSkills")}</strong>
-        <label className="ep-search"><Search size={15} aria-hidden="true" />
+        <div className="ep-search"><Search size={15} aria-hidden="true" />
           <input ref={searchInput} type="search" value={search} aria-label={t(m, "search")} placeholder={t(m, "search")} disabled={disabled}
             onChange={event => setSearch(event.currentTarget.value)} />
-        </label>
+          {search && <HandoffIcon label={t(m, "clearSearch")} icon={X} onClick={clearSearch} disabled={disabled} />}
+        </div>
       </div>
       <div className="ep-columns ep-skill-grid"><span>{t(m, "name")}</span>
         {executionRoles.map(role => <span key={role}>{roleName[role]} <b>{choice[role].skillIds.filter(id => !skillIssue(role, id)).length}</b></span>)}
@@ -207,11 +209,55 @@ function Matrix({ data, knownModels, knownSkills, choice, base, update, personal
           </label>;
         })}
       </div>)}
-      {!filtered.length && <div className="ep-blank">{t(m, filter ? "noResults" : "emptySkills")}
-        {filter && <HandoffIcon label={t(m, "clearSearch")} icon={X} onClick={clearSearch} />}
-      </div>}
+      {!filtered.length && <div className="ep-blank">{t(m, filter ? "noResults" : "emptySkills")}</div>}
     </>}
   </>;
+}
+
+export function PlanColumns() {
+  const { t } = useI18n();
+  return <div className="ep-menu-grid ep-menu-captions" aria-hidden="true"><span>{t(m, "name")}</span><span>TaskLead</span><span>Worker</span></div>;
+}
+
+export function PlanRow({ name, choice, active, models, available, select, mark, disabled, compact }: {
+  name: string; choice: Choice; active: boolean; models: ExecutionModelOption[]; available: ExecutionModelOption[];
+  select(): void; mark?: string; disabled?: boolean; compact?: boolean;
+}) {
+  const { t } = useI18n();
+  return <button type="button" className="ep-menu-grid ep-plan-choice" aria-pressed={active} disabled={disabled} onClick={select}>
+    <strong title={compact ? name : undefined}>{name}{mark && <small>{mark}</small>}</strong>
+    {executionRoles.map(role => {
+      const model = choice[role].model;
+      const label = modelLabel(model, models) ?? t(m, "noModel");
+      const valid = (compact && model?.source === "legacy") || available.some(item => sameModel(item.ref, model));
+      const display = valid ? label : t(m, "modelChanged", { model: label });
+      const option = compact && valid ? models.find(item => sameModel(item.ref, model)) : undefined;
+      return <span className="ep-plan-model" key={role} title={compact ? display : undefined}>
+        <span className="ep-plan-role">{roleName[role]}</span>
+        {compact ? <><span className="ep-plan-model-id">{option?.modelId ?? display}</span>{option && <small>
+          {model?.source === "managed" && label !== modelDetails(option) ? `${option.provider} · ${model.connectionId.slice(3)}` : [option.provider, option.endpointHost].filter(Boolean).join(" · ")}
+        </small>}</> : display}
+      </span>;
+    })}
+    {active && <Check size={16} aria-hidden="true" />}
+  </button>;
+}
+
+export function TeamRoles({ choice, issues, models, skills }: {
+  choice: Choice; issues: ExecutionSelectionIssue[]; models: ExecutionModelOption[]; skills: ExecutionSkillOption[];
+}) {
+  const { t } = useI18n();
+  return <span className="ep-members">{executionRoles.map(role => {
+    const invalidIds = new Set(issues.flatMap(issue => issue.role === role && issue.kind === "skill" ? [issue.skillId] : []));
+    const ids = choice[role].skillIds.filter(id => !invalidIds.has(id));
+    const invalidModel = issues.some(issue => issue.role === role && issue.kind === "model");
+    const model = modelLabel(choice[role].model, models) ?? t(m, "noModel");
+    const modelText = invalidModel ? t(m, "modelChanged", { model }) : model;
+    return <span className="ep-member" key={role} data-execution-role={role}>
+      <Role role={role} /><span className={`ep-summary-model${invalidModel ? " ep-danger" : ""}`} title={modelText}>{modelText}</span>
+      <span className="ep-count" title={t(m, "skillList", { names: ids.map(id => skills.find(skill => skill.id === id)?.name ?? id).join(", ") || t(m, "noSkills") })}>{t(m, "skillCount", { count: ids.length })}</span>
+    </span>;
+  })}</span>;
 }
 
 function Plans({ presets, data, models, draft, status, select, manage, close }: {
@@ -244,21 +290,11 @@ function Plans({ presets, data, models, draft, status, select, manage, close }: 
       <div className="ep-menu-head"><strong>{t(m, "preset")}</strong><small>{t(m, "personal")}</small>
         <HandoffIcon label={t(m, "manage")} icon={Settings} onClick={manage} />
       </div>
-      <div className="ep-menu-grid ep-menu-captions" aria-hidden="true"><span>{t(m, "name")}</span><span>TaskLead</span><span>Worker</span></div>
+      <PlanColumns />
       <div className="ep-menu-body">
-        {[null, ...presets].map(preset => {
-          const current = preset ? applyExecutionPreset(preset, data.defaults) : defaultsOf(data);
-          const active = preset?.id === draft.source?.id;
-          return <button type="button" className="ep-menu-grid ep-plan-choice" key={preset?.id ?? "default"} aria-pressed={active} onClick={() => select(preset)}>
-            <strong>{preset?.name ?? t(m, "defaultPreset")}</strong>
-            {executionRoles.map(role => <span className="ep-plan-model" key={role}>
-              <span className="ep-plan-role">{roleName[role]}</span>
-              {current[role].model && data.models.some(item => sameModel(item.ref, current[role].model))
-                ? modelLabel(current[role].model, models) : t(m, "modelChanged", { model: modelLabel(current[role].model, models) ?? t(m, "noModel") })}
-            </span>)}
-            {active && <Check size={16} aria-hidden="true" />}
-          </button>;
-        })}
+        {[null, ...presets].map(preset => <PlanRow key={preset?.id ?? "default"} name={preset?.name ?? t(m, "defaultPreset")}
+          choice={preset ? applyExecutionPreset(preset, data.defaults) : defaultsOf(data)} active={preset?.id === draft.source?.id}
+          models={models} available={data.models} select={() => select(preset)} />)}
         {status ?? (!presets.length && <p className="ep-hint">{t(m, "noPresets")}</p>)}
       </div>
       {isAdjusted(draft) && <p className="ep-menu-hint">{t(m, "switchHint")}</p>}
@@ -266,23 +302,24 @@ function Plans({ presets, data, models, draft, status, select, manage, close }: 
   </div>;
 }
 
-function PresetDetails({ choice, modelsOnly, models, skills }: { choice: Choice; modelsOnly: boolean; models: ExecutionModelOption[]; skills: ExecutionSkillOption[] }) {
+export function PresetDetails({ choice, modelsOnly, models, skills }: { choice: Choice; modelsOnly: boolean; models: ExecutionModelOption[]; skills: ExecutionSkillOption[] }) {
   const { t } = useI18n();
   return <div className="ep-preset-details">{executionRoles.map(role => <div key={role}>
     <div className="ep-preset-role"><Role role={role} /> <span>{modelLabel(choice[role].model, models) ?? t(m, "noModel")}</span></div>
     <small>{modelsOnly ? t(m, "onlyModels") : choice[role].skillIds.map(id => skills.find(item => item.id === id)?.name ?? id).join(", ") || t(m, "noSkills")}</small>
   </div>)}</div>;
 }
-function presetChoice(preset: ExecutionPresetFields): Choice {
+export function presetChoice(preset: ExecutionPresetFields): Choice {
   return {
     taskLead: { model: preset.models.taskLead, skillIds: preset.skills?.taskLead ?? [] },
     worker: { model: preset.models.worker, skillIds: preset.skills?.worker ?? [] },
   };
 }
 
-function PresetForm({ form, draft, data, models, skills, search, setSearch, save, close, pending, error, resetError }: {
-  form: Form; draft: Draft; data: ExecutionCandidates; models: ExecutionModelOption[]; skills: ExecutionSkillOption[];
+export function PresetForm({ form, initial, data, models, skills, search, setSearch, save, close, pending, error, resetError, libraryOnly, recovery }: {
+  form: PresetFormTarget; initial: Choice; data: ExecutionCandidates; models: ExecutionModelOption[]; skills: ExecutionSkillOption[];
   search: string; setSearch(value: string): void; save(fields: ExecutionPresetFields): void; close(): void; pending: boolean; error: Error | null; resetError(): void;
+  libraryOnly?: boolean; recovery?: { blocked: boolean; content: ReactNode };
 }) {
   const { t, locale } = useI18n();
   const copy = form.kind === "copy";
@@ -291,9 +328,9 @@ function PresetForm({ form, draft, data, models, skills, search, setSearch, save
   const nameId = useId();
   const [name, setName] = useState(record?.name ?? "");
   const [modelsOnly, setModelsOnly] = useState(!copy && !record?.skills);
-  const [base] = useState<Choice>(() => record ? presetChoice(record) : copy ? draft.current : {
-    taskLead: { model: draft.current.taskLead.model?.source === "managed" ? draft.current.taskLead.model : null, skillIds: [] },
-    worker: { model: draft.current.worker.model?.source === "managed" ? draft.current.worker.model : null, skillIds: [] },
+  const [base] = useState<Choice>(() => record ? presetChoice(record) : copy ? initial : {
+    taskLead: { model: initial.taskLead.model?.source === "managed" ? initial.taskLead.model : null, skillIds: [] },
+    worker: { model: initial.worker.model?.source === "managed" ? initial.worker.model : null, skillIds: [] },
   });
   const [choice, setChoice] = useState(base);
   const [missingName, setMissingName] = useState(false);
@@ -309,7 +346,7 @@ function PresetForm({ form, draft, data, models, skills, search, setSearch, save
 
   return <form className="ep-panel ep-form" onSubmit={event => {
     event.preventDefault();
-    if (pending || !values || issues.length) return;
+    if (pending || !values || issues.length || recovery?.blocked) return;
     if (!values.name) { setMissingName(true); input.current?.focus(); return; }
     save(values);
   }}>
@@ -319,7 +356,7 @@ function PresetForm({ form, draft, data, models, skills, search, setSearch, save
     <div className="ep-scroll">
       <div className="ep-name">
         <label htmlFor={nameId}>{t(m, "presetName")}</label>
-        <input id={nameId} ref={input} value={name} autoComplete="off" maxLength={100} disabled={pending} aria-invalid={missingName || undefined}
+        <input id={nameId} ref={input} value={name} autoComplete="off" maxLength={100} disabled={pending} aria-invalid={missingName || (error instanceof ApiError && error.code === "EXECUTION_PRESET_NAME_CONFLICT") || undefined}
           onKeyDown={event => { if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault(); }}
           onChange={event => { setName(event.currentTarget.value); setMissingName(false); resetError(); }} />
       </div>
@@ -332,17 +369,18 @@ function PresetForm({ form, draft, data, models, skills, search, setSearch, save
         <div className="ep-scope-note"><Folder size={16} aria-hidden="true" /><div>{t(m, "excluded")}
           {excluded.length > 0 && <p>{t(m, "excludedSkills", { names: excluded.join(", ") })}</p>}
         </div></div>
-        {team && !values && <p className="ep-danger">{t(m, "managedOnly")}</p>}
+        {team && !values && <p className="ep-danger">{t(m, libraryOnly ? "taskManagedOnly" : "managedOnly")}</p>}
       </> : <Matrix data={data} knownModels={models} knownSkills={skills} choice={choice} base={base} update={value => { setChoice(value); resetError(); }}
         personal modelsOnly={modelsOnly} search={search} setSearch={setSearch} disabled={pending} issues={issues} />}
       {(issues.length > 0 || errorIssues.length > 0 || error) && <div className="ep-form-error" role="alert">
         {issues.length > 0 && <IssueList issues={issues} choice={checkChoice} models={models} skills={skills} />}
         {errorIssues.length ? <IssueList issues={errorIssues} choice={checkChoice} models={models} skills={skills} /> : error && presentError(locale, error)}
       </div>}
+      {recovery?.content}
     </div>
     <footer className="ep-form-footer">
-      {pending && <span role="status">{t(m, "saving")}</span>}
-      <HandoffIcon type="submit" icon={Save} label={t(m, copy ? "saveAndUse" : "save")} variant="outline" disabled={pending || !values || issues.length > 0} />
+      {pending ? <span role="status">{t(m, "saving")}</span> : libraryOnly && <span>{t(m, "taskLibrarySaveHint")}</span>}
+      <HandoffIcon type="submit" icon={Save} label={t(m, copy && !libraryOnly ? "saveAndUse" : "save")} variant="outline" disabled={pending || !values || issues.length > 0 || recovery?.blocked} />
     </footer>
   </form>;
 }
@@ -360,7 +398,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [managing, setManaging] = useState(false);
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, setForm] = useState<PresetFormTarget | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ preset: ExecutionPreset; origin: HTMLElement } | null>(null);
   const [search, setSearch] = useState("");
   const [formSearch, setFormSearch] = useState("");
@@ -414,7 +452,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
   };
   const invalidateLibrary = () => client.invalidateQueries({ queryKey: presetsKey });
   const save = useMutation({
-    mutationFn: ({ fields, target }: { fields: ExecutionPresetFields; target: Form }) => target.kind === "edit" && target.record
+    mutationFn: ({ fields, target }: { fields: ExecutionPresetFields; target: PresetFormTarget }) => target.kind === "edit" && target.record
       ? postExecutionHandoff<ExecutionPreset>(`${presetPath}/${target.record.id}`, { ...fields, expectedVersion: target.record.version })
       : postExecutionHandoff<ExecutionPreset>(presetPath, fields),
     onSuccess: (saved, { target }) => {
@@ -494,18 +532,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
         </Button>}
       </div>
       {!draft || !data ? (!candidates.isError && <p className="ep-hint" role="status">{t(m, "loadTeam")}</p>) : <>
-        <div className="ep-members">{executionRoles.map(role => {
-          const invalidIds = new Set(issues.flatMap(issue => issue.role === role && issue.kind === "skill" ? [issue.skillId] : []));
-          const ids = draft.current[role].skillIds.filter(id => !invalidIds.has(id));
-          const invalidModel = issues.some(issue => issue.role === role && issue.kind === "model");
-          const model = modelLabel(draft.current[role].model, models) ?? t(m, "noModel");
-          return <div className="ep-member" key={role} data-execution-role={role}>
-            <Role role={role} /><span className={`ep-summary-model${invalidModel ? " ep-danger" : ""}`} title={invalidModel ? t(m, "modelChanged", { model }) : model}>
-              {invalidModel ? t(m, "modelChanged", { model }) : model}
-            </span>
-            <span className="ep-count" title={t(m, "skillList", { names: ids.map(id => skills.find(skill => skill.id === id)?.name ?? id).join(", ") || t(m, "noSkills") })}>{t(m, "skillCount", { count: ids.length })}</span>
-          </div>;
-        })}</div>
+        <TeamRoles choice={draft.current} issues={issues} models={models} skills={skills} />
         <div className="ep-tools">
           {adjust && <HandoffIcon label={t(m, "reset")} icon={RotateCcw} disabled={busy} onClick={() => { update(draft.base); focus(() => tune.current); }} />}
           <HandoffIcon ref={saveAs} label={t(m, "saveAs")} icon={BookmarkPlus} disabled={busy} onClick={() => { save.reset(); setFormSearch(""); setForm({ kind: "copy" }); }} />
@@ -570,7 +597,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, onConf
         {notice && !form && <p className="ep-hint" role="status">{notice.text}</p>}
       </div>
     </section>}
-    {form && <PresetForm form={form} draft={draft} data={data} models={models} skills={skills} search={formSearch} setSearch={setFormSearch}
+    {form && <PresetForm form={form} initial={draft.current} data={data} models={models} skills={skills} search={formSearch} setSearch={setFormSearch}
       pending={writing} error={save.error} resetError={save.reset} close={() => onCloseForm()} save={fields => {
         if (activeWrite.current) return;
         activeWrite.current = true; save.mutate({ fields, target: form });

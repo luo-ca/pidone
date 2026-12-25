@@ -749,7 +749,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
         if (tab === "review") {
           if (reviewBody.current?.closeFeedback()) event.preventDefault();
           else if (chatVisible) { event.preventDefault(); backToEvidence(); }
-        } else if (tab === "team" && teamReader.current?.closeReader()) {
+        } else if (tab === "team" && (teamReader.current?.closeExecutionTeam() || teamReader.current?.closeReader())) {
           event.preventDefault();
         } else if (tab === "task" && reading) {
           event.preventDefault();

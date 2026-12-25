@@ -110,6 +110,7 @@ interface Dispatch {
   args: Delegation;
   store: Store;
   taskSignal: AbortSignal;
+  serializeAdmission<T>(accept: () => Promise<T>): Promise<T>;
   prepare(signal: AbortSignal): Promise<void>;
   checkCurrent(): void;
   execute(
@@ -458,7 +459,7 @@ export class WorkerPool {
   }
 
   private async admit(options: Dispatch, signal: AbortSignal) {
-    const { task, store } = options;
+    const { task } = options;
     const args = delegation.parse(options.args);
     signal.throwIfAborted();
     const assignments: { id: string; input: WorkerAssignment; item?: WorkItem }[] = "workItems" in args
@@ -467,6 +468,12 @@ export class WorkerPool {
     const root = "workItems" in args ? await realpath(task.worktree) : task.worktree;
     const paths = new Map(await Promise.all(assignments.map(async ({ id, item }) =>
       [id, item ? await ownedPaths(root, item.ownedPaths) : []] as const)));
+    return options.serializeAdmission(() => this.accept(options, signal, args, assignments, root, paths));
+  }
+
+  private async accept(options: Dispatch, signal: AbortSignal, args: Delegation,
+    assignments: { id: string; input: WorkerAssignment; item?: WorkItem }[], root: string, paths: Map<string, string[]>) {
+    const { store, task } = options;
     signal.throwIfAborted();
     await options.prepare(signal);
     signal.throwIfAborted();

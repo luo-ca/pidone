@@ -102,7 +102,7 @@ npx playwright@1.65.0 install chromium
 
 ### 1. 讨论需求，确认方案
 
-Main 负责探索工程目标。先审阅范围，再查看 OpenSpec 提案中的待办、适用的设计和规格及已选材料。创建任务前可沿用默认配置，也可[选择本次 TaskLead 和 Worker 的模型与 Skills](docs/usage.md#执行方案与任务交接)，将常用组合另存为个人方案供其他项目使用。确认创建后才启动正式实施。
+Main 负责探索工程目标。先审阅范围，再查看 OpenSpec 提案中的待办、适用的设计和规格及已选材料。创建任务前可沿用默认配置，也可[选择本次 TaskLead 和 Worker 的模型与 Skills](docs/usage.md#执行方案与任务交接)，将常用组合另存为个人方案供其他项目使用。确认创建后才启动正式实施。已有任务可[从「团队 → 成员」旁的滑杆查看并应用后续配置](docs/usage.md#调整已创建任务的执行方案)。
 
 ![Main 中的 OpenSpec 提案评审](docs/assets/screenshots/02-planning.png)
 

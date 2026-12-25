@@ -2,12 +2,15 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   executionPresetDeleteSchema, executionPresetEditSchema, executionPresetFieldsSchema, executionPresetIdSchema,
+  taskExecutionTeamInputSchema,
 } from "../shared/execution-presets.js";
 import { executionCandidates, ExecutionSelectionError, validateExecutionPreset } from "./execution-presets.js";
 import { projectRuntime } from "./project-request.js";
 import { AppError } from "./store.js";
 
 const noQuery = z.strictObject({});
+const taskId = z.string().regex(/^[A-Za-z0-9-]{1,128}$/);
+const taskIdFor = (request: FastifyRequest) => input(taskId, (request.params as { id: unknown }).id);
 const idFor = (request: FastifyRequest) => executionPresetIdSchema.parse((request.params as { id: unknown }).id);
 function input<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
@@ -20,7 +23,7 @@ export function registerExecutionPresetRoutes(app: FastifyInstance) {
   const read = {
     onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
       reply.header("Cache-Control", "private, no-store");
-      noQuery.parse(request.query);
+      input(noQuery, request.query);
     },
   };
   const write = {
@@ -33,6 +36,10 @@ export function registerExecutionPresetRoutes(app: FastifyInstance) {
       return app.errorHandler(error, request, reply);
     },
   };
+  app.get("/tasks/:id/execution-team", read, request => ({ team: projectRuntime(request).taskExecutionTeam(taskIdFor(request)) }));
+  app.post("/tasks/:id/execution-team", write, async request => ({
+    team: await projectRuntime(request).applyTaskExecutionTeam(taskIdFor(request), input(taskExecutionTeamInputSchema, request.body)),
+  }));
   app.get("/execution-team-candidates", read, request => executionCandidates(projectRuntime(request).factory));
   app.get("/execution-presets", read, request => ({ presets: projectRuntime(request).factory.modelSettingsStore.listExecutionPresets() }));
   app.post("/execution-presets", write, async (request, reply) => {
