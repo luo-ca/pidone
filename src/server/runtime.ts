@@ -1847,7 +1847,11 @@ export class Runtime {
     const ready = new Promise<void>(resolve => { start = resolve; });
     const submit = async () => {
       options.check();
-      return actor.run(text, options.behavior, options.images, { started: () => { options.accepted?.(); start(); }, background: options.background });
+      const { goalRevision } = this.store.task(scope.taskId);
+      return actor.run(text, options.behavior, options.images, {
+        started: () => { options.accepted?.(); start(); }, background: options.background,
+        cancelled: () => this.closed || this.store.task(scope.taskId).goalRevision !== goalRevision,
+      });
     };
     const settle = async () => {
       start();
@@ -2012,7 +2016,7 @@ export class Runtime {
   }
   private tellMain(
     sessionId: string,
-    content: string,
+    input: string | ((profile: ModelResolution["profile"]) => string),
     images: ImageContent[] = [],
     preparedLease?: ActorLease,
     userMessageId?: string,
@@ -2030,6 +2034,7 @@ export class Runtime {
           call.actor = actor;
           if (call.cancelled && !supplement) { await actor.abort(); return; }
           if (this.closed) return;
+          const content = typeof input === "string" ? input : input(lease.slot.prepared.profile);
           if (!actor.sdk.isIdle && !userMessageId) {
             await actor.sdk.followUp(content, images);
             return;
@@ -2503,10 +2508,14 @@ export class Runtime {
         });
       return;
     }
-    this.tellMain(
-      task.originMainSessionId,
-      JSON.stringify({ event, scope: this.readScope(taskId), ...details }),
-    );
+    const scope = this.readScope(taskId);
+    if (event === "lead_request") {
+      // Snapshot now; the receiving Main may still be using an earlier Harness.
+      const { results, checks, ...facts } = scope;
+      this.tellMain(origin.id, profile => JSON.stringify({ event, scope: profile.harness ? scope : facts, ...details }));
+    } else {
+      this.tellMain(origin.id, JSON.stringify({ event, scope, ...details }));
+    }
   }
   private forwardMainRequest(taskId: string, wait: MainWait) {
     if (wait.notified) return;
@@ -3331,6 +3340,8 @@ export class Runtime {
           try {
             await this.runScheduledLead(scope, lead, prompt, signal, undefined, () => accepted?.());
           } catch (error) {
+            // A superseded run cannot fail its replacement or close the new goal's admissions.
+            if (this.store.task(taskId).goalRevision !== task.goalRevision) break;
             if (error instanceof BackgroundModelFailure && isCurrentRun() && !scope.stopping &&
                 !this.closed && !this.removals.has(taskId) && !scope.integrationBlock &&
                 !scope.workerJobs.hasWorktreeOperation && lead.sdk.isIdle) {
@@ -3695,6 +3706,12 @@ export class Runtime {
             actor.record.sessionId !== workerSession.id || actor.record.status !== "running")
           throw new AppError(409, "INACTIVE_WORK_ITEM", "分工执行已失效");
       });
+      // SDK retries can wake between the admission and settlement checks.
+      const isCurrent = () => {
+        if (signal.aborted || this.closed) return false;
+        const current = this.store.task(taskId);
+        return current.status === "running" && current.goalRevision === task.goalRevision;
+      };
       actor = await this.factory.createActor({
         preparedModel,
         resources: preload?.resources ?? resources,
@@ -3707,7 +3724,7 @@ export class Runtime {
         sessionId: workerSession.id,
         name,
         cwd: task.worktree,
-        onModelAvailability: this.modelAvailability(workerSession.id, taskId, () => actor, () => !signal.aborted && this.store.task(taskId).status === "running" && this.store.task(taskId).goalRevision === task.goalRevision),
+        onModelAvailability: this.modelAvailability(workerSession.id, taskId, () => actor, isCurrent),
         tools: [
           ...this.memoryTools("worker"),
           ...(submission ? [submission.tool] : []),
@@ -3736,7 +3753,7 @@ export class Runtime {
           ...(materials.length ? { skills: materials } : {}),
         });
         if (selected.length) actor.trackSkillPrompt(text, selected, "delegation");
-        const result = await actor.run(text, undefined, undefined, { started }).catch((error: unknown) => {
+        const result = await actor.run(text, undefined, undefined, { started, cancelled: () => !isCurrent() }).catch((error: unknown) => {
           // An upstream error can echo the Worker input, including Skill text.
           if (selected.length && error instanceof AppError && error.code === "MODEL_FAILED")
             throw new AppError(error.status, error.code, `Worker ${activeActor.record.id} 模型调用失败`);
