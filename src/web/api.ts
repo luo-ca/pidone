@@ -31,13 +31,17 @@ import type { DeliveryList, DeliveryOperationAccepted, DeliveryRequestInput } fr
 import { clearDeletedSession, useUI } from "./state";
 import { mergeChatHistory } from "./chat-history";
 import { createChatDisplay } from "./chat-stream";
-import { projectApiPath, refreshProjectStatus } from "./project-context";
+import { currentProjectId, projectApiPath, refreshProjectStatus } from "./project-context";
 import { handleAlertEvent, setAlertCursor } from "./alert-runtime";
 import { receiveEvolutionWorkerOutput, setEvolutionConnected, type EvolutionWorkerOutput } from "./evolution-activity";
 import { setTaskElapsedConnected } from "./task-elapsed";
 import { captureReadEvent, readWithEventChanges, scheduleEventRead, taskDetailKey } from "./task-detail-query";
 import type { ModelSettings } from "../shared/model-settings";
 import type { MainSkillActionCard, SkillActionDecision } from "../shared/main-skill-actions";
+import type { MainMcpActionCard, MainMcpActionDecision } from "../shared/main-mcp-actions";
+import type { McpCreate, McpEdit, McpServerView, McpTestPreview, McpTestResult } from "../shared/mcp-servers";
+import type { McpProjectGrantUpdate, McpProjectGrantView } from "../shared/mcp-grants";
+import type { Role } from "../shared/contracts";
 import type {
   AgentResourcesView,
   ProjectSkillDetail,
@@ -77,6 +81,48 @@ export async function api<T>(path: string, body?: unknown, options: { signal?: A
     throw error;
   }
 }
+const mcpGrantsPath = "/api/agent-resources/mcp-grants";
+export const mcpGrantsKey = ["mcp-grants", currentProjectId] as const;
+export const taskMcpTeamKey = ["task-mcp-team", currentProjectId] as const;
+export const useMcpGrants = (enabled: boolean) => useQuery({
+  queryKey: mcpGrantsKey,
+  queryFn: ({ signal }) => api<McpProjectGrantView>(mcpGrantsPath, undefined, { signal }),
+  enabled: enabled && !!currentProjectId,
+  retry: false,
+});
+export const updateMcpGrants = (input: McpProjectGrantUpdate) =>
+  api<{ versions: Record<Role, number> }>(mcpGrantsPath, input, { method: "PUT" });
+
+export const mcpServersKey = ["mcp-servers"] as const;
+export type McpSettingsTestPreview = McpTestPreview & { testId: string; expiresAt: string };
+
+// Each document has its own QueryClient; the same key is shared by settings and role selectors.
+export const useMcpServers = (project: boolean, enabled = true) => useQuery({
+  queryKey: mcpServersKey,
+  queryFn: ({ signal }) => mcpSettingsApi(project).list(signal),
+  enabled,
+  retry: false,
+});
+
+export function mcpSettingsApi(project: boolean) {
+  const call = project ? api : serviceApi;
+  const base = "/api/mcp", one = (id: string) => `${base}/${encodeURIComponent(id)}`;
+  return {
+    list: (signal?: AbortSignal) => call<McpServerView[]>(base, undefined, { signal }),
+    detail: (id: string, signal?: AbortSignal) => call<McpServerView>(one(id), undefined, { signal }),
+    create: (input: McpCreate) => call<McpServerView>(base, input),
+    edit: (id: string, input: McpEdit) => call<McpServerView>(one(id), input, { method: "PUT" }),
+    importJson: (source: string) => call<McpServerView[]>(`${base}/import`, { source }),
+    setEnabled: (id: string, expectedVersion: number, enabled: boolean) => call<McpServerView>(`${one(id)}/enabled`, { expectedVersion, enabled }),
+    delete: (id: string, expectedVersion: number) => call<void>(`${one(id)}/delete`, { expectedVersion }),
+    preview: (id: string, expectedVersion: number, signal: AbortSignal) => call<McpSettingsTestPreview>(`${one(id)}/test/preview`, { expectedVersion }, { signal }),
+    confirm: ({ serverId, testId, expectedVersion }: McpSettingsTestPreview, signal: AbortSignal) =>
+      call<McpTestResult>(`${one(serverId)}/test/confirm`, { testId, expectedVersion, confirmed: true }, { signal }),
+    cancel: ({ serverId, testId }: McpSettingsTestPreview, signal?: AbortSignal) =>
+      call<McpTestResult | undefined>(`${one(serverId)}/test/cancel`, { testId }, { signal }),
+  };
+}
+
 export const mainSkillActionsKey = (id?: string) => id ? ["main-skill-actions", id] as const : ["main-skill-actions"] as const;
 const mainSkillActionsPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}/skill-actions`;
 export function useMainSkillActions(id: string | null) {
@@ -89,6 +135,19 @@ export function useMainSkillActions(id: string | null) {
 }
 export const submitMainSkillDecision = (sessionId: string, cardId: string, decision: SkillActionDecision) =>
   api<unknown>(`${mainSkillActionsPath(sessionId)}/${encodeURIComponent(cardId)}/decision`, decision);
+export const mainMcpActionsKey = (id?: string) => id ? ["main-mcp-actions", id] as const : ["main-mcp-actions"] as const;
+const mainMcpActionsPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}/mcp-actions`;
+export function useMainMcpActions(id: string | null) {
+  return useQuery({
+    queryKey: mainMcpActionsKey(id ?? undefined),
+    queryFn: ({ signal }) => api<MainMcpActionCard[]>(mainMcpActionsPath(id!), undefined, { signal }),
+    enabled: !!id && !!currentProjectId,
+    retry: false,
+  });
+}
+export const submitMainMcpDecision = (sessionId: string, cardId: string, decision: MainMcpActionDecision) =>
+  api<MainMcpActionCard>(`${mainMcpActionsPath(sessionId)}/${encodeURIComponent(cardId)}/decision`, decision);
+
 export const taskDeliveriesKey = (taskId?: string) => taskId ? ["task-deliveries", taskId] as const : ["task-deliveries"] as const;
 const taskDeliveriesPath = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/deliveries`;
 export const readTaskDeliveries = (taskId: string, signal?: AbortSignal) =>
@@ -783,8 +842,15 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
         void query.invalidateQueries({ queryKey: ["agent-resources"] });
         void query.invalidateQueries({ queryKey: ["global-skills"] });
       }
+      if (event.data.mcpServers) void query.invalidateQueries({ queryKey: mcpServersKey });
+      if (event.data.mcpGrants === true || event.data.mcpServers === true) {
+        void query.invalidateQueries({ queryKey: mcpGrantsKey });
+        void query.invalidateQueries({ queryKey: taskMcpTeamKey });
+      }
       if (event.sessionId && event.data.mainSkillActions)
         void query.invalidateQueries({ queryKey: mainSkillActionsKey(event.sessionId) });
+      if (event.sessionId && event.data.mainMcpActions === true)
+        void query.invalidateQueries({ queryKey: mainMcpActionsKey(event.sessionId) });
       const chatMessage = event.data.message as Message | undefined;
       if (!event.data.logOnly && (chatMessage || event.kind === "delivery" || (event.kind === "system" && event.sessionId)))
         void query.invalidateQueries({ queryKey: ["message-center"] });
@@ -843,11 +909,17 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
         refreshAfterReconnect(query, taskDetailKey(), reconnecting),
       ]);
       void timingReads.then(resume, resume);
+      // Recalibrate MCP history independently; an unavailable MCP read must not
+      // hold the workbench's general connection state offline.
+      void refreshAfterReconnect(query, mainMcpActionsKey(), reconnecting);
       void Promise.allSettled([timingReads, refreshTaskDeliveries(query)]).then(() => {
         if (generation === openGeneration) setConnected(true);
       });
       void query.invalidateQueries({ queryKey: ["messages"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: mainSkillActionsKey(), refetchType: "active" });
+      void query.invalidateQueries({ queryKey: mcpServersKey, refetchType: "active" });
+      void query.invalidateQueries({ queryKey: mcpGrantsKey, refetchType: "active" });
+      void query.invalidateQueries({ queryKey: taskMcpTeamKey, refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["evolution"] });
       void query.invalidateQueries({ queryKey: ["task-team"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["task-execution-detail"], refetchType: "active" });

@@ -98,6 +98,7 @@ it("honors a Task pause while a workbench goal confirmation checks its models", 
     expect(f.store.task(task.id)).toMatchObject({ goalRevision: 2, status: "queued" });
     expect(schedule).toHaveBeenCalledTimes(1);
     expect(await readFile(file, "utf8")).toBe("Revised proposal");
+    expect(f.controlled.inputs.filter(input => input.name.includes("目标更新"))).toHaveLength(1);
   } finally { release(); await f.close(); }
 });
 

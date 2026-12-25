@@ -9,6 +9,7 @@ import { loadSettings } from "../src/server/config.js";
 import { ModelActivityCollector } from "../src/server/model-activity.js";
 import { Store } from "../src/server/store.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
+import { McpTestService } from "../src/server/mcp-test.js";
 import { prepareAttachments, saveAttachmentFiles } from "../src/server/attachments.js";
 import { buildFixtureServer as buildServer } from "./project-server.js";
 import { attachFixtureRuntime as registerRuntimeRoutes } from "./project-server.js";
@@ -410,6 +411,81 @@ it("snapshots saved keys per download without applying drafts or retired keys", 
     expect(await read(before)).toBe("[REDACTED] [REDACTED] second-key ${exportDraft} draft-key [REDACTED]");
     expect(store.messages(session.id)[0]?.content).toBe(original);
   } finally { vi.unstubAllEnvs(); await runtime.close(); store.close(); }
+});
+
+it("protects saved MCP and model credentials in each production ZIP snapshot", async () => {
+  const cfg = testConfig(await tempDir(), await tempDir(), 4310);
+  const mcpTests = new McpTestService(await tempDir());
+  const { library } = mcpTests;
+  const store = new Store(":memory:");
+  const runtime = new Runtime({ ...cfg, mcpTests }, store);
+  const envName = "PIDONE_MCP_ZIP_FIXTURE_TOKEN";
+  const reference = `\${${envName}}`;
+  const direct = "fixture-stdio-zip-private";
+  const first = "fixture-http-zip-first", second = "fixture-http-zip-second";
+  const modelKey = "fixture-model-zip-private";
+  vi.stubEnv(envName, first);
+  try {
+    const local = library.create({ name: "local-fixture", command: "node", env: { TOKEN: direct } });
+    library.create({ name: "http-fixture", url: "https://example.test/mcp", enabled: false,
+      headers: { Authorization: `Bearer ${reference}` } });
+    runtime.factory.modelSettingsStore.save({ protocol: "anthropic", baseUrl: "https://example.test",
+      modelId: "fixture", apiKey: modelKey, expectedRevision: 0 });
+
+    const root = join(cfg.project, "plan");
+    await mkdir(root);
+    const artifact = join(root, `${first}.md`);
+    await writeFile(artifact, "safe contents with a protected path");
+    const task = store.insertTask(taskFixture(store, { worktree: cfg.project, changeRoot: root,
+      artifacts: { specs: [artifact] } }));
+    const session = store.createSession("Task", task.id);
+    const text = `${direct} | Bearer ${reference} | ${reference} | Bearer ${first} | ${first} | ${modelKey} | ${second}`;
+    const message = store.message(session.id, "assistant", text);
+    const name = `${direct}-${reference}-${first}.txt`;
+    store.message(session.id, "user", "export materials", { attachments: [
+      { id: "A-cafe", name, mimeType: "text/plain", size: 4 },
+      { id: "A-beef", name: "private.txt", mimeType: "text/plain", size: Buffer.byteLength(text) },
+    ] });
+    const attachments = join(cfg.dataDir, "attachments");
+    await mkdir(attachments);
+    await writeFile(join(attachments, "A-cafe"), "safe");
+    await writeFile(join(attachments, "A-beef"), text);
+
+    const before = exportTasks(runtime, [task.id]);
+    vi.stubEnv(envName, second);
+    library.delete(local.id, local.version);
+    const after = exportTasks(runtime, [task.id]);
+    const libraryBeforeStreaming = await readFile(library.path);
+    const files = unzipSync(await buffer(before));
+    const path = (suffix: string) => `${task.id}/${suffix}`;
+    const read = (suffix: string) => strFromU8(files[path(suffix)]!);
+    for (const credential of [direct, reference, first, modelKey]) {
+      expect(Object.keys(files).every(key => !key.includes(credential))).toBe(true);
+      expect(Object.values(files).every(bytes => !Buffer.from(bytes).includes(credential))).toBe(true);
+    }
+    const messages: Message[] = JSON.parse(read("messages.json"));
+    expect(messages.find(row => row.id === message.id)?.content)
+      .toBe(`[REDACTED] | [REDACTED] | [REDACTED] | [REDACTED] | [REDACTED] | [REDACTED] | ${second}`);
+    expect(read("attachments/A-cafe/[REDACTED]-[REDACTED]-[REDACTED].txt")).toBe("safe");
+    expect(read("missing-files.txt")).toContain("A-beef: PROTECTED_MATERIAL");
+    expect(read("missing-files.txt")).toContain("artifact/[REDACTED].md: PROTECTED_MATERIAL");
+    expect(files[path("attachments/A-beef/private.txt")]).toBeUndefined();
+
+    const nextFiles = unzipSync(await buffer(after));
+    const nextMessages: Message[] = JSON.parse(strFromU8(nextFiles[path("messages.json")]!));
+    expect(nextMessages.find(row => row.id === message.id)?.content)
+      .toBe(`${direct} | [REDACTED] | [REDACTED] | Bearer ${first} | ${first} | [REDACTED] | [REDACTED]`);
+    expect(store.messages(session.id).find(row => row.id === message.id)?.content).toBe(text);
+    expect(store.attachment("A-cafe").name).toBe(name);
+    expect(await readFile(join(attachments, "A-beef"), "utf8")).toBe(text);
+    expect(await readFile(library.path)).toEqual(libraryBeforeStreaming);
+  } finally {
+    vi.unstubAllEnvs();
+    await runtime.close();
+    await mcpTests.stop();
+    library.close();
+    store.close();
+  }
 });
 
 it("names task exports with the request's UTC second", async () => {

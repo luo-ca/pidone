@@ -131,7 +131,7 @@ PiDone SHALL 为各项目自动使用 `~/.pidone/projects/<ProjectID>/` 下独�
 - **THEN** A 的连接和在途访问按原归属结束，不读取已经关闭的数据或错误接入新 Runtime；B 的连接和可用性保持
 
 ### Requirement: Project dashboard provides a global settings entry
-项目控制面板右上角 SHALL 常驻仅显示齿轮图标的全局设置按钮，提供本地化悬停提示、可访问名称和键盘操作。弹窗 SHALL 以「全局设置」为标题，提供模型、Skills、通知、语言与服务日志，不展示范围切换或任何项目级设置。全局设置的读写与下载 MUST NOT 要求登记、打开或启动项目，也不得因操作而启动项目 Runtime。
+项目控制面板右上角 SHALL 常驻仅显示齿轮图标的全局设置按钮，提供本地化悬停提示、可访问名称和键盘操作。弹窗 SHALL 以「全局设置」为标题，提供模型、Skills、MCP、通知、语言、服务日志和关于，不展示范围切换或任何项目级设置。全局设置的读写、下载与 MCP 测试 MUST NOT 要求登记、打开或启动项目，也不得因操作而启动项目 Runtime。
 
 #### Scenario: Reach settings without opening any project
 - **WHEN** 用户在空项目列表或已有项目的控制面板点击齿轮，或通过键盘激活它
@@ -142,6 +142,11 @@ PiDone SHALL 为各项目自动使用 `~/.pidone/projects/<ProjectID>/` 下独�
 - **WHEN** 项目列表为空，用户从全局设置管理 Skills、配置浏览器偏好或读取和下载可用的服务日志
 - **THEN** 各操作按原业务校验工作，不创建默认项目、项目数据或 Runtime，不要求模型已经配置
 - **AND** 浏览器提醒偏好可以设置和检查，但首页不接收或路由任何项目的任务提醒事件
+
+#### Scenario: Test a global MCP server with no project
+- **WHEN** 尚未登记项目或配置模型的用户在首页添加服务器，检查将运行的目标后确认测试
+- **THEN** 可以独立完成保存、测试和查看工具；不创建或启动项目、不借用其他项目的工作目录、不分配角色
+- **AND** 随后在项目内可读取同一份全局记录，该项目的角色权限仍需独立配置
 
 ### Requirement: First model setup is dismissible and absent after configuration
 

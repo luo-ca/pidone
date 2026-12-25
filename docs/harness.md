@@ -72,6 +72,23 @@ Main 专用的 `search_skills` 按需比较本轮 SDK 清单与最新保存状�
 
 规格边界：[Delete a shared Skill 场景](../openspec/specs/project-skills/spec.md#scenario-delete-a-shared-skill)称从选择中移除；[实现](../src/server/agent-resources.ts)将自管目录移出后使其不可加载和不可在库及角色列表中显示，但不主动清除各项目保存的选择 ID。外部不可用项则可在列表显示为不可用；不要将两者混同。重新导入自管项不会恢复旧 ID 的选择。本文如实记录差异，未修改规格或代码。
 
+<a id="managed-mcp"></a>
+
+## 受管 MCP
+
+操作见[使用指南](usage.md#mcp-服务器)。PiDone 以锁定的 **Pi SDK / `@earendil-works/pi-mcp` 1.0.2** 为底座：独立测试复用 `McpClient` 和原生 `StdioTransport`、`StreamableHttpTransport`；角色会话复用 `createMcpExtension`、`createToolSearchExtension`、原生连接管理和工具注册。PiDone 负责受管配置、生命周期及授权过滤，在工具注册和实际发送前校验原始工具名与稳定服务器身份，而不是从 SDK 别名猜测授权。不读取原生默认 MCP 配置、项目 MCP 文件或动态注册作为授权来源；不开放资源入口或间接工具调用。原生非 MCP 工具、Skills、Memory 和协作仍按现有角色机制加载。
+
+生产会话默认使用 `deferred`：授权服务器可在会话启动时后台连接并列工具，初始模型请求不会注入全量工具定义；通过 `tool_search` 才把匹配定义暴露给模型。`direct` 直接暴露、`hidden` 不可发现或调用，是受管策略测试的边界，不是设置中的曝光选项。无授权服务器不会因模型、搜索或历史恢复启动；用户确认的独立测试不受角色授权约束，但不执行业务工具。服务器说明、结果或普通对话都是数据，不授予权限。
+
+- **Main**：`mcp_status` 只查脱敏状态及本项目分配，`propose_mcp_action` 只生成原会话操作卡。保存、测试和按实际清单授权由单独的用户决定入口完成，不追加模型轮次、不创建任务。生效上限在新普通用户请求受理时捕获；同轮补充、系统跟进和恢复不能取得新权限。
+- **TaskLead / Worker**：创建时的任务上限来自提案已展示且确认时仍有效的项目授权。已有任务只由用户在团队编辑器明确应用 MCP 才能改写其上限（稳定服务器身份、连接版本和工具名）；项目增权、暂停恢复、目标变更、重启或再次委派不会自动补权。MCP 有自己的保存版本，与模型和 Skills 分开校验、写入；旧任务未保存 MCP 按空权限处理，首次授权不固定继承的模型和 Skills。个人方案不读取或写入 MCP。
+- **受理与撤权**：TaskLead 在空闲后的新调用受理时、Worker 在新分工受理时（不是排队分工开工时）固定上限，早于异步初始化。运行中、初始化中、绑定续接及已受理排队的工作不获新增权限。任务角色的实际权限是受理上限、最新任务上限和当前有效项目角色授权的交集，并核对服务器状态及真实工具清单。发现、加载、发起连接或重连及实际发送均查权；任务减权或项目撤权立即阻止后续调用，任务减权后重授也不恢复同一次已受理工作的权限。
+- **连接关闭**：停用、删除和实质目标更改立即阻止后续调用。不承诺回滚已发操作；结果不明不重放。收尾覆盖在建与已建连接，角色销毁或项目关闭等退出路径等待清理，不让迟到回调恢复权限。Linux 受管 STDIO 进程组也参与收尾；适用的平台实测范围见[验证指南](validation.md#native-mcp-validation)。
+
+模型恢复沿用同一执行的 MCP 权限，仍查当前授权，只重试失败的模型请求，不重新执行已有回执的工具。如果 MCP 请求可能已执行但没有确定结果，本轮仍可正常报告不明状态；若后续模型调用失败，不进入模型重试或压缩后续接。该限制不是对新请求的授权，也不代表原操作未执行。
+
+凭据只留在服务端库及建连所需的内存/受限子进程环境或请求头。已知敏感值在注册、进度和结果进入 SDK/日志前过滤，原始 STDERR 和服务端日志通知不直接转发；任务快照不含配置或密钥，任务导出另做脱敏。不要把这理解为任意第三方输出的通用秘密检测或操作系统沙箱。底层复用和受控探针见 [Pi SDK 1.0.2 验证笔记](../tests/fixtures/mcp-native/sdk-1.0.2.md)。
+
 ## 编写一个主 Harness
 
 主包须声明至少一个启用的 extension。可直接参考 [Main 清单](../src/harness/main/package.json)、[extension 样例](../src/harness/main/index.ts)及[认知正文](../src/harness/main/instructions.md)：`package.json` 在 `pi.extensions` 中声明 `index.ts`，extension 初始化时读取非空 `instructions.md`，在 `before_agent_start` 设置 `event.systemPromptOptions.sections.pidone_harness`。固定 section 保留基础系统指令和其他资源，避免逐轮重复追加。`pi.prompts` 是按需命令模板，不会自动应用默认认知；其他 extensions、prompts 可由原生 `pi` 清单提供。默认 Main 还在自己的 extension 中提供两个阶段资源的实际路径。

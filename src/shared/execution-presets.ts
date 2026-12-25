@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { SkillScope, SkillSource } from "./agent-resources.js";
+import type { McpRoleGrantSnapshot, McpRoleScope } from "./mcp-grants.js";
+import { mcpToolScopeSchema, mcpVersionSchema, type McpServerView, type McpToolSummary } from "./mcp-servers.js";
 
 export const executionRoles = ["taskLead", "worker"] as const;
 export type ExecutionRole = typeof executionRoles[number];
@@ -14,11 +16,51 @@ export const executionModelSchema = z.discriminatedUnion("source", [
 ]);
 export const executionSkillIdsSchema = z.array(z.string().regex(/^S-(?:[0-9a-f]{12}|x[0-9a-f]{64})$/))
   .refine(ids => new Set(ids).size === ids.length, "Duplicate Skill identity");
-export const executionTeamSchema = roles(z.strictObject({ model: executionModelSchema, skillIds: executionSkillIdsSchema }));
-export const taskExecutionTeamInputSchema = z.strictObject({ expectedTeam: executionTeamSchema.nullable(), team: executionTeamSchema });
+export const executionTeamSelectionSchema = roles(z.strictObject({ model: executionModelSchema, skillIds: executionSkillIdsSchema }));
+// Keep the wire/store parser independent of the project-role settings module
+// (which imports the shared role contract and would form an initialization cycle).
+const executionMcpScopeSchema: z.ZodType<McpRoleScope> = z.array(mcpToolScopeSchema.refine(scope => scope.toolNames.length > 0))
+  .max(1000).refine(scopes => new Set(scopes.map(scope => scope.serverId)).size === scopes.length);
+export const executionMcpSelectionSchema = roles(executionMcpScopeSchema);
+export const executionTeamSchema = executionTeamSelectionSchema.extend({
+  // Omission is the legacy no-MCP selection. An explicit selection covers both roles, even when empty.
+  mcp: executionMcpSelectionSchema.optional(),
+});
+export type ExecutionMcpSelection = z.infer<typeof executionMcpSelectionSchema>;
+/** Server-held scopes shown by a proposal. Role versions are provenance, not task confirmation CAS tokens. */
+export type ExecutionMcpReview = Record<ExecutionRole, McpRoleGrantSnapshot>;
+
+export const taskMcpTeamInputSchema = z.strictObject({ expectedVersion: mcpVersionSchema.nullable(), mcp: executionMcpSelectionSchema });
+export type TaskMcpTeamInput = z.infer<typeof taskMcpTeamInputSchema>;
+export const taskMcpTeamStateSchema = z.strictObject({ version: mcpVersionSchema, mcp: executionMcpSelectionSchema });
+export type TaskMcpTeamState = { version: number | null; mcp: ExecutionMcpSelection };
+export type TaskMcpIssueCode = "deleted" | "target-changed" | "disabled" | "inventory-unavailable" | "test-required" |
+  "tool-unavailable" | "not-authorized" | "not-reviewed";
+export interface TaskMcpIssue {
+  role: ExecutionRole;
+  serverId: string;
+  connectionVersion: number;
+  code: TaskMcpIssueCode;
+  /** Only safe names already known to the server; input strings are not reflected. */
+  toolNames?: string[];
+  /** Stale names withheld because they now match a credential. Remove the whole affected selection. */
+  redactedToolCount?: number;
+}
+export type TaskMcpServerOption = Pick<McpServerView, "id" | "name" | "type" | "enabled" | "connectionVersion"> & {
+  tools: McpToolSummary[];
+};
+export type TaskMcpTeamView = TaskMcpTeamState & {
+  /** Exact selectable tools per role; a saved stale reference appears in mcp/issues, not in available. */
+  available: ExecutionMcpSelection;
+  servers: TaskMcpServerOption[];
+  issues: TaskMcpIssue[];
+};
+export const emptyExecutionMcpSelection = (): ExecutionMcpSelection => ({ taskLead: [], worker: [] });
+export const taskExecutionTeamInputSchema = z.strictObject({ expectedTeam: executionTeamSelectionSchema.nullable(), team: executionTeamSelectionSchema });
 
 export type ManagedExecutionModel = z.infer<typeof managedExecutionModelSchema>;
 export type ExecutionModel = z.infer<typeof executionModelSchema>;
+export type ExecutionTeamSelection = z.infer<typeof executionTeamSelectionSchema>;
 export type ExecutionTeam = z.infer<typeof executionTeamSchema>;
 export type TaskExecutionTeamInput = z.infer<typeof taskExecutionTeamInputSchema>;
 export const executionPresetIdSchema = z.string().regex(/^EP-[0-9a-f]{12}$/);
@@ -67,8 +109,10 @@ export interface ExecutionCandidates {
   issues: ExecutionSelectionIssue[];
 }
 
-/** Re-expand from destination defaults, not the outgoing draft. Keep invalid IDs visible for correction. */
-export function applyExecutionPreset(preset: ExecutionPresetFields, defaults: ExecutionSkillDefaults): ExecutionTeam {
+/** Re-expand models/Skills from destination defaults, not the outgoing draft. Keep invalid IDs visible for correction.
+ * A caller applying a preset to an existing team draft keeps that draft's MCP selection separately.
+ */
+export function applyExecutionPreset(preset: ExecutionPresetFields, defaults: ExecutionSkillDefaults): ExecutionTeamSelection {
   const role = (key: ExecutionRole) => ({
     model: preset.models[key],
     skillIds: preset.skills ? [...new Set([...preset.skills[key], ...defaults[key].projectSkillIds])] : [...defaults[key].skillIds],

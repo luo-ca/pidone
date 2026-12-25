@@ -127,10 +127,12 @@ TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续
 - **可观察的执行过程**：在看板、任务详情中查看团队、进度、公开执行日志、Token 用量与交付记录，并随时与负责人沟通。
 - **本地多项目管理**：一个本机服务管理多个 Git 项目；可配置兼容模型、角色 Harness、Skills 和记忆。
 
+- **受管 MCP**：在全局设置添加和测试 STDIO 或 Streamable HTTP，也可在 Main 原消息中确认提议。按项目和角色授权具体工具；创建任务时可缩减授权，已有任务可单独调整 MCP，不必同时应用模型与 Skills。见 [MCP 使用指南](docs/usage.md#mcp-服务器)和[隔离试用](docs/validation.md#native-mcp-validation)。
+
 ## 数据与运行边界
 
 - **本机服务**：默认仅监听 `127.0.0.1`，校验本机 Host 和浏览器来源。应用及工作台数据保存在本机，模型请求由 Server 发往配置的模型服务；已保存的 API Key 不返回浏览器明文。
-- **数据归属**：项目数据自动保存在 `~/.pidone/projects/<ProjectID>/`；模型库及分配、全局 Skills 与 Global 记忆由同一系统用户共享，浏览器偏好独立保存。详见 [数据与配置](docs/usage.md#数据与配置)。
+- **数据归属**：项目数据自动保存在 `~/.pidone/projects/<ProjectID>/`；模型库及分配、MCP 服务器库、全局 Skills 与 Global 记忆由同一系统用户共享，浏览器偏好独立保存。详见 [数据与配置](docs/usage.md#数据与配置)。
 - **工程边界**：确认创建 Task 后先在目标仓库的 `.pidone/worktrees/<TaskID>` 建立独立工作区，再发布任务卡。Agent 保留原生文件及命令能力，项目和 Worktree 隔离不是操作系统沙箱。
 - **输入材料**：支持 PNG、JPEG、WebP 图片及 UTF-8 文本 / 代码文件；图片取决于模型能力，当前不支持 PDF、Office 或压缩包。详见 [Chat 输入与参考材料](docs/usage.md#chat-输入与参考材料)。
 - **运行恢复**：正常关闭服务会停止受管理的成果进程，代码与报告保留；重启时如实标记已中断的 Task，当前不会自动续跑，需由用户处理。

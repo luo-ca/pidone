@@ -64,12 +64,12 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1280, 360]) {
         home: "Global settings", settings: "Settings", models: "Models", usage: "Model usage", about: "About", close: "Close settings",
         welcome: "Welcome to PiDone", later: "Set up later", guide: "User guide", repository: "GitHub repository", input: "Enter message", modelId: "Model ID",
         intro: "PiDone is a local workbench for developing and delivering tasks with AI.", version: `Version ${pkg.version}`,
-        tabs: ["Models", "Skills", "Notifications", "Language", "Service logs", "About"],
+        tabs: ["Models", "Skills", "MCP", "Notifications", "Language", "Service logs", "About"],
       } : {
         home: "全局设置", settings: "设置", models: "模型", usage: "模型用量", about: "关于", close: "关闭设置",
         welcome: "欢迎使用 PiDone", later: "稍后设置", guide: "使用指南", repository: "GitHub 仓库", input: "输入消息", modelId: "模型 ID",
         intro: "PiDone 是在本机与 AI 协作开发和交付任务的工作台。", version: `版本 ${pkg.version}`,
-        tabs: ["模型", "Skills", "通知", "语言", "服务日志", "关于"],
+        tabs: ["模型", "Skills", "MCP", "通知", "语言", "服务日志", "关于"],
       };
       const external: string[] = [];
       // Keep the real new-tab navigation, but never contact GitHub or another host from CI.

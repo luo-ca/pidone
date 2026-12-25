@@ -19,6 +19,7 @@ const rejected = /^(?:401|403)\b|\b(?:unauthorized|forbidden|authentication[_ ]e
 const stallMessage = "Model stream timed out after 90 seconds without progress";
 const repeatMessage = "Model stream repeated output";
 const invalidArgumentsMessage = "Model returned incomplete or invalid tool arguments";
+export const mcpRecoveryError = "Model recovery stopped because an MCP tool operation outcome is unknown";
 export type ModelStreamFailure = Extract<ModelAttemptOutcome, "stalled" | "repeated" | "disconnect" | "invalid_arguments">;
 
 function outcome(message: AssistantMessage): ModelAttemptOutcome {
@@ -254,6 +255,8 @@ export function observeModelStream(options: {
   clean: (message: AssistantMessage) => AssistantMessage;
   interrupted?: () => boolean;
   safeToRetry: () => boolean;
+  cancelled?: () => boolean;
+  uncertainMcpOutcome?: () => boolean;
   recovering: boolean;
   submission?: WorkItemSubmission;
   run: (
@@ -393,7 +396,7 @@ export function observeModelStream(options: {
       if (part.type === "text") return repeatedFinal(part.text, block);
       return part.type === "toolCall" && responses?.repeated(part, block);
     })) interruption = "repeated";
-    if (parentSignal.aborted && (intervene || source.stopReason !== "aborted")) {
+    if (options.cancelled?.() || (parentSignal.aborted && (intervene || source.stopReason !== "aborted"))) {
       ending = "cancelled";
       result = errorResponse(model, "Model call cancelled", "aborted", source, blocks);
     } else if (interruption) {
@@ -426,8 +429,12 @@ export function observeModelStream(options: {
         }
       }
     }
-    // This veto also covers SDK-recognized errors and our stall timeout.
-    if (isRetryableAssistantError(result) && !options.safeToRetry())
+    // An already returned tool error can still mean an uncertain business
+    // outcome. Do not fall through to native retry, overflow or length recovery.
+    const retryable = isRetryableAssistantError(result);
+    if (options.uncertainMcpOutcome?.() && (result.stopReason === "error" || result.stopReason === "length"))
+      result = errorResponse(model, mcpRecoveryError, "error", source, blocks);
+    else if (retryable && !options.safeToRetry())
       result = errorResponse(model, "Model recovery unsafe with pending tools", "error", source, blocks);
     try {
       submission?.observe(result, invalidReport);

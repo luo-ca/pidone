@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { projectConfig, loadSettings, type ServerConfig, type ServiceConfig } from "./config.js";
 import { ProjectRegistry, samePath, type ProjectRegistration } from "./project-registry.js";
 import { inspectProjectDirectory } from "./project-directories.js";
+import { McpTestService, type McpTestProjectBinding } from "./mcp-test.js";
 import { Runtime } from "./runtime.js";
 import { AppError, Store, errorText, newId } from "./store.js";
 import type { ProjectPreparation, ProjectRuntimeStatus, ProjectSummary } from "../shared/projects.js";
@@ -33,6 +34,7 @@ interface ProjectSlot {
   startJob?: Promise<Runtime>;
   stopJob?: Promise<void>;
   requests: Set<RequestLease>;
+  mcpBinding: AbortController;
 }
 
 async function prepareData(config: ServerConfig) {
@@ -52,12 +54,12 @@ async function prepareData(config: ServerConfig) {
 }
 
 /** A saved resource is authoritative; publishing its invalidation is secondary. */
-export function notifyProjectResourceChange(runtime: Runtime, kind: "models" | "skills", summary: string) {
+export function notifyProjectResourceChange(runtime: Runtime, kind: "models" | "skills" | "mcp", summary: string) {
   try {
     runtime.store.event({
       kind: "system",
       summary,
-      data: kind === "models" ? { modelSettings: true, mainSettings: true } : { agentResources: true },
+      data: kind === "models" ? { modelSettings: true, mainSettings: true } : kind === "mcp" ? { mcpServers: true } : { agentResources: true },
     });
   } catch (error) {
     console.warn("PiDone: project resource notification failed", {
@@ -73,16 +75,19 @@ export class ProjectRuntimeManager {
   private readonly slots = new Map<string, ProjectSlot>();
   private closing = false;
   private closeJob?: Promise<void>;
+  readonly mcpTests: McpTestService;
   constructor(
     readonly config: ServiceConfig,
     readonly registry: ProjectRegistry,
     private readonly createRuntime: (config: ServerConfig, store: Store) => Runtime = (config, store) => new Runtime(config, store),
-  ) {}
+  ) {
+    this.mcpTests = new McpTestService(config.root);
+  }
 
   private slot(record: ProjectRegistration) {
     let slot = this.slots.get(record.id);
     if (!slot) {
-      slot = { record, status: "unloaded", preparation: [], error: null, checked: false, requests: new Set() };
+      slot = { record, status: "unloaded", preparation: [], error: null, checked: false, requests: new Set(), mcpBinding: new AbortController() };
       this.slots.set(record.id, slot);
     }
     return slot;
@@ -96,6 +101,21 @@ export class ProjectRuntimeManager {
       throw new AppError(409, "PROJECT_BINDING_CHANGED", "项目目录或 Git 元数据归属已变化");
     return actual.preparation;
   }
+  /** Verify current repository identity without preparing or starting a Runtime. */
+  async mcpTestProject(id: string, verify = true): Promise<McpTestProjectBinding> {
+    this.ensureOpen();
+    const slot = this.slot(this.registry.get(id));
+    const signal = slot.mcpBinding.signal;
+    if (verify) {
+      try { await this.inspect(slot.record); }
+      catch { throw new AppError(409, "PROJECT_BINDING_CHANGED", "无法核对登记的项目目录及 Git 归属"); }
+    }
+    this.ensureOpen();
+    if (signal.aborted || slot.status === "stopping")
+      throw new AppError(409, "PROJECT_TRANSITION", "项目已关闭或变更，请重新核对测试目标");
+    return { cwd: slot.record.root, signal };
+  }
+
   async add(path: string) {
     this.ensureOpen();
     const actual = await inspectProjectDirectory(this.config, path);
@@ -189,6 +209,8 @@ export class ProjectRuntimeManager {
       slot.preparation = await this.inspect(slot.record);
       slot.checked = true;
       const config = projectConfig(this.config, slot.record);
+      config.mcpTests = this.mcpTests;
+      config.mcpTestBinding = { cwd: slot.record.root, signal: slot.mcpBinding.signal };
       await prepareData(config);
       await loadSettings(config);
       await config.projectSkillCache?.read();
@@ -242,16 +264,18 @@ export class ProjectRuntimeManager {
     if (slot.stopJob) return slot.stopJob;
     if (slot.startJob) throw new AppError(409, "PROJECT_TRANSITION", "项目正在启动，请等待启动结果");
     if (!slot.runtime) {
+      const drained = this.rotateMcpBinding(slot);
       slot.status = "stopped";
-      return Promise.resolve();
+      return drained;
     }
     if (slot.status !== "running") throw new AppError(409, "PROJECT_TRANSITION", "项目停止尚未确认，请检查服务诊断");
     if (!confirmed && this.active(slot))
       throw new AppError(409, "PROJECT_STOP_CONFIRMATION_REQUIRED", "此项目仍有活动执行或受管理成果，停止前需要确认");
     slot.status = "stopping";
+    const testsDrained = this.rotateMcpBinding(slot);
     const runtime = slot.runtime;
     const requests = [...slot.requests];
-    const drained = Promise.all(requests.map(request => request.done)).then(() => {});
+    const drained = Promise.all([testsDrained, ...requests.map(request => request.done)]).then(() => {});
     slot.stopJob = (async () => {
       try {
         const closing = runtime.close(drained);
@@ -270,20 +294,28 @@ export class ProjectRuntimeManager {
     })().finally(() => { slot.stopJob = undefined; });
     return slot.stopJob;
   }
+  private rotateMcpBinding(slot: ProjectSlot) {
+    const previous = slot.mcpBinding;
+    slot.mcpBinding = new AbortController();
+    previous.abort();
+    return this.mcpTests.drain(previous.signal);
+  }
+
   remove(id: string) {
     this.ensureOpen();
     const slot = this.slot(this.registry.get(id));
     if (slot.runtime || slot.startJob || slot.stopJob)
       throw new AppError(409, "PROJECT_TRANSITION", "请先确认停止该项目 Runtime");
     this.registry.remove(id);
+    void this.rotateMcpBinding(slot);
     this.slots.delete(id);
   }
 
-  broadcast(kind: "models" | "skills", source?: Runtime) {
+  broadcast(kind: "models" | "skills" | "mcp", source?: Runtime) {
     for (const slot of this.slots.values()) {
       if (slot.status !== "running" || !slot.runtime || slot.runtime === source) continue;
       try {
-        notifyProjectResourceChange(slot.runtime, kind, kind === "models" ? "全局模型配置已更新" : "全局 Skills 已更新");
+        notifyProjectResourceChange(slot.runtime, kind, kind === "models" ? "全局模型配置已更新" : kind === "mcp" ? "全局 MCP 配置已更新" : "全局 Skills 已更新");
       } catch (error) {
         console.error("Failed to notify project of resource change", error);
       }
@@ -294,14 +326,16 @@ export class ProjectRuntimeManager {
     if (this.closeJob) return this.closeJob;
     this.closing = true;
     return this.closeJob = (async () => {
+      await this.mcpTests.stop();
       const results = await Promise.allSettled([...this.slots.values()].map(async slot => {
         await slot.startJob?.catch(() => {});
         if (slot.runtime || slot.stopJob) await this.stopSlot(slot, true, "Server 已停止；请检查工作区后通过 Main 继续");
       }));
+      this.mcpTests.library.close();
       const failures = results.filter(result => result.status === "rejected");
       if (failures.length) throw new AggregateError(failures.map(result => result.reason), "部分项目未确认停止");
     })();
   }
 }
 
-export type ProjectAccess = Pick<ProjectRuntimeManager, "list" | "get" | "add" | "start" | "stop" | "remove" | "acquire" | "broadcast" | "close">;
+export type ProjectAccess = Pick<ProjectRuntimeManager, "list" | "get" | "add" | "start" | "stop" | "remove" | "acquire" | "broadcast" | "close"> & Partial<Pick<ProjectRuntimeManager, "mcpTests" | "mcpTestProject">>;

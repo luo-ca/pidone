@@ -138,6 +138,9 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
     expect(teamA.worker.model).toEqual(alpha);
     expect([...teamA.worker.skillIds].sort()).toEqual([worker.id, lazy.id].sort());
     expect(store.taskExecutionTeam(b.id)).toEqual(betaTeam);
+    expect(runtime.mcpGrants).toBeUndefined();
+    expect(store.taskMcpCeiling(a.id, "taskLead")).toEqual([]);
+    expect(store.taskMcpCeiling(b.id, "worker")).toEqual([]);
     const sa = leadSession(a), sb = leadSession(b);
     await waitFor(() => byEvent("task_start").length === 2, 12_000);
     expect([store.task(a.id).status, store.task(b.id).status]).toEqual(["running", "running"]);
@@ -283,6 +286,8 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
     expect(result).toBeDefined();
     expect(JSON.parse(result!).workerSkills).toEqual([{ id: lazy.id, name: lazy.name, description: lazy.description }]);
     const legacy = store.insertTask(taskFixture(store, { title: "Legacy", status: "paused" }));
+    expect(store.taskMcpCeiling(legacy.id, "taskLead")).toEqual([]);
+    expect(store.taskMcpCeiling(legacy.id, "worker")).toEqual([]);
     await runtime.send(leadSession(legacy), "legacy-default");
     await runtime.send(main, "main-default");
     await waitFor(() => ["legacy-default", "main-default"].every(value => requests.some(r => text(r.recent).includes(value))), 12_000);

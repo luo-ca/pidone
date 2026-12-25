@@ -1,4 +1,4 @@
-import Fastify, { LogController, type FastifyRequest } from "fastify";
+import Fastify, { LogController, type FastifyReply, type FastifyRequest } from "fastify";
 import staticPlugin from "@fastify/static";
 import { z, ZodError } from "zod";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ import { projectAddSchema, projectDirectorySchema, projectIdSchema, projectStopS
 import { diagnosticAttachment } from "./diagnostic-download.js";
 import { registerServiceModelRoutes } from "./service-models.js";
 import { registerServiceSkillsRoutes } from "./service-skills.js";
+import { isServiceMcpRequest, registerServiceMcpRoutes } from "./service-mcp.js";
 
 function modelListLogPath(request: FastifyRequest) {
   const path = request.url.split("?", 1)[0];
@@ -50,9 +51,17 @@ export async function buildServer(
     logController: new LogController({
       disableRequestLogging: (request) => {
         const path = request.url.split("?", 1)[0];
-        return path === "/api/logs/tail" || path === "/api/logs/export" || modelListLogPath(request) !== undefined;
+        return path === "/api/logs/tail" || path === "/api/logs/export" || modelListLogPath(request) !== undefined || isServiceMcpRequest(request);
       },
     }),
+    // Router-level URL errors bypass onRequest and otherwise echo the input path.
+    frameworkErrors: (error, request, reply: FastifyReply) => {
+      const statusCode = error.statusCode ?? 400;
+      if (isServiceMcpRequest(request))
+        return reply.header("Cache-Control", "private, no-store").code(statusCode)
+          .send({ code: "MCP_INVALID_INPUT", message: "MCP 请求格式无效" });
+      return reply.code(statusCode).send({ error: "Bad Request", code: error.code, message: error.message, statusCode });
+    },
     bodyLimit: 100_000,
   });
   const allowedHosts = new Set([
@@ -63,7 +72,9 @@ export async function buildServer(
     `http://127.0.0.1:${config.port}`,
     `http://localhost:${config.port}`,
   ]);
-  app.addHook("onRequest", async (request) => {
+  app.addHook("onRequest", async (request, reply) => {
+    const mcp = isServiceMcpRequest(request);
+    if (mcp) reply.header("Cache-Control", "private, no-store");
     const host = request.headers.host;
     if (!host || !allowedHosts.has(host))
       throw new AppError(403, "INVALID_HOST", "服务只接受已配置的本机访问地址");
@@ -74,6 +85,8 @@ export async function buildServer(
       !(origin === "null" && isSandboxedPrototypeRead(request))
     )
       throw new AppError(403, "INVALID_ORIGIN", "请求来源不被允许");
+    // Fastify's default 404 (without built web assets) echoes the raw URL.
+    if (mcp && request.is404) throw new AppError(404, "NOT_FOUND", "接口不存在");
   });
   // The default entry log includes the raw URL before input validation runs.
   // Log only the fixed route path and outcome for credential-bearing list requests.
@@ -84,6 +97,9 @@ export async function buildServer(
   app.setErrorHandler((error, request, reply) => {
     const listPath = modelListLogPath(request);
     const statusCode = (error as { statusCode?: number }).statusCode;
+    const mcp = isServiceMcpRequest(request);
+    if (mcp && !(error instanceof AppError) && (error instanceof ZodError || statusCode === 400 || statusCode === 415))
+      return reply.code(statusCode === 415 ? 415 : 400).send({ code: "MCP_INVALID_INPUT", message: "MCP 请求格式无效" });
     if (listPath) {
       reply.header("Cache-Control", "no-store");
       if (error instanceof ZodError || (!(error instanceof AppError) && (statusCode === 400 || statusCode === 415)))
@@ -110,6 +126,7 @@ export async function buildServer(
           message: "消息或附件超过请求大小限制",
         });
     if (listPath) request.log.error({ path: listPath, code: "INTERNAL_ERROR" }, "model list request failed");
+    else if (mcp) request.log.error({ code: "INTERNAL_ERROR" }, "MCP request failed");
     else request.log.error({ err: error }, "request failed");
     return reply.code(500).send({
       code: "INTERNAL_ERROR",
@@ -145,6 +162,7 @@ export async function buildServer(
   app.get("/api/health", async () => ({ ok: true }));
   registerServiceModelRoutes(app, config, projects);
   registerServiceSkillsRoutes(app, config, projects);
+  registerServiceMcpRoutes(app, config, projects);
   const id = (request: { params: unknown }) => projectIdSchema.parse((request.params as { projectId?: string }).projectId);
   app.get("/api/projects", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");

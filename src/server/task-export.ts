@@ -101,7 +101,7 @@ async function* taskEntries(
   function entry(path: string, bytes: Buffer): Entry {
     const name = task.id + "/" + path;
     if (filter.contains(name) || filter.contains(bytes))
-      throw new AppError(403, "PROTECTED_MATERIAL", "无法安全导出包含模型凭据的条目");
+      throw new AppError(403, "PROTECTED_MATERIAL", "无法安全导出包含受保护凭据的条目");
     return [name, bytes];
   }
 
@@ -149,7 +149,7 @@ async function* taskEntries(
         if (!parts.every(safePart)) throw new Error("invalid filename");
         const name = "artifacts/" + parts.join("/");
         if (filter.contains(name))
-          throw new AppError(403, "PROTECTED_MATERIAL", "材料路径包含模型凭据");
+          throw new AppError(403, "PROTECTED_MATERIAL", "材料路径包含受保护凭据");
         artifactPaths[kind]!.push(name);
         if (filesWritten.has(name)) continue;
         const file = await existingWithin(root, path);
@@ -222,8 +222,11 @@ export function exportTasks(runtime: Runtime, taskIds: string[]) {
     if (task.deletedAt) throw new AppError(409, "TASK_DELETED", "Task 已移入回收站");
     return task;
   });
-  // Capture the committed keys before streaming. Each download owns its snapshot.
-  const filter = credentialFilter(runtime.factory.modelSettingsStore.savedKeysForExport());
+  // Capture saved credentials and currently available reference values before streaming.
+  const filter = credentialFilter([
+    ...runtime.factory.modelSettingsStore.savedKeysForExport(),
+    ...(runtime.config.mcpTests?.library.credentialMatchesForExport() ?? []),
+  ]);
   async function* archive() {
     const chunks: Uint8Array[] = [];
     const zip = new Zip((err, data) => { if (err) throw err; chunks.push(data); });

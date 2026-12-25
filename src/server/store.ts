@@ -1,6 +1,9 @@
 import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
 import { proposalTaskId } from "../shared/task-identity.js";
-import { executionTeamSchema, type ExecutionTeam, type TaskExecutionTeamInput } from "../shared/execution-presets.js";
+import { emptyExecutionMcpSelection, executionTeamSchema, executionTeamSelectionSchema, taskMcpTeamStateSchema,
+  type ExecutionMcpSelection, type ExecutionRole, type ExecutionTeam, type ExecutionTeamSelection,
+  type TaskExecutionTeamInput, type TaskMcpTeamInput, type TaskMcpTeamState } from "../shared/execution-presets.js";
+import type { McpRoleScope } from "../shared/mcp-grants.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -338,6 +341,7 @@ export class Store {
       this.raw.exec(`
         CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, title TEXT NOT NULL, confirmedGoal TEXT NOT NULL, criteria TEXT NOT NULL, attachmentIds TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', originMainSessionId TEXT NOT NULL, relatedTaskId TEXT, goalRevision INTEGER NOT NULL, status TEXT NOT NULL, phase TEXT NOT NULL, pauseReason TEXT, worktree TEXT, changeName TEXT NOT NULL, changeRoot TEXT, baseSha TEXT, baseBranch TEXT, commitSha TEXT, mergeSha TEXT, artifacts TEXT NOT NULL, result TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, deletedAt TEXT, implementationStarted INTEGER, elapsed TEXT);
         CREATE TABLE IF NOT EXISTS task_execution_teams (taskId TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, team TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS task_mcp_teams (taskId TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, version INTEGER NOT NULL, mcp TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT NOT NULL, target TEXT NOT NULL, taskId TEXT, sdkSessionFile TEXT, pendingProposal TEXT, pendingQuestionId TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS task_session ON sessions(taskId) WHERE target = 'task';
         CREATE TABLE IF NOT EXISTS consumed_reviewed_changes (name TEXT PRIMARY KEY);
@@ -354,6 +358,14 @@ export class Store {
         CREATE TABLE IF NOT EXISTS skill_usage (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, eventKey TEXT NOT NULL, skillId TEXT NOT NULL, skillName TEXT NOT NULL, source TEXT NOT NULL, memberId TEXT NOT NULL, memberName TEXT NOT NULL, role TEXT NOT NULL, usedAt TEXT NOT NULL, UNIQUE(taskId,eventKey,skillId));
         CREATE INDEX IF NOT EXISTS skill_usage_task ON skill_usage(taskId, usedAt);
       `);
+      // Earlier builds kept MCP in the model/Skills row. Move it atomically;
+      // each group validates its own data without relying on the other group.
+      this.raw.transaction(() => {
+        const legacy = "CASE WHEN json_valid(team) THEN json_type(team, '$.mcp') END = 'object'";
+        this.raw.exec(`INSERT OR IGNORE INTO task_mcp_teams (taskId, version, mcp)
+          SELECT taskId, 1, json_extract(team, '$.mcp') FROM task_execution_teams WHERE ${legacy};
+          UPDATE task_execution_teams SET team = json_remove(team, '$.mcp') WHERE ${legacy};`);
+      }).immediate();
       this.mainSkillActions = new MainSkillActionStore(this.raw);
       initializeModelUsage(this.raw);
       const monitorColumns = this.raw.pragma("table_info(execution_monitor_snapshots)") as { name: string }[];
@@ -1371,24 +1383,59 @@ export class Store {
     this.publish(this.db.transaction(() => this.writeNewTask(task)));
     return task;
   }
-  taskExecutionTeam(taskId: string): ExecutionTeam | undefined {
+  taskExecutionSelection(taskId: string): ExecutionTeamSelection | undefined {
     const row = this.raw.prepare("SELECT team FROM task_execution_teams WHERE taskId = ?").get(taskId) as { team: string } | undefined;
-    if (!row) return undefined; // Older tasks still use the project's role defaults.
+    if (!row) return undefined; // Only the model/Skills group can inherit project defaults.
     try {
-      return executionTeamSchema.parse(JSON.parse(row.team));
+      return executionTeamSelectionSchema.parse(JSON.parse(row.team));
     } catch {
       throw new AppError(500, "TASK_EXECUTION_TEAM_CORRUPT", `${taskId}：已保存的 TaskLead / Worker 执行方案无法读取`);
     }
   }
-  applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput): ExecutionTeam {
+  taskExecutionTeam(taskId: string): ExecutionTeam | undefined {
+    const team = this.taskExecutionSelection(taskId);
+    const state = this.taskMcpTeam(taskId);
+    return team && { ...team, ...(state.version !== null && { mcp: state.mcp }) };
+  }
+  taskMcpTeam(taskId: string): TaskMcpTeamState {
+    const row = this.raw.prepare("SELECT version, mcp FROM task_mcp_teams WHERE taskId = ?").get(taskId) as { version: number; mcp: string } | undefined;
+    if (!row) return { version: null, mcp: emptyExecutionMcpSelection() };
+    try {
+      return taskMcpTeamStateSchema.parse({ version: row.version, mcp: JSON.parse(row.mcp) });
+    } catch {
+      throw new AppError(500, "TASK_MCP_TEAM_CORRUPT", `${taskId}：已保存的 TaskLead / Worker MCP 选择无法读取`);
+    }
+  }
+  taskMcpCeiling(taskId: string, role: ExecutionRole): McpRoleScope {
+    return this.taskMcpTeam(taskId).mcp[role];
+  }
+  private writeTaskMcpTeam(taskId: string, version: number, mcp: ExecutionMcpSelection) {
+    const saved = taskMcpTeamStateSchema.parse({ version, mcp });
+    this.raw.prepare(`INSERT INTO task_mcp_teams (taskId, version, mcp) VALUES (?, ?, ?)
+      ON CONFLICT(taskId) DO UPDATE SET version = excluded.version, mcp = excluded.mcp`).run(taskId, version, JSON.stringify(saved.mcp));
+    return saved;
+  }
+  applyTaskMcpTeam(taskId: string, { expectedVersion, mcp }: TaskMcpTeamInput,
+    validate: (requested: ExecutionMcpSelection, previous: ExecutionMcpSelection) => void) {
+    return this.raw.transaction(() => {
+      if (this.task(taskId).deletedAt)
+        throw new AppError(409, "TASK_DELETED", "Task 在回收站中，恢复后才能应用 MCP");
+      const current = this.taskMcpTeam(taskId);
+      if (current.version !== expectedVersion)
+        throw new AppError(409, "TASK_MCP_TEAM_CHANGED", "任务 MCP 选择已变化，请重新读取后核对并应用");
+      validate(mcp, current.mcp);
+      return this.writeTaskMcpTeam(taskId, (current.version ?? 0) + 1, mcp);
+    }).immediate();
+  }
+  applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput): ExecutionTeamSelection {
     return this.raw.transaction(() => {
       if (this.task(taskId).deletedAt)
         throw new AppError(409, "TASK_DELETED", "Task 在回收站中，恢复后才能应用执行方案");
-      const current = this.taskExecutionTeam(taskId) ?? null;
-      const expected = executionTeamSchema.nullable().parse(expectedTeam);
+      const current = this.taskExecutionSelection(taskId) ?? null;
+      const expected = executionTeamSelectionSchema.nullable().parse(expectedTeam);
       if (JSON.stringify(current) !== JSON.stringify(expected))
         throw new AppError(409, "TASK_EXECUTION_TEAM_CHANGED", "任务执行方案已变化，请重新读取后核对并应用");
-      const saved = executionTeamSchema.parse(team);
+      const saved = executionTeamSelectionSchema.parse(team);
       this.raw.prepare(`INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)
         ON CONFLICT(taskId) DO UPDATE SET team = excluded.team`).run(taskId, JSON.stringify(saved));
       return saved;
@@ -1408,9 +1455,11 @@ export class Store {
       const confirmed = this.writeMessage(confirmation, session.name, {}, { pendingProposal: null });
       const inserted = this.writeNewTask({ ...task, deliveryPolicy: deliveryPolicySchema.parse(task.deliveryPolicy),
         verification: deliveryVerificationSchema.parse(task.verification) });
-      if (team !== undefined)
-        this.raw.prepare("INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)")
-          .run(task.id, JSON.stringify(executionTeamSchema.parse(team)));
+      if (team !== undefined) {
+        const { mcp, ...selection } = executionTeamSchema.parse(team);
+        this.raw.prepare("INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)").run(task.id, JSON.stringify(selection));
+        if (mcp) this.writeTaskMcpTeam(task.id, 1, mcp);
+      }
       return [confirmed, inserted, this.writeSession(task.title, task.id).event, this.writeMessage(created, session.name)];
     }, { behavior: "immediate" });
     for (const event of events) this.publish(event);

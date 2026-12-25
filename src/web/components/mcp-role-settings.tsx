@@ -1,0 +1,238 @@
+import { useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Check, RotateCcw, SlidersHorizontal, Trash2, Undo2, Unplug } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Role } from "../../shared/contracts";
+import type { McpGrantCandidate, McpProjectGrantUpdate, McpProjectGrantView } from "../../shared/mcp-grants";
+import { ApiError, mcpGrantsKey, updateMcpGrants, type useMcpGrants } from "../api";
+import { useI18n } from "../i18n";
+import { mcpRoleMessages as m } from "../i18n/mcp-role.messages";
+import { mcpSettingsMessages as split } from "../i18n/mcp-settings.messages";
+import { dismissMcpDetailOnEscape, McpCheck, McpIconButton, McpSplit, mcpTestStatus, McpToolList } from "./mcp-split";
+import { DialogCloseButton, DialogHeader } from "./ui";
+import { useToast } from "./toast";
+
+const roleNames = { main: "Main", taskLead: "TaskLead", worker: "Worker" } as const;
+type Query = ReturnType<typeof useMcpGrants>;
+type Change = McpProjectGrantUpdate["roles"][number]["changes"][number];
+type Edit = { name: string; connectionVersion: number; toolNames: string[] };
+const sameNames = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(name => b.includes(name));
+const grantsById = (view: McpProjectGrantView, role: Role) => new Map(view.roles[role].assignments.map(grant => [grant.serverId, grant]));
+const serversById = (view: McpProjectGrantView) => new Map(view.servers.map(server => [server.id, server]));
+
+export function McpRoleSetting({ role, catalog }: { role: Role; catalog: Query }) {
+  const { t } = useI18n();
+  const [picker, setPicker] = useState<{ anchor: HTMLButtonElement; serverId?: string }>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const grants = catalog.data?.roles[role].assignments ?? [];
+  const servers = catalog.data && serversById(catalog.data);
+  const name = roleNames[role];
+  return <div className="mcp-role-setting">
+    <div className="ar-group-heading"><strong>MCP</strong>
+      <McpIconButton ref={trigger} label={t(m, "choose", { role: name })} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget })}>
+        <SlidersHorizontal size={16} aria-hidden="true" />
+      </McpIconButton>
+    </div>
+    <div className="mcp-role-services">
+      {grants.map(grant => {
+        const server = servers?.get(grant.serverId);
+        const label = server?.name ?? grant.serverId;
+        return <button type="button" key={grant.serverId} title={label} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget, serverId: grant.serverId })}>
+          <span>{label}</span><small>{grant.status === "available" && server?.inventory
+            ? t(m, "counts", { selected: grant.toolNames.length, total: server.inventory.tools.length }) : t(m, "unavailable")}</small>
+        </button>;
+      })}
+      {!grants.length && <small>{t(m, catalog.isError ? "readFailed" : catalog.data ? "noAssignment" : "loading")}</small>}
+    </div>
+    {picker && <RolePicker role={role} catalog={catalog} initialServerId={picker.serverId} onClose={() => setPicker(undefined)} onCloseAutoFocus={event => {
+      event.preventDefault();
+      const anchor = picker.anchor;
+      (anchor.isConnected && anchor.getClientRects().length ? anchor : trigger.current)?.focus({ preventScroll: true });
+    }} />}
+  </div>;
+}
+
+function RolePicker({ role, catalog, initialServerId, onClose, onCloseAutoFocus }: {
+  role: Role; catalog: Query; initialServerId?: string; onClose(): void; onCloseAutoFocus(event: Event): void;
+}) {
+  const { t } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
+  const [selectedId, setSelected] = useState(initialServerId);
+  const [reading, setReading] = useState(!!initialServerId);
+  const close = useRef(false);
+  return <Dialog.Root open onOpenChange={open => { if (!open && !close.current) onClose(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="sheet-overlay mcp-modal-overlay" />
+      <Dialog.Content ref={root} className="mcp-dialog mcp-role-dialog" onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={event => {
+          const entry = [...(root.current?.querySelectorAll<HTMLElement>("[data-mcp-back], input[type=search]") ?? [])].find(el => el.getClientRects().length);
+          if (entry) { event.preventDefault(); entry.focus({ preventScroll: true }); }
+        }} onEscapeKeyDown={event => {
+          if (event.isComposing || event.keyCode === 229 || close.current) event.preventDefault();
+          else dismissMcpDetailOnEscape(event, root.current);
+        }}>
+        <DialogHeader title={<Dialog.Title>{roleNames[role]} · MCP</Dialog.Title>}>
+          <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} data-tooltip={t(split, "cancel")} /></Dialog.Close>
+        </DialogHeader>
+        <Dialog.Description className="mcp-caption mcp-role-description">{t(m, "hint")} {t(m, "scope")}</Dialog.Description>
+        {catalog.data ? <RoleDraft role={role} catalog={catalog} initial={catalog.data} selectedId={selectedId} reading={reading}
+          onInspect={id => { setSelected(id); setReading(true); }} onBack={() => setReading(false)} onClose={onClose} writing={close} />
+          : <div className="mcp-role-picker">{catalog.isError ? <div role="alert" className="mcp-feedback mcp-reload" data-tone="error">
+            {t(m, "readFailed")}<McpIconButton label={t(split, "reload")} disabled={catalog.isFetching} onClick={() => { void catalog.refetch(); }}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+          </div> : <p role="status" className="mcp-note">{t(m, "loading")}</p>}</div>}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+function RoleDraft({ role, catalog, initial, selectedId, reading, onInspect, onBack, onClose, writing }: {
+  role: Role; catalog: Query; initial: McpProjectGrantView; selectedId?: string; reading: boolean;
+  onInspect(id: string): void; onBack(): void; onClose(): void; writing: { current: boolean };
+}) {
+  const { t } = useI18n();
+  const cache = useQueryClient(), toast = useToast();
+  const [base, setBase] = useState(initial);
+  const [edits, setEdits] = useState(new Map<string, Edit>());
+  const [failure, setFailure] = useState<"conflict" | "saveFailed" | "readFailed">();
+  const [reviewed, setReviewed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const pickerBody = useRef<HTMLDivElement>(null);
+  const current = catalog.data ?? base;
+  const servers = serversById(current);
+  const baselineServers = serversById(base);
+  const grants = grantsById(base, role);
+  const currentGrants = grantsById(current, role);
+  const rows: { id: string; name: string; candidate?: McpGrantCandidate }[] = current.servers.map(server => ({ id: server.id, name: server.name, candidate: server }));
+  for (const id of new Set([...grants.keys(), ...currentGrants.keys(), ...edits.keys()])) {
+    if (!servers.has(id)) rows.push({ id, name: edits.get(id)?.name ?? baselineServers.get(id)?.name ?? id });
+  }
+  const version = base.roles[role].version;
+  const stale = current.roles[role].version !== version || [...edits.keys()].some(id => baselineServers.get(id)?.version !== servers.get(id)?.version);
+
+  function changeFor(id: string, edit: Edit): Change | "invalid" | undefined {
+    const prior = grants.get(id);
+    const server = servers.get(id);
+    if (!edit.toolNames.length) return prior && { action: "remove", serverId: id };
+    if (server?.connectionVersion !== edit.connectionVersion) return "invalid";
+    if (prior?.connectionVersion === edit.connectionVersion && edit.toolNames.every(name => prior.toolNames.includes(name))) {
+      const removed = prior.toolNames.filter(name => !edit.toolNames.includes(name));
+      if (!removed.length && !prior.unavailableToolCount) return;
+      // A successful current inventory lets us replace a stale entry exactly.
+      // Otherwise the API only permits removal of known names (or the whole grant).
+      if (!server?.grantable || !prior.unavailableToolCount)
+        return removed.length ? { action: "remove", serverId: id, toolNames: removed } : undefined;
+    }
+    if (!server?.grantable || !server.inventory || !edit.toolNames.every(name => server.inventory!.tools.some(tool => tool.name === name))) return "invalid";
+    return { action: "set", serverId: id, connectionVersion: server.connectionVersion, expectedServerVersion: server.version,
+      inventoryVersion: server.inventory.version, toolNames: edit.toolNames };
+  }
+  const changes = [...edits].map(([id, edit]) => changeFor(id, edit));
+  const allowedChanges = changes.filter((change): change is Change => !!change && change !== "invalid");
+  const conflict = failure ?? (stale ? "conflict" : undefined);
+  const comparison = stale || !!failure || reviewed;
+  const draftCount = rows.map(({ id, candidate }) => {
+    const chosen = edits.get(id) ?? grants.get(id);
+    return chosen && candidate?.enabled && chosen.connectionVersion === candidate.inventory?.connectionVersion
+      ? candidate.inventory.tools.filter(tool => chosen.toolNames.includes(tool.name)).length : 0;
+  });
+
+  const edit = (id: string, value: Edit | undefined) => {
+    if (writing.current) return;
+    setEdits(before => {
+      const next = new Map(before);
+      if (value) next.set(id, value); else next.delete(id);
+      return next;
+    });
+  };
+  const reload = async () => {
+    const result = await catalog.refetch();
+    if (result.isError || !result.data) { setFailure("readFailed"); return; }
+    setBase(result.data); setFailure(undefined); setReviewed(true);
+    if (document.activeElement?.closest(".mcp-reload")) {
+      const target = [...(pickerBody.current?.querySelectorAll<HTMLElement>("[data-mcp-back], input[type=search]") ?? [])].find(el => el.getClientRects().length);
+      target?.focus({ preventScroll: true });
+    }
+  };
+  const save = async () => {
+    if (writing.current || conflict || changes.includes("invalid") || !allowedChanges.length) return;
+    writing.current = true; setSaving(true);
+    try {
+      await updateMcpGrants({ roles: [{ role, expectedVersion: version, changes: allowedChanges }] });
+      await cache.invalidateQueries({ queryKey: mcpGrantsKey });
+      toast(t(m, "saved", { role: roleNames[role] }));
+      onClose();
+    } catch (error) {
+      setFailure(error instanceof ApiError && ["MCP_GRANT_VERSION_CONFLICT", "MCP_SCOPE_UNAVAILABLE"].includes(error.code ?? "") ? "conflict" : "saveFailed");
+      void cache.invalidateQueries({ queryKey: mcpGrantsKey });
+    } finally { writing.current = false; setSaving(false); }
+  };
+
+  const items = rows.map(row => ({ ...row, enabled: row.candidate?.enabled ?? false, type: row.candidate?.type,
+    lastTest: row.candidate?.lastTest ?? null, inventory: row.candidate?.inventory ?? null }));
+  type Item = typeof items[number];
+  const summary = ({ id, candidate, inventory, enabled, lastTest }: Item) => {
+    if (!candidate) return t(m, "unavailable");
+    if (candidate.grantable && inventory) {
+      const edit = edits.get(id), grant = grants.get(id);
+      const names = edit ? edit.connectionVersion === candidate.connectionVersion ? edit.toolNames : [] : grant?.connectionVersion === candidate.connectionVersion ? grant.toolNames : [];
+      return t(split, "selectedCount", { selected: inventory.tools.filter(tool => names.includes(tool.name)).length, count: inventory.tools.length });
+    }
+    return t(split, enabled ? mcpTestStatus(lastTest) : "off");
+  };
+  const control = ({ id, name, candidate, inventory }: Item, detail = false) => {
+    const prior = grants.get(id);
+    const draft = edits.get(id);
+    const names = draft ?? prior;
+    const sameTarget = !!names && names.connectionVersion === candidate?.connectionVersion;
+    const total = inventory?.tools.length ?? 0;
+    const selected = sameTarget ? inventory?.tools.filter(tool => names.toolNames.includes(tool.name)).length ?? 0 : 0;
+    return <McpCheck label={detail ? t(m, "selectAll") : t(split, "selectServer", { name })} checked={total > 0 && selected === total} mixed={selected > 0 && selected < total}
+      disabled={saving || !candidate?.grantable || (draft !== undefined && !sameTarget && !!draft.toolNames.length)} onChange={event => edit(id, {
+        name, connectionVersion: candidate!.connectionVersion, toolNames: event.target.checked ? inventory!.tools.map(tool => tool.name) : [],
+      })} />;
+  };
+  return <>
+    <div className="mcp-role-picker" ref={pickerBody}>
+      {conflict && <div className="mcp-feedback mcp-reload" role="alert" data-tone="warning"><span>{t(m, conflict)}</span>
+        <McpIconButton label={t(split, "reload")} disabled={saving || catalog.isFetching} onClick={() => { void reload(); }}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+      </div>}
+      {!conflict && reviewed && <p role="status" className="mcp-feedback">{t(m, "reviewed")}</p>}
+      <McpSplit servers={items} selectedId={selectedId} reading={reading} onInspect={onInspect} onBack={onBack} rowControl={control} rowSummary={summary}
+        empty={<><Unplug size={22} aria-hidden="true" /><p>{t(m, "empty")}</p></>} detail={row => {
+          const { id, name, candidate, inventory } = row;
+          const prior = grants.get(id), actual = currentGrants.get(id), draft = edits.get(id);
+          const desired = draft ?? prior;
+          const sameTarget = !!candidate && candidate.connectionVersion === desired?.connectionVersion;
+          const names = sameTarget ? desired?.toolNames ?? [] : [];
+          const available = inventory?.tools.map(tool => tool.name) ?? [];
+          const missing = draft?.toolNames.filter(tool => !sameTarget || !available.includes(tool)) ?? [];
+          const invalid = draft && changeFor(id, draft) === "invalid";
+          return <>
+            <div className="mcp-role-detail-tools">{control(row, true)}<span>{summary(row)}</span>
+              {prior && (prior.status !== "available" || prior.unavailableToolCount > 0 || !candidate?.grantable) && <McpIconButton label={t(m, "remove", { name })}
+                disabled={saving || (draft !== undefined && !draft.toolNames.length)} onClick={() => edit(id, { name, connectionVersion: prior.connectionVersion, toolNames: [] })}><Trash2 size={16} aria-hidden="true" /></McpIconButton>}
+              {draft && <McpIconButton label={t(m, "discard", { name })} disabled={saving} onClick={() => edit(id, undefined)}><Undo2 size={16} aria-hidden="true" /></McpIconButton>}
+            </div>
+            {!candidate && <p className="mcp-note">{t(m, "deleted")}</p>}
+            {candidate && prior && prior.connectionVersion !== candidate.connectionVersion && <p className="mcp-note">{t(m, "changed")}</p>}
+            {candidate && !candidate.enabled && <p className="mcp-note">{t(split, "disabledHelp")}</p>}
+            {candidate?.enabled && !candidate.grantable && <p className="mcp-note">{t(m, "notReady")}</p>}
+            {!!prior?.unavailableToolCount && <p className="mcp-note">{t(m, "unavailableCount", { count: prior.unavailableToolCount })}</p>}
+            {comparison && draft && !sameNames(draft.toolNames, actual?.toolNames ?? []) && <p className="mcp-note">{actual?.toolNames.length ? t(m, "currentTools", { names: actual.toolNames.join(", ") }) : t(m, "noCurrentTools")}</p>}
+            {invalid && <p className="mcp-feedback" data-tone="warning">{t(m, "staleEdit")}</p>}
+            {missing.length > 0 && <ul className="mcp-tools">{missing.map(tool => <li key={tool}>
+              <McpCheck label={t(m, "toolRemove", { name: tool })} checked disabled={saving} onChange={() => draft && edit(id, { ...draft, toolNames: draft.toolNames.filter(value => value !== tool) })} /><span><code>{tool}</code><small>{t(m, "unavailable")}</small></span>
+            </li>)}</ul>}
+            {inventory && <McpToolList tools={inventory.tools} checked={names} toolDisabled={tool => saving || (!candidate?.grantable && !names.includes(tool)) || (!!draft?.toolNames.length && !sameTarget)}
+              onToolChange={(tool, checked) => edit(id, { name, connectionVersion: candidate!.connectionVersion,
+                toolNames: checked ? [...names, tool] : (draft?.toolNames ?? names).filter(value => value !== tool) })} />}
+          </>;
+        }} />
+    </div>
+    <footer className="mcp-dialog-actions mcp-role-footer">
+      <span role="status">{saving ? t(m, "saving") : t(m, "selection", { servers: draftCount.filter(Boolean).length, tools: draftCount.reduce((count, size) => count + size, 0) })}</span>
+      <McpIconButton label={t(m, "restore")} disabled={saving || !edits.size} onClick={() => setEdits(new Map())}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+      <McpIconButton label={t(m, "save")} variant="primary" disabled={saving || !!conflict || changes.includes("invalid") || !allowedChanges.length} onClick={() => { void save(); }}><Check size={16} aria-hidden="true" /></McpIconButton>
+    </footer>
+  </>;
+}
