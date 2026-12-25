@@ -103,6 +103,8 @@ At the start of the export, PiDone reads the model library’s currently saved k
 
 ## Workbench and project files
 
+When the formal submission and execution identity can be verified, a completed card shows the submitter, delivery summary and submission time. Main’s forwarding remains in its original conversation and is not a new execution activity. Missing evidence is not guessed; later real execution or stop events still update the card.
+
 The board shows task counts, current active Workers, search and tag filters. Active count is zero when none are running and unknown while disconnected or unconfirmed; it is independent of filters. Review cards link directly to their submitted version and show its summary, evidence count and time. `Ctrl/Cmd + K` focuses search; title, ID and tags match case-insensitively. Tag filtering is exact and intersects search. The four columns are pending, in progress, review and completed. Completed tasks are ordered by delivery time; more than five are collapsed by default, but search covers all non-deleted tasks. Cards open task details. Labels are saved with tasks and can be changed through Main without creating an engineering task.
 
 Task elapsed time is accumulated while executing, including waiting for a reply, but not confirmation, queueing, pausing or review. Parallel Workers do not multiply it. Old records without timing are not backfilled; abnormal exit retains only the last confirmed value. This differs from execution-step elapsed time.

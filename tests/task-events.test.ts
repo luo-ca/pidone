@@ -15,6 +15,7 @@ import {
   buildLogRecords,
   resolveLogIdentity,
   taskLogPreview,
+  latestTaskLogPreview,
 } from "../src/web/logs.js";
 import {
   OVERSIZED_TEXT_LENGTH,
@@ -1315,5 +1316,60 @@ it("removes recycled and purged tasks from cached collections without reviving d
   expect(purged.tasks).toEqual([]);
   expect(invalidated).toContainEqual({ queryKey: ["trash"] });
   query.clear();
+  store.close();
+});
+
+
+it("uses the verified delivery submitter rather than the Main completion forward", () => {
+  const store = new Store(":memory:");
+  const base = view(store);
+  const result = { kind: "materials" as const, deliveryRevision: 1, summary: "Merged and verified", commitSha: "abc", mergeSha: "abc", checks: [], deliveredAt: "2026-11-10T21:54:59.000Z" };
+  const lead = { ...member(base.id), id: "lead-actual", name: "TaskLead", role: "taskLead" as const };
+  const finish = { ...event(base.id, 1, { activityId: "finish", toolName: "finish_task", phase: "end", output: JSON.stringify(result) }), actorId: lead.id, role: "taskLead" as const, createdAt: result.deliveredAt };
+  const message: Message = { id: "forward", sessionId: base.originMainSessionId, role: "assistant", type: "completion", content: "forwarded", attachments: [], proposal: null, question: null, replyToQuestionId: null, delivery: result, taskId: base.id, createdAt: "2026-11-10T21:55:10.000Z" };
+  const forward = { ...event(base.id, 2, { message }), kind: "message" as const, role: "main" as const, sessionId: base.originMainSessionId, createdAt: message.createdAt };
+  const emptyClose = messageEvent(base.id, 2, "empty-close", "", lead.id);
+  const task = { ...base, status: "completed" as const, result, executions: [lead], events: [finish, emptyClose, { ...forward, seq: 3 }] };
+  expect(buildLogRecords(task).some((record) => record.key === "empty-close")).toBe(true);
+  expect(taskLogPreview(task).some((record) => record.key === "empty-close")).toBe(false);
+  expect(taskLogPreview(task).at(-1)).toMatchObject({ key: "finish", identity: { kind: "agent", name: "TaskLead", seed: lead.id }, text: result.summary, createdAt: result.deliveredAt });
+  expect(latestTaskLogPreview(task)).toEqual(taskLogPreview(task).at(-1));
+  const sameName = { ...lead, id: "lead-other" };
+  expect(latestTaskLogPreview({ ...task, executions: [sameName, lead] })?.identity).toMatchObject({ seed: lead.id });
+  expect(latestTaskLogPreview({ ...task, executions: [sameName] })?.identity.kind).toBe("unknown");
+  expect(latestTaskLogPreview({ ...task, result: { ...result, summary: "different" } })?.text).not.toBe(result.summary);
+  for (const bad of [
+    { ...finish, data: { ...finish.data, hideFromLog: true } },
+    { ...finish, taskId: "other" },
+    { ...finish, data: { ...finish.data, output: JSON.stringify({ ...result, taskId: "other" }) } },
+    { ...finish, data: { ...finish.data, output: JSON.stringify({ ...result, deliveryRevision: 2 }) } },
+    { ...finish, data: { ...finish.data, output: JSON.stringify({ ...result, deliveryRevision: undefined }) } },
+  ]) expect(latestTaskLogPreview({ ...task, events: [bad, forward] })?.text).not.toBe(result.summary);
+  const hidden = { ...finish, data: { ...finish.data, hideFromLog: true } };
+  const update = { ...finish, seq: 2, data: { ...finish.data, phase: "update" as const, output: "later update" } };
+  expect(latestTaskLogPreview({ ...task, events: [hidden, update, forward] })?.text).not.toBe(result.summary);
+  expect(latestTaskLogPreview({ ...task, events: [finish, update, forward] })?.text).not.toBe(result.summary);
+  const onlyForward = { ...task, events: [forward] };
+  const teamBefore = buildLogRecords(onlyForward);
+  expect(latestTaskLogPreview(onlyForward)).toBeUndefined();
+  expect(buildLogRecords(onlyForward)).toEqual(teamBefore);
+  expect(teamBefore[0]?.message).toEqual(message);
+  const longResult = { ...result, summary: `Beginning ${"x".repeat(500)} ending` };
+  const longFinish = { ...finish, data: { ...finish.data, output: JSON.stringify(longResult) } };
+  const start = { ...finish, seq: 0, createdAt: "2026-11-10T21:54:00.000Z", data: { ...finish.data, phase: "start" as const, output: undefined } };
+  const longPreview = latestTaskLogPreview({ ...task, result: longResult, events: [start, longFinish, forward] });
+  expect(longPreview).toMatchObject({ text: `${longResult.summary.slice(0, 399)}…`, createdAt: result.deliveredAt });
+  const legacy = { ...result, kind: undefined, deliveryRevision: undefined, url: "http://localhost:3000", previewStatus: "stopped" as const };
+  const priorPreview = { ...legacy, previewStatus: "running" };
+  expect(latestTaskLogPreview({ ...task, result: legacy, events: [{ ...finish, data: { ...finish.data, output: JSON.stringify(priorPreview) } }, forward] })?.text).toBe(result.summary);
+  expect(latestTaskLogPreview({ ...task, result: legacy, events: [{ ...finish, data: { ...finish.data, output: JSON.stringify(legacy) } }, forward] })?.text).toBe(result.summary);
+  const conflict = { ...finish, seq: 2, actorId: sameName.id };
+  expect(latestTaskLogPreview({ ...task, executions: [lead, sameName], events: [finish, conflict, forward] })?.text).not.toBe(result.summary);
+  const worker = { ...member(base.id), id: "worker" };
+  const later = { ...event(base.id, 3, { output: "Worker output" }), actorId: worker.id, role: "worker" as const };
+  expect(latestTaskLogPreview({ ...task, executions: [lead, worker], events: [finish, forward, later] })).toMatchObject({ text: "Worker output", identity: { kind: "agent", seed: worker.id } });
+  const stop = { ...event(base.id, 3, { output: "Stopped preview" }), kind: "system" as const, summary: "Stopped", createdAt: "2026-11-10T21:56:00.000Z" };
+  expect(latestTaskLogPreview({ ...task, events: [finish, forward, stop] })).toMatchObject({ text: "Stopped preview", identity: { kind: "runtime" } });
+  expect(latestTaskLogPreview({ ...task, events: [finish, { ...stop, seq: 2 }, { ...forward, seq: 3 }] })).toMatchObject({ text: "Stopped preview" });
   store.close();
 });
