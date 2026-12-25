@@ -282,7 +282,7 @@ function isToolStep(record: LogRecord) {
 // Merge the streamed body/tool activities and settle each body from the one
 // hidden fact event written when the SDK ends its assistant message. Records
 // keep their first visible time and actor, so growing text updates in place.
-type LogTask = Pick<TaskView, "status" | "executions" | "events">;
+type LogTask = Pick<TaskView, "status" | "executions" | "events"> & Partial<Pick<TaskView, "id" | "result" | "originMainSessionId">>;
 type LogOptions = { filter?: string; team?: boolean; locale?: Locale; preview?: boolean };
 
 export function buildLogRecords(task: LogTask, options?: LogOptions): LogRecord[] {
@@ -404,10 +404,43 @@ function previewEntry(record: LogRecord, locale: Locale): LogPreviewEntry {
   };
 }
 
+function cardRecords(task: LogTask, locale: Locale): WorkingRecord[] {
+  const records = mergeLogRecords(task, { locale, preview: true });
+  if (task.status !== "completed" || !task.id) return records;
+  const result = task.result;
+  const matches = task.events.filter((event) => {
+    if (!result?.summary || !result.commitSha || !result.mergeSha || !result.deliveredAt) return false;
+    if (event.taskId !== task.id || event.kind !== "tool" || event.role !== "taskLead" ||
+        event.data.toolName !== "finish_task" || event.data.phase !== "end" ||
+        event.data.hideFromLog || !event.actorId || typeof event.data.output !== "string") return false;
+    const actor = task.executions.find((execution) => execution.id === event.actorId);
+    if (!actor || actor.taskId !== task.id || actor.role !== "taskLead" ||
+        (event.sessionId && event.sessionId !== actor.sessionId)) return false;
+    try {
+      const value = JSON.parse(event.data.output);
+      return value && (value.taskId === undefined || value.taskId === task.id) &&
+        value.summary === result.summary && value.commitSha === result.commitSha &&
+        value.mergeSha === result.mergeSha && value.deliveredAt === result.deliveredAt &&
+        value.deliveryRevision === result.deliveryRevision;
+    } catch { return false; }
+  });
+  // Conflicting successful identities cannot establish who submitted this result.
+  const submit = matches.length && new Set(matches.map((event) => event.actorId)).size === 1 ? matches.at(-1) : undefined;
+  return records.filter((record) => {
+    const message = record.message;
+    if (message?.role === "assistant" && message.type === "completion" && message.taskId === task.id && message.sessionId === task.originMainSessionId && record.event.role === "main" && message.delivery) return false;
+    if (record.form !== "step" && !record.text.trim() && (message?.role === "assistant" || record.event.data.logOnly)) return false;
+    return true;
+  }).map((record) => {
+    if (!submit || !result || record.seq !== submit.seq || record.event !== submit) return record;
+    return { ...record, seq: submit.seq, event: submit, identity: resolveLogIdentity(task, submit), createdAt: result.deliveredAt, summary: result.summary, output: undefined, text: summaryPreview(result.summary, 399), form: "message" };
+  });
+}
+
 // One entry per activity: streamed chunks update the current line, and the
 // final fact replaces the same line instead of replaying its output.
 export function taskLogPreview(task: LogTask, locale: Locale = "zh-CN"): LogPreviewEntry[] {
-  return mergeLogRecords(task, { locale, preview: true })
+  return cardRecords(task, locale)
     .sort((left, right) => left.seq - right.seq)
     .map((record) => previewEntry(record, locale));
 }
@@ -416,7 +449,7 @@ export function latestTaskLogPreview(task: LogTask, locale: Locale = "zh-CN"): L
   // The latest actual event may be an end for an older activity. Use the
   // same merged records, but only format the single line the card displays.
   let latest: LogRecord | undefined;
-  for (const record of mergeLogRecords(task, { locale, preview: true })) {
+  for (const record of cardRecords(task, locale)) {
     if (!latest || latest.seq <= record.seq) latest = record;
   }
   return latest && previewEntry(latest, locale);

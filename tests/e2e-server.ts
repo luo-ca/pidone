@@ -2304,9 +2304,9 @@ app.post<{ Params: { id: string } }>("/__test/chat/order/:id/finish", request =>
 app.post<{ Body: { sessionId: string } }>("/__test/activity/enable", async (request) => { activityFixtureSessions.add(request.body.sessionId); return { enabled: true }; });
 app.post<{ Body: { sessionId: string } }>("/__test/activity/disable", async (request) => { activityFixtureSessions.delete(request.body.sessionId); return { enabled: false }; });
 app.get<{ Params: { id: string } }>("/__test/activity/:id", (request) => ({ ready: activityControls.has(request.params.id) }));
-app.post<{ Params: { id: string }; Body: { kind: string; tool?: string } }>("/__test/activity/:id", async (request) => {
+app.post<{ Params: { id: string }; Body: { kind: string; tool?: string; text?: string } }>("/__test/activity/:id", async (request) => {
   const control = activityControls.get(request.params.id);
-  const { kind, tool = "bash" } = request.body;
+  const { kind, tool = "bash", text = "受控流式正文" } = request.body;
   if (kind === "waiting" || kind === "recovered") {
     availabilityControls.get(request.params.id)?.(kind);
     return { accepted: true };
@@ -2323,8 +2323,8 @@ app.post<{ Params: { id: string }; Body: { kind: string; tool?: string } }>("/__
   }
   else if (kind === "unrelated") store.message(request.params.id, "assistant", "独立消息");
   else if (kind === "text" || kind === "delta" || kind === "message_end") {
-    const message = { role: "assistant", content: [{ type: "text", text: "受控流式正文" }] };
-    if (kind !== "message_end") control.emit({ type: "message_update", message, assistantMessageEvent: { type: "text_delta", delta: "受控流式正文" } } as AgentSessionEvent);
+    const message = { role: "assistant", content: [{ type: "text", text }] };
+    if (kind !== "message_end") control.emit({ type: "message_update", message, assistantMessageEvent: { type: "text_delta", delta: text } } as AgentSessionEvent);
     if (kind !== "delta") control.emit({ type: "message_end", message } as AgentSessionEvent);
   } else control.emit({ type: kind === "start" ? "tool_execution_start" : "tool_execution_end", toolName: tool, toolCallId: "fixture-call", args: { command: "SECRET_ARGUMENT" }, result: { content: [{ type: "text", text: "SECRET_OUTPUT" }] }, isError: false } as AgentSessionEvent);
   return { accepted: true };
@@ -2362,6 +2362,7 @@ app.post<{
 });
 // Deterministic legacy board history, with update order deliberately opposite to delivery order.
 const completedBoardIds = new Set<string>();
+const boardHitWorktrees = new Set<string>();
 app.post("/__test/completed-board/cleanup", async () => {
   for (const id of completedBoardIds) {
     store.raw.prepare("DELETE FROM events WHERE taskId = ?").run(id);
@@ -2370,8 +2371,32 @@ app.post("/__test/completed-board/cleanup", async () => {
     store.raw.prepare("DELETE FROM tasks WHERE id = ?").run(id);
   }
   completedBoardIds.clear();
+  for (const path of boardHitWorktrees) await rm(path, { recursive: true, force: true });
+  boardHitWorktrees.clear();
   return { removed: true };
 });
+async function setupBoardHitSamples() {
+  const entries = [
+    { title: "修复交付摘要在看板的显示", confirmedGoal: "让已完成卡保留真实交付摘要，供看板回看。", tags: ["修复", "看板"] },
+    { title: "调整 README 的工作台入口图标", confirmedGoal: "让 README 的工作台入口图标与文档一致。", tags: ["修复", "文档", "界面"] },
+  ];
+  const tasks = await Promise.all(entries.map(async (entry, index) => {
+    const worktree = await tempDir();
+    boardHitWorktrees.add(worktree);
+    const todos = join(worktree, "tasks.md");
+    await writeFile(todos, `# Tasks\n\n- [x] ${entry.confirmedGoal}\n`);
+    const task = store.insertTask(taskFixture(store, {
+      ...entry, status: "completed", implementationStarted: true, phase: "受控看板样本",
+      worktree, artifacts: { tasks: [todos] },
+      result: { kind: "materials", deliveryRevision: 1, summary: entry.confirmedGoal,
+        commitSha: "fixture", mergeSha: "fixture", checks: [], deliveredAt: `2026-12-01T12:0${index}:00Z` },
+    }));
+    completedBoardIds.add(task.id);
+    return task;
+  }));
+  return { tasks };
+}
+app.post("/__test/completed-board/hit-samples", setupBoardHitSamples);
 app.post("/__test/completed-board/setup", async () => {
   const tasks = Array.from({ length: 6 }, (_, i) => store.insertTask(taskFixture(store, {
     title: `历史交付 ${i + 1}`,
@@ -2773,7 +2798,7 @@ if (process.env.PIDONE_WORKBENCH_BENCH === "1" || process.env.PIDONE_WORKBENCH_R
 // still carry the full public output, the same shape as a real long task.
 const largeLogTasks = new Set<string>();
 const LARGE_LOG_COUNT = 500;
-app.post("/__test/live/large", async () => {
+async function setupLargeLogTask(presentation?: Pick<Task, "title" | "implementationStarted">) {
   const workspace = await tempDir(),
     task = store.insertTask(
       taskFixture(store, {
@@ -2781,6 +2806,7 @@ app.post("/__test/live/large", async () => {
         status: "running",
         worktree: workspace,
         phase: "受控大日志验证",
+        ...presentation,
       }),
     );
   largeLogTasks.add(task.id);
@@ -2847,7 +2873,8 @@ app.post("/__test/live/large", async () => {
       },
     },
   };
-});
+}
+app.post("/__test/live/large", () => setupLargeLogTask());
 app.post("/__test/live/large/cleanup", async () => {
   for (const id of largeLogTasks) {
     store.raw.prepare("DELETE FROM events WHERE taskId = ?").run(id);
@@ -2858,6 +2885,65 @@ app.post("/__test/live/large/cleanup", async () => {
   }
   largeLogTasks.clear();
   return { removed: true };
+});
+
+// Isolated delivery records use the same Store events and SSE as the workbench.
+const legacyDeliveryFixtures = new Set<string>();
+const forwardedDeliveryFixtures = new Set<string>();
+function atDeliveryFixtureTime<T>(iso: string, write: () => T): T {
+  const RealDate = globalThis.Date;
+  globalThis.Date = new Proxy(RealDate, { construct(target, args, newTarget) { return Reflect.construct(target, args.length ? args : [iso], newTarget); } });
+  try { return write(); } finally { globalThis.Date = RealDate; }
+}
+async function deliveryBoardFixture(legacy = false) {
+  const deliveredAt = "2026-11-10T21:54:59.000Z";
+  const origin = store.createSession("交付摘要验证原会话");
+  const changeRoot = join(root, "delivery-board", newId("fixture"));
+  await mkdir(changeRoot, { recursive: true });
+  const todoPath = join(changeRoot, "tasks.md");
+  await writeFile(todoPath, "# Tasks\n\n- [x] README fixture\n");
+  const task = store.insertTask(taskFixture(store, { title: legacy ? "交付摘要验证 README · 历史" : "交付摘要验证 README", status: legacy ? "running" : "completed", originMainSessionId: origin.id, changeRoot, worktree: root, artifacts: { tasks: [todoPath] } }));
+  if (legacy) legacyDeliveryFixtures.add(task.id);
+  const session = store.createSession(task.title, task.id);
+  const lead: Execution = { id: `${task.id}-lead`, taskId: task.id, sessionId: session.id, role: "taskLead", name: "TaskLead", model: "fixture", thinkingLevel: "high", status: "completed", assignment: "Delivery", result: null, createdAt: deliveredAt, updatedAt: deliveredAt };
+  store.putExecution(lead);
+  store.putExecution({ ...lead, id: `${task.id}-other1` });
+  store.putExecution({ ...lead, id: `${task.id}-worker`, role: "worker", name: "README Worker" });
+  return { ...task, leadId: lead.id, otherLeadId: `${task.id}-other1`, workerName: "README Worker" };
+}
+function submitDelivery(task: Task) {
+  const common = { summary: "已合并并同步到 main（a419f642） · 验证通过", commitSha: "a419f642", mergeSha: "a419f642", checks: [], deliveredAt: "2026-11-10T21:54:59.000Z" };
+  const result = legacyDeliveryFixtures.has(task.id)
+    ? { ...common, url: `http://127.0.0.1:${port}/api/health`, previewStatus: "running" as const }
+    : { ...common, kind: "materials" as const, deliveryRevision: 1 };
+  const lead = store.executions(task.id).find((execution) => execution.id === `${task.id}-lead`)!;
+  atDeliveryFixtureTime(result.deliveredAt, () => {
+    store.patchTask(task.id, { status: "completed", result });
+    store.event({ taskId: task.id, sessionId: lead.sessionId, actorId: lead.id, role: "taskLead", kind: "tool", summary: "finish_task · 完成", data: { activityId: `${task.id}-finish`, toolName: "finish_task", phase: "end", output: JSON.stringify(result) } });
+  });
+  return store.task(task.id);
+}
+function emptyDelivery(task: Task) {
+  const lead = store.executions(task.id).find((execution) => execution.id === `${task.id}-lead`)!;
+  atDeliveryFixtureTime("2026-11-10T21:55:00.000Z", () => store.event({ taskId: task.id, sessionId: lead.sessionId, actorId: lead.id, role: "taskLead", kind: "message", summary: "", data: { activityId: `${task.id}-empty`, logOnly: true, output: "" } }));
+}
+function forwardDelivery(task: Task) {
+  forwardedDeliveryFixtures.add(task.id);
+  return atDeliveryFixtureTime("2026-11-10T21:55:10.000Z", () => store.message(task.originMainSessionId, "assistant", `**${task.title}** 已完成。\n\n${task.result!.summary}`, { taskId: task.id, type: "completion", delivery: task.result }, { role: "main" }));
+}
+if (process.env.PIDONE_DELIVERY_BOARD_PREVIEW === "1") {
+  const task = submitDelivery(await deliveryBoardFixture());
+  emptyDelivery(task);
+  forwardDelivery(task);
+}
+app.post<{ Body: { legacy?: boolean } | undefined }>("/__test/live/delivery-board", async (request) => deliveryBoardFixture(request.body?.legacy === true));
+app.post<{ Params: { id: string }; Body: { action: "submit" | "empty" | "forward" | "stop" } }>("/__test/live/delivery-board/:id", async (request) => {
+  const task = store.task(request.params.id);
+  if (request.body.action === "submit") submitDelivery(task);
+  else if (request.body.action === "empty") emptyDelivery(task);
+  else if (request.body.action === "forward") return forwardDelivery(task);
+  else atDeliveryFixtureTime(forwardedDeliveryFixtures.has(task.id) ? "2026-11-10T21:56:00.000Z" : "2026-11-10T21:55:05.000Z", () => store.event({ taskId: task.id, kind: "system", summary: "成果应用进程已停止", data: { preview: { deliveryRevision: 1 }, output: "Fixture preview stopped" } }));
+  return { ok: true };
 });
 
 // A merged-log fixture shaped like T-76f556893e08: 198 body fragments across
@@ -3395,6 +3481,14 @@ if (process.env.PIDONE_SESSION_PICKER_PREVIEW === "1") {
   const entry = `/projects/P-000000000001?chat=${selected.id}`;
   app.get("/__test/session-picker/preview", (_request, reply) => reply.redirect(entry));
   console.log(`Session picker fixture: /__test/session-picker/preview → ${entry}; deletion target ${deletable.id}`);
+}
+if (process.env.PIDONE_BOARD_DETAILS_PREVIEW === "1") {
+  await setupBoardHitSamples();
+  await setupLargeLogTask({ title: "大日志详情 · 500 条公开事件", implementationStarted: true });
+  const entry = "/projects/P-000000000001";
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  app.get("/__test/board-details/preview", (_request, reply) => reply.redirect(entry));
+  console.log(`Board details preview: / or /__test/board-details/preview → ${entry}`);
 }
 if (process.env.PIDONE_TASK_IDENTIFIERS_PREVIEW === "1") {
   const seeded = await setupTaskIdentifiersFixture();
