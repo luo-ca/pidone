@@ -1217,6 +1217,106 @@ test("live SSE follows matching updates only at bottom; dialog and tabs preserve
   await expect(filter).toHaveValue("all");
 });
 
+test("first Team visit shows public updates that arrived before mount and resets on reopen or task change", async ({ page, request }, info) => {
+  const { task, other } = await (await request.post("/__test/live/setup")).json();
+  expect((await request.post(`/__test/live/${task.id}/members`, { data: { count: 2 } })).ok()).toBe(true);
+  const emit = async (id: string, label: string) => {
+    const response = await request.post(`/__test/live/${id}/event`, { data: { actorId: `${id}-W-0`, role: "worker", label } });
+    expect(response.ok()).toBe(true);
+    return (await response.json()).seq as number;
+  };
+  const warm = await emit(task.id, "FIRST-TEAM-WARM");
+  const monitorReads: string[] = [];
+  page.on("request", req => {
+    const path = new URL(req.url()).pathname;
+    if (path.includes(`/tasks/${task.id}/monitor`) || path.includes(`/tasks/${other.id}/monitor`)) monitorReads.push(path);
+  });
+  // Observe the native SSE stream so the first tab click happens after the
+  // update reaches the already-open detail, not merely after the POST returns.
+  await page.addInitScript((id: string) => {
+    const NativeEventSource = window.EventSource;
+    window.EventSource = class extends NativeEventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        this.addEventListener("change", (event: MessageEvent<string>) => {
+          const { taskId, summary } = JSON.parse(event.data);
+          if (taskId === id && summary?.startsWith("FIRST-TEAM-")) document.documentElement.dataset.fixtureTeamEvent = event.lastEventId;
+        });
+      }
+    };
+  }, task.id);
+  await page.goto("/projects/P-000000000001");
+  const card = page.locator(`.task-card[data-task-id="${task.id}"]`);
+  const otherCard = page.locator(`.task-card[data-task-id="${other.id}"]`);
+  await expect(card.getByTestId("card-log")).toHaveAttribute("data-preview-key", `seq-${warm}`);
+  const detail = page.getByRole("dialog", { name: "Task 详情" });
+  const close = detail.getByRole("button", { name: "关闭详情" });
+  const taskTab = detail.getByRole("tab", { name: "任务", exact: true });
+  const teamTab = detail.getByRole("tab", { name: "团队", exact: true });
+  const teamPanel = detail.locator("#task-detail-panel-team");
+  const logs = detail.getByRole("log", { name: "Task 执行日志" });
+  const filter = detail.getByLabel("筛选执行成员");
+  const api = `/api/projects/P-000000000001/tasks/${task.id}`;
+  const beforeVisit = async (id: string, monitorCount: number) => {
+    await expect(detail.locator(".task-identifiers code")).toHaveText(id);
+    await expect(taskTab).toHaveAttribute("aria-selected", "true");
+    await expect(teamPanel).toBeAttached();
+    await expect(teamPanel.locator('[role="log"]')).toHaveCount(0);
+    expect(monitorReads).toHaveLength(monitorCount);
+  };
+  const firstUpdate = "FIRST-TEAM-WHILE-TASK-OPEN";
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let started = false;
+  await page.route(`**${api}`, async route => { started = true; await gate; await route.continue(); });
+  try {
+    await card.locator(".card-open").click();
+    await beforeVisit(task.id, 0);
+    await expect.poll(() => started).toBe(true);
+    const seq = await emit(task.id, firstUpdate);
+    await expect(page.locator("html")).toHaveAttribute("data-fixture-team-event", String(seq));
+    await teamTab.click();
+    // The refresh is still held: only the real SSE update can provide this row.
+    await expectTailInViewport(logs, firstUpdate);
+    await expectRowInViewport(logs, seq);
+    await expect(close).toBeEnabled();
+    await page.screenshot({ path: info.outputPath("first-team-realtime.png") });
+    const response = page.waitForResponse(res => new URL(res.url()).pathname === api);
+    release();
+    expect((await response).ok()).toBe(true);
+  } finally {
+    release();
+    await page.unroute(`**${api}`);
+  }
+  await expect.poll(() => monitorReads.length).toBe(1);
+  expect(monitorReads[0]).toBe(`${api}/monitor/team`);
+  await filter.selectOption(`${task.id}-W-0`);
+  await close.click();
+  await expect(card.locator(".card-open")).toBeFocused();
+
+  await card.locator(".card-open").press("Enter");
+  await beforeVisit(task.id, 1);
+  const secondUpdate = "FIRST-TEAM-KEYBOARD-UPDATE";
+  const seq = await emit(task.id, secondUpdate);
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-team-event", String(seq));
+  await taskTab.press("ArrowRight");
+  await expect(teamTab).toBeFocused();
+  await expect(teamTab).toHaveAttribute("aria-selected", "true");
+  await expect(filter).toHaveValue("all");
+  await expectTailInViewport(logs, secondUpdate);
+  await expectRowInViewport(logs, seq);
+  await close.click();
+
+  await otherCard.locator(".card-open").click();
+  const monitorCount = monitorReads.length;
+  await beforeVisit(other.id, monitorCount);
+  await teamTab.click();
+  await expect(filter).toHaveValue("all");
+  await expect(filter.locator(`option[value="${task.id}-W-0"]`)).toHaveCount(0);
+  await expect(logs).not.toContainText(/FIRST-TEAM-/);
+  await expect(detail.getByText("暂未分配成员")).toBeVisible();
+});
+
 test("updates while task tab is active are not replayed on returning to team", async ({ page, request }) => {
   const { task } = await (await request.post("/__test/live/setup")).json();
   await request.post(`/__test/live/${task.id}/members`, { data: { count: 2 } });
