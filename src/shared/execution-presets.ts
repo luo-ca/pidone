@@ -15,10 +15,12 @@ export const executionModelSchema = z.discriminatedUnion("source", [
 export const executionSkillIdsSchema = z.array(z.string().regex(/^S-(?:[0-9a-f]{12}|x[0-9a-f]{64})$/))
   .refine(ids => new Set(ids).size === ids.length, "Duplicate Skill identity");
 export const executionTeamSchema = roles(z.strictObject({ model: executionModelSchema, skillIds: executionSkillIdsSchema }));
+export const taskExecutionTeamInputSchema = z.strictObject({ expectedTeam: executionTeamSchema.nullable(), team: executionTeamSchema });
 
 export type ManagedExecutionModel = z.infer<typeof managedExecutionModelSchema>;
 export type ExecutionModel = z.infer<typeof executionModelSchema>;
 export type ExecutionTeam = z.infer<typeof executionTeamSchema>;
+export type TaskExecutionTeamInput = z.infer<typeof taskExecutionTeamInputSchema>;
 export const executionPresetIdSchema = z.string().regex(/^EP-[0-9a-f]{12}$/);
 const version = z.number().int().positive();
 export const executionPresetFieldsSchema = z.strictObject({

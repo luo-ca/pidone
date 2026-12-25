@@ -165,6 +165,25 @@ pnpm exec vitest run tests/execution-presets.test.ts tests/execution-presets-api
 
 手动试用可运行 `PIDONE_EXECUTION_HANDOFF_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`，打开启动日志列出的两个项目地址，在 Chat 中打开「查看提案」。测试服务包含强权限测试接口、只允许绑定回环地址，不得用于生产或向不可信用户开放；试用完成后停止。
 
+#### 已创建任务的执行方案
+
+沿用上面的环境与构建命令。专项入口：
+
+```sh
+pnpm test:e2e tests/browser/task-execution-team.spec.ts tests/browser/execution-presets.spec.ts tests/browser/task-team.spec.ts --workers=1
+PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 HOST=127.0.0.1 PORT=4497 pnpm exec tsx tests/e2e-server.ts
+```
+
+两条命令分别运行。手动试用在隔离服务的 `/`（或 `/__test/task-execution-team/preview`）打开「执行方案试用 · Task execution presets」，按[任务操作步骤](usage.md#调整已创建任务的执行方案)进入「团队 → 成员」旁的滑杆；启动日志还列出看板、无成员任务及第二项目。试用服务包含强权限测试控制，只可用于隔离环境并绑定回环，试用后停止。Chromium 打开实际生产构建，覆盖简中和英文桌面及 360px 窄屏、看板和任务演进双入口、直接调整与先选后调、个人库跨项目重读、关闭取消、恢复与撤销、失效修正和过期冲突。核对 ✓ 应用后重读、图标提示和键盘回焦、无横向溢出，以及成员翻页、日志筛选、展开和阅读位置不受影响。回归提案创建、历史只读、目标变更及人工验收权限。受控 Actor 仅证明应用接线和浏览器行为。
+
+另用上面的 Vitest 专项验证服务端原子校验和运行边界。用真实 Pi SDK 发请求到隔离的回环 HTTP 模型端点，观察同一任务下旧 TaskLead 调用、运行中和已受理排队的 Worker 继续使用 A、应用后新受理 Worker 使用 B、下一次空闲新 TaskLead 调用使用 B。核对实际模型路由、执行 ID、Skill 索引、显式引用及使用记录，并对照重启、恢复和目标变更；不能只检查界面或数据库。回环模型与受控 Actor 不替代外部上游验收。可将断言后的脱敏观测写到已存在目录：
+
+```sh
+PIDONE_EXECUTION_TEAM_ROUTE_EVIDENCE="$PWD/route-evidence.json" pnpm exec vitest run tests/execution-team-runtime.test.ts
+```
+
+正式整合后，从整合版本独立构建并复验关键测试和实际浏览器路径。记录版本、环境、实际执行结果与未测范围；交付可访问的隔离入口、试用步骤、实装截图和脱敏路由证据。导出前去除认证头、密钥、私有端点和请求正文，保留能对照新旧选择的安全标识。
+
 ### 目录原型 HTTPS 检查
 
 实际 HTTPS 入口和受控代理使用同一套 [转发规则](../scripts/https-preview-proxy.ts)。入口校验外部 Host，将正常工作台来源映射到本机应用。沙箱的 `Origin: null` 仅随目录原型只读子资源请求原样转发，应用继续校验 Host、引用归属和文件。`pnpm exec vitest run tests/app.test.ts tests/prototype.test.ts` 核对两层规则。

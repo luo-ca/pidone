@@ -1455,7 +1455,7 @@ if (suggestionEnabled) {
   console.log("Name suggestion fixture: /projects/P-000000000001 → Chat → 会话列表 → 受控演示 · 已手动命名的历史会话");
 }
 // Seed two isolated registered projects for the real proposal and preset routes.
-// No task is inserted here: browser confirmation uses the production Runtime.
+// Proposal confirmation uses the Runtime; the opt-in task fixture adds historical rows separately.
 async function seedExecutionHandoff() {
   const models = fixture.factory.modelSettingsStore;
   const label = `handoff-${newId("case").slice(5)}-${"long-model-name-".repeat(4).slice(0, -1)}`;
@@ -1492,7 +1492,35 @@ async function seedExecutionHandoff() {
   }));
   return { projects, shared: { id: shared.id, name: shared.name }, label, leadModelId: leadModel.id, workerModelId: workerModel.id };
 }
-app.post("/__test/execution-handoff", async () => seedExecutionHandoff());
+const taskExecutionTeamPreview = process.env.PIDONE_TASK_EXECUTION_TEAM_PREVIEW === "1";
+async function seedTaskExecutionTeam() {
+  const seed = await seedExecutionHandoff();
+  const projects = await Promise.all(seed.projects.map(async project => {
+    const current = await multiProjects.start(project.id);
+    const task = current.store.insertTask(taskFixture(current.store, {
+      title: "执行方案试用 · Task execution presets", status: "paused", implementationStarted: true,
+      phase: "已暂停", confirmedGoal: "核对后续执行配置 / Review the configuration for future work.",
+    }));
+    const empty = current.store.insertTask(taskFixture(current.store, { title: "尚无成员 · No members yet", status: "paused" }));
+    const session = current.store.createSession(task.title, task.id);
+    const stamp = now();
+    const members = Array.from({ length: 10 }, (_, index): Execution => ({
+      id: `${task.id}-member-${index}`, taskId: task.id, sessionId: session.id,
+      role: index ? "worker" : "taskLead", name: index ? `Worker ${index}` : "TaskLead", model: "historical/model",
+      status: "completed", thinkingLevel: "medium", assignment: "Controlled historical execution fixture", result: null,
+      createdAt: stamp, updatedAt: stamp,
+    }));
+    for (const member of members) current.store.putExecution(member, true);
+    for (let i = 0; i < 36; i++) {
+      const member = members[i % 2]!;
+      current.store.event({ taskId: task.id, actorId: member.id, sessionId: session.id, role: member.role, model: member.model,
+        kind: "message", summary: `历史执行记录 / Historical execution ${i + 1}`, data: { output: `Recorded with the previous model.\n${"Reading position for the task log.\n".repeat(40)}` } });
+    }
+    return { ...project, taskId: task.id, taskTitle: task.title, emptyId: empty.id };
+  }));
+  return { ...seed, projects };
+}
+app.post<{ Body?: { taskTeam?: boolean } }>("/__test/execution-handoff", async request => request.body?.taskTeam ? seedTaskExecutionTeam() : seedExecutionHandoff());
 app.post<{ Body: { projectId: string; title: string } }>("/__test/execution-handoff/proposal", async ({ body }) => {
   if (!handoffFixtures.has(body.projectId)) throw new Error("Not a handoff fixture project");
   const current = await multiProjects.start(body.projectId);
@@ -3504,6 +3532,17 @@ if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
   const seeded = await setupPrototypeReaderFixture();
   app.get("/__test/prototype-reader/preview", () => seeded);
   console.log(`Prototype reader fixture: ${JSON.stringify(seeded)}`);
+}
+if (taskExecutionTeamPreview) {
+  const { projects } = await seedTaskExecutionTeam();
+  const [project, second] = projects;
+  if (!project || !second) throw new Error("Task execution team fixture requires two projects");
+  const board = `/projects/${project.id}`;
+  const entry = `${board}?task=${project.taskId}`;
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  app.get("/__test/task-execution-team/preview", (_request, reply) => reply.redirect(entry));
+  console.log(`Task execution team preview: / or /__test/task-execution-team/preview → ${entry} → Team → sliders`);
+  console.log(`Board ${board}: ${project.taskTitle} (${project.taskId}); no members ${project.emptyId}; second project /projects/${second.id}`);
 }
 if (process.env.PIDONE_EXECUTION_HANDOFF_PREVIEW === "1") {
   const seeded = await seedExecutionHandoff();

@@ -86,7 +86,7 @@ The release archive, `pnpm start`, and `pnpm dev` all use `http://127.0.0.1:1431
 
 ### 1. Discuss the change and approve a plan
 
-Use Main to clarify the goal, try a prototype, and review the scope. The OpenSpec proposal exposes the task checklist and relevant designs, specifications, or reference materials. Before creating the task, use the project defaults or [choose a TaskLead and Worker team](docs/usage.en.md#execution-presets-and-task-handoff). You can save reusable presets for your other projects. Formal implementation starts only after confirmation.
+Use Main to clarify the goal, try a prototype, and review the scope. The OpenSpec proposal exposes the task checklist and relevant designs, specifications, or reference materials. Before creating the task, use the project defaults or [choose a TaskLead and Worker team](docs/usage.en.md#execution-presets-and-task-handoff). You can save reusable presets for your other projects. Formal implementation starts only after confirmation. For an existing task, [open the sliders beside Team → Members](docs/usage.en.md#change-the-execution-preset-for-an-existing-task) to review and apply a configuration for future work.
 
 ![Reviewing an OpenSpec proposal in Main](docs/assets/screenshots/02-planning.png)
 

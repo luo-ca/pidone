@@ -32,6 +32,7 @@ import { useI18n } from "../i18n";
 import { workspaceMessages as w } from "../i18n/workspace.messages";
 import { taskTeamMessages as m } from "../i18n/task-team.messages";
 import { Avatar, Select } from "./ui";
+import { TaskExecutionTeam, type TaskExecutionTeamHandle } from "./task-execution-team";
 import {
   filterTaskEvents,
   LogIdentityAvatar,
@@ -70,7 +71,7 @@ const toolTitleKeys = new Map<string, keyof typeof m.zh>([
   ["delegate_worker", "readerDelegate"],
 ]);
 
-export type TaskTeamHandle = { closeReader(): boolean };
+export type TaskTeamHandle = { closeExecutionTeam(): boolean; closeReader(): boolean };
 
 export interface TaskTeamProps {
   ref?: React.Ref<TaskTeamHandle>;
@@ -134,6 +135,7 @@ export function TaskTeam({
   const viewportAnchor = useRef<number | null>(null);
   const skipRetention = useRef(false);
   const roster = useRef<HTMLDivElement>(null);
+  const executionTeam = useRef<TaskExecutionTeamHandle>(null);
   const cards = useRef(new Map<string, HTMLButtonElement>());
   const root = useRef<HTMLDivElement>(null);
   const readerScroll = useRef<HTMLDivElement>(null);
@@ -483,7 +485,7 @@ export function TaskTeam({
     onCloseReader?.();
     return true;
   }, [open, records, onCloseReader]);
-  useImperativeHandle(ref, () => ({ closeReader }), [closeReader]);
+  useImperativeHandle(ref, () => ({ closeExecutionTeam: () => executionTeam.current?.escape() ?? false, closeReader }), [closeReader]);
 
   const releaseOldWindow = () => {
     setOldWindow(null);
@@ -630,6 +632,7 @@ export function TaskTeam({
       <div className="task-team-source">
         <div className="task-team-toolbar" {...rosterHint.handlers}>
           <div className="task-team-heading"><h2>{t(m, "members")} <span>{range.overflow ? `${range.first + 1}–${range.last + 1} / ` : ""}{task.executions.length}</span></h2>
+            {!task.deletedAt && <TaskExecutionTeam key={task.id} taskId={task.id} active={active} controls={executionTeam} />}
             {range.overflow && <div className="task-team-arrows">
               <button type="button" aria-label={t(m, "previous")} data-team-hint={t(m, "previous")} disabled={range.start} onClick={() => pageMembers(-1)}><ChevronUp size={16} aria-hidden="true" /></button>
               <button type="button" aria-label={t(m, "next")} data-team-hint={t(m, "next")} disabled={range.end} onClick={() => pageMembers(1)}><ChevronDown size={16} aria-hidden="true" /></button>

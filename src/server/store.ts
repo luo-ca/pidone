@@ -1,6 +1,6 @@
 import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
 import { proposalTaskId } from "../shared/task-identity.js";
-import { executionTeamSchema, type ExecutionTeam } from "../shared/execution-presets.js";
+import { executionTeamSchema, type ExecutionTeam, type TaskExecutionTeamInput } from "../shared/execution-presets.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
 import { FileMoves, type PrototypeFiles } from "./prototype-files.js";
@@ -1379,6 +1379,20 @@ export class Store {
     } catch {
       throw new AppError(500, "TASK_EXECUTION_TEAM_CORRUPT", `${taskId}：已保存的 TaskLead / Worker 执行方案无法读取`);
     }
+  }
+  applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput): ExecutionTeam {
+    return this.raw.transaction(() => {
+      if (this.task(taskId).deletedAt)
+        throw new AppError(409, "TASK_DELETED", "Task 在回收站中，恢复后才能应用执行方案");
+      const current = this.taskExecutionTeam(taskId) ?? null;
+      const expected = executionTeamSchema.nullable().parse(expectedTeam);
+      if (JSON.stringify(current) !== JSON.stringify(expected))
+        throw new AppError(409, "TASK_EXECUTION_TEAM_CHANGED", "任务执行方案已变化，请重新读取后核对并应用");
+      const saved = executionTeamSchema.parse(team);
+      this.raw.prepare(`INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)
+        ON CONFLICT(taskId) DO UPDATE SET team = excluded.team`).run(taskId, JSON.stringify(saved));
+      return saved;
+    }).immediate();
   }
   insertConfirmedTask(task: Task, proposal: Proposal, beforeWrite?: () => void, team?: ExecutionTeam) {
     const events = this.db.transaction(() => {

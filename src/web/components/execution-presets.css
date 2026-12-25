@@ -29,7 +29,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ep-icon:is(:focus-visible, :hover):not(:disabled) > .ep-tooltip { visibility: visible; }
+.ep-icon:is(:focus-visible, :hover):not(:disabled):not([aria-expanded="true"]) > .ep-tooltip { visibility: visible; }
 :is(.ep-panel-head, .ep-library-row-head, .ep-menu-head, .ep-blank, .ep-delete, .ep-notice) .ep-tooltip {
   inset-block: calc(100% + 3px) auto;
 }
@@ -109,6 +109,8 @@
 .ep-search:focus-within { outline: 2px solid var(--aw-focus); outline-offset: 1px; }
 .ep-search input { min-width: 0; width: 100%; padding: 0; border: 0; outline: none; color: var(--aw-ink); font: inherit; appearance: none; }
 .ep-search input::-webkit-search-cancel-button { display: none; }
+.ep-search:has(button) { padding-block: 0; padding-inline-end: 3px; }
+.ep-search .ep-icon.btn { height: 30px; width: 30px; min-height: 30px; }
 .ep-skill-grid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(2, 91px); align-items: center; gap: 0; }
 .ep-columns { position: sticky; top: 0; z-index: 1; padding-block: 4px; background: var(--aw-sidebar); color: var(--aw-secondary); text-align: center; font-weight: 600; }
 .ep-columns span:first-child { text-align: start; padding-inline-start: 3px; }
@@ -169,6 +171,62 @@
 .ep-notice { position: absolute; z-index: 3; inset-inline-start: 50%; inset-block-end: 5px; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; width: max-content; max-width: calc(100% - 16px); padding: 4px 8px; color: var(--aw-canvas); background: var(--aw-ink); border-radius: var(--aw-radius-md); box-shadow: var(--aw-float); font-size: 13px; overflow-wrap: anywhere; }
 .ep-notice .ep-icon { color: inherit; }
 .ep-notice .ep-icon:hover { color: var(--aw-ink); }
+
+/* The task picker stays in the sheet's DOM for focus ownership, but its native
+   dialog is in the top layer so neither roster nor reader is reflowed. */
+.ep-task-picker { position: fixed; inset: auto; margin: 0; max-width: none; color: var(--aw-ink); overflow: visible; }
+.ep-task-picker:not([open]) { display: none; }
+.ep-task-picker::backdrop { background: transparent; }
+.ep-task-picker .ep-menu-head { flex: none; }
+.ep-task-picker .ep-menu-head > strong { flex: none; }
+.ep-task-picker .ep-menu-head small { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ep-task-picker .ep-menu-head .ep-tools { margin-inline-start: auto; }
+.ep-task-picker .ep-plan-choice strong { min-width: 0; align-self: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.ep-task-picker .ep-plan-choice strong > small { display: block; margin-inline-start: 0; font-weight: 500; color: var(--aw-attention); }
+.ep-task-picker .ep-plan-model { min-width: 0; display: flex; align-items: baseline; gap: 0 4px; flex-wrap: wrap; }
+.ep-task-picker .ep-plan-model-id, .ep-task-picker .ep-plan-model > small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-task-picker .ep-plan-model > small { flex-basis: 100%; color: var(--aw-muted); font-size: 12px; }
+.ep-task-picker .ep-panel-head { padding-inline: 10px 4px; }
+.ep-task-picker .ep-scroll { padding-inline: 10px; }
+.ep-task-picker .ep-scroll > .ep-hint:first-child { margin-bottom: 8px; }
+.ep-task-picker .ep-models { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.ep-task-picker .ep-panel { background: transparent; }
+.ep-task-picker .ep-form-footer { justify-content: space-between; padding-inline: 8px 4px; color: var(--aw-secondary); line-height: 1.4; }
+.ep-task-picker .ep-form-footer > span { min-width: 0; }
+.ep-task-summary { margin-top: 4px; background: var(--aw-sidebar); border-radius: var(--aw-radius-md); }
+.ep-task-summary > p { padding: 5px 8px 0; color: var(--aw-muted); }
+.ep-task-disclosure { display: flex; align-items: center; gap: 5px; width: 100%; padding: 5px 8px; text-align: start; }
+.ep-task-disclosure:hover { background: var(--aw-hover); }
+.ep-task-disclosure > svg, .ep-task-notice > svg { flex: none; }
+.ep-task-disclosure[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.ep-task-disclosure .ep-members { flex-direction: column; align-items: stretch; gap: 2px; }
+.ep-task-disclosure .ep-role { width: 86px; }
+.ep-task-disclosure .ep-count { margin-inline-start: auto; }
+.ep-task-skills { border-top: 1px solid var(--aw-line); padding-inline: 8px; overflow-wrap: anywhere; }
+.ep-task-skills dl { margin: 0; }
+.ep-task-skills dl > div { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 5px; padding-block: 5px; }
+.ep-task-skills dl > div + div { border-top: 1px solid var(--aw-line); }
+.ep-task-skills dt { font-weight: 600; }
+.ep-task-skills dd { margin: 0; color: var(--aw-secondary); }
+.ep-task-skills small { display: block; color: var(--aw-muted); font-size: inherit; }
+.ep-task-feedback { flex: 0 1 auto; min-height: 0; max-height: min(30dvh, 234px); overflow: auto; overscroll-behavior: contain; }
+.ep-task-error, .ep-review-saved, .ep-task-message { padding: 6px 8px; overflow-wrap: anywhere; }
+.ep-task-error { background: var(--aw-danger-bg); color: var(--aw-danger); }
+.ep-review-saved, .ep-task-message { border-radius: var(--aw-radius-md); background: var(--aw-selected); }
+.ep-review-saved > button { margin-block-start: 5px; white-space: normal; }
+.ep-task-message { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 4px; color: var(--aw-accent); }
+.ep-task-message:has(button) { padding-block: 0; }
+.ep-task-source { display: flex; align-items: baseline; gap: 7px; padding-block: 3px; }
+.ep-task-source > span { color: var(--aw-attention); }
+.ep-task-notice { position: fixed; inset-block-end: 22px; z-index: 8; pointer-events: none; }
+@media (max-width: 430px) {
+  .ep-task-picker .ep-menu-head > strong { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+  .ep-task-picker .ep-menu-head small { flex: 0 1 auto; }
+  .ep-task-picker .ep-plan-model-id { flex: 1; }
+}
+@media (any-pointer: coarse), (hover: none) {
+  .ep-task-picker .ep-icon.btn, [data-task-execution-team="trigger"].ep-icon.btn { width: 44px; height: 44px; min-height: 44px; }
+}
 @media (max-width: 920px) {
   .ep-members { flex-direction: column; align-items: stretch; gap: 2px; }
   .ep-count { margin-inline-start: auto; }
