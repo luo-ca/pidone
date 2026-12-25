@@ -408,14 +408,24 @@ Controlled SDK and browser checks use separate Git repositories and temporary ap
 
 ## Large-log detail opening benchmark
 
-`tests/browser/task-detail-benchmark.spec.ts` measures first task view and entry to the team view five times with a controlled fixture of 500 public events, about 600,000 output characters and three executors. All samples are attached as `task-detail-benchmark.json`. Comparisons require the same fixture, machine, Chromium version and production build.
+`tests/browser/task-detail-benchmark.spec.ts` uses 500 public events, about 600,000 output characters and three executors. Use the same machine, Node, headless Chromium version, production build, Simplified Chinese locale and 1440×1000 viewport. Run serially without concurrent builds or competing load. The card must show the fixture's latest entry to prove a warm cache. Each round holds only the background GET started when opening details, verifies it started, then releases it and waits for the response after sampling. Cold loading and errors are covered separately, not timed.
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
-pnpm build # the e2e server serves dist/web directly; rebuild after frontend changes
-pnpm exec playwright test tests/browser/task-detail-benchmark.spec.ts
+pnpm build # the isolated service serves dist/web directly
+PIDONE_BROWSER_BUILD=$(git rev-parse HEAD) PLAYWRIGHT_JSON_OUTPUT_FILE=/absolute/path/candidate.json \
+  pnpm test:e2e tests/browser/task-detail-benchmark.spec.ts tests/browser/completed-board.spec.ts \
+    --grep 'warm task and team|single coordinate' --workers=1 --trace=off --reporter=line,json
 ```
+
+To compare this fix, check out `27171afd9385f81b611f593a4b639d6f50079484` in a detached worktree. Copy only `tests/e2e-server.ts`, `tests/browser/task-detail-benchmark.spec.ts` and `tests/browser/completed-board.spec.ts` from the candidate, not any production source. Build the baseline from its lockfile and the same Node, then use the same command with `PIDONE_BOARD_HIT_BASELINE=1` and a separate JSON output path. The baseline flag changes test expectations only: it allows the old Team layout and expects ordinary clicks to open but clicks in tag gaps or trailing space to miss. In the JSON reporter output, `body` contains the Base64 data for the `task-detail-benchmark.json` and `board-hit-coordinates.json` attachments. Screenshots are under `results/` in the isolated `output` path printed by the command. Record the actual build revision or worktree patch and bundle names and keep the evidence before removing the baseline worktree.
+
+- **First task view:** Five rounds each at normal CPU and 4× CDP CPU throttling. Measure from the real click until the same task's title, goal, actual progress and actionable close button are first visible together, then two more `requestAnimationFrame` callbacks for the paint opportunity (not physical presentation). Keep each sample, medians, and counts and durations of Long Tasks (≥50 ms) overlapping the click-to-paint-opportunity interval. Verify the candidate lays out no Team log rows before the first visit.
+- **First Team visit:** Five rounds at normal CPU. From the Team tab click, the latest log must be inside the clipped log viewport (an overscan row does not count), together with the task heading and actionable close button. The median paint opportunity by the same measure must be ≤100 ms. Compare only under the recorded conditions; this is not a latency promise for other devices.
+- **Functional regression:** After building, run `pnpm test:e2e tests/browser/completed-board.spec.ts tests/browser/workbench.spec.ts tests/browser/task-team.spec.ts --grep 'completed board|single coordinate|completed-card controls|cached details stay responsive|first Team visit shows|live SSE follows|historical reader keeps|updates while task tab' --workers=1` to check real click coordinates, independent controls, focus return, bound review version, cache refresh and Team state.
+
+**Isolated manual check:** Build and start `PIDONE_BOARD_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` (pick a free port, or use the assigned HOST/PORT in a managed preview). Open `/` or `/__test/board-details/preview`. In **Completed**, find `调整 README 的工作台入口图标` and `修复交付摘要在看板的显示`; at 360px, scroll horizontally within the board to reach the column. Click between the tags or to their right, then close and try the tag filter, `+1` and the copy icon. In **In progress**, open `大日志详情 · 500 条公开事件`, check the goal and progress, then select **Team** to see `LARGE-LOG-LATEST`. Filter or open a log, switch to Task and return. The service uses controlled samples only; keep it on loopback and stop it afterward.
 
 After building, test compact detail reflow with equivalent CSS viewports and real Chromium zoom respectively:
 
@@ -426,7 +436,7 @@ PIDONE_DETAIL_REAL_ZOOM=1 pnpm exec playwright test tests/browser/task-detail-re
 
 The first changes CSS viewport at 100% zoom for narrow, short and resizing cases. The second uses full Chromium headless and a temporary extension calling `chrome.tabs.setZoom(1.5)`, asserting a 960 CSS-pixel viewport, DPR 1.5 and `visualViewport.scale` 1 in a 1440×1000 window; it uses neither CSS `zoom` nor pinch zoom.
 
-Measurement uses a 1440×1000 viewport and normal CPU. Time from card activation to task page, and separately from team-tab activation until latest log, task header and actionable close control are all visible, each after two `requestAnimationFrame` calls. It first waits for the card's TaskView request, so this is warm-cache timing and excludes network wait for unavailable data. Medians compare only the agreed fixture, machine and Chromium; they do not represent other environments. [Historical measurements](validation.md#历史实测大日志复测非当前保证) retain their original conditions and are not current guarantees.
+[Historical measurements](validation.md#历史实测大日志复测非当前保证) retain their original conditions. They did not hold a background refresh or compare 4× CPU throttling, so do not compare them directly with this benchmark.
 
 ## Historical evidence
 

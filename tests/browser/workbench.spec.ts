@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { Message, Snapshot, Task, TaskView } from "../../src/shared/contracts.js";
 
@@ -1710,9 +1711,7 @@ test("cached details stay responsive while refreshes are slow and missing reads 
   page,
   request,
 }) => {
-  const cached = await (
-    await request.post("/__test/chat/task", { data: { status: "paused" } })
-  ).json();
+  const { tasks: [cached] } = await (await request.post("/__test/completed-board/hit-samples")).json() as { tasks: Task[] };
   const delayed = await (
     await request.post("/__test/chat/task", { data: { status: "paused" } })
   ).json();
@@ -1746,39 +1745,69 @@ test("cached details stay responsive while refreshes are slow and missing reads 
   await expect(card(delayed.task)).toBeVisible();
   await card(delayed.task).click();
   await expect(detail.getByText("正在读取 Task…")).toBeVisible();
+  await expect(detail.locator("#task-goal-text")).toHaveCount(0);
+  await expect(close).toBeEnabled();
   releaseDelayed();
-  await expect(detail.locator(".drawer-heading h2")).toHaveText(
-    delayed.task.title,
-  );
+  await expect(detail.locator(".drawer-heading h2")).toHaveText(delayed.task.title);
+  await expect(detail.locator(".task-identifiers code")).toHaveText(delayed.task.id);
+  await expect(detail.locator("#task-goal-text")).toHaveText(delayed.task.confirmedGoal);
   await close.click();
   await expect(detail).toHaveCount(0);
 
   // A failed read keeps the real error instead of fabricating content.
   await card(failed.task).click();
   await expect(detail.locator(".drawer-loading")).toHaveText("读取失败");
+  await expect(detail.locator("#task-goal-text")).toHaveCount(0);
   await close.click();
   await expect(detail).toHaveCount(0);
 
-  // Warm the cached TaskView, then make the next background refresh slow.
-  // Opening still shows the cached task header and never waits for it.
-  const warm = page.waitForResponse((response) =>
-    response.url().endsWith(`/api/projects/P-000000000001/tasks/${cached.task.id}`),
-  );
-  await page.goto("/projects/P-000000000001");
-  await warm;
-  await page.route(`**/api/projects/P-000000000001/tasks/${cached.task.id}`, async (route) => {
-    slowRequests++;
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    await route.continue();
-  });
-  await card(cached.task).click();
-  await expect(detail.locator(".drawer-heading h2")).toHaveText(
-    cached.task.title,
-    { timeout: 1_500 },
-  );
-  expect(slowRequests).toBeGreaterThan(0);
-  await expect(detail.getByText("正在读取 Task…")).toHaveCount(0);
-  await close.click();
+  const opener = card(cached!).locator(".card-open");
+  const api = `/api/projects/P-000000000001/tasks/${cached!.id}`;
+  const isCachedRead = (url: string) => new URL(url).pathname === api;
+  const progress = detail.locator(".todos-section .task-section-heading span");
+  await expect(card(cached!).locator(".todo-count")).toHaveText("1 / 1");
+  const proveCachedBeforeRefresh = async () => {
+    await expect(detail.locator(".drawer-heading h2")).toHaveText(cached!.title);
+    await expect(detail.locator("#task-goal-text")).toHaveText(cached!.confirmedGoal);
+    await expect(detail.locator("#task-goal-text")).toBeVisible();
+    await expect(progress).toHaveText("1 / 1");
+    await expect(progress).toBeVisible();
+    await expect(detail.getByText("正在读取 Task…")).toHaveCount(0);
+    await expect(detail.locator("#task-detail-panel-team .log-entry")).toHaveCount(0);
+    await expect(close).toBeEnabled();
+  };
+  try {
+    for (const closeWhilePending of [true, false]) {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const before = slowRequests;
+      await page.route(`**${api}`, async route => { slowRequests++; await gate; await route.continue(); });
+      try {
+        await opener.click();
+        await expect.poll(() => slowRequests).toBe(before + 1);
+        await proveCachedBeforeRefresh();
+        if (!closeWhilePending) {
+          // Change the fixture's real checklist without SSE; only the pending
+          // GET returning can supply the new progress count.
+          await writeFile(cached!.artifacts.tasks![0]!, "# Tasks\n\n- [x] 已完成\n- [ ] 刷新后可见的待办\n");
+          const response = page.waitForResponse(res => isCachedRead(res.url()));
+          release();
+          expect((await response).ok()).toBe(true);
+          await expect(progress).toHaveText("1 / 2");
+          await expect(detail.getByText("刷新后可见的待办", { exact: true })).toBeVisible();
+          await expect(detail.locator(".task-identifiers code")).toHaveText(cached!.id);
+        }
+        await close.click();
+        await expect(detail).toHaveCount(0);
+        await expect(opener).toBeFocused();
+      } finally {
+        release();
+        await page.unroute(`**${api}`);
+      }
+    }
+  } finally {
+    await request.post("/__test/completed-board/cleanup");
+  }
 });
 
 const boardColumnNames = ["待开始", "进行中", "待审核", "已完成"] as const;

@@ -2362,6 +2362,7 @@ app.post<{
 });
 // Deterministic legacy board history, with update order deliberately opposite to delivery order.
 const completedBoardIds = new Set<string>();
+const boardHitWorktrees = new Set<string>();
 app.post("/__test/completed-board/cleanup", async () => {
   for (const id of completedBoardIds) {
     store.raw.prepare("DELETE FROM events WHERE taskId = ?").run(id);
@@ -2370,8 +2371,32 @@ app.post("/__test/completed-board/cleanup", async () => {
     store.raw.prepare("DELETE FROM tasks WHERE id = ?").run(id);
   }
   completedBoardIds.clear();
+  for (const path of boardHitWorktrees) await rm(path, { recursive: true, force: true });
+  boardHitWorktrees.clear();
   return { removed: true };
 });
+async function setupBoardHitSamples() {
+  const entries = [
+    { title: "修复交付摘要在看板的显示", confirmedGoal: "让已完成卡保留真实交付摘要，供看板回看。", tags: ["修复", "看板"] },
+    { title: "调整 README 的工作台入口图标", confirmedGoal: "让 README 的工作台入口图标与文档一致。", tags: ["修复", "文档", "界面"] },
+  ];
+  const tasks = await Promise.all(entries.map(async (entry, index) => {
+    const worktree = await tempDir();
+    boardHitWorktrees.add(worktree);
+    const todos = join(worktree, "tasks.md");
+    await writeFile(todos, `# Tasks\n\n- [x] ${entry.confirmedGoal}\n`);
+    const task = store.insertTask(taskFixture(store, {
+      ...entry, status: "completed", implementationStarted: true, phase: "受控看板样本",
+      worktree, artifacts: { tasks: [todos] },
+      result: { kind: "materials", deliveryRevision: 1, summary: entry.confirmedGoal,
+        commitSha: "fixture", mergeSha: "fixture", checks: [], deliveredAt: `2026-12-01T12:0${index}:00Z` },
+    }));
+    completedBoardIds.add(task.id);
+    return task;
+  }));
+  return { tasks };
+}
+app.post("/__test/completed-board/hit-samples", setupBoardHitSamples);
 app.post("/__test/completed-board/setup", async () => {
   const tasks = Array.from({ length: 6 }, (_, i) => store.insertTask(taskFixture(store, {
     title: `历史交付 ${i + 1}`,
@@ -2773,7 +2798,7 @@ if (process.env.PIDONE_WORKBENCH_BENCH === "1" || process.env.PIDONE_WORKBENCH_R
 // still carry the full public output, the same shape as a real long task.
 const largeLogTasks = new Set<string>();
 const LARGE_LOG_COUNT = 500;
-app.post("/__test/live/large", async () => {
+async function setupLargeLogTask(presentation?: Pick<Task, "title" | "implementationStarted">) {
   const workspace = await tempDir(),
     task = store.insertTask(
       taskFixture(store, {
@@ -2781,6 +2806,7 @@ app.post("/__test/live/large", async () => {
         status: "running",
         worktree: workspace,
         phase: "受控大日志验证",
+        ...presentation,
       }),
     );
   largeLogTasks.add(task.id);
@@ -2847,7 +2873,8 @@ app.post("/__test/live/large", async () => {
       },
     },
   };
-});
+}
+app.post("/__test/live/large", () => setupLargeLogTask());
 app.post("/__test/live/large/cleanup", async () => {
   for (const id of largeLogTasks) {
     store.raw.prepare("DELETE FROM events WHERE taskId = ?").run(id);
@@ -3454,6 +3481,14 @@ if (process.env.PIDONE_SESSION_PICKER_PREVIEW === "1") {
   const entry = `/projects/P-000000000001?chat=${selected.id}`;
   app.get("/__test/session-picker/preview", (_request, reply) => reply.redirect(entry));
   console.log(`Session picker fixture: /__test/session-picker/preview → ${entry}; deletion target ${deletable.id}`);
+}
+if (process.env.PIDONE_BOARD_DETAILS_PREVIEW === "1") {
+  await setupBoardHitSamples();
+  await setupLargeLogTask({ title: "大日志详情 · 500 条公开事件", implementationStarted: true });
+  const entry = "/projects/P-000000000001";
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  app.get("/__test/board-details/preview", (_request, reply) => reply.redirect(entry));
+  console.log(`Board details preview: / or /__test/board-details/preview → ${entry}`);
 }
 if (process.env.PIDONE_TASK_IDENTIFIERS_PREVIEW === "1") {
   const seeded = await setupTaskIdentifiersFixture();

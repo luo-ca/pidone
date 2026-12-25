@@ -628,14 +628,24 @@ pnpm exec tsx scripts/verify-multi-project.ts
 
 ## 大日志详情打开基准
 
-`tests/browser/task-detail-benchmark.spec.ts` 使用受控的 500 条公开事件、约 60 万字符输出和三个执行者，连续五次测量任务首屏与进入团队页，并以 `task-detail-benchmark.json` 附件保存全部样本。受控 fixture、同一台机器、同一 Chromium 版本和生产构建是结果可比的前提。
+`tests/browser/task-detail-benchmark.spec.ts` 使用 500 条公开事件、约 60 万字符输出和三个执行者。固定同一机器、Node、headless Chromium 版本、生产构建、简中、1440×1000；串行运行，避免并发构建和其他负载。先等看板显示夹具的最新记录以确认真实暖缓存；每轮仅挂起打开详情触发的后台 GET，确认它已发出，在采样结束后放行并等待响应完成。没有缓存时的加载和失败另由功能用例验证，不计入该基准。
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
-pnpm build   # e2e 服务直接托管 dist/web，改前端后必须重建
-pnpm exec playwright test tests/browser/task-detail-benchmark.spec.ts
+pnpm build   # 隔离服务直接托管 dist/web
+PIDONE_BROWSER_BUILD=$(git rev-parse HEAD) PLAYWRIGHT_JSON_OUTPUT_FILE=/absolute/path/candidate.json \
+  pnpm test:e2e tests/browser/task-detail-benchmark.spec.ts tests/browser/completed-board.spec.ts \
+    --grep 'warm task and team|single coordinate' --workers=1 --trace=off --reporter=line,json
 ```
+
+对照本次修复时，在 detached worktree 检出改前版本 `27171afd9385f81b611f593a4b639d6f50079484`。只从候选复制 `tests/e2e-server.ts`、`tests/browser/task-detail-benchmark.spec.ts` 与 `tests/browser/completed-board.spec.ts`，不复制任何生产源码。用原锁文件和同一 Node 重新构建基线，执行相同命令，加 `PIDONE_BOARD_HIT_BASELINE=1`，并换独立的 JSON 输出路径。基线开关只改变测试预期：允许旧版预布局、要求普通点打开而间隙／行尾点无效，不改生产行为。JSON 报告内的 `task-detail-benchmark.json` 和 `board-hit-coordinates.json` 附件数据在 `body`（Base64）；截图在命令打印的隔离 `output` 下的 `results/`。记录实际构建（提交或工作区补丁）和 bundle 文件名，删除基线目录前另存证据。
+
+- **任务首屏：**正常 CPU 和 CDP 4 倍 CPU 降速各五轮。从真实点击到同一任务的标题、目标、真实进度和可操作的关闭按钮首次共同可见，记录首帧及额外经过两次 `requestAnimationFrame` 的绘制机会（不是屏幕呈现时刻）。保存逐轮、中位数及与点击至绘制机会区间重叠的 Long Tasks（≥50 ms）次数和时长；检查候选首次进入团队前没有已布局的日志行。
+- **首次团队：**正常 CPU 五轮。从团队页签点击开始，最新日志必须在裁切后的日志视口内（虚拟列表过扫描行不算），且任务头、关闭按钮同时可用；同口径绘制机会的中位数 ≤100 ms。结果只与同条件批次对照，不是其他设备的延时保证。
+- **功能回归：**构建后运行 `pnpm test:e2e tests/browser/completed-board.spec.ts tests/browser/workbench.spec.ts tests/browser/task-team.spec.ts --grep 'completed board|single coordinate|completed-card controls|cached details stay responsive|first Team visit shows|live SSE follows|historical reader keeps|updates while task tab' --workers=1`。核对真实坐标、控件与键盘回焦、绑定版本、缓存更新及团队状态。
+
+**隔离手动验证：**构建后以 `PIDONE_BOARD_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 启动（选择空闲端口；受管预览沿用分配的 HOST/PORT）。打开 `/` 或 `/__test/board-details/preview`。在「已完成」列找「调整 README 的工作台入口图标」和「修复交付摘要在看板的显示」；360px 时在看板内横向滚到「已完成」。点标签之间或右侧空白进入详情，关闭后试标签筛选、`+1` 和复制图标。在「进行中」打开「大日志详情 · 500 条公开事件」，先看目标和进度，再选「团队」看最新的 `LARGE-LOG-LATEST`，筛选或打开一条日志后往返任务页。此服务只含受控样本，仅在回环地址使用，结束后停止。
 
 Task 详情的紧凑布局可分别用等效 CSS 视口和真实 Chromium 缩放复测。构建后运行：
 
@@ -646,11 +656,11 @@ PIDONE_DETAIL_REAL_ZOOM=1 pnpm exec playwright test tests/browser/task-detail-re
 
 第一条以 100% 缩放改变 CSS 视口，验证窄、矮及尺寸切换。第二条使用完整 Chromium 的 headless 模式和临时扩展调用 `chrome.tabs.setZoom(1.5)`，断言 1440×1000 浏览器窗口下 CSS 视口宽 960、DPR 1.5、`visualViewport.scale` 仍为 1；不使用 CSS `zoom` 或捏合缩放。
 
-测量边界：1440×1000 视口、正常 CPU；分别从卡片激活测至任务页、从团队页签激活测至最新日志与任务头及可操作关闭入口共同可见，各经过两次 `requestAnimationFrame`。运行前先等待卡片自身的 TaskView 请求完成，因此这是暖缓存指标，不包含尚未取得数据时的网络等待；中位数只用于约定 fixture、机器与 Chromium 版本下的对照，不代表其他环境。
-
 ### 历史实测：大日志复测（非当前保证）
 
-本次生产构建本机五轮（毫秒，任务 / 团队）：65.5 / 80.9、63.2 / 81.5、65.7 / 81.3、61.4 / 81.1、63.2 / 81.4；中位数分别为 63.2 / 81.3。原记录的测量边界不同，保留在下方历史区域，不直接比较。
+下列旧口径为 1440×1000、正常 CPU、暖缓存的生产构建，分别测任务页及团队页的绘制机会，没有控制后台刷新，也未做 4 倍 CPU 对照。
+
+原生产构建本机五轮（毫秒，任务 / 团队）：65.5 / 80.9、63.2 / 81.5、65.7 / 81.3、61.4 / 81.1、63.2 / 81.4；中位数分别为 63.2 / 81.3。原记录的测量边界不同，保留在下方历史区域，不直接比较。
 
 2026-12-10 合并正文片段后的复测使用同一 fixture、同一测量边界（1440×1000、正常 CPU、暖缓存、生产构建）。两次独立运行的五轮样本（毫秒，任务 / 团队）分别为 64.9 / 67.2、60.4 / 64.4、62.3 / 64.7、60.6 / 64.9、60.4 / 65.0（中位数 60.6 / 64.9），以及 45.3 / 80.3、61.5 / 64.0、64.8 / 81.0、64.4 / 81.1、62.0 / 81.2（中位数 62.0 / 81.0）。合并后的记录数仍为 500，团队页首开均低于约定的 100 ms；单次样本受本机负载影响，结论以同次中位数为准。
 

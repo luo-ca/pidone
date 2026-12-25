@@ -543,6 +543,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
     [confirmPurge, setConfirmPurge] = useState(false),
     [actionError, setActionError] = useState<unknown>(null);
   const [tab, setTab] = useState<TaskDetailTab>(reviewEntry ? "review" : "task");
+  const [teamVisited, setTeamVisited] = useState(false);
   const [reviewVisited, setReviewVisited] = useState(!!reviewEntry);
   const eventsConnected = useUI(state => reviewVisited && state.eventsConnected);
   const [reviewLaunch, setReviewLaunch] = useState({ entry: reviewEntry, sequence: 0 });
@@ -572,6 +573,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
     headerChat.current?.focus({ preventScroll: true });
   };
   const chooseTab = (name: TaskDetailTab) => {
+    if (name === "team") setTeamVisited(true);
     if (name === "review") setReviewVisited(true);
     setTab(name);
   };
@@ -952,8 +954,8 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
             </section>}
             </div>
             <div className="task-team-panel" id="task-detail-panel-team" role="tabpanel" aria-labelledby="task-detail-tab-team" data-active={tab === "team"} aria-hidden={tab !== "team"} inert={tab !== "team"}>
-              <TaskTeam ref={teamReader} key={task.id} task={task} active={tab === "team"} reading={logReading}
-                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)} onOpenExecution={(id, origin) => setSelectedExecution({ id, origin })} />
+              {teamVisited && <TaskTeam ref={teamReader} key={task.id} task={task} active={tab === "team"} reading={logReading}
+                onRead={() => setLogReading(true)} onCloseReader={() => setLogReading(false)} onOpenExecution={(id, origin) => setSelectedExecution({ id, origin })} />}
             </div>
             <div ref={reviewPanel} className="task-review-panel" data-side-chat={sideChat} id="task-detail-panel-review" role="tabpanel" aria-labelledby="task-detail-tab-review" hidden={tab !== "review"}>
               {reviewVisited && <DeliveryReview key={reviewLaunch.sequence} ref={reviewBody} task={task} revision={reviewEntry?.revision}
