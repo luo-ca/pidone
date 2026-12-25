@@ -16,19 +16,23 @@ export const executionModelSchema = z.discriminatedUnion("source", [
 ]);
 export const executionSkillIdsSchema = z.array(z.string().regex(/^S-(?:[0-9a-f]{12}|x[0-9a-f]{64})$/))
   .refine(ids => new Set(ids).size === ids.length, "Duplicate Skill identity");
+export const executionTeamSelectionSchema = roles(z.strictObject({ model: executionModelSchema, skillIds: executionSkillIdsSchema }));
 // Keep the wire/store parser independent of the project-role settings module
 // (which imports the shared role contract and would form an initialization cycle).
 const executionMcpScopeSchema: z.ZodType<McpRoleScope> = z.array(mcpToolScopeSchema.refine(scope => scope.toolNames.length > 0))
   .max(1000).refine(scopes => new Set(scopes.map(scope => scope.serverId)).size === scopes.length);
-export const executionTeamSchema = roles(z.strictObject({ model: executionModelSchema, skillIds: executionSkillIdsSchema })).extend({
+export const executionTeamSchema = executionTeamSelectionSchema.extend({
   // Omission is the legacy no-MCP selection. An explicit selection covers both roles, even when empty.
   mcp: roles(executionMcpScopeSchema).optional(),
 });
 export type ExecutionMcpReview = Record<ExecutionRole, McpRoleGrantSnapshot>;
+export const taskExecutionTeamInputSchema = z.strictObject({ expectedTeam: executionTeamSelectionSchema.nullable(), team: executionTeamSelectionSchema });
 
 export type ManagedExecutionModel = z.infer<typeof managedExecutionModelSchema>;
 export type ExecutionModel = z.infer<typeof executionModelSchema>;
+export type ExecutionTeamSelection = z.infer<typeof executionTeamSelectionSchema>;
 export type ExecutionTeam = z.infer<typeof executionTeamSchema>;
+export type TaskExecutionTeamInput = z.infer<typeof taskExecutionTeamInputSchema>;
 export const executionPresetIdSchema = z.string().regex(/^EP-[0-9a-f]{12}$/);
 const version = z.number().int().positive();
 export const executionPresetFieldsSchema = z.strictObject({
@@ -78,7 +82,7 @@ export interface ExecutionCandidates {
 /** Re-expand models/Skills from destination defaults, not the outgoing draft. Keep invalid IDs visible for correction.
  * A caller applying a preset to an existing team draft keeps that draft's MCP selection separately.
  */
-export function applyExecutionPreset(preset: ExecutionPresetFields, defaults: ExecutionSkillDefaults): ExecutionTeam {
+export function applyExecutionPreset(preset: ExecutionPresetFields, defaults: ExecutionSkillDefaults): ExecutionTeamSelection {
   const role = (key: ExecutionRole) => ({
     model: preset.models[key],
     skillIds: preset.skills ? [...new Set([...preset.skills[key], ...defaults[key].projectSkillIds])] : [...defaults[key].skillIds],

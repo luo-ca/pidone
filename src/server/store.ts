@@ -1,6 +1,6 @@
 import { sessionNameSchema, type StrategyDecision } from "../shared/contracts.js";
 import { proposalTaskId } from "../shared/task-identity.js";
-import { executionTeamSchema, type ExecutionRole, type ExecutionTeam } from "../shared/execution-presets.js";
+import { executionTeamSchema, executionTeamSelectionSchema, type ExecutionRole, type ExecutionTeam, type ExecutionTeamSelection, type TaskExecutionTeamInput } from "../shared/execution-presets.js";
 import type { McpRoleScope } from "../shared/mcp-grants.js";
 import type { PreviewInput, PreviewSummary, VisualPreview, PreviewVariant } from "../shared/visual-preview.js";
 import { prepareVisualPreview } from "./visual-preview.js";
@@ -1384,6 +1384,23 @@ export class Store {
   /** Never substitute project defaults for a missing task ceiling. */
   taskMcpCeiling(taskId: string, role: ExecutionRole): McpRoleScope {
     return this.taskExecutionTeam(taskId)?.mcp?.[role] ?? [];
+  }
+  applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput): ExecutionTeamSelection {
+    return this.raw.transaction(() => {
+      if (this.task(taskId).deletedAt)
+        throw new AppError(409, "TASK_DELETED", "Task 在回收站中，恢复后才能应用执行方案");
+      const snapshot = this.taskExecutionTeam(taskId);
+      const current = snapshot ? { taskLead: snapshot.taskLead, worker: snapshot.worker } : null;
+      const expected = executionTeamSelectionSchema.nullable().parse(expectedTeam);
+      if (JSON.stringify(current) !== JSON.stringify(expected))
+        throw new AppError(409, "TASK_EXECUTION_TEAM_CHANGED", "任务执行方案已变化，请重新读取后核对并应用");
+      const saved = executionTeamSelectionSchema.parse(team);
+      // This endpoint applies model and Skill choices only. Copy the MCP ceiling from the row read inside this transaction.
+      const updated = { ...saved, mcp: snapshot?.mcp };
+      this.raw.prepare(`INSERT INTO task_execution_teams (taskId, team) VALUES (?, ?)
+        ON CONFLICT(taskId) DO UPDATE SET team = excluded.team`).run(taskId, JSON.stringify(updated));
+      return saved;
+    }).immediate();
   }
   insertConfirmedTask(task: Task, proposal: Proposal, beforeWrite?: () => void, team?: ExecutionTeam) {
     const events = this.db.transaction(() => {

@@ -124,6 +124,25 @@ The browser tests use two temporary Git projects and controlled Actors with the 
 
 For a manual walkthrough, run `PIDONE_EXECUTION_HANDOFF_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`. Open either project address printed at startup and choose **View proposal** in Chat. This server exposes privileged test controls and binds only to loopback. Do not use it for production or expose it to untrusted users. Stop it after the walkthrough.
 
+#### Execution presets for existing tasks
+
+Use the same environment and build command as above. Run the focused checks with:
+
+```sh
+pnpm test:e2e tests/browser/task-execution-team.spec.ts tests/browser/execution-presets.spec.ts tests/browser/task-team.spec.ts --workers=1
+PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 HOST=127.0.0.1 PORT=4497 pnpm exec tsx tests/e2e-server.ts
+```
+
+Run the commands separately. For a manual walkthrough, open **执行方案试用 · Task execution presets** at the isolated service’s `/` (or `/__test/task-execution-team/preview`) and follow the [task steps](usage.en.md#change-the-execution-preset-for-an-existing-task) to the sliders beside **Team → Members**. The startup log also lists the board, a task without members, and the second project. The server exposes privileged test controls; keep it isolated and on loopback, and stop it after the walkthrough. Open the production build in Chromium in Simplified Chinese and English on desktop and at 360px. Check entry from the board and Task Evolution, direct editing and selecting then fine-tuning, rereading library changes across projects, canceling on close, restoring and undoing changes, repairing unavailable selections and handling stale conflicts. Reopen after applying with ✓. Check icon hints, keyboard focus return, no horizontal overflow and unchanged member pagination, log filters, expansion and reading position. Regress proposal creation, read-only history, goal changes and manual review permissions. Controlled Actors verify wiring and browser behavior only.
+
+Use the focused Vitest suites above for server-side atomic validation and execution boundaries. With the real Pi SDK sending requests to an isolated loopback HTTP model endpoint, observe a TaskLead call, running Worker and accepted queued Worker continue using A in the same task; work accepted after applying B and the next idle TaskLead call use B. Check actual model routes, execution IDs, Skill indexes, explicit references and usage records, including after restart, resume and goal changes. UI labels and database values alone are not execution evidence. Neither the loopback model nor controlled Actors validate an external provider. To write sanitized observations after the assertions pass, specify an output file in an existing directory:
+
+```sh
+PIDONE_EXECUTION_TEAM_ROUTE_EVIDENCE="$PWD/route-evidence.json" pnpm exec vitest run tests/execution-team-runtime.test.ts
+```
+
+After integration, build the integrated version and independently rerun the key tests and live browser paths. Record the version, environment, actual results and untested scope. Deliver an accessible isolated entry, trial steps, screenshots of the implementation and sanitized route evidence. Remove auth headers, keys, private endpoints and request bodies before sharing; retain safe identifiers that distinguish old and new selections.
+
 ### Directory prototype HTTPS
 
 The real HTTPS entry and controlled proxy share the [forwarding rules](../scripts/https-preview-proxy.ts). The entry validates external Host and maps normal workbench origins to the local app. Sandbox `Origin: null` is forwarded unchanged only for read-only directory prototype subresources; the app still validates Host, ownership and files. OpenSSL is required to generate the temporary certificate; the controlled HTTPS service binds loopback, isolates certificates and data, and enables Chromium and Firefox. Playwright accepts the certificate only in this mode.

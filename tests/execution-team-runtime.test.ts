@@ -1,16 +1,16 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { loadSettings } from "../src/server/config.js";
 import { managedExecutionModel } from "../src/server/model-settings.js";
 import { Runtime } from "../src/server/runtime.js";
-import { Store } from "../src/server/store.js";
+import { Store, newId, now } from "../src/server/store.js";
 import type { Goal, Task } from "../src/shared/contracts.js";
-import { applyExecutionPreset } from "../src/shared/execution-presets.js";
+import { applyExecutionPreset, type ExecutionTeam } from "../src/shared/execution-presets.js";
 import { waitFor } from "./fakes.js";
-import { gitProject, reviewedProposalFixture, taskFixture, tempDir, testConfig } from "./helpers.js";
+import { gitProject, integrationInput, reviewedProposalFixture, taskFixture, tempDir, testConfig, writeFixturePlan } from "./helpers.js";
 import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
 type Part = { type: string; text?: string; tool_use_id?: string; content?: Part[] | string };
@@ -320,3 +320,354 @@ it("binds two confirmed teams through real SDK HTTP, queued Workers, restart and
     }
   }
 }, 45_000);
+
+it("switches future calls across a live SDK turn, an inherited Worker queue, restart, goal control and review", async () => {
+  const [project, data] = await Promise.all([gitProject(), tempDir()]);
+  const config = testConfig(project, data, 4310), db = join(data, "switch.sqlite");
+  await loadSettings(config);
+  let store = new Store(db), runtime = new Runtime(config, store);
+  const leadInitialization = gate(), workerPreparation = gate(), holdLead = gate(), holdSteering = gate(), holdWorker = gate(), holdReview = gate(), goalPreparation = gate();
+  let initializing = false, preparingWorker = false, preparingGoal = false;
+  let task: Task, review: Task, bWorkerId: string, aWorkerId: string;
+  const requests: Request[] = [];
+  const server = createServer(async (incoming, reply) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) chunks.push(Buffer.from(chunk));
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as Request["body"];
+    const request = { path: incoming.url!, key: incoming.headers["x-api-key"] as string, body, recent: body.messages.at(-1)?.content ?? [] };
+    requests.push(request);
+    const fact = eventOf(request), prompt = request.recent.find(part => part.type === "text")?.text;
+    const receipt = request.recent.find(part => part.type === "tool_result")?.tool_use_id;
+    let response = anthropicTextResponse("Fixture response");
+    if (receipt === "toolu_old_batch") {
+      // The SDK is still inside A, with one Worker running and a dependent queued.
+      await holdLead.wait;
+      response = tool("read_scope", { view: "summary" }, "live_index");
+    } else if (receipt === "toolu_live_index") response = tool("delegate_worker", assignment("stale-explicit", [aWorkerId]), "stale_explicit");
+    else if (receipt === "toolu_stale_explicit") response = tool("delegate_worker", assignment("new-explicit", [bWorkerId]), "new_explicit");
+    else if (receipt === "toolu_new_explicit") await holdSteering.wait;
+    else if (receipt === "toolu_goal_write") response = tool("complete_plan_update", { summary: "Updated proposal" });
+    else if (fact?.event === "worker_assignment" && fact.assignment === "old-running") {
+      await holdWorker.wait;
+      response = tool("submit_work_item_result", { status: "completed", summary: "Released" });
+    } else if (fact?.event === "worker_assignment" && fact.workItem) response = tool("submit_work_item_result", { status: "completed", summary: "Checked" });
+    else if (fact?.event === "task_start" || fact?.event === "task_continue") {
+      if ((fact.scope.task.id === task.id && fact.scope.task.goalRevision === 1) || fact.scope.task.goalRevision === 2)
+        response = tool("ask_user", { kind: "text", question: "Continue inventory?" });
+    } else if (fact?.event === "goal_update") {
+      response = tool("write", { path: `openspec/changes/${task.changeName}/proposal.md`, content: "# Proposal\n\nNew inventory scope.\n" }, "goal_write");
+    } else if (fact?.event === "delivery_review_request" && fact.userRequest === "Review and delegate") {
+      await holdReview.wait;
+      response = tool("delegate_worker", assignment("review-after-switch"), "review_worker");
+    } else if (prompt === "dispatch-old") {
+      response = tool("delegate_worker", { workItems: [workItem("old-running", []), workItem("old-queued", ["old-running"])] }, "old_batch");
+    }
+    if (!reply.destroyed) reply.writeHead(200, { "Content-Type": "text/event-stream" }).end(response);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing loopback port");
+  const settings = runtime.factory.modelSettingsStore, resources = runtime.factory.resources;
+  const model = (route: string) => ({ protocol: "anthropic" as const, modelId: "same-model", baseUrl: `http://127.0.0.1:${address.port}/${route}`, apiKey: `private-${route}-key` });
+  const requestFor = (predicate: (request: Request) => boolean) => requests.find(predicate);
+  const receiptFor = (id: string) => requestFor(request => request.recent.some(part => part.tool_use_id === `toolu_${id}`));
+  const findEvent = (event: string, match: (fact: ReturnType<typeof eventOf>) => boolean = () => true) => requestFor(request => {
+    const fact = eventOf(request);
+    return fact?.event === event && match(fact);
+  });
+  const idle = (id: string) => waitFor(() => !runtime.snapshot().busySessionIds.includes(id), 12_000);
+  const after = (expected: () => Request | undefined) => waitFor(() => !!expected(), 12_000).then(() => expected()!);
+  const actor = (task: Task, name: string) => store.executions(task.id).find(execution => execution.name === name && execution.role === "worker");
+  const install = (name: string) => resources.importSkill({ files: [{ path: `${name}/SKILL.md`, data: Buffer.from(
+    `---\nname: ${name}\ndescription: Inventory method.\n---\n\nPRIVATE_SKILL_BODY_${name}\n`).toString("base64") }] });
+  const evidence: { phase: string; route: string; role: string; taskId: string | null; executionId: string; sessionId: string; skillIndex: string[]; skillUse: { skillId: string; source: string; memberId: string }[] }[] = [];
+  try {
+    settings.save({ ...model("route-a"), expectedRevision: 0 });
+    settings.save({ ...model("route-b"), expectedRevision: 1 });
+    const [aRef, bRef] = settings.read().models.map(managedExecutionModel);
+    const [aLead, aWorker, bLead, bWorker, mainSkill] = await Promise.all(["a-lead", "a-worker", "b-lead", "b-worker", "main-index"].map(install));
+    aWorkerId = aWorker!.id; bWorkerId = bWorker!.id;
+    const aTeam: ExecutionTeam = { taskLead: { model: aRef!, skillIds: [aLead!.id] }, worker: { model: aRef!, skillIds: [aWorkerId] } };
+    const bTeam: ExecutionTeam = { taskLead: { model: bRef!, skillIds: [bLead!.id] }, worker: { model: bRef!, skillIds: [bWorkerId] } };
+    const configBefore = settings.read();
+    await resources.setRoleSkill("taskLead", aLead!.id, true, aLead!.selectionVersion);
+    await resources.setRoleSkill("worker", aWorkerId, true, aWorker!.selectionVersion);
+    await resources.setRoleSkill("main", mainSkill!.id, true, mainSkill!.selectionVersion);
+    const assertRoute = (request: Request, route: "route-a" | "route-b", skillIndex: string[]) => {
+      expect(request.path).toMatch(new RegExp(`^/${route}/`));
+      expect(request.key).toBe(`private-${route}-key`);
+      expect(request.body.model).toBe("same-model");
+      expectRoleIndex(request, skillIndex, [aLead!, aWorker!, bLead!, bWorker!, mainSkill!].map(s => s.name).filter(name => !skillIndex.includes(name)));
+    };
+    const capture = (phase: string, request: Request, route: "route-a" | "route-b", skillIndex: string[], execution: NonNullable<ReturnType<typeof actor>>) => {
+      assertRoute(request, route, skillIndex);
+      expect(execution.model).toBe(`pidone-${route === "route-a" ? aRef!.connectionId : bRef!.connectionId}/same-model`);
+      const skillUse = execution.taskId ? store.skillUsage(execution.taskId).records.filter(usage => usage.memberId === execution.id)
+        .map(({ skillId, source, memberId }) => ({ skillId, source, memberId })) : [];
+      evidence.push({ phase, route, role: execution.role, taskId: execution.taskId, executionId: execution.id, sessionId: execution.sessionId, skillIndex, skillUse });
+    };
+    const legacyTask = async (title: string, human = false) => {
+      const created = await runtime.engineering.prepare(store.insertTask(taskFixture(store, { title, status: "paused", verification: "non_application",
+        ...(human && { deliveryPolicy: { evidenceRequired: true as const, approval: "human" as const } }) })), new AbortController().signal);
+      await writeFixturePlan(created.changeRoot!);
+      return runtime.engineering.refresh(created.id);
+    };
+    const taskLead = (task: Task) => {
+      const id = runtime.scope(task.id).lead?.record.id;
+      return store.executions(task.id).find(e => e.id === id)!;
+    };
+    task = await legacyTask("Switching legacy task");
+    const taskSession = store.createSession(task.title, task.id).id;
+    const main = store.renameSession(task.originMainSessionId, "Isolated Main").id;
+    const buildActor = runtime.factory.createActor.bind(runtime.factory);
+    const createActor = vi.spyOn(runtime.factory, "createActor").mockImplementation(async input => {
+      if (input.taskId === task.id && input.role === "taskLead" && !initializing) {
+        initializing = true;
+        await leadInitialization.wait;
+      }
+      return buildActor(input);
+    });
+    await runtime.resume(task.id);
+    await waitFor(() => initializing, 12_000);
+    // Install B while a previously inherited A Lead is initializing.
+    expect(runtime.taskExecutionTeam(task.id)).toBeNull();
+    expect(await runtime.applyTaskExecutionTeam(task.id, { expectedTeam: null, team: bTeam })).toEqual(bTeam);
+    expect(requests).toHaveLength(0);
+    expect((await runtime.chatCandidates(taskSession, "skill", "")).map(value => "id" in value && value.id)).toEqual([aLead!.id]);
+    leadInitialization.release();
+    const starting = await after(() => findEvent("task_start", fact => fact.scope.task.id === task.id));
+    await waitFor(() => !!store.session(taskSession).pendingQuestionId && runtime.scope(task.id).leadSlot?.users === 0, 12_000);
+    const firstLead = taskLead(task);
+    capture("legacy-lead-initialization", starting, "route-a", [aLead!.name], firstLead);
+    const inherited = await legacyTask("Inherited queue task");
+    const inheritedSession = store.createSession(inherited.title, inherited.id).id;
+    // Start a legacy task without dispatching a scheduled turn, so this chat owns the model turn.
+    store.patchTask(inherited.id, { status: "running" });
+    const actualResolve = runtime.factory.resolveModel.bind(runtime.factory);
+    const select = vi.spyOn(runtime.factory, "resolveModel").mockImplementation(async (...args) => {
+      if (args[0] === "worker" && !args[3] && !preparingWorker) {
+        preparingWorker = true;
+        await workerPreparation.wait;
+      }
+      return actualResolve(...args);
+    });
+    await runtime.send(inheritedSession, "dispatch-old");
+    await waitFor(() => preparingWorker, 12_000);
+    const beforeApply = requests.length;
+    const disappearing = await install("disappearing-worker");
+    const staleTeam: ExecutionTeam = { ...bTeam, worker: { ...bTeam.worker, skillIds: [disappearing.id] } };
+    // Observe the apply joining the admission queue, not its resource validation.
+    const queueAdmission = vi.spyOn(runtime as unknown as {
+      prepareWorkerAdmission(taskId: string, accept: () => Promise<unknown>): Promise<unknown>;
+    }, "prepareWorkerAdmission");
+    const switching = runtime.applyTaskExecutionTeam(inherited.id, { expectedTeam: null, team: staleTeam })
+      .then(team => ({ team }), error => ({ error }));
+    try {
+      await waitFor(() => queueAdmission.mock.calls.some(([id]) => id === inherited.id));
+      expect(runtime.taskExecutionTeam(inherited.id)).toBeNull();
+      expect(requests).toHaveLength(beforeApply);
+      await resources.deleteSkill(disappearing.id, (await resources.detail(disappearing.id)).contentVersion!);
+    } finally {
+      workerPreparation.release();
+      queueAdmission.mockRestore();
+      await switching;
+    }
+    expect(await switching).toMatchObject({ error: { code: "EXECUTION_SELECTION_INVALID", issues: [
+      expect.objectContaining({ role: "worker", kind: "skill", code: "SKILL_UNAVAILABLE", skillId: disappearing.id }),
+    ] } });
+    expect(runtime.taskExecutionTeam(inherited.id)).toBeNull();
+    expect(store.workItemOutcomes(inherited.id, 1).map(item => item.id).sort()).toEqual(["old-queued", "old-running"]);
+    expect(await runtime.applyTaskExecutionTeam(inherited.id, { expectedTeam: null, team: aTeam })).toEqual(aTeam);
+    select.mockRestore();
+    const running = await after(() => findEvent("worker_assignment", fact => fact.assignment === "old-running"));
+    const during = await after(() => receiptFor("old_batch"));
+    expect(store.workItemOutcomes(inherited.id, 1)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "old-running", status: "claimed" }), expect.objectContaining({ id: "old-queued", status: "queued" }),
+    ]));
+    const pendingRequests = requests.length, pendingEvents = store.lastSeq;
+    await runtime.applyTaskExecutionTeam(inherited.id, { expectedTeam: aTeam, team: bTeam });
+    expect(requests).toHaveLength(pendingRequests);
+    expect(store.lastSeq).toBe(pendingEvents);
+    expect((await runtime.chatCandidates(inheritedSession, "skill", "")).map(value => "id" in value && value.id)).toEqual([aLead!.id]);
+    capture("old-worker-running", running, "route-a", [aWorker!.name], actor(inherited, "old-running")!);
+    const inFlightLead = taskLead(inherited);
+    capture("old-lead-in-flight", during, "route-a", [aLead!.name], inFlightLead);
+    const png = { name: "dot.png", mimeType: "image/png" as const, data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+    holdLead.release();
+    const liveIndex = await after(() => receiptFor("live_index"));
+    expect(text(liveIndex.recent)).toContain(bWorkerId);
+    expect(text(liveIndex.recent)).not.toContain(aWorkerId);
+    assertRoute(liveIndex, "route-a", [aLead!.name]);
+    expect(text((await after(() => receiptFor("stale_explicit"))).recent)).toContain(aWorkerId);
+    const newReceipt = await after(() => receiptFor("new_explicit"));
+    const result = newReceipt.recent.find(part => part.tool_use_id === "toolu_new_explicit");
+    const receiptText = typeof result?.content === "string" ? result.content : result?.content?.find(part => part.type === "text")?.text;
+    expect(JSON.parse(receiptText!)).toMatchObject({ accepted: true });
+    assertRoute(newReceipt, "route-a", [aLead!.name]);
+    expect(store.workItemOutcomes(inherited.id, 1)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "old-queued", status: "queued" }), expect.objectContaining({ name: "new-explicit", status: "queued" }),
+    ]));
+    // A bound steering input keeps A after application, including reference content and image handling.
+    await runtime.send(inheritedSession, "$a-lead", [png], [{ kind: "skill", id: aLead!.id, name: aLead!.name, start: 0, end: 7 }]);
+    await expect(runtime.send(inheritedSession, "$b-lead", [], [{ kind: "skill", id: bLead!.id, name: bLead!.name, start: 0, end: 7 }])).rejects.toMatchObject({ code: "INVALID_REFERENCE" });
+    holdSteering.release();
+    holdWorker.release();
+    await runtime.scope(inherited.id).workerJobs.drain();
+    await idle(inheritedSession);
+    const nextWorker = await after(() => findEvent("worker_assignment", fact => fact.assignment === "new-explicit"));
+    expect(eventOf(nextWorker).skills).toMatchObject([{ id: bWorkerId, content: expect.stringContaining("PRIVATE_SKILL_BODY_b-worker") }]);
+    expect(actor(inherited, "new-explicit")?.status).toBe("completed");
+    expect(actor(inherited, "stale-explicit")).toBeUndefined();
+    capture("new-worker-from-old-lead", nextWorker, "route-b", [bWorker!.name], actor(inherited, "new-explicit")!);
+    expect(evidence.at(-1)!.skillUse).toEqual([{ skillId: bWorkerId, source: "delegation", memberId: actor(inherited, "new-explicit")!.id }]);
+    const queued = await after(() => findEvent("worker_assignment", fact => fact.assignment === "old-queued"));
+    expect(eventOf(queued).skills).toBeUndefined();
+    capture("old-worker-queued", queued, "route-a", [aWorker!.name], actor(inherited, "old-queued")!);
+    for (const name of ["old-running", "old-queued"]) expect(store.workItemOutcomes(inherited.id, 1).find(item => item.id === name)?.workerId).toBe(actor(inherited, name)!.id);
+    const steered = await after(() => requestFor(r => text(r.recent).includes("PRIVATE_SKILL_BODY_a-lead") && r.recent.some(p => p.type === "image")));
+    capture("old-lead-steered-reference-and-image", steered, "route-a", [aLead!.name], inFlightLead);
+    expect(evidence.at(-1)!.skillUse).toEqual([{ skillId: aLead!.id, source: "prompt", memberId: inFlightLead.id }]);
+    expect((await runtime.chatCandidates(inheritedSession, "skill", "")).map(value => "id" in value && value.id)).toEqual([bLead!.id]);
+    await runtime.send(inheritedSession, "$b-lead", [png], [{ kind: "skill", id: bLead!.id, name: bLead!.name, start: 0, end: 7 }]);
+    await idle(inheritedSession);
+    const bChat = await after(() => requestFor(r => text(r.recent).includes("PRIVATE_SKILL_BODY_b-lead")));
+    const bChatLead = taskLead(inherited);
+    expect(bChat.recent.some(p => p.type === "image")).toBe(true);
+    expect(bChatLead.id).not.toBe(inFlightLead.id);
+    expect(bChatLead.sessionId).toBe(inFlightLead.sessionId);
+    expect(text(bChat.body.messages.slice(0, -1))).toContain("dispatch-old");
+    capture("idle-lead-chat", bChat, "route-b", [bLead!.name], bChatLead);
+    expect(evidence.at(-1)!.skillUse).toEqual([{ skillId: bLead!.id, source: "prompt", memberId: bChatLead.id }]);
+
+    const pending = store.session(taskSession).pendingQuestionId!;
+    // The next idle answer reserves B before publishing acceptance. Switch
+    // to A from that event; the accepted answer must still consume B.
+    let switchOnAnswer: Promise<ExecutionTeam> | undefined;
+    const offAnswer = store.onEvent(event => {
+      if (event.sessionId === taskSession && text(event.data).includes("Answer on selected B")) {
+        offAnswer();
+        switchOnAnswer = runtime.applyTaskExecutionTeam(task.id, { expectedTeam: bTeam, team: aTeam });
+        void switchOnAnswer.catch(() => {});
+      }
+    });
+    const answered = await runtime.answer(taskSession, { questionId: pending, text: "Answer on selected B", optionIds: [] });
+    offAnswer();
+    expect(await switchOnAnswer).toEqual(aTeam);
+    expect(answered.accepted).toBe(true);
+    const answer = await after(() => findEvent("question_answer", fact => fact.answer.content === "Answer on selected B"));
+    await waitFor(() => runtime.scope(task.id).leadSlot?.users === 0, 12_000);
+    const answerExecution = store.executions(task.id).find(e => e.assignment.includes("Answer on selected B"))!;
+    capture("accepted-answer-keeps-its-lead", answer, "route-b", [bLead!.name], answerExecution);
+    await runtime.applyTaskExecutionTeam(task.id, { expectedTeam: aTeam, team: bTeam });
+    expect(runtime.taskExecutionTeam(inherited.id)).toEqual(bTeam);
+    expect(settings.read()).toEqual(configBefore);
+    expect((await resources.snapshot("worker")).skillIds).toEqual([aWorkerId]);
+    const outsider = store.insertTask(taskFixture(store, { status: "paused", title: "Parallel unbound" }));
+    await runtime.send(store.createSession(outsider.title, outsider.id).id, "unbound-other-chat");
+    await runtime.send(main, "main-unchanged-chat");
+    for (const [session, prompt, index, role] of [[main, "main-unchanged-chat", mainSkill!.name, "main"],
+      [store.createSession(outsider.title, outsider.id).id, "unbound-other-chat", aLead!.name, "taskLead"]] as const) {
+      const request = await after(() => requestFor(r => r.recent.some(part => part.text === prompt)));
+      await idle(session);
+      const execution = store.executions().find(e => e.sessionId === session && e.role === role && e.assignment.includes(prompt))!;
+      capture(prompt, request, "route-a", [index], execution);
+    }
+    createActor.mockRestore();
+    await Promise.all([runtime.pause(task.id), runtime.pause(inherited.id)]);
+    await runtime.close();
+    store.close();
+    store = new Store(db);
+    runtime = new Runtime(config, store);
+    expect(runtime.taskExecutionTeam(task.id)).toEqual(bTeam);
+    expect(runtime.taskExecutionTeam(inherited.id)).toEqual(bTeam);
+    expect(runtime.taskExecutionTeam(outsider.id)).toBeNull();
+    expect(store.createSession(task.title, task.id).id).toBe(taskSession);
+    const resumeIndex = requests.length;
+    await runtime.resume(task.id);
+    const resumed = await after(() => requests.slice(resumeIndex).find(r => eventOf(r)?.event === "task_start" && eventOf(r).scope.task.id === task.id));
+    await waitFor(() => !!store.session(taskSession).pendingQuestionId && runtime.scope(task.id).leadSlot?.users === 0, 12_000);
+    capture("resume-after-restart", resumed, "route-b", [bLead!.name], taskLead(task));
+
+    const goalResolve = runtime.factory.resolveModel.bind(runtime.factory);
+    let bLeadResolutions = 0;
+    const resolvingGoal = vi.spyOn(runtime.factory, "resolveModel").mockImplementation(async (...args) => {
+      if (args[0] === "taskLead" && args[3]?.source === "managed" && args[3].connectionId === bRef!.connectionId && ++bLeadResolutions === 2) {
+        preparingGoal = true;
+        await goalPreparation.wait;
+      }
+      return goalResolve(...args);
+    });
+    const proposal = runtime.proposal(main, goal("Revised switch inventory"), { taskId: task.id, baseRevision: 1 });
+    await runtime.confirm(main, proposal.proposalId);
+    await waitFor(() => preparingGoal, 12_000);
+    await runtime.applyTaskExecutionTeam(task.id, { expectedTeam: bTeam, team: aTeam });
+    goalPreparation.release();
+    const goalRequest = await after(() => findEvent("goal_update"));
+    const postGoal = await after(() => findEvent("task_start", fact => fact.scope.task.id === task.id && fact.scope.task.goalRevision === 2));
+    await waitFor(() => !!store.session(taskSession).pendingQuestionId && runtime.scope(task.id).leadSlot?.users === 0, 12_000);
+    const controlLead = store.executions(task.id).find(execution => execution.name.includes("目标更新"))!;
+    capture("goal-control-preparing-during-switch", goalRequest, "route-b", [bLead!.name], controlLead);
+    capture("new-lead-after-confirmed-goal", postGoal, "route-a", [aLead!.name], taskLead(task));
+    expect(runtime.taskExecutionTeam(task.id)).toEqual(aTeam);
+    resolvingGoal.mockRestore();
+
+    review = await legacyTask("Human review task", true);
+    await runtime.applyTaskExecutionTeam(review.id, { expectedTeam: null, team: aTeam });
+    // Prepare a real checked candidate without issuing setup model calls.
+    await mkdir(join(review.changeRoot!, "specs", "inventory"), { recursive: true });
+    await writeFile(join(review.changeRoot!, ".openspec.yaml"), "schema: spec-driven\n");
+    await writeFile(join(review.changeRoot!, "specs", "inventory", "spec.md"), "## ADDED Requirements\n\n### Requirement: Inventory\nThe report SHALL exist.\n\n#### Scenario: Read report\n- **WHEN** opening the report\n- **THEN** its contents are available\n");
+    await writeFile(join(review.changeRoot!, "tasks.md"), "# Tasks\n\n- [x] Verify inventory\n");
+    await writeFile(join(review.worktree!, "inventory.txt"), "Inventory report\n");
+    store.patchTask(review.id, { status: "running" });
+    await runtime.runCheck(review.id, "Source inventory", "test -f inventory.txt");
+    const prepared = await runtime.engineering.prepareDelivery(review.id, new AbortController().signal, integrationInput.message);
+    const control = store.deliveryControlRevision(review.id), record = store.savePreparedDelivery(prepared, control);
+    const scope = { taskId: review.id, goalRevision: 1, phase: "candidate" as const, candidateId: record.candidateId,
+      codeSha: prepared.integration.candidate.mergeSha, deliveryRevision: record.revision };
+    const workspace = await runtime.engineering.verifyPreparedDelivery(prepared, new AbortController().signal);
+    const checked = await runtime.runner.run(review.id, workspace.worktree, "test -f inventory.txt");
+    expect(checked.exitCode).toBe(0);
+    const check = store.check({ ...scope, id: newId("check"), name: "Candidate inventory", kind: "test", command: "test -f inventory.txt",
+      exitCode: checked.exitCode!, output: checked.output, createdAt: now() });
+    const evidenceId = newId("evidence");
+    store.submitDelivery(review.id, record.revision, control, { summary: "Review inventory", usage: "Read inventory.txt", limitations: [], unverified: [],
+      evidence: [{ id: evidenceId, phase: "candidate", kind: "test", title: "Inventory check", description: "Checked in candidate",
+        check: { checkRef: check.id, command: check.command, exitCode: check.exitCode!, output: check.output, truncated: false }, createdAt: now() }],
+      provenance: { [evidenceId]: { scope, checkRef: check.id } } });
+    const version = store.deliveryVersion(review.id, 1), reviewSession = store.createSession(review.title, review.id).id;
+    runtime.deliveryRequest(review.id, 1, { kind: "message", content: "Review and delegate" });
+    const reviewLead = await after(() => findEvent("delivery_review_request", fact => fact.userRequest === "Review and delegate"));
+    const reviewingLead = taskLead(review), reqs = requests.length, lastSeq = store.lastSeq;
+    await runtime.applyTaskExecutionTeam(review.id, { expectedTeam: aTeam, team: bTeam });
+    expect(store.lastSeq).toBe(lastSeq);
+    expect(requests).toHaveLength(reqs);
+    holdReview.release();
+    const reviewWorker = await after(() => findEvent("delivery_review_worker", fact => fact.assignment === "review-after-switch"));
+    await after(() => receiptFor("review_worker"));
+    await idle(reviewSession);
+    capture("review-lead-in-flight", reviewLead, "route-a", [aLead!.name], reviewingLead);
+    capture("new-review-worker", reviewWorker, "route-b", [bWorker!.name], actor(review, "review-after-switch")!);
+    expect(eventOf(reviewWorker).skills).toBeUndefined();
+    expect(store.skillUsage(review.id).records).toEqual([]);
+    expect(store.deliveryVersion(review.id, 1)).toEqual(version);
+    expect(store.task(review.id).status).toBe("pending_review");
+    runtime.deliveryRequest(review.id, 1, { kind: "message", content: "Fresh review" });
+    const freshReview = await after(() => findEvent("delivery_review_request", fact => fact.userRequest === "Fresh review"));
+    await idle(reviewSession);
+    capture("next-review-lead", freshReview, "route-b", [bLead!.name], taskLead(review));
+    expect(store.task(review.id).mergeSha).toBeNull();
+
+    const evidencePath = process.env.PIDONE_EXECUTION_TEAM_ROUTE_EVIDENCE;
+    if (evidencePath) await writeFile(evidencePath, JSON.stringify({ transport: "Pi SDK via isolated HTTP loopback", evidence }, null, 2) + "\n");
+  } finally {
+    for (const pending of [leadInitialization, workerPreparation, holdLead, holdSteering, holdWorker, holdReview, goalPreparation]) pending.release();
+    try { await runtime.close(); } finally {
+      store.close();
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      await Promise.all([project, data].map(dir => rm(dir, { recursive: true, force: true })));
+    }
+  }
+}, 75_000);

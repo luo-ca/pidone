@@ -140,6 +140,18 @@ it("binds the two drafts to the current reviewed proposal and commits exact ceil
     for (const privateValue of [secret, url, description, "inventoryVersion", "credentialFields", "Authorization"])
       expect(snapshot).not.toContain(privateValue);
 
+    const teamPath = `/tasks/${task.id}/execution-team`;
+    expect((await f.req(id, teamPath)).json()).toEqual({ team: defaults });
+    const settings = factory.modelSettingsStore;
+    settings.save({ protocol: "anthropic", modelId: "controlled", baseUrl: "http://127.0.0.1:9", apiKey: "fixture", expectedRevision: 0 });
+    const worker = { model: managedExecutionModel(settings.read().models[0]!), skillIds: [] };
+    const switched = { taskLead: defaults.taskLead, worker };
+    // The model/Skill CAS accepts the projected read value, not MCP data.
+    expect((await f.req(id, teamPath, "POST", { expectedTeam: defaults, team: { ...switched, mcp: { taskLead: [], worker: [] } } })).statusCode).toBe(400);
+    expect((await f.req(id, teamPath, "POST", { expectedTeam: defaults, team: switched })).json()).toEqual({ team: switched });
+    expect((await f.req(id, teamPath, "POST", { expectedTeam: defaults, team: defaults })).json().code).toBe("TASK_EXECUTION_TEAM_CHANGED");
+    expect(store.taskExecutionTeam(task.id)).toEqual({ ...switched, mcp: selected.mcp });
+
     expect((await update(grant("taskLead", 2, tested, "read", "list", "search"), grant("worker", 2, tested, "list", "write", "search"))).statusCode).toBe(200);
     const updateCard = runtime.proposal(session, goal, { taskId: task.id, baseRevision: 1 }).proposalId;
     expect((await confirm({ team: selected }, updateCard)).json().code).toBe("EXECUTION_TEAM_NOT_ALLOWED");
@@ -152,7 +164,7 @@ it("binds the two drafts to the current reviewed proposal and commits exact ceil
     expect(store.taskMcpCeiling(historical.id, "worker")).toEqual([]);
     await f.projects.stop(id, true);
     const reopened = await f.projects.start(id);
-    expect(reopened.store.taskExecutionTeam(task.id)).toEqual(selected);
+    expect(reopened.store.taskExecutionTeam(task.id)).toEqual({ ...switched, mcp: selected.mcp });
     expect(reopened.store.taskMcpCeiling(old.json<Task>().id, "worker")).toEqual([]);
   } finally { await f.close(); }
 }, 30_000);

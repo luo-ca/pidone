@@ -33,7 +33,7 @@ function modelIssue(role: ExecutionRole, error: unknown): ExecutionSelectionIssu
   return { role, kind: "model", code, message: `${label}：${reasons[code] ?? "所选模型连接不可用或身份已改变，请检查连接配置"}` };
 }
 
-/** A project-scoped catalog, not confirmation authority. Only the active new-card UI consumes it. */
+/** A project-scoped catalog for editors, not authority to apply a selection. */
 export async function executionCandidates(factory: AgentFactory): Promise<ExecutionCandidates> {
   const skills = await factory.resources.executionSkillCandidates();
   const models: ExecutionModelOption[] = [];
