@@ -226,6 +226,9 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     await chat.locator("form").getByRole("button", { name: "Send message" }).click();
     expect((await sent).status()).toBe(202);
     await expect(chat.getByText(reviewAnswer, { exact: true })).toBeVisible();
+    const embeddedReply = chat.locator('.message.assistant').filter({ hasText: reviewAnswer });
+    await expect(embeddedReply.locator('.markdown')).toHaveCSS('font-size', '14px');
+    expect(await embeddedReply.locator('.markdown').evaluate(el => getComputedStyle(el).maxWidth)).not.toBe('none');
     expect(requests).toEqual([{ url: `${f.api}/tasks/${taskId}/deliveries/1/request`, body: { kind: "message", content: reviewQuestion } }]);
     await expect(approve("en")).toBeEnabled();
     expect(decisions).toEqual([]);

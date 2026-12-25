@@ -175,6 +175,47 @@
 .docked-chat .composer-tools, .docked-chat .composer-actions { gap: 1px; }
 .docked-chat .composer-toolbar { gap: 4px; }
 .docked-chat .composer .btn-icon { width: 27px; height: 27px; }
+/* Only ordinary assistant prose in the standalone workspace Chat uses the reading treatment. */
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown {
+  max-width: none; min-width: 0; color: var(--aw-ink); font-size: 15px; line-height: 1.76;
+  --reading-gap: 12px; --reading-section: 26px; --reading-cell: 7px 12px;
+}
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > * { margin-block: 0; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > * + * { margin-top: var(--reading-gap); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown :is(h1,h2,h3,h4,h5,h6) { color: var(--aw-brand); line-height: 1.45; letter-spacing: -.012em; text-wrap: pretty; font-weight: 650; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown h1 { font-size: 22px; letter-spacing: -.02em; font-weight: 700; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown h2 { font-size: 18px; font-weight: 700; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown h3 { color: var(--aw-accent); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > * + :is(h1,h2) { margin-top: var(--reading-section); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > * + h3 { margin-top: calc(var(--reading-section) - 5px); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > :is(h2,h3) + * { margin-top: calc(var(--reading-gap) * .6); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown hr { border-color: var(--aw-line); margin-top: var(--reading-section); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown > hr + h2 { margin-top: calc(var(--reading-section) - 5px); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown strong { font-weight: 600; color: var(--aw-brand); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown :is(p,li) { text-wrap: pretty; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown :is(ul,ol) { list-style: revert; padding-inline-start: 1.45em; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown :is(p,li) + :is(ul,ol) { margin-top: calc(var(--reading-gap) * .45); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown li { padding-left: .14em; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown li + li { margin-top: 4px; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown li::marker { color: var(--aw-focus); font-size: .92em; font-variant-numeric: tabular-nums; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown blockquote { border-left: 3px solid var(--aw-line-strong); padding: 2px 0 2px 15px; color: var(--aw-secondary); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown blockquote strong { color: var(--aw-accent); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown code { padding: 2px 5px; border-radius: 4px; color: var(--aw-accent); background: var(--aw-selected); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown pre { padding: 14px 16px; background: var(--aw-sidebar); line-height: 1.65; overflow-wrap: normal; color: var(--aw-ink); scrollbar-width: thin; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown pre code { background: none; color: inherit; padding: 0; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown .markdown-table-scroll { scrollbar-width: thin; overflow-wrap: normal; margin-block: calc(var(--reading-gap) + 2px); }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown table { width: 100%; font-size: 14px; line-height: 1.62; font-variant-numeric: tabular-nums; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown :is(th,td) { padding: var(--reading-cell); border: 0 solid var(--aw-line); border-bottom-width: 1px; vertical-align: top; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown th { color: var(--aw-accent); font-weight: 600; background: var(--aw-sidebar); white-space: nowrap; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown td { min-width: 8em; text-wrap: balance; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown td:has(code) { min-width: 16em; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown td[style*='right'] { min-width: 5em; }
+.workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown tbody tr:hover { background: var(--aw-workspace); }
+@container (max-width: 460px) {
+  .workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown { --reading-cell: 7px 9px; --reading-section: 22px; --reading-gap: 10px; }
+  .workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown h1 { font-size: 20px; }
+  .workbench:not(.workbench-split) .workspace-chat .ordinary-assistant > .markdown pre { padding: 11px 12px; }
+}
 /* Standalone Chat shares one reading column without changing the scroll owner. */
 .workbench:not(.workbench-split) .docked-chat { container-type: inline-size; }
 .workbench:not(.workbench-split) .docked-chat .messages {

@@ -1907,7 +1907,7 @@ const LegacyReply = memo(function LegacyReply({ sessionId, busy, senderName }: {
   const pending = useMemo<ReplyActivity>(() => ({ id: `pending-${sessionId}`, sessionId, thinkingLevel: null, status: "running", events: [] }), [sessionId]);
   if (!running && !stream && !(busy && !activity)) return null;
   const text = stream || (running && saved?.content);
-  return <div className="message assistant streaming">
+  return <div className="message assistant ordinary-assistant streaming">
     <div className="message-by">{senderName}</div>
     <ChatReplyActivity activity={running ?? pending} />
     {text && <ChatMarkdown>{text}</ChatMarkdown>}
@@ -2010,7 +2010,7 @@ function ChatMessageBody({
     }
   };
   return (
-    <div className={cn("message", message.role, ordinaryUser && "ordinary-user")} data-message-id={message.id} tabIndex={-1}>
+    <div className={cn("message", message.role, ordinaryUser && "ordinary-user", message.role === "assistant" && message.type === "normal" && !message.preview && !message.question && !message.proposal && !message.reviewAttention && "ordinary-assistant")} data-message-id={message.id} tabIndex={-1}>
       <div className="message-by">
         {message.role === "user"
           ? t(m, "you")
