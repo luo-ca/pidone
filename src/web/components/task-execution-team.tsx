@@ -88,6 +88,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const add = useRef<HTMLButtonElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
+  const formReturn = useRef<{ page: "adjust" | "library"; presetId?: string } | null>(null);
   const inFlight = useRef(false);
   const alive = useRef(false);
   const data = candidates.data;
@@ -97,7 +98,6 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const go = (find: () => HTMLElement | null | undefined) => requestAnimationFrame(() => { if (alive.current) focus(find()); });
   const activeRow = () => dialog.current?.querySelector<HTMLButtonElement>('.ep-plan-choice[aria-pressed="true"]');
   const currentSelect = () => dialog.current?.querySelector<HTMLSelectElement>(".ep-models select");
-  const presetEdit = (preset: ExecutionPreset) => dialog.current?.querySelector<HTMLButtonElement>(`[data-preset-edit="${CSS.escape(preset.id)}"]`);
   const focusSearch = () => dialog.current?.querySelector<HTMLInputElement>(".ep-search input");
 
   useLayoutEffect(() => {
@@ -174,16 +174,13 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     },
     onSettled: () => { inFlight.current = false; },
   });
-  const backForm = (savedPreset?: ExecutionPreset) => {
-    const target = form;
+  const backForm = (target: FormState | null, savedPreset?: ExecutionPreset) => {
+    const copying = target?.target.kind === "copy";
+    const record = savedPreset ?? (target?.target.kind === "edit" ? target.target.record : null);
+    formReturn.current = copying ? { page: "adjust" } : { page: "library", presetId: record?.id };
     setForm(null); setFormSearch(""); setPresetConflict(false);
-    if (target?.target.kind === "copy") { setPage("adjust"); go(() => copy.current); }
-    else {
-      setPage("library");
-      const record = savedPreset ?? (target?.target.kind === "edit" ? target.target.record : null);
-      go(() => (record ? presetEdit(record) : null) ?? add.current);
-    }
-    if (savedPreset) setNotice(t(m, target?.target.kind === "copy" ? "savedAs" : "saved", { name: savedPreset.name }));
+    setPage(formReturn.current.page);
+    if (savedPreset) setNotice(t(m, copying ? "savedAs" : "saved", { name: savedPreset.name }));
   };
   const writePreset = useMutation({ retry: false,
     mutationFn: ({ fields, target }: { fields: ExecutionPresetFields; target: FormState }) => target.target.kind === "edit" && target.target.record
@@ -194,7 +191,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       void invalidateLibrary();
       if (!stillHere()) return;
       if (target.target.kind === "copy" && data) setDraft(value => value && ({ ...from(savedPreset, applyExecutionPreset(savedPreset, data.defaults)), current: value.current }));
-      backForm(savedPreset);
+      backForm(target, savedPreset);
     },
     onError: error => {
       if (!stillHere()) return;
@@ -222,7 +219,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const back = () => {
     if (inFlight.current || writing) return;
     if (removal) cancelRemoval();
-    else if (page === "form") backForm();
+    else if (page === "form") backForm(form);
     else if (page === "adjust" || page === "library") {
       setPage("plans"); setNotice(""); go(() => page === "adjust" ? adjust.current : manage.current);
     } else close(false);
@@ -267,6 +264,19 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const libraryStatus = library.isError ? <div className="ep-health" role="alert"><span>{t(m, "libraryFailed")} {presentError(locale, library.error)}</span>
     <HandoffIcon label={t(m, "retryLibrary")} icon={RotateCcw} onClick={() => void library.refetch()} disabled={library.isFetching || writing} />
   </div> : library.isPending || !library.isFetchedAfterMount ? <p className="ep-hint" role="status">{t(m, "loadLibrary")}</p> : null;
+  useLayoutEffect(() => {
+    // onSuccess can change the page before the mutation's pending state clears.
+    const destination = formReturn.current;
+    if (!destination || page !== destination.page || writing) return;
+    const id = destination.presetId;
+    const edit = id ? dialog.current?.querySelector<HTMLButtonElement>(`[data-preset-edit="${CSS.escape(id)}"]`) : null;
+    // A newly saved row can reach the cache before the library renders it.
+    if (!edit && id && !libraryStatus && client.getQueryData<{ presets: ExecutionPreset[] }>(presetsKey)?.presets.some(item => item.id === id)) return;
+    const button = page === "adjust" ? copy.current : edit ?? (libraryStatus ? dismiss.current : add.current);
+    if (!button || button.disabled) return;
+    formReturn.current = null;
+    focus(button);
+  });
   const startForm = (target: PresetFormTarget) => {
     writePreset.reset(); setPresetConflict(false); setFormSearch(""); setNotice("");
     setForm({ target, version: target.kind === "edit" ? target.record?.version : undefined }); setPage("form");
@@ -419,7 +429,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     </>}
     {notice && page !== "form" && <p className="ep-task-message" role="status">{notice}</p>}
     {page === "form" && form && draft && data && <PresetForm form={form.target} initial={draft.current} data={data} models={models} skills={skills}
-      search={formSearch} setSearch={setFormSearch} pending={writing} error={writePreset.error} resetError={writePreset.reset} close={() => backForm()} libraryOnly
+      search={formSearch} setSearch={setFormSearch} pending={writing} error={writePreset.error} resetError={writePreset.reset} close={() => backForm(form)} libraryOnly
       recovery={presetConflict ? { blocked: true, content: <div className="ep-review-saved">
         {library.isFetching ? <p role="status">{t(m, "loadLibrary")}</p> : libraryStatus || (latestPreset ? <>
           <strong>{t(m, "taskLibraryLatest", { name: latestPreset.name })}</strong>

@@ -276,7 +276,7 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await name.fill("Models only");
   await selectModel(picker(page), copy.en.worker, fixture.leadModelId);
   await button(page, "Save execution preset").click();
-  await expect(button(page, "Use “Models only” and return to task preview")).toBeVisible();
+  await expect(button(page, "Edit “Models only”")).toBeFocused();
   await button(page, "Use “Models only” and return to task preview").click();
   await expect(selection(page)).toContainText("Models only");
   await expect(picker(page).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText("1 Skills");
@@ -284,7 +284,13 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
 
   await button(page, copy.en.adjust).click();
   await picker(page).getByRole("checkbox", { name: `TaskLead: ${fixture.shared.name}` }).uncheck();
-  await button(page, "Save as execution preset").click();
+  const saveAs = button(page, "Save as execution preset");
+  await saveAs.click();
+  await name.fill("Cancelled copy");
+  await page.keyboard.press("Escape");
+  await expect(saveAs).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(name).toBeFocused();
   await name.fill(" models ONLY ");
   await expect(picker(page).getByText(`Not saved: ${a.local}`)).toBeVisible();
   await capture(page, info, "task-team-personal-copy.png");
@@ -292,8 +298,8 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await expect(picker(page).getByRole("alert")).toContainText("A preset already has this name");
   await expect(name).toHaveValue(" models ONLY ");
   await name.fill("Full selection");
-  await button(page, "Save execution preset").click();
-  await expect(button(page, "Save as execution preset")).toBeFocused();
+  await name.press("Enter");
+  await expect(saveAs).toBeFocused();
   await expect(picker(page).getByRole("checkbox", { name: `TaskLead: ${fixture.shared.name}` })).not.toBeChecked();
   await button(page, copy.en.back).click();
   await expect(selection(page)).toContainText("Full selection");
@@ -309,6 +315,10 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await button(other, "Manage execution presets").click();
   await button(other, "Edit “Full selection”").click();
   const otherName = picker(other).getByRole("textbox", { name: "Preset name" });
+  await otherName.fill("Cancelled edit");
+  await other.keyboard.press("Escape");
+  await expect(button(other, "Edit “Full selection”")).toBeFocused();
+  await other.keyboard.press("Enter");
   await otherName.fill("My newer edit");
   const original = (await list(request, a)).find(item => item.name === "Full selection")!;
   const changed = await request.post(`${presetPath(a)}/${original.id}`, { data: { name: "Saved elsewhere", models: original.models, skills: original.skills, expectedVersion: original.version } });
@@ -320,6 +330,7 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await button(other, "Use this version as the baseline; keep my edits").click();
   await selectModel(picker(other), copy.en.worker, fixture.workerModelId);
   await button(other, "Save execution preset").click();
+  await expect(button(other, "Edit “My newer edit”")).toBeFocused();
   await button(other, copy.en.back).click();
   await expect(selection(other)).toContainText("Previous selection");
   await expect(picker(other).locator('[data-execution-role="worker"] .ep-summary-model')).toHaveAttribute("title", new RegExp(fixture.leadModelId.slice(3)));
