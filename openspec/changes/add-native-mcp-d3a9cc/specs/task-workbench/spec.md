@@ -27,6 +27,63 @@
 - **THEN** 「关于 / About」是「服务日志 / Service logs」之后的最后一个全局分类，可用指针或键盘选中；360px 下正文不产生横向溢出
 - **AND** 不新增其他入口；首页仍默认打开「模型」，项目齿轮仍默认打开「项目设置 → 模型用量」
 
+### Requirement: Review a compact execution team before creating a task
+
+只有当前有效的新任务提案详情 SHALL 在「查看提案」的原紧凑执行方案区域提供团队调整。新提案从自己的默认配置开始，不沿用上一提案。收起时显示方案、两角色实际模型及各自能力摘要。展开后为已有任务所共用的「同表对照 · 按能力配置执行团队」v1。各角色只可在本次展示的项目 MCP 范围内减选、恢复或清空；人工验收与只读工件不变，原「创建并执行」一次确认最终两角色选择。
+
+#### Scenario: Configure only one role and recover the draft
+- **WHEN** 用户预选方案，搜索「浏览器」后只为 Worker 调整测试 Skill 与截图工具，或切换同名模型连接
+- **THEN** 两角色列与连接可辨，TaskLead 不变，摘要及时反映实际选择；搜索、逐层返回和重开不丢草稿；方案切换及撤销只影响模型与 Skills
+- **AND** MCP 未授权项不可新增，空清单可确认；提交时冲突在有效提案内可见、可核对及修正，不预先执行或消费提案
+
+#### Scenario: Keep the original proposal readable
+- **WHEN** 用户在独立或并排 Chat 从目录、正文或原型进入团队编辑再返回
+- **THEN** 回到原阅读内容、位置和焦点；返回聊天不创建任务，重开同一有效提案可继续草稿，另一提案独立从默认开始
+- **AND** 历史、已替换提案及目标变更不提供团队改权或方案操作
+
+#### Scenario: Use a compact desktop or narrow view
+- **WHEN** 用户在简中或英文、桌面或窄屏用键盘或指针选方案、编辑团队或管理个人方案
+- **THEN** 保留紧凑阅读区和创建操作；旁路操作不提交任务，调整不增加审批步骤
+
+### Requirement: Inspect and adjust a task team from the members heading
+
+共用任务详情「团队」页 SHALL 在回收站外任务的「成员」标题旁保留纯滑杆图标。用同一个紧凑浮层查看实际配置、调整团队、浏览和管理方案；按「同表对照」v1 共用提案团队编辑界面。MUST NOT 常驻额外摘要、叠加管理弹窗、改变提案操作或带入原型模拟栏、样例和调试功能。
+
+#### Scenario: Inspect the saved team without changing it
+- **WHEN** 用户从看板或任务演进打开团队页，点成员栏入口（包括没有成员记录的任务）
+- **THEN** 首先展示本任务的实际后续配置，不按方案同名推断；无绑定时分别如实展示沿用的模型和 Skills 与默认无权的 MCP；历史成员和日志不替换为新配置
+- **AND** 回收站详情没有编辑入口，打开或读取不启动任务、模型或服务器
+
+#### Scenario: Adjust one role and return without losing the selection
+- **WHEN** 用户直接编辑或预选方案，在两角色列中调整模型与 Skills、增减或清空 MCP，暂时返回方案界面再打开
+- **THEN** 草稿保留，能区分未应用调整；可撤销模型与 Skills 的方案切换，MCP 草稿和已保存值不变。旧任务也可在项目当前授权内首次单独配置 MCP
+- **AND** 不把当前没有授权或已失效的项视为可新增权限；关闭只丢弃未应用变化，不回滚已写入的组
+
+#### Scenario: Navigate the compact surface without moving the reader
+- **WHEN** 用户在简中或英文的桌面、390px 或 360px 用指针、触屏或键盘查看、搜索、编辑和返回
+- **THEN** 紧凑浮层可局部滚动、文字可辨、主操作可达、无横向溢出；返回或 Escape 逐层处理并恢复相应焦点和筛选/滚动
+- **AND** 不误关任务详情、不重置成员翻页、日志筛选、展开与阅读位置
+
+### Requirement: Distinguish saving a personal preset from applying a task selection
+
+工作台 SHALL 明示个人方案与任务调整的作用范围。已有任务提交前显示选中组的逐角色变化和生效时点；若两组均变化，明确选择本次仅提交「模型与 Skills」或「MCP」，✓ 只应用本组。无实际变化不可提交。提交期间防重复和交叉写入，反馈对应实际提交对象；失败或结果不明不误报成功、不自动重发。个人方案操作 MUST NOT 触发任务更新，不携带或改写已保存与草稿中的 MCP。
+
+#### Scenario: Edit or remove the source and choose what to apply
+- **WHEN** 用户在空库新建或管理方案、确认删除，或从调整页将模型或模型与共享 Skills 另存为方案
+- **THEN** 核对两个角色的连接、保存模式及排除的本项目项；另存只更新方案库，可成为草稿来源，但不提交任务或重置 MCP。不把已变动或删除的来源误标为当前团队
+- **AND** 选择、撤销切换或恢复默认只改变模型与 Skills；取消任务预览不回滚已保存的个人方案
+
+#### Scenario: Apply to the task while it is running
+- **GIVEN** 正在运行的任务有实际配置；只改来源方案或没有实际选择变化时不能应用。若有两组实际修改，用户可核对任一组
+- **WHEN** 用户核对差异后选本次范围，再点 ✓
+- **THEN** 明示 TaskLead 空闲后新调用与 Worker 新受理分工使用新选择，MCP 移除立即阻止新调用；只应用选中组并显示准确结果，另一组保持未提交草稿，可按任一顺序独立保存
+- **AND** 未提交改动全清或最后一组成功后可以关闭回焦，重开读取各组实际保存值；不要求暂停或重启，不宣称历史成员换用新设置
+
+#### Scenario: Correct an invalid selection or failed write
+- **WHEN** 发生不可用选择、同名冲突、读取或个人方案写入失败、旧版本或提交时项目撤权
+- **THEN** 按组明确说明受影响角色、资源和原因，保留仍适用草稿及另一组状态，不把读取失败当空库。能重读、移除失效项或更正后手动提交，也能取消
+- **AND** 对无效或不完整的选中组禁用应用，不悄悄丢弃失效项；草稿和反馈不串到另一任务或提案
+
 ## ADDED Requirements
 
 ### Requirement: Inspect and manage MCP servers in the settings dialog
@@ -64,19 +121,19 @@ Main Chat SHALL 在对应用户请求位置展示可核对的操作卡，标明�
 - **WHEN** 已保存但测试失败、测试后取消授权、确认请求中断或卡片过期
 - **THEN** 卡上区分成功、未执行、失败或待核实的步骤，说明如何重新核对，不自动再次执行；历史结果只读，不呈现为已授权
 
-### Requirement: Narrow task MCP tools during proposal review
+### Requirement: Compare capabilities for both task roles in one team editor
 
-当前有效新提案的执行团队区域 SHALL 在保留模型、Skills 和人工验收选择的前提下，分别展示 TaskLead、Worker 可确认的 MCP 服务器和具体工具，允许在项目角色上限内只做减选及恢复。历史提案和目标变更不得提供改权入口。查看、调整、应用或另存个人执行方案 MUST NOT 携带或改写 MCP 选择。
+新提案与已有任务 SHALL 共用「同表对照 · 按能力配置执行团队」v1。两角色并排各自选模型，Skills、MCP 分组共用搜索和「只看已选」。Skills 显示来源、本项目项和现有冲突；MCP 按服务器展开，对两角色分别支持单项、在未筛选时的批量操作，并区分部分、可用数、未授权与失效。已选的失效项可移除，不会重新加入当前权限。角色能力只按需可用，编辑或选择不发送正文、不计实际使用。
 
-#### Scenario: Remove one tool for one task
-- **WHEN** 用户在新提案中展开服务器，仅取消 Worker 的写入权限，再切换执行方案或收起重开
-- **THEN** 可见最终两角色的各自选择，未分配项不可勾选；不影响 TaskLead、项目分配和个人方案。创建前授权变化引起的冲突可在提案中核对后修正
-- **AND** 允许不选任何 MCP 工具；不因有服务器库而要求必须配置 MCP 才能创建任务
+#### Scenario: Search both groups without selecting hidden tools
+- **WHEN** 用户在简中或英文按 Skill、服务器或工具名称/说明搜索，或只看已选，展开结果并操作 Worker 列
+- **THEN** 同时找到匹配的 Skill 和 MCP 工具；筛选时显示匹配项且批量操作不能波及隐藏项。Worker 选择不改变 TaskLead，清除筛选不重置选择
+- **AND** 无匹配可清除筛选，项目没有 MCP 授权时如实提示；无 MCP 也可创建或提交有效的模型与 Skills 更新
 
 ### Requirement: Keep MCP actions usable across languages and widths
 
-新增界面 SHALL 使用既有设置、Skills、Chat 和提案交互语义；简体中文、英文均支持键盘和指针。新增操作按钮只用图标，不并排附文字，并提供准确的本地化可访问名称、悬停及键盘焦点提示、可见焦点和足够热区。标题、选择标签、风险与结果说明保持可读。既有审批主操作保持不变。
+新增界面 SHALL 使用既有设置、Skills、Chat 和任务团队交互语义；简体中文、英文均支持键盘和指针。新增操作按钮只用图标，不并排附文字，并提供准确的本地化可访问名称、悬停及键盘焦点提示、可见焦点和足够热区。标题、选择标签、风险与结果说明保持可读。既有审批主操作保持不变。
 
 #### Scenario: Return from narrow details without losing context
-- **WHEN** 在桌面或 360px 窄屏使用键盘查看长名称、开关详情、调整授权、处理卡片或核对团队
-- **THEN** 宽屏分栏，空间不足时详情逐级进入和返回；返回或 Escape 先退出当前层，恢复搜索、筛选、滚动、草稿和相应焦点，不误提交、不挤出页面，主操作可达
+- **WHEN** 在桌面、390px 或 360px 窄屏使用键盘查看长名称、调整授权、处理卡片或核对团队
+- **THEN** 全局与 Agent 设置使用 B v1 的分栏和窄屏逐级返回；团队矩阵保留角色与勾选对应关系，名称可换行、清单可局部滚动。返回或 Escape 先退出当前层，恢复适用的搜索、筛选、滚动、草稿与焦点，不误提交、不挤出页面，主操作可达

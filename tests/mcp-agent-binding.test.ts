@@ -59,7 +59,7 @@ async function fixture(mode: "stdio" | "http", startup = "ok") {
   if (mode === "stdio") {
     await mkdir(join(cwd, "mcp-cwd"));
     server = library.create({ name: "ledger", command: process.execPath, args: [script, mode, record],
-      cwd: "mcp-cwd", env: { MCP_FIXTURE_STARTUP: startup } });
+      cwd: "mcp-cwd", ...(startup !== "ok" && { env: { MCP_FIXTURE_STARTUP: startup } }) });
   } else {
     const child = spawn(process.execPath, [script, mode, record], { cwd, stdio: ["ignore", "pipe", "inherit"] });
     const closed = once(child, "close");

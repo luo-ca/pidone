@@ -83,6 +83,7 @@ export async function api<T>(path: string, body?: unknown, options: { signal?: A
 }
 const mcpGrantsPath = "/api/agent-resources/mcp-grants";
 export const mcpGrantsKey = ["mcp-grants", currentProjectId] as const;
+export const taskMcpTeamKey = ["task-mcp-team", currentProjectId] as const;
 export const useMcpGrants = (enabled: boolean) => useQuery({
   queryKey: mcpGrantsKey,
   queryFn: ({ signal }) => api<McpProjectGrantView>(mcpGrantsPath, undefined, { signal }),
@@ -842,7 +843,10 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
         void query.invalidateQueries({ queryKey: ["global-skills"] });
       }
       if (event.data.mcpServers) void query.invalidateQueries({ queryKey: mcpServersKey });
-      if (event.data.mcpGrants === true || event.data.mcpServers === true) void query.invalidateQueries({ queryKey: mcpGrantsKey });
+      if (event.data.mcpGrants === true || event.data.mcpServers === true) {
+        void query.invalidateQueries({ queryKey: mcpGrantsKey });
+        void query.invalidateQueries({ queryKey: taskMcpTeamKey });
+      }
       if (event.sessionId && event.data.mainSkillActions)
         void query.invalidateQueries({ queryKey: mainSkillActionsKey(event.sessionId) });
       if (event.sessionId && event.data.mainMcpActions === true)
@@ -915,6 +919,7 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
       void query.invalidateQueries({ queryKey: mainSkillActionsKey(), refetchType: "active" });
       void query.invalidateQueries({ queryKey: mcpServersKey, refetchType: "active" });
       void query.invalidateQueries({ queryKey: mcpGrantsKey, refetchType: "active" });
+      void query.invalidateQueries({ queryKey: taskMcpTeamKey, refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["evolution"] });
       void query.invalidateQueries({ queryKey: ["task-team"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["task-execution-detail"], refetchType: "active" });

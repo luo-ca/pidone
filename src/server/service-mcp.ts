@@ -10,7 +10,8 @@ import { AppError } from "./store.js";
 
 // Credential-bearing requests must not log unsanitized paths, query strings or parser diagnostics.
 export function isServiceMcpRequest(request: FastifyRequest) {
-  const isMcpPath = (path: string) => /^\/api\/(?:projects\/[^/]+\/)?mcp(?:\/|$)/.test(path);
+  const isMcpPath = (path: string) => /^\/api\/(?:projects\/[^/]+\/)?mcp(?:\/|$)/.test(path) ||
+    /^\/api\/projects\/[^/]+\/tasks\/[^/]+\/mcp-team(?:\/|$)/.test(path);
   const path = request.url.split("?", 1)[0] ?? "";
   if (isMcpPath(request.routeOptions.url ?? "") || isMcpPath(path)) return true;
   try { return isMcpPath(decodeURI(path)); } catch { return false; }

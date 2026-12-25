@@ -18,13 +18,16 @@ import { freePort } from "../src/server/preview.js";
 import { acquireServiceOwnership, prepareServiceRoot, ProjectRegistry } from "../src/server/project-registry.js";
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
 import { anthropicTextResponse, anthropicToolResponse } from "../tests/model-http.js";
+import type { ExecutionCandidates, ExecutionTeamSelection, TaskMcpTeamInput } from "../src/shared/execution-presets.js";
 import type { McpProjectGrantUpdate, McpProjectGrantView } from "../src/shared/mcp-grants.js";
 import type { McpServerView, McpTestResult } from "../src/shared/mcp-servers.js";
-import { gitProject, reviewedProposalFixture, tempDir } from "../tests/helpers.js";
+import { gitProject, reviewedProposalFixture, taskFixture, tempDir } from "../tests/helpers.js";
 import type { z } from "zod";
 import type { modelSaveSchema } from "../src/shared/model-settings.js";
 
 const script = fileURLToPath(new URL("../tests/fixtures/mcp-native/server.mjs", import.meta.url));
+const matrixScript = fileURLToPath(new URL("../tests/browser/fixtures/team-mcp-server.mjs", import.meta.url));
+const alternateModel = "controlled-team-alternate";
 export const controlledPrompt = "Add and test the local Main MCP preview fixture, then let me review Main and Worker tool grants.";
 export const stdioName = "native-fixture-stdio";
 export const httpName = "native-fixture-http";
@@ -45,7 +48,8 @@ export async function startMcpPreview(mode: "global" | "controlled-main" | TestM
   const home = join(root, "home"), pi = join(home, ".pi", "agent");
   const isolation = { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"),
     XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local", "share"), PI_CODING_AGENT_DIR: pi,
-    PI_CODING_AGENT_SESSION_DIR: join(pi, "sessions"), GIT_CONFIG_GLOBAL: join(home, ".gitconfig") };
+    PI_CODING_AGENT_SESSION_DIR: join(pi, "sessions"), GIT_CONFIG_GLOBAL: join(home, ".gitconfig"),
+    ...(mode === "controlled-main" && { OPENSPEC_TELEMETRY: "0", GIT_CONFIG_NOSYSTEM: "1" }) };
   const previous = Object.fromEntries(Object.keys(isolation).map(key => [key, process.env[key]]));
   Object.assign(process.env, isolation);
   let cwd: string | undefined;
@@ -107,6 +111,7 @@ export async function startMcpPreview(mode: "global" | "controlled-main" | TestM
     const host = `${config.host}:${port}`;
     let project: Awaited<ReturnType<ProjectRuntimeManager["add"]>> | undefined;
     let main: { id: string; transcript: () => string | null | undefined } | undefined;
+    let teamTasks: { legacy: string; configured: string } | undefined;
     if (mode !== "global") {
       let modelConfig: TestModel;
       if (mode === "controlled-main") {
@@ -128,7 +133,10 @@ export async function startMcpPreview(mode: "global" | "controlled-main" | TestM
         modelConfig = { protocol: "anthropic", modelId: "controlled-main-mcp-preview", baseUrl: await listen(model), apiKey: "synthetic-model-key", expectedRevision: 0 };
       } else modelConfig = mode;
       const settings = new ModelSettingsStore(serviceModelSettingsFile(config));
-      try { settings.save(modelConfig); } finally { settings.close(); }
+      try {
+        const saved = settings.save(modelConfig);
+        if (mode === "controlled-main") settings.save({ ...modelConfig, modelId: alternateModel, expectedRevision: saved.revision });
+      } finally { settings.close(); }
       cwd = await gitProject();
       project = await projects.add(cwd);
       const runtime = await projects.start(project.id);
@@ -136,7 +144,7 @@ export async function startMcpPreview(mode: "global" | "controlled-main" | TestM
       runtime.store.renameSession(session.id, "Main MCP validation");
       main = { id: session.id, transcript: () => runtime.store.session(session.id).sdkSessionFile };
       if (mode === "controlled-main") {
-        // Use the same production routes as the browser. Only the healthy sample is tested at startup.
+        // Prepare the two healthy local inventories through the same routes as the browser.
         async function setupRequest<T>(path: string, method: "GET" | "POST" | "PUT", payload?: object) {
           const response = await app!.inject({ url: `/api${path}`, method, payload,
             headers: { host, origin: `http://${host}`, "sec-fetch-site": "same-origin" } });
@@ -149,26 +157,49 @@ export async function startMcpPreview(mode: "global" | "controlled-main" | TestM
         const team = await saveSample("native-fixture-team");
         await saveSample("native-fixture-fail", "fail-init");
         await saveSample("native-fixture-slow", "hang-list");
-        const target = `/mcp/${team.id}/test`;
-        const { testId, expectedVersion } = await setupRequest<{ testId: string; expectedVersion: number }>(`${target}/preview`, "POST", { expectedVersion: team.version });
-        const { result, inventory } = await setupRequest<McpTestResult>(`${target}/confirm`, "POST", { confirmed: true, testId, expectedVersion });
-        assert(result.status === "success" && inventory, "Preview team fixture test failed");
-        const current = await setupRequest<McpServerView>(`/mcp/${team.id}`, "GET");
-        const grantPath = `/projects/${project.id}/agent-resources/mcp-grants`;
+        const capture = await setupRequest<McpServerView>("/mcp", "POST", {
+          name: "capture-tools", command, args: [matrixScript, ledger("capture-tools")],
+        });
+        async function listSample(server: McpServerView) {
+          const target = `/mcp/${server.id}/test`;
+          const { testId, expectedVersion } = await setupRequest<{ testId: string; expectedVersion: number }>(`${target}/preview`, "POST", { expectedVersion: server.version });
+          const { result, inventory } = await setupRequest<McpTestResult>(`${target}/confirm`, "POST", { confirmed: true, testId, expectedVersion });
+          assert(result.status === "success" && inventory, `Preview inventory failed for ${server.name}`);
+          return { ...await setupRequest<McpServerView>(`/mcp/${server.id}`, "GET"), inventory };
+        }
+        const testedTeam = await listSample(team), testedCapture = await listSample(capture);
+        const projectPath = `/projects/${project.id}`;
+        const grantPath = `${projectPath}/agent-resources/mcp-grants`;
         const { roles } = await setupRequest<McpProjectGrantView>(grantPath, "GET");
+        const grant = (server: typeof testedTeam, toolNames: string[]) => ({ action: "set" as const, serverId: server.id,
+          expectedServerVersion: server.version, connectionVersion: server.connectionVersion, inventoryVersion: server.inventory.version, toolNames });
         const changes: McpProjectGrantUpdate["roles"] = (["taskLead", "worker"] as const).map(role => ({
-          role, expectedVersion: roles[role].version, changes: [{ action: "set", serverId: team.id,
-            expectedServerVersion: current.version, connectionVersion: current.connectionVersion, inventoryVersion: inventory.version,
-            toolNames: ["fixture_read", role === "taskLead" ? "fixture_echo" : "fixture_write"] }],
+          role, expectedVersion: roles[role].version, changes: [grant(testedTeam, ["fixture_read", role === "taskLead" ? "fixture_echo" : "fixture_write"]),
+            grant(testedCapture, role === "taskLead" ? ["page_snapshot"] : testedCapture.inventory.tools.map(tool => tool.name))],
         }));
         await setupRequest(grantPath, "PUT", { roles: changes });
+        await setupRequest(`${projectPath}/agent-resources/skills`, "POST", { name: "web-testing", description: "浏览器测试 / Browser testing" });
+        const candidates = await setupRequest<ExecutionCandidates>(`${projectPath}/execution-team-candidates`, "GET");
+        const lead = candidates.defaults.taskLead.model, worker = candidates.defaults.worker.model;
+        const alternate = candidates.models.find(option => option.modelId === alternateModel)?.ref;
+        assert(lead && worker && alternate?.source === "managed", "Preview team model choices missing");
+        await setupRequest(`${projectPath}/execution-presets`, "POST", { name: "Preview alternate models", models: { taskLead: alternate, worker: alternate } });
+        const legacy = runtime.store.insertTask(taskFixture(runtime.store, { title: "Matrix · Legacy task", status: "paused" }));
+        const configured = runtime.store.insertTask(taskFixture(runtime.store, { title: "Matrix · Configured task", status: "paused" }));
+        teamTasks = { legacy: legacy.id, configured: configured.id };
+        const path = `${projectPath}/tasks/${configured.id}`;
+        const selection: ExecutionTeamSelection = { taskLead: { model: lead, skillIds: [] }, worker: { model: worker, skillIds: [] } };
+        await setupRequest(`${path}/execution-team`, "POST", { expectedTeam: null, team: selection });
+        const mcp: TaskMcpTeamInput = { expectedVersion: null, mcp: { taskLead: [{ serverId: testedCapture.id,
+          connectionVersion: testedCapture.connectionVersion, toolNames: ["page_snapshot"] }], worker: [] } };
+        await setupRequest(`${path}/mcp-team`, "POST", mcp);
         await reviewedProposalFixture(runtime, session.id, {
           title: "Review task MCP scope", goal: "Review the file and tool access in this isolated preview.", criteria: ["Verify the tool scopes"],
         });
       }
     }
     const origin = await app.listen({ host: config.host, port });
-    return { origin, fixtureUrl, examplesDir, project, main, ledger, cleanup };
+    return { origin, fixtureUrl, examplesDir, project, main, teamTasks, ledger, cleanup };
   } catch (error) {
     await cleanup();
     throw error;
@@ -195,7 +226,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       process.on("SIGTERM", stop);
       console.log(`PiDone MCP preview: ${preview.origin}${preview.project ? `/projects/${preview.project.id}` : "/"}`);
       console.log(`Import examples: ${preview.examplesDir}`);
-      if (mode === "controlled-main") console.log(`Controlled Chat prompt: ${controlledPrompt}`);
+      if (preview.project && preview.teamTasks) {
+        const base = `${preview.origin}/projects/${preview.project.id}`;
+        console.log(`Legacy task: ${base}?task=${preview.teamTasks.legacy}`);
+        console.log(`Configured task: ${base}?task=${preview.teamTasks.configured}`);
+        console.log(`Controlled Chat prompt: ${controlledPrompt}`);
+      }
     } catch (error) {
       console.error(`MCP preview failed${error instanceof Error && /^(loopback_required|invalid_port|build_web_first)$/.test(error.message) ? `: ${error.message}` : ""}`);
       process.exitCode = 1;

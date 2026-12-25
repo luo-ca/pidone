@@ -8,9 +8,11 @@ import { memoryCreateSchema, memoryScopeSchema, memoryTypeSchema } from "../shar
 import { isManagedKeyError, modelDiagnostic } from "./model-credentials.js";
 import { fetchSingleModelRequest } from "./model-transport.js";
 import { executionStrategySchema, roleSchema, sessionNameSchema } from "../shared/contracts.js";
-import { executionRoles, type ExecutionRole, type ExecutionTeam, type ExecutionTeamSelection, type TaskExecutionTeamInput } from "../shared/execution-presets.js";
+import { emptyExecutionMcpSelection, executionRoles, taskMcpTeamInputSchema, type ExecutionRole, type ExecutionTeam,
+  type ExecutionTeamSelection, type TaskExecutionTeamInput, type TaskMcpTeamInput, type TaskMcpTeamView } from "../shared/execution-presets.js";
 import { McpGrantAuthority } from "./mcp-grants.js";
 import { actorMcpCeilingKey, type ActorMcpInput } from "./mcp-session.js";
+import { intersectMcpScope, TaskMcpAdmission } from "./task-mcp-admission.js";
 import { mcpRoleScopeSchema, type McpRoleScope } from "../shared/mcp-grants.js";
 import { ExecutionSelectionError, resolveExecutionTeam } from "./execution-presets.js";
 import { createHash, randomBytes } from "node:crypto";
@@ -172,6 +174,8 @@ interface Scope {
   leadResources?: RoleResources;
   leadCwd?: string;
   leadRun?: AbortSignal;
+  /** Goal-control Actor may exist before the ordinary lead slot is assembled. */
+  controlMcp?: TaskMcpAdmission;
 }
 interface ActorSlot {
   prepared: ModelResolution;
@@ -184,6 +188,7 @@ interface ActorSlot {
   control?: GoalControl;
   mcpCeiling?: McpRoleScope;
   mcpStale?: boolean;
+  taskMcp?: TaskMcpAdmission;
   leadRun?: AbortSignal;
 }
 interface ActorLease { slot: ActorSlot; release(): void }
@@ -290,6 +295,8 @@ export class Runtime {
   private actorPreparations = new Map<string, Promise<void>>();
   private readonly actorAborts = new WeakMap<Actor, Promise<void>>();
   private readonly mainQuestionCeilings = new Map<string, { questionId: string; ceiling: McpRoleScope }>();
+  private readonly taskMcpAdmissions = new Map<string, Set<TaskMcpAdmission>>();
+  private readonly taskMcpQuestions = new Map<string, { questionId: string; admission?: TaskMcpAdmission }>();
   private questionWaiters = new Map<string, QuestionWaiter>();
   private sessionQuestionWaiters = new Map<string, string>();
   // One in-memory guard per task covers the delete/purge stop boundary. It is
@@ -316,6 +323,10 @@ export class Runtime {
           for (const slot of this.mainLayer.agents.values()) {
             if (slot.mcpCeiling?.some(scope => event.source === "project" ? event.roles.includes("main") : scope.serverId === event.serverId))
               slot.mcpStale = true;
+          }
+          for (const admissions of this.taskMcpAdmissions.values()) for (const admission of admissions) {
+            if (event.source === "project" ? event.roles.includes(admission.role) : admission.ceiling.some(scope => scope.serverId === event.serverId))
+              admission.withdraw(this.effectiveTaskMcp(admission.role, admission.current()));
           }
           if (event.source === "project") store.event({ kind: "system", summary: "项目 MCP 授权已更新", data: { mcpGrants: true } });
         });
@@ -703,8 +714,31 @@ export class Runtime {
   }
   taskExecutionTeam(taskId: string): ExecutionTeamSelection | null {
     this.requireExecutionTeamTask(taskId);
-    const team = this.store.taskExecutionTeam(taskId);
-    return team ? { taskLead: team.taskLead, worker: team.worker } : null;
+    return this.store.taskExecutionSelection(taskId) ?? null;
+  }
+  taskMcpTeam(taskId: string): TaskMcpTeamView {
+    this.requireExecutionTeamTask(taskId);
+    const state = this.store.taskMcpTeam(taskId);
+    if (this.mcpGrants) return this.mcpGrants.taskView(state);
+    if (executionRoles.some(role => state.mcp[role].length))
+      throw new AppError(503, "MCP_GRANTS_UNAVAILABLE", "此项目未连接到受管 MCP 服务器库");
+    return { ...state, available: emptyExecutionMcpSelection(), servers: [], issues: [] };
+  }
+  applyTaskMcpTeam(taskId: string, input: TaskMcpTeamInput) {
+    this.requireExecutionTeamTask(taskId);
+    const parsed = taskMcpTeamInputSchema.safeParse(input);
+    if (!parsed.success) throw new AppError(400, "INVALID_INPUT", "任务 MCP 请求格式不正确");
+    // Do not wait for model lookups or admission gates. A committed reduction
+    // applies to all existing admissions before returning to the event loop.
+    const saved = this.store.applyTaskMcpTeam(taskId, parsed.data, (requested, previous) => {
+      if (executionRoles.every(role => actorMcpCeilingKey(requested[role]) === actorMcpCeilingKey(previous[role])))
+        throw new AppError(409, "TASK_MCP_TEAM_UNCHANGED", "任务 MCP 选择没有变化");
+      if (this.mcpGrants) this.mcpGrants.validateTaskSelection(requested, previous);
+      else if (executionRoles.some(role => requested[role].length))
+        throw new AppError(503, "MCP_GRANTS_UNAVAILABLE", "此项目未连接到受管 MCP 服务器库");
+    });
+    for (const admission of this.taskMcpAdmissions.get(taskId) ?? []) admission.withdraw(saved.mcp[admission.role]);
+    return saved;
   }
   async applyTaskExecutionTeam(taskId: string, { expectedTeam, team }: TaskExecutionTeamInput) {
     this.requireExecutionTeamTask(taskId);
@@ -724,7 +758,7 @@ export class Runtime {
   }
   // Callers pass the same binding to model and resources. Undefined is this
   // invocation's inherited selection, not a request to look the binding up again.
-  private async taskModel(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined) {
+  private async taskModel(taskId: string, role: ExecutionRole, team: ExecutionTeamSelection | undefined) {
     const selected = team?.[role].model;
     if (!selected) return role === "worker" ? this.factory.resolveModel(role, role) : this.factory.resolveModel(role);
     try {
@@ -738,9 +772,9 @@ export class Runtime {
         error instanceof AppError ? error.code : "EXECUTION_MODEL_UNAVAILABLE", `${taskId} · ${name} (${identity})：${reason}`);
     }
   }
-  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined): Promise<RoleResources>;
-  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined, acquire: true): Promise<RoleResourcesLease>;
-  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeam | undefined, acquire = false) {
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeamSelection | undefined): Promise<RoleResources>;
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeamSelection | undefined, acquire: true): Promise<RoleResourcesLease>;
+  private async taskResources(taskId: string, role: ExecutionRole, team: ExecutionTeamSelection | undefined, acquire = false) {
     const ids = team?.[role].skillIds;
     const manager = this.factory.resources;
     const lease = acquire ? await manager.acquire(role, ids) : undefined;
@@ -764,7 +798,7 @@ export class Runtime {
     }
   }
   private async workerSkillIndex(taskId: string) {
-    const resources = await this.taskResources(taskId, "worker", this.store.taskExecutionTeam(taskId));
+    const resources = await this.taskResources(taskId, "worker", this.store.taskExecutionSelection(taskId));
     return roleSkillCatalog(resources).map(({ id, name, description }) => ({ id, name, description }));
   }
   private scopeTool(taskId: string, role: "worker" | "taskLead", checkCurrent?: () => void) {
@@ -923,10 +957,7 @@ export class Runtime {
     return this.publishProposal(sessionId, {
       ...proposal,
       review: { scopeId, changeName, files: captured.files, preview: captured.preview },
-      ...(this.mcpGrants && { mcpReview: {
-        taskLead: this.mcpGrants.snapshot("taskLead"),
-        worker: this.mcpGrants.snapshot("worker"),
-      } }),
+      ...(this.mcpGrants && { mcpReview: this.mcpGrants.taskReview() }),
     });
   }
   async readProposalChange(sessionId: string, proposalId: string): Promise<ChangeDirectory> {
@@ -1225,22 +1256,16 @@ export class Runtime {
   }
   private validateTaskMcp(proposal: Proposal, team: ExecutionTeam): ExecutionTeam {
     if (!team.mcp) return team; // Old confirmations never opt into the displayed defaults.
-    const mcp = { ...team.mcp };
-    for (const role of executionRoles) {
-      // Reducing a role to zero is safe even if its reviewed authorization is stale.
-      if (!mcp[role].length) continue;
-      const reviewed = proposal.mcpReview?.[role];
-      if (!reviewed || !this.mcpGrants)
-        throw new AppError(409, "MCP_SCOPE_UNAVAILABLE", `${role} 的 MCP 工具不在当前提案的已核对范围内`);
-      try {
-        mcp[role] = this.mcpGrants.validateSnapshot(role, mcp[role], reviewed);
-      } catch (error) {
-        if (error instanceof AppError && error.code === "MCP_GRANT_VERSION_CONFLICT")
-          throw new AppError(error.status, error.code, `${role} 的项目 MCP 授权已变化，请清空该角色的 MCP 选择或重新发布提案`);
-        throw error;
-      }
+    const { mcp } = team;
+    if (!this.mcpGrants) {
+      if (executionRoles.some(role => mcp[role].length))
+        throw new AppError(503, "MCP_GRANTS_UNAVAILABLE", "此项目未连接到受管 MCP 服务器库");
+      return team;
     }
-    return { ...team, mcp };
+    const unreviewed = { version: 1, scopes: [] };
+    this.mcpGrants.validateTaskSelection(mcp, emptyExecutionMcpSelection(),
+      proposal.mcpReview ?? { taskLead: unreviewed, worker: unreviewed });
+    return team;
   }
   private async createConfirmedTask(
     sessionId: string, proposal: Proposal, review: ProposalReview, materials: Attachment[],
@@ -1657,7 +1682,7 @@ export class Runtime {
       const accepted = slot && !slot.failed && (scope?.control || this.pinned(slot)) ? slot.resources
         : scope?.control || leadActive || (scope?.leadPromise && !scope.lead) ? scope?.lead?.resources ?? scope?.leadResources
         : undefined;
-      return skillCandidates(accepted ?? await this.taskResources(task.id, "taskLead", this.store.taskExecutionTeam(task.id)), query);
+      return skillCandidates(accepted ?? await this.taskResources(task.id, "taskLead", this.store.taskExecutionSelection(task.id)), query);
     });
     this.store.session(sessionId);
     return result;
@@ -1676,6 +1701,41 @@ export class Runtime {
   private actorMcp(ceiling: McpRoleScope = []): ActorMcpInput | undefined {
     if (!this.mcpGrants || !this.config.mcpTests) return;
     return { authority: this.mcpGrants, library: this.config.mcpTests.library, ceiling };
+  }
+  private taskActorMcp(admission?: TaskMcpAdmission): ActorMcpInput | undefined {
+    const input = this.actorMcp();
+    return input && { ...input, taskAdmission: admission };
+  }
+  private effectiveTaskMcp(role: ExecutionRole, scope: McpRoleScope): McpRoleScope {
+    try { return this.mcpGrants?.effectiveScope(role, scope) ?? []; }
+    catch { return []; }
+  }
+  private currentTaskMcp(taskId: string, role: ExecutionRole): McpRoleScope {
+    try {
+      if (this.closed || this.removals.has(taskId) || this.store.task(taskId).deletedAt) return [];
+      return this.store.taskMcpCeiling(taskId, role);
+    } catch { return []; }
+  }
+  private admitTaskMcp(taskId: string, role: ExecutionRole, ceiling?: McpRoleScope): TaskMcpAdmission | undefined {
+    if (!this.mcpGrants) return;
+    const latest = () => this.currentTaskMcp(taskId, role);
+    const current = latest();
+    const accepted = this.effectiveTaskMcp(role, ceiling ? intersectMcpScope(ceiling, current) : current);
+    const admissions = this.taskMcpAdmissions.get(taskId) ?? new Set();
+    const admission = new TaskMcpAdmission(role, accepted, latest, () => {
+      admissions.delete(admission);
+      if (!admissions.size) this.taskMcpAdmissions.delete(taskId);
+    });
+    admissions.add(admission);
+    this.taskMcpAdmissions.set(taskId, admissions);
+    return admission;
+  }
+  private clearTaskMcpQuestion(taskId: string, questionId?: string) {
+    const question = this.taskMcpQuestions.get(taskId);
+    if (question && (questionId === undefined || questionId === question.questionId)) {
+      question.admission?.release();
+      this.taskMcpQuestions.delete(taskId);
+    }
   }
   private mainMcpCeiling(sessionId: string, userInput: boolean): McpRoleScope {
     // Supplements and SDK follow-ups are part of the already admitted turn.
@@ -2276,6 +2336,8 @@ export class Runtime {
     input: QuestionInput,
   ) {
     const session = this.store.session(sessionId);
+    const lead = taskId ? this.taskLayer.scopes.get(taskId) : undefined;
+    const mcp = lead?.leadSlot?.taskMcp ?? lead?.controlMcp;
     const message = this.store.askQuestion(
       sessionId,
       input.question,
@@ -2294,6 +2356,11 @@ export class Runtime {
     if (session.target === "main") this.mainQuestionCeilings.set(sessionId, {
       questionId: message.id, ceiling: this.mainLayer.agents.get(sessionId)?.mcpCeiling ?? [],
     });
+    if (session.target === "task" && taskId && this.mcpGrants) {
+      const admission = this.admitTaskMcp(taskId, "taskLead", mcp?.current() ?? []);
+      this.clearTaskMcpQuestion(taskId);
+      this.taskMcpQuestions.set(taskId, { questionId: message.id, admission });
+    }
     const owner = control
       ? "control"
       : taskId && this.isScheduledLead(taskId, sessionId)
@@ -2512,7 +2579,11 @@ export class Runtime {
       if (session.target === "main") {
         const admission = this.mainQuestionCeilings.get(sessionId);
         lease = await this.acquireMain(sessionId, admission?.questionId === input.questionId ? admission.ceiling : []);
-      } else lease = await this.acquireLead(this.store.task(session.taskId!), undefined, stopRevision);
+      } else {
+        const bound = this.taskMcpQuestions.get(session.taskId!);
+        lease = await this.acquireLead(this.store.task(session.taskId!), undefined, stopRevision,
+          () => bound?.questionId === input.questionId ? bound.admission?.current() ?? [] : []);
+      }
       if (this.closed) throw new DOMException("Server is closing", "AbortError");
       if (session.taskId) {
         const current = this.checkLeadAdmission(session.taskId, stopRevision);
@@ -2521,12 +2592,14 @@ export class Runtime {
           this.reviewRecord(current.id, reviewing.revision);
           if (this.reviewIsBusy(current.id, true)) throw reviewBusy();
           const message = this.store.answerQuestion(sessionId, input.questionId, content);
+          this.clearTaskMcpQuestion(current.id, input.questionId);
           this.startReviewCall(current, reviewing, sessionId, "answer", this.answerPrompt(message, question), undefined, lease);
           lease = undefined;
           return { accepted: true, message };
         }
       }
       const message = this.store.answerQuestion(sessionId, input.questionId, content);
+      if (session.taskId) this.clearTaskMcpQuestion(session.taskId, input.questionId);
       if (session.target === "main" && this.mainQuestionCeilings.get(sessionId)?.questionId === input.questionId)
         this.mainQuestionCeilings.delete(sessionId);
       const waiter = this.questionWaiters.get(input.questionId);
@@ -3194,12 +3267,13 @@ export class Runtime {
       throw new AppError(409, "TASK_EXECUTION_CHANGED", "任务已停止或执行状态已变化，请重试");
     return task;
   }
-  private acquireLead(task: Task, validate?: (model: ModelResolution["model"]) => void, stopRevision = this.scope(task.id).stopRevision) {
+  private acquireLead(task: Task, validate?: (model: ModelResolution["model"]) => void,
+    stopRevision = this.scope(task.id).stopRevision, continuationMcp?: () => McpRoleScope) {
     return this.prepareActor(`lead:${task.id}`, async () => {
       const scope = this.scope(task.id);
       let slot = scope.leadSlot;
       const cwd = this.checkLeadAdmission(task.id, stopRevision).worktree ?? this.config.project;
-      const team = this.store.taskExecutionTeam(task.id);
+      const team = this.store.taskExecutionSelection(task.id);
       const model = () => this.taskModel(task.id, "taskLead", team);
       const resources = () => this.taskResources(task.id, "taskLead", team);
       if (scope.lead && slot?.actor !== scope.lead) {
@@ -3207,37 +3281,55 @@ export class Runtime {
           prepared: scope.lead.preparedModel ?? scope.leadPrepared ?? await model(),
           resources: scope.lead.resources ?? scope.leadResources ?? await resources(),
           cwd: scope.leadCwd ?? cwd,
-          users: 0, actor: scope.lead, promise: Promise.resolve(scope.lead), control: scope.control, leadRun: scope.leadRun,
+          users: 0, actor: scope.lead, promise: Promise.resolve(scope.lead), control: scope.control,
+          taskMcp: scope.controlMcp ?? slot?.taskMcp, leadRun: scope.leadRun,
         };
       } else if (!slot && scope.leadPromise) {
         slot = {
           prepared: scope.leadPrepared ?? await model(),
           resources: scope.leadResources ?? await resources(), cwd: scope.leadCwd ?? cwd, users: 0,
-          promise: scope.leadPromise, control: scope.control, leadRun: scope.leadRun,
+          promise: scope.leadPromise, control: scope.control, taskMcp: scope.controlMcp, leadRun: scope.leadRun,
         };
         const pending = slot;
         void scope.leadPromise.then((actor) => { pending.actor = actor; }, () => { pending.failed = true; });
       }
-      if (slot && !slot.failed && (scope.control || this.pinned(slot))) validate?.(slot.prepared.model);
-      else {
-        const prepared = await model();
-        validate?.(prepared.model);
-        const fresh = await resources();
-        if (!slot || slot.failed || prepared.key !== slot.prepared.key || prepared.profile.harness !== slot.prepared.profile.harness ||
-            !!slot.control || slot.cwd !== cwd || fresh.key !== slot.resources.key || slot.leadRun !== scope.controller.signal) {
-          this.checkLeadAdmission(task.id, stopRevision);
-          try { await slot?.actor?.dispose(); }
-          finally { scope.lead = undefined; scope.leadSlot = undefined; }
-          slot = { prepared, resources: fresh, cwd, users: 0, leadRun: scope.controller.signal };
+      const pinned = slot && !slot.failed && (scope.control || this.pinned(slot));
+      const bound = continuationMcp?.();
+      let taskMcp = pinned ? undefined : this.admitTaskMcp(task.id, "taskLead", bound);
+      try {
+        if (slot && pinned) {
+          const accepted = slot.taskMcp?.current() ?? [];
+          if (bound && actorMcpCeilingKey(intersectMcpScope(accepted, bound)) !== actorMcpCeilingKey(accepted))
+            throw new AppError(409, "MCP_SCOPE_CHANGED", "TaskLead 正在处理不同 MCP 授权范围的请求，请在本轮结束后重试");
+          validate?.(slot.prepared.model);
+        } else {
+          // Bind before asynchronous model/resource resolution or SDK setup.
+          const prepared = await model();
+          validate?.(prepared.model);
+          const fresh = await resources();
+          if (!slot || slot.failed || prepared.key !== slot.prepared.key || prepared.profile.harness !== slot.prepared.profile.harness ||
+              !!slot.control || slot.cwd !== cwd || fresh.key !== slot.resources.key || slot.leadRun !== scope.controller.signal ||
+              actorMcpCeilingKey(taskMcp?.current()) !== actorMcpCeilingKey(slot.taskMcp?.current())) {
+            this.checkLeadAdmission(task.id, stopRevision);
+            try { await slot?.actor?.dispose(); }
+            finally { slot?.taskMcp?.release(); scope.lead = undefined; scope.leadSlot = undefined; }
+            this.checkLeadAdmission(task.id, stopRevision);
+            slot = { prepared, resources: fresh, cwd, users: 0, leadRun: scope.controller.signal, taskMcp };
+            taskMcp = undefined;
+          }
         }
-      }
-      this.checkLeadAdmission(task.id, stopRevision);
-      scope.leadSlot = slot;
-      const selected = slot;
-      const lease = await this.lease(selected, () => { if (scope.leadSlot === selected) scope.leadSlot = undefined; });
-      try { this.checkLeadAdmission(task.id, stopRevision); }
-      catch (error) { lease.release(); throw error; }
-      return lease;
+        this.checkLeadAdmission(task.id, stopRevision);
+        scope.leadSlot = slot;
+        const selected = slot;
+        const forget = () => {
+          if (scope.leadSlot === selected) scope.leadSlot = undefined;
+          selected.taskMcp?.release();
+        };
+        const lease = await this.lease(selected, forget).catch(error => { if (!selected.promise) forget(); throw error; });
+        try { this.checkLeadAdmission(task.id, stopRevision); }
+        catch (error) { lease.release(); throw error; }
+        return lease;
+      } finally { taskMcp?.release(); }
     });
   }
   private async startStrategyAction(taskId: string, sessionId: string, action: string, signal?: AbortSignal, file?: string) {
@@ -3277,7 +3369,7 @@ export class Runtime {
     scope.leadCwd = slot.cwd ?? task.worktree ?? this.config.project;
     const promise = this.factory.createActor({
       role: "taskLead", taskId: task.id, sessionId: session.id, name: "TaskLead",
-      cwd: scope.leadCwd, mcp: this.actorMcp(this.store.taskMcpCeiling(task.id, "taskLead")),
+      cwd: scope.leadCwd, mcp: this.taskActorMcp(slot.taskMcp),
       tools: this.leadTools(session.id, task.id),
       startStrategyAction: (name, signal, file) => this.startStrategyAction(task.id, session.id, name, signal, file),
       endWorkerWaitTurn: () => {
@@ -3770,13 +3862,15 @@ export class Runtime {
     const checkCurrent = () => { signal.throwIfAborted(); this.requireReviewCall(review); };
     let model: ModelResolution | undefined;
     let lease: RoleResourcesLease | undefined;
-    const release = () => lease?.release();
+    let mcp: TaskMcpAdmission | undefined;
+    const release = () => { lease?.release(); mcp?.release(); };
     const admission = await scope.workerJobs.dispatch({
       task: { ...task, worktree }, args, store: this.store, taskSignal: signal,
       serializeAdmission: accept => this.prepareWorkerAdmission(taskId, accept),
       prepare: async admissionSignal => {
+        mcp = this.admitTaskMcp(taskId, "worker");
         await this.engineering.verifyPreparedDelivery(record.prepared, admissionSignal);
-        const team = this.store.taskExecutionTeam(taskId);
+        const team = this.store.taskExecutionSelection(taskId);
         model = await this.taskModel(taskId, "worker", team);
         admissionSignal.throwIfAborted();
         lease = await this.taskResources(taskId, "worker", team, true);
@@ -3786,7 +3880,7 @@ export class Runtime {
         if (!model || !lease) throw new Error("Missing admitted Worker configuration");
         const actor = await this.factory.createActor({ role: "worker", name: assignment.name, taskId, sessionId: review.sessionId,
           cwd: worktree, publicAssignment: assignment.objective, thinkingLevel: assignment.thinkingLevel,
-          mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "worker")),
+          mcp: this.taskActorMcp(mcp),
           preparedModel: model, resources: lease, tools: [this.scopeTool(taskId, "worker", checkCurrent)] });
         let stopping: Promise<void> | undefined;
         const cancel = () => { stopping ??= this.abortActor(actor); };
@@ -3837,13 +3931,15 @@ export class Runtime {
     let remaining = assignments.length;
     let resources: RoleResourcesLease | undefined;
     let model: ModelResolution | undefined;
-    const releaseSkills = () => resources?.release();
+    let mcp: TaskMcpAdmission | undefined;
+    const release = () => { resources?.release(); mcp?.release(); };
     const admission = scope.workerJobs.dispatch({
       task: { ...task, worktree: task.worktree }, args, store: this.store, taskSignal,
       serializeAdmission: accept => this.prepareWorkerAdmission(taskId, accept),
       prepare: async admissionSignal => {
+        mcp = this.admitTaskMcp(taskId, "worker");
         await this.engineering.requirePlan(task, admissionSignal);
-        const team = this.store.taskExecutionTeam(taskId);
+        const team = this.store.taskExecutionSelection(taskId);
         resources = await this.taskResources(taskId, "worker", team, true);
         for (const id of skillIds) {
           admissionSignal.throwIfAborted();
@@ -3857,9 +3953,9 @@ export class Runtime {
         if (!model || !resources) throw new Error("Missing admitted Worker configuration");
         const materials = [...new Set(assignment.skillIds)].map(id => materialsById.get(id)!);
         return this.runWorker(taskId, assignment.name, assignment.objective, assignment.assignment, assignment.thinkingLevel,
-          workerSignal, bind, model, resources, materials, work);
+          workerSignal, bind, model, resources, mcp, materials, work);
       },
-      onSettled: () => { if (--remaining === 0) releaseSkills(); },
+      onSettled: () => { if (--remaining === 0) release(); },
       onChange: (continues, outcome) => {
         if (this.closed || taskSignal.aborted || scope.workerJobs.closing || scope.controller.signal !== taskSignal ||
           this.store.task(taskId).goalRevision !== task.goalRevision) return;
@@ -3868,7 +3964,7 @@ export class Runtime {
         scope.wake?.();
       },
     }, signal);
-    void admission.catch(releaseSkills);
+    void admission.catch(release);
     return admission;
   }
   private async runWorker(
@@ -3881,6 +3977,7 @@ export class Runtime {
     bind: (id: string) => () => void,
     preparedModel: ModelResolution,
     resources: RoleResources,
+    mcp: TaskMcpAdmission | undefined,
     materials: Awaited<ReturnType<typeof readSkillMaterial>>[],
     work?: { item: WorkItem; prerequisites: { id: string; result?: string; workerId?: string }[]; onWrite(path: string): void },
   ) {
@@ -3935,7 +4032,7 @@ export class Runtime {
         sessionId: workerSession.id,
         name,
         cwd: task.worktree,
-        mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "worker")),
+        mcp: this.taskActorMcp(mcp),
         onModelAvailability: this.modelAvailability(workerSession.id, taskId, () => actor, isCurrent),
         tools: [
           ...this.memoryTools("worker"),
@@ -4340,6 +4437,7 @@ export class Runtime {
     try {
       await this.disposeActors([...(lead ? [lead] : []), ...(scope.lead ? [scope.lead] : [])]);
     } finally {
+      scope.leadSlot?.taskMcp?.release();
       scope.lead = undefined;
       scope.leadSlot = undefined;
       await this.takePreparedPreview(scope)?.workspace.release();
@@ -4479,6 +4577,7 @@ export class Runtime {
       scope.stopping = true;
       scope.control = undefined;
     }
+    this.clearTaskMcpQuestion(taskId);
     return deleted;
   }
   async restoreTask(taskId: string): Promise<Task> {
@@ -4508,6 +4607,7 @@ export class Runtime {
       this.taskSkillWarnings.delete(`${taskId}:taskLead`);
       this.taskSkillWarnings.delete(`${taskId}:worker`);
       this.cancelQuestionWaitsForTask(taskId);
+      this.clearTaskMcpQuestion(taskId);
       this.taskLayer.scopes.delete(taskId);
       this.mutations.delete(taskId);
       this.previews.forget(taskId);
@@ -4604,10 +4704,10 @@ export class Runtime {
     return this.startGoalUpdate(sessionId, taskId, baseRevision, goal).done;
   }
 
-  private selectGoalConfiguration<T>(taskId: string, signal: AbortSignal, select: (team: ExecutionTeam | undefined) => Promise<T>): Promise<T> {
+  private selectGoalConfiguration<T>(taskId: string, signal: AbortSignal, select: (team: ExecutionTeamSelection | undefined) => Promise<T>): Promise<T> {
     const selection = this.prepareActor(`lead:${taskId}`, () => {
       signal.throwIfAborted();
-      return select(this.store.taskExecutionTeam(taskId));
+      return select(this.store.taskExecutionSelection(taskId));
     });
     return Promise.race([
       selection, aborted(signal, selection).then((): never => { throw signal.reason; }),
@@ -4630,6 +4730,7 @@ export class Runtime {
     let updating = false;
     let verifiedHandoffPlan: string | undefined;
     let goalResources: RoleResourcesLease | undefined;
+    let goalMcp: TaskMcpAdmission | undefined;
     const operation = (previous?.done ?? Promise.resolve())
       .catch(() => {})
       .then(async () => {
@@ -4696,6 +4797,7 @@ export class Runtime {
         // Preparation can finish after a pause; late resources must not keep
         // a lease and the control must not start. Removal drains this gate.
         const preparedModel = await this.selectGoalConfiguration(taskId, signal, async team => {
+          goalMcp = this.admitTaskMcp(taskId, "taskLead");
           const model = await this.taskModel(taskId, "taskLead", team);
           signal.throwIfAborted();
           const resources = await this.taskResources(taskId, "taskLead", team, true);
@@ -4716,6 +4818,7 @@ export class Runtime {
           control.signal,
         );
         scope.control = control;
+        scope.controlMcp = goalMcp;
         scope.leadSlot = undefined;
         scope.leadPrepared = preparedModel;
         scope.leadResources = goalResources;
@@ -4731,7 +4834,7 @@ export class Runtime {
             sessionId: session.id,
             name: "TaskLead · 目标更新",
             cwd: task.worktree!,
-            mcp: this.actorMcp(this.store.taskMcpCeiling(taskId, "taskLead")),
+            mcp: this.taskActorMcp(goalMcp),
             onModelAvailability: this.modelAvailability(session.id, taskId, undefined, () => scope.control === control && !control.signal.aborted),
             persistConversation: true,
             tools: [
@@ -4760,6 +4863,7 @@ export class Runtime {
         const actor = await scope.leadPromise.catch((error) => {
           turn.abort();
           scope.control = undefined;
+          scope.controlMcp = undefined;
           throw error;
         });
         scope.lead = actor;
@@ -4858,6 +4962,7 @@ export class Runtime {
           control.signal.removeEventListener("abort", cancel);
           turn.abort();
           this.cancelQuestionWaitsForTask(taskId);
+          this.clearTaskMcpQuestion(taskId);
           try {
             await stoppingActor;
           } finally {
@@ -4867,6 +4972,7 @@ export class Runtime {
               scope.leadSlot = undefined;
               scope.leadResources = undefined;
               scope.control = undefined;
+              scope.controlMcp = undefined;
             }
           }
         }
@@ -4899,6 +5005,7 @@ export class Runtime {
     }).finally(() => {
       releaseMain();
       goalResources?.release();
+      goalMcp?.release();
     });
     this.mutations.set(taskId, { controller, done: guarded });
     const release = () => {
@@ -4932,6 +5039,8 @@ export class Runtime {
     this.closed = true;
     this.mainSkillActions.close();
     this.mainQuestionCeilings.clear();
+    for (const admissions of this.taskMcpAdmissions.values()) for (const admission of admissions) admission.release();
+    this.taskMcpQuestions.clear();
     this.titleAbort.abort();
     // Stop the timer source at the shutdown boundary; cleanup time is not run time.
     clearInterval(this.elapsedCheckpoint);

@@ -94,26 +94,7 @@
 .mcp-role-detail-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .mcp-role-detail-tools > span { flex:1; }
 .mcp-check input:focus-visible { outline:2px solid var(--aw-focus); outline-offset:2px; }
-.mcp-team { padding-block-end:10px; }
-.mcp-team-count { flex:none; color:var(--aw-muted); font-size:11px; border-inline-start:1px solid var(--aw-line); padding-inline-start:5px; white-space:nowrap; }
-.mcp-team-overview > :is(.mcp-caption,.mcp-note,.mcp-feedback) { margin-block:0 8px; }
-.mcp-team-columns { background:var(--aw-sidebar); padding-block:5px; color:var(--aw-secondary); text-align:center; font-size:12px; font-weight:600; }
-.mcp-team-columns > :first-child { text-align:start; padding-inline-start:4px; }
-.mcp-team-row { border-bottom:1px solid var(--aw-line); min-height:44px; }
-.mcp-team-server { display:flex; align-items:center; gap:5px; min-width:0; min-height:44px; color:var(--aw-accent); text-align:start; border-radius:var(--aw-radius-md); }
-.mcp-team-server > svg { flex:none; }
-.mcp-team-server:hover strong { text-decoration:underline; }
-.mcp-team-server:focus-visible { outline:2px solid var(--aw-focus); outline-offset:-2px; }
-.mcp-team-server > strong,.mcp-team-detail h3 { min-width:0; overflow-wrap:anywhere; }
-.mcp-team-cell { display:flex; align-items:center; justify-content:center; align-self:stretch; color:var(--aw-muted); gap:1px; }
-.mcp-team-cell[data-stale=true] { background:var(--aw-attention-bg); color:var(--aw-attention); }
-.mcp-team-cell input { accent-color:var(--aw-accent); }
-.mcp-team-cell small,.mcp-team-tool small { font-size:11px; }
-.mcp-team-tool code { font:12px/1.4 var(--aw-mono); }
-.mcp-team-tool > span:first-child { padding:6px 5px 6px 20px; min-width:0; overflow-wrap:anywhere; }
-.mcp-team-tool small { display:block; color:var(--aw-muted); }
-.mcp-team-detail header { display:flex; align-items:center; gap:8px; padding-block-end:6px; }
-.ep-editor-mcp-detail > .ep-panel-head[hidden] { display:none; }
+
 @media (max-width:580px) {
   .mcp-role-description,.mcp-role-picker { padding-inline:12px; }
   .mcp-role-footer { padding-inline:12px; gap:4px; }
@@ -127,9 +108,6 @@
   .ar-team-role > .ar-role-skills { grid-column:1; grid-row:3; height:auto; min-height:0; max-height:100px; }
   .ar-team-role > .mcp-role-setting { grid-column:2; grid-row:2/4; }
   .ar-team-role .mcp-role-services { min-height:0; }
-  .mcp-team-cell { flex-wrap:wrap; align-content:center; }
-  .mcp-team-tool > span:first-child { padding-inline-start:4px; }
-  .mcp-team-inline { display:none; }
 }
 @media (max-width:580px) {
   .mcp-split[data-reading=true] :is(.mcp-list,.mcp-toolbar),.mcp-split[data-reading=false] .mcp-detail { display:none; }

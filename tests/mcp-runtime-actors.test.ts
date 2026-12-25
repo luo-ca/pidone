@@ -9,10 +9,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { McpTestService } from "../src/server/mcp-test.js";
 import { resolveExecutionTeam } from "../src/server/execution-presets.js";
 import { Runtime } from "../src/server/runtime.js";
-import { Store } from "../src/server/store.js";
+import { newId, now, Store } from "../src/server/store.js";
 import type { Role, Task } from "../src/shared/contracts.js";
 import type { McpServerView } from "../src/shared/mcp-servers.js";
-import { exec, gitProject, reviewedProposalFixture, tempDir, testConfig } from "./helpers.js";
+import type { ExecutionMcpSelection } from "../src/shared/execution-presets.js";
+import { exec, gitProject, reviewedProposalFixture, taskFixture, tempDir, testConfig, writeFixturePlan } from "./helpers.js";
 import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
 const script = fileURLToPath(new URL("./fixtures/mcp-native/server.mjs", import.meta.url));
@@ -116,7 +117,7 @@ async function fixture(respond: (body: ModelRequest) => string | typeof unavaila
     if (mode === "stdio") {
       await mkdir(join(cwd, "mcp-cwd"), { recursive: true });
       entry = library.create({ name, command: process.execPath, args: [script, mode, path], cwd: "mcp-cwd",
-        env: { MCP_FIXTURE_STARTUP: startup } });
+        ...(startup !== "ok" && { env: { MCP_FIXTURE_STARTUP: startup } }) });
     } else {
       const child = spawn(process.execPath, [script, mode, path], { cwd, stdio: ["ignore", "pipe", "inherit"] });
       const exited = once(child, "close");
@@ -580,6 +581,243 @@ it("isolates distinct MCP ceilings in parallel Tasks and preserves them on later
     }
   }
 });
+
+it("keeps an initializing TaskLead and its bound answer narrow; only the next idle turn gains tools", async () => {
+  const modelReady = gate();
+  const actorReady = gate();
+  let stdio: Endpoint;
+  const h = await fixture(body => {
+    if (eventOf(body)?.event === "task_start") return call(stdio.read, {}, "initial_denied");
+    if (received(body, "initial_denied")) return call("ask_user", { kind: "text", question: "Which ledger?" }, "bound_question");
+    if (eventOf(body)?.event === "question_answer") return call(stdio.read, {}, "answer_denied");
+    if (prompt(body) === "new-idle-turn") return search("new_lead_search");
+    if (received(body, "new_lead_search")) return call(stdio.read, {}, "new_lead_allowed");
+    return done;
+  });
+  const cwd = await gitProject();
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }));
+  await trackFixtureCwd(cwd);
+  const p = await h.project(cwd);
+  stdio = await h.endpoint("stdio", cwd, "ok", "lead-admission-stdio");
+  p.grant("taskLead", stdio.entry, [readTool]);
+  await p.runtime.factory.resolveModel("main");
+  const factory = p.runtime.factory;
+  const resolve = factory.resolveModel.bind(factory), create = factory.createActor.bind(factory);
+  let resolving = false, creating = false;
+  // Block the first scheduled Lead only after the task row is committed; do not
+  // hold the model validation that occurs during proposal confirmation.
+  const confirmation = await reviewedProposalFixture(p.runtime, p.main,
+    { title: "Lead admission boundaries", goal: "Read after explicit team application", criteria: ["Observe ledger"], verification: "non_application" });
+  vi.spyOn(factory, "resolveModel").mockImplementation(async (...args) => {
+    if (!resolving && args[0] === "taskLead" && p.store.listTasks().length) {
+      resolving = true;
+      await modelReady.promise;
+    }
+    return resolve(...args);
+  });
+  vi.spyOn(factory, "createActor").mockImplementationOnce(async input => {
+    creating = true;
+    await actorReady.promise;
+    return create(input);
+  });
+  const task = await p.runtime.confirm(p.main, confirmation.proposalId) as Task;
+  const sid = p.store.createSession(task.title, task.id).id;
+  const mcp = { taskLead: [{ serverId: stdio.entry.id, connectionVersion: stdio.entry.connectionVersion, toolNames: [readTool] }], worker: [] };
+  try {
+    await until(() => expect(resolving).toBe(true));
+    expect(p.runtime.applyTaskMcpTeam(task.id, { expectedVersion: null, mcp })).toEqual({ version: 1, mcp });
+    modelReady.resolve();
+    await until(() => expect(creating).toBe(true));
+    p.runtime.applyTaskMcpTeam(task.id, { expectedVersion: 1, mcp: { taskLead: [], worker: [] } });
+    p.runtime.applyTaskMcpTeam(task.id, { expectedVersion: 2, mcp });
+  } finally { modelReady.resolve(); actorReady.resolve(); }
+  await until(() => expect(p.store.session(sid).pendingQuestionId).toBeTruthy());
+  await p.idle(sid);
+  const questionId = p.store.session(sid).pendingQuestionId!;
+  await p.runtime.answer(sid, { questionId, text: "Use the test ledger", optionIds: [] });
+  await until(() => expect(h.requests.some(body => received(body, "answer_denied"))).toBe(true));
+  await p.idle(sid);
+  for (const id of ["initial_denied", "answer_denied"])
+    expect(receipt(h.requests.find(body => received(body, id))!, id)).toMatchObject({ is_error: true });
+  expect(await stdio.wire()).toEqual([]);
+  await p.runtime.send(sid, "new-idle-turn");
+  await p.idle(sid);
+  const request = h.requests.find(body => received(body, "new_lead_allowed"))!;
+  expect(receipt(request, "new_lead_allowed")).toMatchObject({ is_error: false });
+  expect(JSON.stringify(receipt(request, "new_lead_allowed"))).toContain(join(task.worktree!, "mcp-cwd"));
+  expect(JSON.stringify(request.messages)).toContain("Use the test ledger");
+  expect(await stdio.calls()).toEqual([readTool]);
+  await p.runtime.pause(task.id);
+  expect(await stdio.closes()).toBe(1);
+  console.info("TaskLead MCP admission ledger", { initializedBeforeApply: "denied", boundAnswer: "denied", newIdleTurn: await stdio.calls(), closed: await stdio.closes() });
+});
+
+it("keeps an admitted dependency queue narrow through task and project revoke/regrant; later Workers call the new HTTP scope", async () => {
+  const hold = gate();
+  let stdio: Endpoint, http: Endpoint;
+  const work = (id: string, dependencies: string[]) => ({ id, name: id, objective: "Check the isolated ledger", assignment: id,
+    thinkingLevel: "low", ownedPaths: [`${id}.txt`], dependencies, acceptanceCriteria: ["Record the result"], expectedArtifacts: ["Work item report"] });
+  const report = (id: string) => call("submit_work_item_result", { status: "completed", summary: "Checked the isolated ledger" }, `${id}_report`);
+  const h = await fixture(async body => {
+    const fact = eventOf(body);
+    if (prompt(body) === "admit a batch") return call("delegate_worker", { workItems: [work("hold", []), work("queued", ["hold"])] }, "batch");
+    if (prompt(body) === "admit later") return call("delegate_worker", { workItems: [work("later", [])] }, "later_delegate");
+    if (fact?.event === "worker_assignment") {
+      if (fact.assignment === "hold") return search("hold_search");
+      if (fact.assignment === "queued") return call(stdio.read, {}, "queued_old_denied");
+      if (fact.assignment === "later") return call("tool_search", { query: writeTool }, "later_search");
+    }
+    if (received(body, "hold_search")) return call(stdio.read, {}, "hold_before");
+    if (received(body, "hold_before")) { await hold.promise; return call(stdio.read, {}, "hold_revoked"); }
+    if (received(body, "hold_revoked")) return call(http.write, {}, "hold_added_denied");
+    if (received(body, "hold_added_denied")) return report("hold");
+    if (received(body, "queued_old_denied")) return call(http.write, {}, "queued_added_denied");
+    if (received(body, "queued_added_denied")) return report("queued");
+    if (received(body, "later_search")) return call(http.write, {}, "later_success");
+    if (received(body, "later_success")) return report("later");
+    return done;
+  });
+  const cwd = await gitProject();
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }));
+  await trackFixtureCwd(cwd);
+  const p = await h.project(cwd);
+  cleanups.push(hold.resolve);
+  stdio = await h.endpoint("stdio", cwd, "ok", "worker-admission-stdio");
+  http = await h.endpoint("http", cwd, "ok", "worker-admission-http");
+  p.grant("worker", stdio.entry, [readTool]);
+  p.grant("worker", http.entry, [writeTool]);
+  await p.runtime.factory.resolveModel("main");
+  const card = await reviewedProposalFixture(p.runtime, p.main, { title: "Worker admission boundaries",
+    goal: "Exercise ordered local fixture calls", criteria: ["Observe allowed and denied calls"], verification: "non_application" });
+  const scope = (ep: Endpoint, name: string) => ({ serverId: ep.entry.id, connectionVersion: ep.entry.connectionVersion, toolNames: [name] });
+  const mcp: ExecutionMcpSelection = { taskLead: [], worker: [scope(stdio, readTool)] };
+  const task = await p.runtime.confirm(p.main, card.proposalId, "confirm", undefined, { ...await resolveExecutionTeam(p.runtime.factory), mcp }) as Task;
+  const sid = p.store.createSession(task.title, task.id).id;
+  await until(() => expect(h.requests.some(body => eventOf(body)?.event === "task_start")).toBe(true));
+  await p.idle(sid);
+  await p.runtime.send(sid, "admit a batch");
+  const seen = (id: string, is_error: boolean) => until(() => {
+    const request = h.requests.find(body => received(body, id));
+    expect(request && receipt(request, id), id).toMatchObject({ is_error });
+    return request!;
+  });
+  await seen("hold_before", false);
+  expect(h.requests.some(body => eventOf(body)?.assignment === "queued")).toBe(false);
+  const combined = { taskLead: [], worker: [scope(stdio, readTool), scope(http, writeTool)] };
+  try {
+    p.runtime.applyTaskMcpTeam(task.id, { expectedVersion: 1, mcp: { taskLead: [], worker: [scope(http, writeTool)] } });
+    await until(async () => expect(await stdio.closes()).toBe(1));
+    p.runtime.applyTaskMcpTeam(task.id, { expectedVersion: 2, mcp: combined });
+    p.grant("worker", stdio.entry, []);
+    p.grant("worker", stdio.entry, [readTool]);
+    await p.idle(sid);
+    await p.runtime.send(sid, "admit later");
+    await seen("later_success", false);
+    expect(h.requests.some(body => eventOf(body)?.assignment === "queued")).toBe(false);
+  } finally { hold.resolve(); }
+  for (const id of ["hold_revoked", "hold_added_denied", "queued_old_denied", "queued_added_denied"]) await seen(id, true);
+  await p.runtime.scope(task.id).workerJobs.drain();
+  expect(await stdio.calls()).toEqual([readTool]);
+  expect(await http.calls()).toEqual([writeTool]);
+  expect(await http.closes()).toBe(1);
+  expect((await stdio.wire()).find(entry => entry.event === "start")?.cwd).toBe(join(task.worktree!, "mcp-cwd"));
+  expect((await http.wire()).some(entry => entry.event === "tools/list")).toBe(true);
+  expect(p.store.workItemOutcomes(task.id, task.goalRevision)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "hold", status: "completed" }), expect.objectContaining({ id: "queued", status: "completed" }),
+  ]));
+  await p.runtime.pause(task.id);
+  console.info("Worker MCP admission ledger", { oldRunning: await stdio.calls(), oldQueued: "both denied", later: await http.calls(),
+    stdioClosed: await stdio.closes(), httpSessionDeleted: await http.closes() });
+});
+
+it("admits delivery-review Workers independently and uses the real candidate cwd without opening the source delivery", async () => {
+  const reviewReady = gate();
+  const workerReady = gate();
+  let stdio: Endpoint, http: Endpoint;
+  const assignment = (name: string) => call("delegate_worker", { name, objective: "Check isolated receipt", assignment: name, thinkingLevel: "low" }, `delegate_${name}`);
+  const h = await fixture(async body => {
+    const fact = eventOf(body);
+    if (fact?.event === "delivery_review_request") return assignment(fact.userRequest === "first review" ? "before" : "after");
+    if (fact?.event === "delivery_review_worker" && fact.assignment === "before") return search("review_search");
+    if (fact?.event === "delivery_review_worker" && fact.assignment === "after") return call("tool_search", { query: writeTool }, "fresh_review_search");
+    if (received(body, "review_search")) return call(stdio.read, {}, "review_read");
+    if (received(body, "review_read")) return call(http.write, {}, "review_late_denied");
+    if (received(body, "fresh_review_search")) return call(http.write, {}, "fresh_review_call");
+    return done;
+  });
+  const cwd = await gitProject();
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }));
+  await trackFixtureCwd(cwd);
+  const p = await h.project(cwd);
+  stdio = await h.endpoint("stdio", cwd, "ok", "review-admission-stdio");
+  http = await h.endpoint("http", cwd, "ok", "review-admission-http");
+  p.grant("worker", stdio.entry, [readTool]);
+  p.grant("worker", http.entry, [writeTool]);
+  await p.runtime.factory.resolveModel("main");
+  const { runtime, store } = p;
+  const task = await runtime.engineering.prepare(store.insertTask(taskFixture(store, { status: "paused", verification: "non_application",
+    deliveryPolicy: { evidenceRequired: true, approval: "human" } })), new AbortController().signal);
+  await writeFixturePlan(task.changeRoot!);
+  await writeFile(join(task.changeRoot!, "tasks.md"), "# Tasks\n\n- [x] Verify ledger fixture\n");
+  await writeFile(join(task.worktree!, "inventory.txt"), "Isolated inventory\n");
+  store.patchTask(task.id, { status: "running" });
+  await runtime.runCheck(task.id, "Source inventory", "test -f inventory.txt");
+  const prepared = await runtime.engineering.prepareDelivery(task.id, new AbortController().signal, "test: verify fixture inventory");
+  const control = store.deliveryControlRevision(task.id), record = store.savePreparedDelivery(prepared, control);
+  const scope = { taskId: task.id, goalRevision: task.goalRevision, phase: "candidate" as const, candidateId: record.candidateId,
+    codeSha: prepared.integration.candidate.mergeSha, deliveryRevision: record.revision };
+  const candidate = await runtime.engineering.verifyPreparedDelivery(prepared, new AbortController().signal);
+  const checked = await runtime.runner.run(task.id, candidate.worktree, "test -f inventory.txt");
+  expect(checked.exitCode).toBe(0);
+  const check = store.check({ ...scope, id: newId("check"), name: "Candidate inventory", kind: "test", command: "test -f inventory.txt",
+    exitCode: checked.exitCode!, output: checked.output, createdAt: now() });
+  const evidenceId = newId("evidence");
+  store.submitDelivery(task.id, record.revision, control, { summary: "Review inventory", usage: "Read inventory.txt", limitations: [], unverified: [],
+    evidence: [{ id: evidenceId, phase: "candidate", kind: "test", title: "Inventory check", description: "Checked in candidate",
+      check: { checkRef: check.id, command: check.command, exitCode: check.exitCode!, output: check.output, truncated: false }, createdAt: now() }],
+    provenance: { [evidenceId]: { scope, checkRef: check.id } } });
+  const originally = store.deliveryVersion(task.id, record.revision), sid = store.createSession(task.title, task.id).id;
+  const selection = (ep: Endpoint, name: string) => ({ serverId: ep.entry.id, connectionVersion: ep.entry.connectionVersion, toolNames: [name] });
+  const mcp = { taskLead: [], worker: [selection(stdio, readTool)] };
+  const factory = runtime.factory;
+  const create = factory.createActor.bind(factory);
+  let workerCreating = false;
+  vi.spyOn(factory, "createActor").mockImplementation(async input => {
+    if (input.role === "worker" && input.name === "before") { workerCreating = true; await workerReady.promise; }
+    return create(input);
+  });
+  const resolve = factory.resolveModel.bind(factory);
+  let leadResolving = false;
+  vi.spyOn(factory, "resolveModel").mockImplementation(async (...args) => {
+    if (!leadResolving && args[0] === "taskLead") { leadResolving = true; await reviewReady.promise; }
+    return resolve(...args);
+  });
+  runtime.deliveryRequest(task.id, record.revision, { kind: "message", content: "first review" });
+  try {
+    await until(() => expect(leadResolving).toBe(true));
+    runtime.applyTaskMcpTeam(task.id, { expectedVersion: null, mcp });
+    reviewReady.resolve();
+    await until(() => expect(workerCreating).toBe(true));
+    runtime.applyTaskMcpTeam(task.id, { expectedVersion: 1, mcp: { ...mcp, worker: [...mcp.worker, selection(http, writeTool)] } });
+  } finally { reviewReady.resolve(); workerReady.resolve(); }
+  await until(() => expect(h.requests.some(body => received(body, "review_late_denied"))).toBe(true));
+  await p.idle(sid);
+  runtime.deliveryRequest(task.id, record.revision, { kind: "message", content: "fresh review" });
+  await until(() => expect(h.requests.some(body => received(body, "fresh_review_call"))).toBe(true));
+  await p.idle(sid);
+  for (const [id, is_error] of [["review_read", false], ["review_late_denied", true], ["fresh_review_call", false]] as const)
+    expect(receipt(h.requests.find(body => received(body, id))!, id)).toMatchObject({ is_error });
+  expect(await stdio.calls()).toEqual([readTool]);
+  expect(await http.calls()).toEqual([writeTool]);
+  const starts = (await stdio.wire()).filter(entry => entry.event === "start");
+  expect(starts).toHaveLength(2); // Both review Workers have the selected STDIO capability.
+  expect(starts.every(entry => entry.cwd === join(candidate.worktree, "mcp-cwd"))).toBe(true);
+  expect(await stdio.closes()).toBe(starts.length);
+  expect(await http.closes()).toBe(1);
+  expect(store.deliveryVersion(task.id, record.revision)).toEqual(originally);
+  expect(store.task(task.id).status).toBe("pending_review");
+  console.info("Review Worker MCP ledger", { beforeApply: await stdio.calls(), newToolDuringInitialization: "denied", nextReview: await http.calls(), candidateCwd: true });
+}, 30_000);
 
 it("keeps a Skill continuation and an answer tied to their original Main intake", async () => {
   let endpoint: Endpoint;

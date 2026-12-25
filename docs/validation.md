@@ -127,16 +127,19 @@ pnpm exec tsx scripts/preview-native-mcp.ts controlled-main
 受管试用先构建，再选一个入口命令。遵守传入的 `PORT`（未传则选可用端口）；如设置 `HOST`，须为回环 `127.0.0.1`。打开命令打印的地址。两种模式都使用临时 PiDone 与 Pi 目录，不读日用库。只在回环试用；数据和 Git 目录隔离不是原生工具的系统沙箱。
 
 - **无模型、无项目的全局入口**：跳过首次引导，打开 **全局设置 → MCP → 导入 JSON**，分别粘贴命令打印的 `examples` 目录中两个生成文件的内容。仓库里的 [STDIO](../tests/fixtures/mcp-native/examples/stdio.json) 和 [Streamable HTTP](../tests/fixtures/mcp-native/examples/http.json) 模板会替换为实际绝对路径与回环地址；不要用模板字面占位符或示意端口测试。每个服务器单独点击 **测试连接**，核对目标后确认；预期列出 `fixture_read`、`fixture_write`、`fixture_echo` 三项。STDIO 仅在确认后启动，列清单后退出。预览提前启动独立的 HTTP 夹具进程；PiDone 在确认前不会连接，列完工具后关闭 MCP 会话。
-- **受控 Main 入口**：地址进入带合成 Git 项目的工作台，模型端点按脚本返回 Anthropic 格式响应。启动时为 `native-fixture-team` 确认一次真实 STDIO 列表测试，仅向 TaskLead 和 Worker 授予该样本的工具，并发布示范提案。`native-fixture-fail`、`native-fixture-slow` 两个 STDIO 样本只保存、不测试、不授权。Main 原卡提议的是另一台服务器。受控模型不证明真实模型判断或 Main 业务调用。
+- **受控 Main 入口**：打开隔离 Git 项目，模型只连接到脚本控制的回环端点。启动时测试 `native-fixture-team` 和 `capture-tools` 两个真实 STDIO 清单，只给 TaskLead、Worker 授权具体工具；预置一个待确认提案、两条暂停的任务记录、`web-testing` Skill 和仅模型的 `Preview alternate models` 个人方案。`native-fixture-fail`、`native-fixture-slow` 只保存、不测试、不授权；Main 原卡使用另一台服务器。准备过程不启动任务执行；提案的「创建并执行」使用受控模型，不访问真实上游。
 
 **受控浏览器走查**：全程使用同一项目与浏览器上下文。以下选择器使用精确英文无障碍名称；如需切换，在 **全局设置 → 语言** 选择 **English**。
 
 1. 打开 **Settings → Global settings → MCP**。在 **MCP servers** 中选择 `native-fixture-team`；无需再次测试，**3 tools** 清单应含 `fixture_read`。
 2. 选择 `native-fixture-fail` → **Test connection** → **Confirm and test**；断言测试弹窗的警告以 `Test failed: Could not complete the handshake` 开头，点 **Done**。选择 `native-fixture-slow` 并确认测试，弹窗显示 `Connecting and reading the tool list` 后点 **Cancel test**，断言 `Test cancelled and the connection is closed.`，点 **Done → Close settings**。
 3. 打开 **Chat**。在 `#chat-draft` 输入 `Add and test the local Main MCP preview fixture, then let me review Main and Worker tool grants.`，按 Enter。在用户消息紧邻的原卡（`[data-mcp-action-id]`）点 **Confirm save and test**，断言仍是同一卡，变为 `data-action="grant"`，且 `[data-step="test"]` 为 `data-status="success"`。从 **Roles in this request** 打开 **Main**，勾选 **Select fixture_read for Main**，点 **Confirm selected tool grants**；断言同卡出现 `[data-step="grant"][data-status="success"]`。
-4. 在 `Review task MCP scope` 提案上点 **View proposal → Adjust team for this task**，在 **MCP tools for this task** 打开 `native-fixture-team`。取消勾选 **Worker: select fixture_write**；**TaskLead: select fixture_read** 和 **TaskLead: select fixture_echo** 应保持勾选。点 **Back to proposal, keep this selection**，重新打开团队与样本，确认 Worker 的该工具仍未勾选。不创建或启动任务。
+4. **新建任务**：在 **Chat** 找到 `Review task MCP scope` 卡片（`.goal-question[data-proposal-id]`），点 **View proposal → Adjust team for this task**。在 **Search Skills, servers or tools** 搜索 `browser`（简中可搜 `浏览器`），勾选 **Worker: web-testing**，取消 **Worker: select browser_take_screenshot**，TaskLead 的选择不变。勾选 **Only selected** 会隐藏未选的截图工具，取消后恢复显示。点 **Back to proposal, keep this selection**，重新打开核对草稿；返回后只点一次 **Create and run**。新任务保留 Worker 的 Skill、没有 Worker 的截图工具，TaskLead 仍有 `page_snapshot`。
+5. **旧任务首次授权与混合提交**：打开命令打印的 **Legacy task** 地址（`Matrix · Legacy task`）。**Team → Members** 旁点 **Switch execution preset**（`.task-details-sheet [data-task-execution-team="trigger"]`）。浮层 `dialog.ep-task-picker` 提示此任务未保存过 MCP，默认无权。点 **Adjust team for this task**，搜索 `browser`，勾选上述两个 Worker 项。在 **Apply only one group** 选 **MCP**，核对 **Changes to apply** 只列截图、不列 Skill，再点 **Apply only MCP to this task**（✓）。模型与 Skills 仍沿用项目配置，Skill 留作草稿；点 **Apply to this task** 提交剩余组，重新打开并刷新核对两组结果。
+6. **已有配置的任务、个人方案与反向提交**：打开 **Configured task** 地址（`Matrix · Configured task`），任务已保存两角色模型及一项 MCP（TaskLead 的 `capture-tools / page_snapshot`）。同样进入编辑器，勾选 Worker 截图，点 **Back to presets, keep this selection** → `Preview alternate models` → **Undo switch and restore adjustments**，确认截图草稿仍选中。在调整页点 **Save as execution preset**，输入不重名的 **Preset name**，点 **Save execution preset**；不提交任何组，也不保存 MCP。返回列表再次选择 `Preview alternate models`，在 **Apply only one group** 选 **Models and Skills**，点 **Apply only Models and Skills to this task**。截图应仍是草稿，再点 **Apply only MCP to this task**。重开核对 TaskLead 工具不变、Worker 已有截图、两角色均使用备选模型。
+7. **第二个标签页撤权**：完成第 6 步后，在标签页 A 打开已有配置任务的编辑器，不加过滤，点 **Expand capture-tools**。保持 Worker 截图已选，再勾 **Worker: select page_snapshot** 和 **Worker: web-testing**，选 MCP 提交组。标签页 B 在同项目打开 **Settings → Agent → Select MCP for Worker**，点 **MCP servers** 中 `capture-tools` 的名称，在 **Server details** 取消 **Select tool browser_take_screenshot**，点 **Save role grants**。回到 A，若已收到更新，会提示截图失效并阻止提交；若仍显示旧清单，提交返回 `409 MCP_SCOPE_UNAVAILABLE`，两组均不写入。要稳定复现过期提交，可新开 A，在载入编辑器前用浏览器 DevTools 只阻止 `*/api/projects/*/events?*`（不拦 GET/POST，不改 B）。失败后点 **Reload this task’s MCP**，聚焦失效截图复选框并按空格移除；保留 Skill 草稿，只手动应用 MCP。如使用了网络拦截，结束后解除。请最后做撤权或重启入口再重复，因为项目撤权也影响另一任务及提案已核对的范围。
 
-两种模式复用浏览器套件中的同一套[真实 MCP 夹具](../tests/fixtures/mcp-native/README.md)。Ctrl+C/SIGTERM 关闭 PiDone、回收配套 HTTP 进程、移除临时示例、日志与项目。不要用日常配置或生产密钥演示。
+两种模式复用真实的本机 [MCP 夹具](../tests/fixtures/mcp-native/README.md)。Ctrl+C/SIGTERM 关闭 PiDone、回收配套 HTTP 进程、移除临时示例、日志与项目。不要用日常配置或生产密钥演示。
 
 ```sh
 pnpm exec tsx scripts/verify-native-mcp.ts --fixtures
@@ -156,7 +159,9 @@ pnpm exec tsx scripts/verify-native-mcp.ts --live
 
 入口不读取或复制日用模型库，不使用回退服务。它经生产接口发送自然语言 Main 请求：先查状态而不连接，然后提议添加已知 STDIO 夹具但不改变配置，再经决定入口对原卡两步确认，发起新的 Main 请求读取已授权的账本。验收要求观察到上游 2xx、成功的 SDK 工具结果、线上恰好一次 `fixture_read` 和 STDIO 清理。不会强制工具选择；模型未能提议或调用时验证失败。脱敏 JSON 输出 `passed`（退出 0）、`failed` 及失败阶段（退出 1），或缺少/无效专用配置（退出 2）。保留输出、被测 Git 版本、平台和 Node 版本；输出不含提示词、凭据、端点或原始模型响应。这是 Main 的 STDIO 验收，不代表 Windows 或 HTTP / 三角色使用真实模型已验。
 
-**文档与入口实测**：Linux、`a419f64` 加候选工作树改动。Node 24.20.0 下，`--fixtures` 两种导入及真实传输通过，类型检查通过，三个浏览器套件 23/23。Node 24.2.0 加载 Playwright 服务夹具报 `Unexpected module status 3`，请用较新的 Node 24 补丁运行该套件。Chromium 直接打开两个试用入口，全局导入并测试两种传输，受控 Main 完成原卡两步决定。随后在受管 `controlled-main` 入口用 Chromium 复验预装清单、确认后的 STDIO 失败与取消，以及仅缩减 Worker 工具并返回保留草稿。夹具记录确认三个浏览器测试目标在确认前均未启动、全程无工具调用、每个 STDIO 进程均退出；SIGTERM 清理了临时项目及数据并停止配套 HTTP 进程。未配专用上游时 `--live` 退出 2；使用故意不可达的回环地址时退出 1，均不证明真实上游模型通过。未验证 Windows 实机；候选和整合正式结果另行记录。
+**同表对照入口预检（非正式验收）**：Linux，`923e5a4` 加工作区改动，Node 24.20.0 / pnpm 10.29.2。复用现有构建，用 Chromium 打开两种入口并走查首页导入、Main 原卡、STDIO 失败和取消、提案一次确认、旧任务首次 MCP 授权、两种混合提交顺序和方案隔离，以及第二标签页撤权后的真实 409 与手动更正。`pnpm typecheck` 和 `--fixtures` 通过，试用账本没有业务调用。此轮使用受控模型，未覆盖 Windows 实机、真实上游或候选/整合验收。
+
+**历史文档与入口实测（共用任务对照表引入前）**：Linux、`a419f64` 加候选工作树改动。Node 24.20.0 下，`--fixtures` 两种导入及真实传输通过，类型检查通过，三个浏览器套件 23/23。Node 24.2.0 加载 Playwright 服务夹具报 `Unexpected module status 3`，请用较新的 Node 24 补丁运行该套件。Chromium 直接打开两个试用入口，全局导入并测试两种传输，受控 Main 完成原卡两步决定。随后在受管 `controlled-main` 入口用 Chromium 复验预装清单、确认后的 STDIO 失败与取消，以及仅缩减 Worker 工具并返回保留草稿。夹具记录确认三个浏览器测试目标在确认前均未启动、全程无工具调用、每个 STDIO 进程均退出；SIGTERM 清理了临时项目及数据并停止配套 HTTP 进程。未配专用上游时 `--live` 退出 2；使用故意不可达的回环地址时退出 1，均不证明真实上游模型通过。未验证 Windows 实机；候选和整合正式结果另行记录。
 
 ### 工作台后台更新回归与性能对照
 

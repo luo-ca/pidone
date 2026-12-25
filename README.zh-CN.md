@@ -127,7 +127,7 @@ TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续
 - **可观察的执行过程**：在看板、任务详情中查看团队、进度、公开执行日志、Token 用量与交付记录，并随时与负责人沟通。
 - **本地多项目管理**：一个本机服务管理多个 Git 项目；可配置兼容模型、角色 Harness、Skills 和记忆。
 
-- **受管 MCP**：在全局设置添加和测试 STDIO 或 Streamable HTTP，也可在 Main 原消息中确认提议。按项目和角色授权具体工具，并可按任务缩减。见 [MCP 使用指南](docs/usage.md#mcp-服务器)和[隔离试用](docs/validation.md#native-mcp-validation)。
+- **受管 MCP**：在全局设置添加和测试 STDIO 或 Streamable HTTP，也可在 Main 原消息中确认提议。按项目和角色授权具体工具；创建任务时可缩减授权，已有任务可单独调整 MCP，不必同时应用模型与 Skills。见 [MCP 使用指南](docs/usage.md#mcp-服务器)和[隔离试用](docs/validation.md#native-mcp-validation)。
 
 ## 数据与运行边界
 

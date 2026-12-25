@@ -409,8 +409,13 @@ export class McpLibrary {
     return this.read(secretForms);
   }
 
+  /** Snapshot for one synchronous response/diagnostic; never retain it on an Actor. */
+  redactor(additionalValues: readonly string[] = []): (text: string) => string {
+    return this.read(records => credentialFilter([...secretForms(records), ...additionalValues.flatMap(diagnosticKeyForms)]).redact);
+  }
+
   /** Trusted diagnostic boundary only. Supply per-connection resolved values separately if retained by transport. */
   redact(text: string, additionalValues: readonly string[] = []): string {
-    return this.read(records => credentialFilter([...secretForms(records), ...additionalValues.flatMap(diagnosticKeyForms)]).redact(text));
+    return this.redactor(additionalValues)(text);
   }
 }

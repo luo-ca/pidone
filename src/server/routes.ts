@@ -19,6 +19,7 @@ import {
 } from "../shared/contracts.js";
 import { AppError, errorText } from "./store.js";
 import { ExecutionSelectionError } from "./execution-presets.js";
+import { TaskMcpSelectionError } from "./mcp-grants.js";
 import { existingWithin } from "./engineering.js";
 import type { Runtime } from "./runtime.js";
 import { projectRuntime, projectLease, untilRequestCloses } from "./project-request.js";
@@ -424,7 +425,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       const result = await runtime.confirm(id, proposalId, action, approval, team);
       return reply.code(202).send(result);
     } catch (error) {
-      if (!(error instanceof ExecutionSelectionError)) throw error;
+      if (!(error instanceof ExecutionSelectionError || error instanceof TaskMcpSelectionError)) throw error;
       return reply.code(error.status).send({ code: error.code, message: error.message, issues: error.issues });
     }
   });

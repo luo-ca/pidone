@@ -5,6 +5,10 @@ import { applyExecutionPreset, executionRoles, type ExecutionCandidates, type Ex
 import { api, ApiError } from "../api";
 import { useI18n } from "../i18n";
 import { executionPresetMessages as m } from "../i18n/execution-presets.messages";
+import { teamMatrixMessages as matrix } from "../i18n/team-matrix.messages";
+import { mcpRoleMessages } from "../i18n/mcp-role.messages";
+import { mcpScopeKey, mcpToolCount, newCapabilityView } from "./mcp-role-selection";
+import { useTaskMcpTeam } from "./task-mcp-team";
 import { presentError } from "../presentation";
 import { currentProjectId } from "../project-context";
 import {
@@ -12,12 +16,13 @@ import {
   postExecutionHandoff, presetChoice, PresetDetails, PresetForm, presetPath, presetsKey, roleName, sameChoice, sameModel, TeamRoles,
   type Choice, type IssueReport, type PresetFormTarget,
 } from "./execution-presets";
-import { Button } from "./ui";
+import { Button, useNativeSelectEscape } from "./ui";
 
 interface SavedTeam { team: ExecutionTeamSelection | null }
 type Source = "task" | "default" | ExecutionPreset;
 interface Draft { source: Source; base: Choice; current: Choice }
 type Page = "plans" | "adjust" | "library" | "form";
+type ApplyGroup = "plan" | "mcp";
 interface FormState { target: PresetFormTarget; version?: number }
 type Recovery = { failure: Error; latest?: SavedTeam; error?: unknown; reading?: boolean };
 export type TaskExecutionTeamHandle = { escape(): boolean };
@@ -28,7 +33,7 @@ const focus = (target: HTMLElement | null | undefined) => target?.focus({ preven
 export function TaskExecutionTeam({ taskId, active, controls }: { taskId: string; active: boolean; controls: Ref<TaskExecutionTeamHandle> }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState(false);
+  const [notice, setNotice] = useState<ApplyGroup | null>(null);
   const anchor = useRef<HTMLButtonElement>(null);
   const surface = useRef<TaskExecutionTeamHandle>(null);
   const id = useId();
@@ -36,10 +41,10 @@ export function TaskExecutionTeam({ taskId, active, controls }: { taskId: string
   useEffect(() => { if (!active) setOpen(false); }, [active]);
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(false), 6000);
+    const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const close = (saved: boolean) => {
+  const close = (saved: ApplyGroup | null) => {
     setOpen(false);
     setNotice(saved);
     requestAnimationFrame(() => focus(anchor.current));
@@ -47,14 +52,14 @@ export function TaskExecutionTeam({ taskId, active, controls }: { taskId: string
   return <>
     <HandoffIcon ref={anchor} icon={SlidersHorizontal} label={t(m, "taskTrigger")} data-task-execution-team="trigger"
       aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
-      onClick={() => { setNotice(false); setOpen(true); }} />
+      onClick={() => { setNotice(null); setOpen(true); }} />
     {open && active && <TeamPicker ref={surface} id={id} taskId={taskId} anchor={anchor} close={close} />}
-    {notice && <p className="ep-notice ep-task-notice" role="status"><Check size={16} aria-hidden="true" />{t(m, "taskApplied")}</p>}
+    {notice && <p className="ep-notice ep-task-notice" role="status"><Check size={16} aria-hidden="true" />{notice === "mcp" ? t(matrix, "mcpApplied") : t(m, "taskApplied")}</p>}
   </>;
 }
 
 function TeamPicker({ id, taskId, anchor, close, ref }: {
-  id: string; taskId: string; anchor: React.RefObject<HTMLButtonElement | null>; close(saved: boolean): void; ref: Ref<TaskExecutionTeamHandle>;
+  id: string; taskId: string; anchor: React.RefObject<HTMLButtonElement | null>; close(saved: ApplyGroup | null): void; ref: Ref<TaskExecutionTeamHandle>;
 }) {
   const { t, locale } = useI18n();
   const client = useQueryClient();
@@ -72,6 +77,8 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const [undo, setUndo] = useState<Draft | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState("");
+  const [capability, setCapability] = useState(newCapabilityView);
+  const [scope, setScope] = useState<ApplyGroup | null>(null);
   const [formSearch, setFormSearch] = useState("");
   const [form, setForm] = useState<FormState | null>(null);
   const [presetConflict, setPresetConflict] = useState(false);
@@ -82,6 +89,8 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const [known, setKnown] = useState<{ models: ExecutionModelOption[]; skills: ExecutionSkillOption[] }>({ models: [], skills: [] });
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const positions = useRef<Partial<Record<Page, number>>>({});
+  useNativeSelectEscape();
   const adjust = useRef<HTMLButtonElement>(null);
   const manage = useRef<HTMLButtonElement>(null);
   const copy = useRef<HTMLButtonElement>(null);
@@ -121,7 +130,8 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       const width = Math.min(458, viewportWidth - 20);
       const left = Math.max(x + 10, Math.min(x + viewportWidth - width - 10,
         (sheet?.right ?? x + viewportWidth) - width - 16, (sheet?.left ?? rect.left) + 42));
-      const desired = page === "plans" ? 340 : 550;
+      const narrow = viewportWidth <= 430;
+      const desired = page === "plans" ? 394 : narrow ? viewportHeight - 16 : 655;
       const top = Math.max(y + 8, Math.min(rect.bottom + 6, y + viewportHeight - desired - 8));
       Object.assign(node.style, { width: `${width}px`, left: `${left}px`, top: `${top}px`, maxHeight: `${y + viewportHeight - top - 8}px` });
     };
@@ -137,7 +147,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [anchor, page]);
-  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [page]);
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = positions.current[page] ?? 0; }, [page]);
   useEffect(() => {
     if (!data) return;
     setKnown(old => ({ models: mergeKnown(data.models, old.models, (a, b) => sameModel(a.ref, b.ref)),
@@ -163,9 +173,27 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const refreshCandidates = () => void candidates.refetch().then(result => { if (alive.current && result.isSuccess) setReport(null); });
   const invalidateLibrary = () => client.invalidateQueries({ queryKey: presetsKey });
   const stillHere = () => alive.current && !!anchor.current?.isConnected;
+  const writeSettled = () => { inFlight.current = false; };
+  const applied = (group: ApplyGroup, otherDirty: boolean) => {
+    if (!otherDirty) close(group);
+    else {
+      setScope(null);
+      setNotice(t(matrix, "applied", { group: t(matrix, group) }));
+      go(() => dismiss.current);
+    }
+  };
+  const planChanged = !!accepted && !!draft && !sameChoice(accepted.base, draft.current);
+  const mcp = useTaskMcpTeam(taskId, { alive: stillHere, settled: writeSettled, saved: () => applied("mcp", planChanged) });
   const apply = useMutation({ retry: false,
     mutationFn: (input: TaskExecutionTeamInput) => postExecutionHandoff<SavedTeam>(path, input),
-    onSuccess: value => { client.setQueryData(savedKey, value); if (stillHere()) close(true); },
+    onSuccess: (value, { team }) => {
+      client.setQueryData(savedKey, value);
+      if (!stillHere()) return;
+      const base = value.team ?? team;
+      setAccepted({ saved: value, base });
+      setDraft(from("task", base)); setUndo(null); setReport(null);
+      applied("plan", mcp.dirty);
+    },
     onError: (error, { team }) => {
       if (!stillHere()) return;
       if (error instanceof ExecutionHandoffError && error.issues.length) { setReport({ choice: team, issues: error.issues }); void candidates.refetch(); }
@@ -211,7 +239,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     onError: error => { if (stalePreset(error)) void invalidateLibrary(); },
     onSettled: () => { inFlight.current = false; },
   });
-  const writing = apply.isPending || writePreset.isPending || remove.isPending;
+  const writing = apply.isPending || mcp.pending || writePreset.isPending || remove.isPending;
   const cancelRemoval = () => {
     const origin = removal?.origin;
     setRemoval(null); remove.reset(); go(() => origin?.isConnected ? origin : add.current);
@@ -222,11 +250,12 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     else if (page === "form") backForm(form);
     else if (page === "adjust" || page === "library") {
       setPage("plans"); setNotice(""); go(() => page === "adjust" ? adjust.current : manage.current);
-    } else close(false);
+    } else close(null);
   };
   const escape = () => {
     if (inFlight.current || writing) return true;
     if (page === "adjust" && search) { setSearch(""); go(focusSearch); }
+    else if (page === "adjust" && capability.selectedOnly) { setCapability({ ...capability, selectedOnly: false }); go(focusSearch); }
     else if (page === "form" && formSearch && focusSearch()) { setFormSearch(""); go(focusSearch); }
     else back();
     return true;
@@ -245,7 +274,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const choose = (source: Source, choice: Choice) => {
     if (!draft || writing) return;
     if ((typeof source === "object" ? source.id : source) !== activeSource) {
-      if (adjusted || detached) setUndo(draft);
+      if (!sameChoice(draft.current, choice)) setUndo(draft);
       setDraft(from(source, choice)); setNotice(""); apply.reset();
     }
     setPage("plans"); go(activeRow);
@@ -255,11 +284,26 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   };
   const issues = draft && data ? issuesFor(draft.current, data, report) : [];
   const team = draft && complete(draft.current);
-  const enableApply = !!accepted && !!team && !sameChoice(accepted.base, team) && !issues.length && !writing && !recovery && !candidates.isError;
+  const mixed = planChanged && mcp.dirty;
+  const chosen = mixed ? scope : mcp.dirty ? "mcp" : "plan";
+  const enableApply = !writing && (chosen === "mcp" ? mcp.canApply : chosen === "plan" && planChanged && !!team && !issues.length && !recovery && !candidates.isError);
   const ready = !!accepted && !!data && !!draft;
+  const planChanges = accepted && draft && planChanged ? executionRoles.flatMap(role => {
+    const before = accepted.base[role], after = draft.current[role];
+    const name = (id: string) => skills.find(skill => skill.id === id)?.name ?? id;
+    const label = (model: Choice[typeof role]["model"]) => modelLabel(model, models) ?? t(m, "noModel");
+    return [
+      ...(!sameModel(before.model, after.model) ? [{ role, kind: "model" as const, text: `${label(before.model)} → ${label(after.model)}` }] : []),
+      ...after.skillIds.filter(id => !before.skillIds.includes(id)).map(id => ({ role, kind: "added" as const, text: name(id) })),
+      ...before.skillIds.filter(id => !after.skillIds.includes(id)).map(id => ({ role, kind: "removed" as const, text: name(id) })),
+    ];
+  }) : [];
+  const changes = chosen === "mcp" ? mcp.changeLines : chosen === "plan" ? planChanges : [];
   const submit = () => {
-    if (inFlight.current || !enableApply || !accepted || !team) return;
-    inFlight.current = true; apply.mutate({ expectedTeam: accepted.saved.team, team });
+    if (inFlight.current || !enableApply) return;
+    inFlight.current = true; setNotice("");
+    if (chosen === "mcp") mcp.submit();
+    else if (accepted && team) apply.mutate({ expectedTeam: accepted.saved.team, team });
   };
   const libraryStatus = library.isError ? <div className="ep-health" role="alert"><span>{t(m, "libraryFailed")} {presentError(locale, library.error)}</span>
     <HandoffIcon label={t(m, "retryLibrary")} icon={RotateCcw} onClick={() => void library.refetch()} disabled={library.isFetching || writing} />
@@ -309,12 +353,12 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     onClick={event => {
       if (event.target !== event.currentTarget || writing || inFlight.current) return;
       const r = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close(false);
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) close(null);
     }}>
     {page !== "form" && <header className="ep-menu-head"><strong>{title}</strong><small>{t(m, page === "library" ? "personal" : "taskContext")}</small>
       <div className="ep-tools">
         {ready && page === "plans" && <>
-          <HandoffIcon ref={adjust} label={t(m, "editTeam")} icon={SlidersHorizontal} disabled={writing} onClick={() => { setPage("adjust"); go(currentSelect); }} />
+          <HandoffIcon ref={adjust} label={t(m, "editTeam")} icon={SlidersHorizontal} disabled={writing} onClick={() => { setPage("adjust"); go(() => positions.current.adjust ? dismiss.current : currentSelect()); }} />
           <HandoffIcon ref={manage} label={t(m, "manage")} icon={Settings} disabled={writing} onClick={() => { setPage("library"); setNotice(""); void library.refetch({ cancelRefetch: false }); go(() => add.current); }} />
         </>}
         {page === "adjust" && draft && <>
@@ -328,7 +372,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       </div>
     </header>}
     {page === "plans" && ready && <PlanColumns />}
-    {page !== "form" && <div ref={body} className={`ep-menu-body${page === "plans" ? "" : " ep-scroll"}`}>
+    {page !== "form" && <div ref={body} className={`ep-menu-body${page === "plans" ? "" : " ep-scroll"}`} onScroll={event => { positions.current[page] = event.currentTarget.scrollTop; }}>
       {!accepted && (saved.isError ? <div className="ep-health" role="alert"><span>{t(m, "taskAssignedReadFailed")} {presentError(locale, saved.error)}</span>
         <HandoffIcon label={t(m, "taskReloadSaved")} icon={RotateCcw} onClick={() => void saved.refetch()} disabled={saved.isFetching} />
       </div> : <p className="ep-hint" role="status">{t(m, "loadTeam")}</p>)}
@@ -355,21 +399,28 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
                 return null;
               });
             }}>
-            <TeamRoles choice={draft.current} issues={issues} models={models} skills={skills} /><ChevronRight size={16} aria-hidden="true" />
+            <TeamRoles choice={draft.current} issues={issues} models={models} skills={skills} extra={role => mcp.saved && <span className="mcp-team-count">
+              {t(mcpRoleMessages, "teamCount", { count: mcpToolCount(mcp.saved.mcp[role]) })}</span>} /><ChevronRight size={16} aria-hidden="true" />
           </button>
           <div id={`${id}-skills`} className="ep-task-skills" hidden={!expanded}>
             <dl>{executionRoles.map(role => <div key={role}><dt>{roleName[role]}</dt><dd>
               <span>{modelLabel(draft.current[role].model, models) ?? t(m, "noModel")}</span>
               <small>{draft.current[role].skillIds.map(skillId => skills.find(item => item.id === skillId)?.name ?? skillId).join(", ") || t(m, "noSkills")}</small>
+              {mcp.saved && <small>{t(matrix, "mcpSelected", { names: mcp.saved.mcp[role].flatMap(scope => scope.toolNames.map(name => {
+                const server = mcp.matrix?.rows.find(row => row.key === mcpScopeKey(scope));
+                return `${server?.name ?? scope.serverId} / ${name}`;
+              })).join(", ") || t(m, "noSkills") })}</small>}
             </dd></div>)}</dl>
           </div>
         </div>
+        {mcp.saved && !mcp.status && <p className="ep-hint">{mcp.saved.version === null ? t(matrix, "inheritedMcp") :
+          executionRoles.every(role => !mcp.saved!.mcp[role].length) ? t(matrix, "emptyMcp") : null}</p>}
       </>}
       {page === "adjust" && draft && data && <>
         <div className="ep-task-source"><strong>{sourceLabel}</strong>{adjusted && <span>{t(m, "adjusted")}</span>}</div>
-        <p className="ep-hint">{t(m, "teamHint")}</p>
+        <p className="ep-task-scope-note ep-hint">{t(matrix, "taskHint")}</p>
         <Matrix data={data} knownModels={models} knownSkills={skills} choice={draft.current} base={draft.base} update={update}
-          search={search} setSearch={setSearch} disabled={writing} issues={issues} />
+          search={search} setSearch={setSearch} disabled={writing} issues={issues} capability={capability} updateCapability={setCapability} mcp={mcp.matrix} />
       </>}
       {page === "library" && <>
         <p className="ep-hint">{t(m, "taskManageHint")}</p>
@@ -394,8 +445,10 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
         {remove.isError && <p className="ep-danger" role="alert">{presentError(locale, remove.error)}</p>}
       </>}
     </div>}
-    {ready && (page === "plans" || page === "adjust") && <>
+    {(page === "plans" || page === "adjust") && <>
       <div className="ep-task-feedback">
+        {mcp.status}
+        {mcp.message && <p className="ep-task-message" role="status">{mcp.message}</p>}
         {issues.length > 0 && draft && <div className="ep-health" role="alert">
           <IssueList issues={issues} choice={draft.current} models={models} skills={skills} />
           {page === "plans" ? <HandoffIcon label={t(m, "checkTeam")} icon={SlidersHorizontal} onClick={() => {
@@ -409,23 +462,42 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
             <strong>{t(m, "taskLatest")}</strong>
             {!recovery.latest.team && <p>{t(m, "taskInherited")}</p>}
             <PresetDetails choice={recovery.latest.team ?? defaultsOf(data)} modelsOnly={false} models={models} skills={skills} />
-            <Button size="small" variant="outline" onClick={() => {
+            <HandoffIcon icon={Check} label={t(m, "taskReviewSaved")} onClick={() => {
               const value = recovery.latest!;
               setAccepted({ saved: value, base: value.team ?? defaultsOf(data) });
               setDraft(old => old?.source === "task" ? { ...old, base: value.team ?? defaultsOf(data) } : old);
               setRecovery(null); apply.reset(); setNotice(t(m, "taskConflictReviewed"));
               go(() => dialog.current?.querySelector<HTMLButtonElement>(".ep-task-apply:not(:disabled)") ?? dismiss.current);
-            }}>{t(m, "taskReviewSaved")}</Button>
+            }} />
           </> : <>
             {recovery.error != null && <p className="ep-danger" role="alert">{t(m, "taskAssignedReadFailed")} {presentError(locale, recovery.error)}</p>}
-            <Button size="small" variant="outline" disabled={recovery.reading} onClick={() => void reloadSaved()}>{t(m, "taskReloadSaved")}</Button>
+            <HandoffIcon icon={RotateCcw} label={t(m, "taskReloadSaved")} disabled={recovery.reading} onClick={() => void reloadSaved()} />
           </>}
         </div>}
       </div>
       {page === "plans" && undo && <div className="ep-task-message"><span role="status">{t(m, "switched")}</span><HandoffIcon label={t(m, "undoSwitch")} icon={Undo2} disabled={writing} onClick={() => { setDraft(undo); setUndo(null); setNotice(""); go(activeRow); }} /></div>}
-      <footer className="ep-form-footer"><span>{apply.isPending ? t(m, "taskApplying") : t(m, "taskTiming")}</span>
-        <HandoffIcon className="ep-task-apply" label={t(m, "taskApply")} icon={Check} variant="primary" disabled={!enableApply} onClick={submit} />
-      </footer>
+      {mixed && <fieldset className="ep-submit-groups" disabled={writing}>
+        <legend>{t(matrix, "scope")}</legend>
+        {(["plan", "mcp"] as const).map(group => <label key={group}>
+          <input type="radio" name={`${id}-apply`} value={group} checked={scope === group} onChange={() => setScope(group)} />
+          {t(matrix, group)} <b>{group === "plan" ? planChanges.length : mcp.changeLines.length}</b>
+        </label>)}
+      </fieldset>}
+      {changes.length > 0 && <ul className="ep-submit-diff" tabIndex={0} aria-label={t(matrix, "changes")}>
+        {changes.map(({ role, text, kind }, index) => <li key={`${role}:${kind}:${index}`} data-change={kind}>
+          <b>{kind === "model" ? t(matrix, "model") : t(m, kind)}</b><strong>{roleName[role]}</strong><span>{text}</span>
+        </li>)}
+      </ul>}
+      {ready && <footer className="ep-form-footer"><span>
+        {(apply.isPending || mcp.pending) ? t(m, "taskApplying") : !chosen ? t(matrix, "scope") : <>
+          {(mixed || chosen === "mcp") && <strong className="ep-apply-scope">{t(matrix, "onlyApplying", { group: t(matrix, chosen) })}</strong>}
+          {chosen === "mcp" ? t(matrix, "mcpTiming") : t(m, "taskTiming")}
+          {mixed && <span className="ep-apply-held"> {t(matrix, "held", { group: t(matrix, chosen === "plan" ? "mcp" : "plan") })}</span>}
+        </>}
+      </span>
+        <HandoffIcon className="ep-task-apply" label={chosen && (mixed || chosen === "mcp") ? t(matrix, "apply", { group: t(matrix, chosen) }) : t(m, "taskApply")}
+          icon={Check} variant="primary" disabled={!enableApply} onClick={submit} />
+      </footer>}
     </>}
     {notice && page !== "form" && <p className="ep-task-message" role="status">{notice}</p>}
     {page === "form" && form && draft && data && <PresetForm form={form.target} initial={draft.current} data={data} models={models} skills={skills}

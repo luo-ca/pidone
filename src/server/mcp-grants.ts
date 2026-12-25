@@ -3,6 +3,8 @@ import { dirname, relative, resolve } from "node:path";
 import Database from "better-sqlite3";
 import { z } from "zod";
 import { roleSchema, type Role } from "../shared/contracts.js";
+import { executionRoles, type ExecutionMcpReview, type ExecutionMcpSelection, type ExecutionRole,
+  type TaskMcpIssue, type TaskMcpIssueCode, type TaskMcpTeamState, type TaskMcpTeamView } from "../shared/execution-presets.js";
 import {
   mcpProjectGrantUpdateSchema, mcpRoleScopeSchema, type McpGrantCandidate, type McpProjectGrantUpdate,
   type McpProjectGrantView, type McpRoleGrantSnapshot, type McpRoleScope, type McpStoredGrantView,
@@ -10,6 +12,16 @@ import {
 import { mcpVersionSchema, type McpToolScope } from "../shared/mcp-servers.js";
 import type { McpLibrary, McpLibraryChange } from "./mcp-library.js";
 import { AppError } from "./store.js";
+import { intersectMcpScope } from "./task-mcp-admission.js";
+
+export class TaskMcpSelectionError extends AppError {
+  constructor(readonly issues: TaskMcpIssue[]) {
+    const first = issues[0];
+    super(409, "MCP_SCOPE_UNAVAILABLE", first
+      ? `${first.role} · ${first.serverId}：MCP 选择已失效或超出授权范围，请重新核对工具`
+      : "MCP 选择已失效或超出授权范围，请重新核对工具");
+  }
+}
 
 const unavailable = () => new AppError(503, "MCP_GRANTS_UNAVAILABLE", "无法读取或保存项目 MCP 授权，请检查受管项目数据目录");
 const invalid = () => new AppError(400, "MCP_GRANTS_INVALID_INPUT", "项目 MCP 授权请求格式无效");
@@ -203,6 +215,101 @@ export class McpGrantAuthority {
     return requested;
   }
 
+  /** New proposals contain only choices a user can still make, not the entire previous test inventory. */
+  taskReview(): ExecutionMcpReview {
+    return this.guard(() => {
+      const catalog = this.catalog();
+      const roles = this.roles();
+      const snapshot = (role: ExecutionRole) => ({ version: roles[role].version,
+        scopes: this.filter(roles[role].scopes, catalog).filter(scope => catalog.get(scope.serverId)?.candidate.grantable),
+      });
+      return { taskLead: snapshot("taskLead"), worker: snapshot("worker") };
+    });
+  }
+
+  /** Task editing never exposes connection settings or the project's ungranted catalog. */
+  taskView(state: TaskMcpTeamState): TaskMcpTeamView {
+    return this.guard(() => {
+      const catalog = this.catalog();
+      const roles = this.roles();
+      const redact = this.library.redactor();
+      const selection = (role: ExecutionRole) => this.filter(roles[role].scopes, catalog).flatMap(scope => {
+        // A transient failed test does not withdraw an existing permission, but cannot authorize a new one.
+        if (catalog.get(scope.serverId)?.candidate.grantable) return [scope];
+        return intersectMcpScope([scope], state.mcp[role]);
+      });
+      const available = { taskLead: selection("taskLead"), worker: selection("worker") };
+      const visible = new Set([...executionRoles.flatMap(role => [...available[role], ...state.mcp[role]])].map(scope => scope.serverId));
+      const tools = new Map<string, Set<string>>();
+      for (const role of executionRoles) for (const { serverId, toolNames } of available[role]) {
+        const names = tools.get(serverId) ?? new Set();
+        for (const name of toolNames) names.add(name);
+        tools.set(serverId, names);
+      }
+      const safe = (role: ExecutionRole) => state.mcp[role].flatMap(scope => {
+        const toolNames = scope.toolNames.filter(name => redact(name) === name);
+        return toolNames.length ? [{ ...scope, toolNames }] : [];
+      });
+      const issues = this.taskIssues(state.mcp, state.mcp, catalog, roles, redact);
+      return { version: state.version, mcp: { taskLead: safe("taskLead"), worker: safe("worker") }, available, issues,
+        servers: [...catalog.values()].flatMap(({ candidate: server }) => {
+          if (!visible.has(server.id)) return [];
+          const names = tools.get(server.id);
+          const { id, name, type, enabled, connectionVersion } = server;
+          return [{ id, name, type, enabled, connectionVersion, tools: server.inventory?.tools.filter(tool => names?.has(tool.name)) ?? [] }];
+        }),
+      };
+    });
+  }
+
+  /** A proposal selects from the reviewed/current intersection, not a role grant revision. */
+  validateTaskSelection(requested: ExecutionMcpSelection, previous: ExecutionMcpSelection, reviewed?: ExecutionMcpReview) {
+    if (executionRoles.every(role => !requested[role].length)) return;
+    this.guard(() => {
+      const roles = this.roles(), redact = this.library.redactor();
+      const issues = this.taskIssues(requested, previous, this.catalog(), roles, redact, reviewed);
+      if (issues.length) throw new TaskMcpSelectionError(issues);
+    });
+  }
+
+  private taskIssues(requested: ExecutionMcpSelection, previous: ExecutionMcpSelection, catalog: Catalog, roles: Roles,
+    redact: (text: string) => string, reviewed?: ExecutionMcpReview): TaskMcpIssue[] {
+    return executionRoles.flatMap(role => requested[role].flatMap(scope => {
+      const { serverId, connectionVersion, toolNames } = scope;
+      const entry = catalog.get(serverId);
+      const server = entry?.candidate;
+      const inventory = reviewedInventory(server, connectionVersion);
+      const inventoryNames = new Set(inventory?.tools.map(tool => tool.name));
+      const project = roles[role].scopes.find(item => item.serverId === serverId && item.connectionVersion === connectionVersion);
+      const admitted = reviewed?.[role].scopes.find(item => item.serverId === serverId && item.connectionVersion === connectionVersion);
+      const retained = previous[role].find(item => item.serverId === serverId && item.connectionVersion === connectionVersion);
+      const projectNames = new Set(project?.toolNames);
+      const reviewedNames = new Set(admitted?.toolNames);
+      const savedNames = new Set(retained?.toolNames);
+      const errors = new Map<TaskMcpIssueCode, string[]>();
+      for (const name of toolNames) {
+        const code = !server ? "deleted" : server.connectionVersion !== connectionVersion ? "target-changed" :
+          !server.enabled ? "disabled" : !entry.safeTarget || !inventory ? "inventory-unavailable" :
+          !inventoryNames.has(name) ? "tool-unavailable" :
+          !projectNames.has(name) ? "not-authorized" : reviewed && !reviewedNames.has(name) ? "not-reviewed" :
+          !server.grantable && !savedNames.has(name) ? "test-required" : undefined;
+        if (code) {
+          const names = errors.get(code) ?? [];
+          names.push(name);
+          errors.set(code, names);
+        }
+      }
+      // Unknown input names can be credentials. Only echo trusted names still safe to show.
+      if (!errors.size) return [];
+      return [...errors].map(([code, names]) => {
+        const redactedToolCount = names.filter(name => savedNames.has(name) && redact(name) !== name).length;
+        return { role, serverId: redact(serverId), connectionVersion, code,
+          toolNames: names.filter(name => (inventoryNames.has(name) || savedNames.has(name) || reviewedNames.has(name)) && redact(name) === name),
+          ...(redactedToolCount && { redactedToolCount }) };
+      });
+    }));
+  }
+
   /** Recompute an actor's permissions at discovery/open. Missing or malformed ceilings grant nothing. */
   effectiveScope(role: Role, ceiling: unknown): McpRoleScope {
     const bound = mcpRoleScopeSchema.safeParse(ceiling);
@@ -219,11 +326,11 @@ export class McpGrantAuthority {
     });
   }
 
-  private filter(scopes: McpRoleScope): McpRoleScope {
+  private filter(scopes: McpRoleScope, catalog?: Catalog): McpRoleScope {
     if (!scopes.length) return [];
-    const catalog = this.catalog();
+    const targets = catalog ?? this.catalog();
     return scopes.flatMap(scope => {
-      const entry = catalog.get(scope.serverId);
+      const entry = targets.get(scope.serverId);
       const inventory = reviewedInventory(entry?.candidate, scope.connectionVersion);
       if (!entry?.safeTarget || !entry.candidate.enabled || !inventory) return [];
       const names = new Set(inventory.tools.map(tool => tool.name));

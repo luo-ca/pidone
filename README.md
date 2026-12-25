@@ -102,7 +102,7 @@ After verification and integration, Main provides a running entry for applicatio
 
 ![Task evolution showing delivered, parallel, and paused tasks](docs/assets/screenshots/04-evolution.png)
 
-**Managed MCP.** Add and test STDIO or Streamable HTTP servers in global settings, or confirm a proposal on the original Main message. Grant exact tools per project and role, and narrow the grants per task. See [MCP setup](docs/usage.en.md#mcp-servers) and the [isolated preview](docs/validation.en.md#native-mcp-validation).
+**Managed MCP.** Add and test STDIO or Streamable HTTP servers in global settings, or confirm a proposal on the original Main message. Grant exact tools per project and role. Narrow MCP at task creation, or explicitly adjust it for an existing task separately from models and Skills. See [MCP setup](docs/usage.en.md#mcp-servers) and the [isolated preview](docs/validation.en.md#native-mcp-validation).
 
 ## Data and runtime boundaries
 

@@ -32,8 +32,8 @@ async function open(page: Page, project: Project, language: "en" | "zh-CN", widt
   await entry.click();
   return { entry, dialog: page.getByRole("dialog", { name: project.title, exact: true }) };
 }
-const baseCopy = { enroll: "Default configuration", selector: "Execution preset", adjust: "Adjust team for this task", search: "Search Skills", editBack: "Back to proposal, keep this selection", create: "Create and run", back: "Back to chat", approval: "Require human review before merge", reset: "Restore original preset" };
-const zhCopy = { enroll: "默认配置", selector: "执行方案", adjust: "调整本次执行团队", search: "搜索 Skills", editBack: "返回提案，保留本次选择", create: "创建并执行", back: "返回聊天", approval: "合并前需要人工验收", reset: "恢复原方案" };
+const baseCopy = { enroll: "Default configuration", selector: "Execution preset", adjust: "Adjust team for this task", search: "Search Skills, servers or tools", editBack: "Back to proposal, keep this selection", create: "Create and run", back: "Back to chat", approval: "Require human review before merge", reset: "Restore original preset" };
+const zhCopy = { enroll: "默认配置", selector: "执行方案", adjust: "调整本次执行团队", search: "搜索 Skills、服务器或工具", editBack: "返回提案，保留本次选择", create: "创建并执行", back: "返回聊天", approval: "合并前需要人工验收", reset: "恢复原方案" };
 
 for (const language of ["en", "zh-CN"] as const) for (const width of [1440, 360])
   test(`compact handoff ${language} ${width}px keeps the real reader and keyboard position`, async ({ page, request }, info) => {

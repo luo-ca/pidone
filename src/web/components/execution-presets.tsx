@@ -4,12 +4,12 @@ import { ArrowLeft, ArrowRight, BookmarkPlus, Check, ChevronDown, Folder, Plus, 
 import {
   applyExecutionPreset, executionModelsEqual, executionRoles, portableExecutionPreset,
   type ExecutionCandidates, type ExecutionMcpReview, type ExecutionModel, type ExecutionModelOption, type ExecutionPreset, type ExecutionPresetFields,
-  type ExecutionRole, type ExecutionSelectionIssue, type ExecutionSkillOption, type ExecutionTeamSelection,
+  type ExecutionRole, type ExecutionSelectionIssue, type ExecutionSkillOption, type ExecutionTeamSelection, type TaskMcpIssue,
 } from "../../shared/execution-presets";
 import { api, ApiError, useMcpGrants } from "../api";
 import { mcpRoleMessages as mcpMessages } from "../i18n/mcp-role.messages";
-import { isMcpTeamConflict, mcpToolCount, teamMcpReview, TeamMcpSelection, type TeamMcp } from "./mcp-role-selection";
-import { McpIconButton } from "./mcp-split";
+import { CapabilityHeading, isMcpTeamConflict, mcpScopeKey, mcpToolCount, newCapabilityView, teamMcpReview, TeamMcpSelection, unavailableMcp, visibleMcpRows, type CapabilityView, type MatrixMcp, type TeamMcp } from "./mcp-role-selection";
+import { teamMatrixMessages as matrixMessages } from "../i18n/team-matrix.messages";
 import { useI18n } from "../i18n";
 import { executionPresetMessages as m } from "../i18n/execution-presets.messages";
 import { presentError } from "../presentation";
@@ -33,11 +33,14 @@ export const presetsKey = ["execution-presets", currentProjectId];
 // These write responses carry actionable, role-scoped issues in addition to the
 // standard ApiError fields. Keep them scoped to the handoff that submitted them.
 export class ExecutionHandoffError extends ApiError {
-  constructor(status: number, body: { code?: string; message?: string; issues?: ExecutionSelectionIssue[] }) {
+  constructor(status: number, body: { code?: string; message?: string; issues?: (ExecutionSelectionIssue | TaskMcpIssue)[] }) {
     super(status, body.message ?? "", body.code);
-    this.issues = Array.isArray(body.issues) ? body.issues : [];
+    const issues = Array.isArray(body.issues) ? body.issues : [];
+    this.issues = issues.filter(issue => "kind" in issue);
+    this.mcpIssues = issues.filter(issue => "serverId" in issue);
   }
   readonly issues: ExecutionSelectionIssue[];
+  readonly mcpIssues: TaskMcpIssue[];
 }
 export async function postExecutionHandoff<T = unknown>(path: string, body: unknown): Promise<T> {
   const response = await fetch(projectApiPath(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -139,10 +142,11 @@ export function IssueList({ issues, choice, models, skills }: { issues: Executio
   </ul>;
 }
 
-export function Matrix({ data, knownModels, knownSkills, choice, base, update, personal, modelsOnly, search, setSearch, disabled, issues }: {
+export function Matrix({ data, knownModels, knownSkills, choice, base, update, personal, modelsOnly, search, setSearch, disabled, issues, capability, updateCapability, mcp, mcpStatus }: {
   data: ExecutionCandidates; knownModels: ExecutionModelOption[]; knownSkills: ExecutionSkillOption[];
   choice: Choice; base: Choice; update(value: Choice): void; personal?: boolean; modelsOnly?: boolean;
   search: string; setSearch(value: string): void; disabled?: boolean; issues: ExecutionSelectionIssue[];
+  capability?: CapabilityView; updateCapability?(value: CapabilityView): void; mcp?: MatrixMcp; mcpStatus?: ReactNode;
 }) {
   const { t } = useI18n();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -158,12 +162,29 @@ export function Matrix({ data, knownModels, knownSkills, choice, base, update, p
       description: known?.description ?? "", scope: known?.scope ?? "global" as const, sources: known?.sources ?? [], available: false };
   })];
   const filter = search.trim().toLocaleLowerCase();
-  const filtered = rows.filter(item => [item.name, item.description, ...item.sources, item.scope === "project" ? t(m, "projectSkill") : ""]
-    .some(text => text.toLocaleLowerCase().includes(filter)));
+  const selectedOnly = capability?.selectedOnly ?? false;
+  const filtered = rows.filter(item => (!selectedOnly || executionRoles.some(role => choice[role].skillIds.includes(item.id))) &&
+    [item.name, item.description, ...item.sources, ...item.sources.map(source => t(m, source)), "Skills", item.scope === "project" ? t(m, "projectSkill") : ""]
+      .some(text => text.toLocaleLowerCase().includes(filter)));
+  const mcpRows = mcp ? visibleMcpRows(mcp, filter, selectedOnly) : [];
   const clearSearch = () => { setSearch(""); searchInput.current?.focus(); };
+  const searchLabel = capability ? t(matrixMessages, "search") : t(m, "search");
+  const skillCounts = executionRoles.map(role => {
+    const invalid = choice[role].skillIds.filter(id => skillIssue(role, id)).length;
+    return { usable: choice[role].skillIds.length - invalid, invalid };
+  });
+  const hasFilter = !!filter || selectedOnly;
+  const recoverFocus = (origin: HTMLElement) => {
+    if (document.activeElement !== origin) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if ((!origin.isConnected || origin.getClientRects().length === 0) && (active === document.body || active === searchInput.current?.closest("dialog")))
+        searchInput.current?.focus({ preventScroll: true });
+    });
+  };
 
   return <>
-    <div className="ep-models">
+    <div className={`ep-models${capability ? " ep-capability-models" : ""}`}>
       {executionRoles.map(role => {
         const model = choice[role].model;
         const selected = options.findIndex(item => sameModel(item.ref, model));
@@ -183,17 +204,20 @@ export function Matrix({ data, knownModels, knownSkills, choice, base, update, p
       })}
     </div>
     {!modelsOnly && <>
-      <div className="ep-subhead">
-        <strong>{t(m, personal ? "sharedSkills" : "availableSkills")}</strong>
+      <div className={`ep-subhead${capability ? " ep-capability-filter" : ""}`}>
+        {!capability && <strong>{t(m, personal ? "sharedSkills" : "availableSkills")}</strong>}
         <div className="ep-search"><Search size={15} aria-hidden="true" />
-          <input ref={searchInput} type="search" value={search} aria-label={t(m, "search")} placeholder={t(m, "search")} disabled={disabled}
+          <input ref={searchInput} type="search" value={search} aria-label={searchLabel} placeholder={searchLabel} disabled={disabled}
             onChange={event => setSearch(event.currentTarget.value)} />
           {search && <HandoffIcon label={t(m, "clearSearch")} icon={X} onClick={clearSearch} disabled={disabled} />}
         </div>
+        {capability && <label className="ep-follow"><input type="checkbox" checked={selectedOnly} disabled={disabled}
+          onChange={event => updateCapability?.({ ...capability, selectedOnly: event.currentTarget.checked })} />{t(matrixMessages, "selectedOnly")}</label>}
       </div>
-      <div className="ep-columns ep-skill-grid"><span>{t(m, "name")}</span>
-        {executionRoles.map(role => <span key={role}>{roleName[role]} <b>{choice[role].skillIds.filter(id => !skillIssue(role, id)).length}</b></span>)}
+      <div className="ep-columns ep-skill-grid"><span>{capability ? t(matrixMessages, "ability") : t(m, "name")}</span>
+        {executionRoles.map((role, index) => <span key={role}>{roleName[role]} {!capability && <b>{skillCounts[index]?.usable ?? 0}</b>}</span>)}
       </div>
+      {capability && (filtered.length > 0 || !hasFilter) && <CapabilityHeading kind="skills" counts={skillCounts} />}
       {filtered.map(item => <div className="ep-skill-grid ep-skill-row" key={item.id} data-skill-scope={item.scope}>
         <div className="ep-skill"><div><code>{item.name}</code>
           {item.scope === "project" && <em>{t(m, "projectSkill")}</em>}
@@ -207,12 +231,22 @@ export function Matrix({ data, knownModels, knownSkills, choice, base, update, p
           return <label key={role} className="ep-cell" data-changed={changed || undefined} data-invalid={skillIssue(role, item.id) || undefined}>
             <input type="checkbox" checked={checked} disabled={disabled || (!item.available && !checked)}
               aria-invalid={skillIssue(role, item.id) || undefined} aria-label={t(m, "roleSkill", { role: roleName[role], skill: item.name })}
-              onChange={event => update(updateRole(choice, role, { skillIds: event.currentTarget.checked ? [...ids, item.id] : ids.filter(id => id !== item.id) }))} />
+              onChange={event => {
+                update(updateRole(choice, role, { skillIds: event.currentTarget.checked ? [...ids, item.id] : ids.filter(id => id !== item.id) }));
+                recoverFocus(event.currentTarget);
+              }} />
             {changed && <small>{t(m, checked ? "added" : "removed")}</small>}
           </label>;
         })}
       </div>)}
-      {!filtered.length && <div className="ep-blank">{t(m, filter ? "noResults" : "emptySkills")}</div>}
+      {!filtered.length && (!capability || !hasFilter) && <div className="ep-blank">{t(m, filter ? "noResults" : "emptySkills")}</div>}
+      {mcpStatus}
+      {capability && mcp && updateCapability && (!hasFilter || mcpRows.length > 0 || mcp.proposal?.readFailed) &&
+        <TeamMcpSelection mcp={mcp} rows={mcpRows} view={capability} onView={updateCapability} filtered={hasFilter} disabled={disabled} icon={HandoffIcon} recoverFocus={recoverFocus} />}
+      {capability && hasFilter && !filtered.length && !mcpRows.length && <div className="ep-blank">
+        {t(matrixMessages, "noMatches")}<HandoffIcon icon={RotateCcw} label={t(matrixMessages, "clearFilters")} disabled={disabled}
+          onClick={() => { updateCapability?.({ ...capability, selectedOnly: false }); clearSearch(); }} />
+      </div>}
     </>}
   </>;
 }
@@ -402,12 +436,21 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
   const [draft, setDraft] = useState<Draft | null>(null);
   // MCP belongs to this proposal, never to the personal preset Draft.
   const [mcpDraft, setMcpDraft] = useState<TeamMcp | undefined>(() => mcpReview && ({ taskLead: mcpReview.taskLead.scopes, worker: mcpReview.worker.scopes }));
-  const [inspectedMcp, setInspectedMcp] = useState<string>();
-  const mcpOrigin = useRef<{ anchor: HTMLButtonElement; scrollTop: number }>(null);
+  const [capability, setCapability] = useState(newCapabilityView);
   const teamScroll = useRef<HTMLDivElement>(null);
-  const mcpCatalog = useMcpGrants(active && open && !!mcpReview && executionRoles.some(role => mcpReview[role].scopes.length > 0));
-  const mcpAvailability = useMemo(() => mcpReview && teamMcpReview(mcpReview, mcpCatalog.data), [mcpReview, mcpCatalog.data]);
-  const mcpInvalid = !!(mcpDraft && mcpAvailability?.invalid(mcpDraft));
+  const teamScrollTop = useRef(0);
+  const needsCatalog = !!mcpReview && executionRoles.some(role => mcpReview[role].scopes.length > 0);
+  const mcpCatalog = useMcpGrants(active && open && needsCatalog);
+  const [mcpReport, setMcpReport] = useState<TaskMcpIssue[]>([]);
+  const mcpAvailability = useMemo(() => mcpReview && teamMcpReview(mcpReview, mcpCatalog.isError ? undefined : mcpCatalog.data), [mcpReview, mcpCatalog.data, mcpCatalog.isError]);
+  const catalogPending = needsCatalog && !mcpCatalog.data && !mcpCatalog.isError;
+  const mcpInvalid = !!(mcpDraft && mcpAvailability && unavailableMcp(mcpDraft, mcpAvailability.limit));
+  const mcp: MatrixMcp | undefined = mcpDraft && mcpAvailability && { ...mcpAvailability, draft: mcpDraft, onChange: value => {
+    setMcpDraft(value);
+    setMcpReport(issues => issues.filter(issue => value[issue.role].some(scope => scope.serverId === issue.serverId && scope.connectionVersion === issue.connectionVersion &&
+      (!issue.toolNames?.length || issue.toolNames.some(name => scope.toolNames.includes(name))))));
+  },
+    proposal: { loading: catalogPending, readFailed: needsCatalog && mcpCatalog.isError, reload: () => void mcpCatalog.refetch() } };
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -450,16 +493,8 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
   const onCloseMenu = () => { setMenu(false); focus(() => trigger.current); };
   const onCloseManage = () => { setManaging(false); setConfirmDelete(null); focus(() => trigger.current); };
   const onCloseForm = (target = form) => { setForm(null); focus(() => target?.kind === "edit" ? target.origin : saveAs.current); };
-  const inspectMcp = (id: string | undefined, origin?: HTMLButtonElement) => {
-    setInspectedMcp(id);
-    if (id && origin) mcpOrigin.current = { anchor: origin, scrollTop: teamScroll.current?.scrollTop ?? 0 };
-    else focus(() => {
-      const previous = mcpOrigin.current;
-      if (previous && teamScroll.current) teamScroll.current.scrollTop = previous.scrollTop;
-      return previous?.anchor.isConnected ? previous.anchor : teamBack.current;
-    });
-  };
-  const leaveEditor = (restoreFocus = true) => { setEditing(false); setSearch(""); setInspectedMcp(undefined); if (restoreFocus) focus(() => tune.current); };
+  const leaveEditor = (restoreFocus = true) => { setEditing(false); if (restoreFocus) focus(() => tune.current); };
+  useLayoutEffect(() => { if (teamScroll.current && editing) teamScroll.current.scrollTop = teamScrollTop.current; }, [editing, open, form, managing]);
   const enterEditor = (check = false) => {
     setEditing(true); setMenu(false);
     if (check) setSearch("");
@@ -511,14 +546,14 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
     else if (form) onCloseForm();
     else if (confirmDelete) cancelRemoval();
     else if (managing) onCloseManage();
-    else if (inspectedMcp) inspectMcp(undefined);
     else if (editing && search) { setSearch(""); focus(() => matrix.current?.querySelector(".ep-search input")); }
+    else if (editing && capability.selectedOnly) { setCapability({ ...capability, selectedOnly: false }); focus(() => matrix.current?.querySelector(".ep-search input")); }
     else if (editing) leaveEditor();
     else return false;
     return true;
   };
   const resetView = () => {
-    setEditing(false); setMenu(false); setManaging(false); setForm(null); setConfirmDelete(null); setSearch(""); setInspectedMcp(undefined);
+    setEditing(false); setMenu(false); setManaging(false); setForm(null); setConfirmDelete(null);
     setNotice(null);
   };
   useEffect(() => { if (!open || !active) resetView(); }, [open, active]);
@@ -526,8 +561,10 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
   const issues = draft && data ? issuesFor(draft.current, data, report) : [];
   const reject = (error: ExecutionHandoffError, choice: Choice) => {
     if (isMcpTeamConflict(error)) {
+      setMcpReport(error.mcpIssues);
+      setCapability(view => ({ selectedOnly: false, expanded: new Set([...view.expanded, ...error.mcpIssues.map(mcpScopeKey)]) }));
       void mcpCatalog.refetch();
-      enterEditor();
+      enterEditor(true);
     }
     if (!error.issues.length) return;
     setReport({ choice, issues: error.issues });
@@ -576,7 +613,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
     {(health || issues.length > 0 || mcpInvalid) && <div className="ep-problems" inert={menu || !!layer}>
       {health}
       {mcpInvalid && <div className="ep-health" role="alert"><span>{t(mcpMessages, "teamStaleTool")}</span>
-        {!editing && <McpIconButton label={t(m, "checkTeam")} onClick={() => enterEditor()} disabled={busy}><SlidersHorizontal size={16} aria-hidden="true" /></McpIconButton>}
+        {!editing && <HandoffIcon label={t(m, "checkTeam")} icon={SlidersHorizontal} onClick={() => enterEditor()} disabled={busy} />}
       </div>}
       {draft && issues.length > 0 && <div className="ep-health" role="alert">
         <IssueList issues={issues} choice={draft.current} models={models} skills={skills} />
@@ -589,13 +626,17 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
     </div>}
   </>;
   const dialogBody = active && data && draft && <>
-    {editing && <section ref={matrix} className={`ep-panel ep-editor${inspectedMcp ? " ep-editor-mcp-detail" : ""}`} aria-label={t(m, "currentTeam")} inert={menu || !!layer}>
-      <div className="ep-panel-head" hidden={!!inspectedMcp}><h2>{t(m, "currentTeam")}</h2><HandoffIcon ref={teamBack} label={t(m, "backToProposal")} icon={ArrowLeft} onClick={() => leaveEditor()} disabled={busy} /></div>
-      <div className="ep-scroll" ref={teamScroll}><div hidden={!!inspectedMcp}><p className="ep-hint">{t(m, "teamHint")}</p>
-        <Matrix data={data} knownModels={models} knownSkills={skills} choice={draft.current} base={draft.base} update={update} search={search} setSearch={setSearch} disabled={busy} issues={issues} />
-        </div>
-        {mcpReview && mcpDraft && mcpAvailability && <TeamMcpSelection review={mcpReview} draft={mcpDraft} onChange={setMcpDraft}
-          inspectedId={inspectedMcp} onInspect={inspectMcp} availability={mcpAvailability} unavailable={mcpCatalog.isError} disabled={busy} />}
+    {editing && <section ref={matrix} className="ep-panel ep-editor" aria-label={t(m, "currentTeam")} inert={menu || !!layer}>
+      <div className="ep-panel-head"><h2>{t(m, "currentTeam")}</h2><HandoffIcon ref={teamBack} label={t(m, "backToProposal")} icon={ArrowLeft} onClick={() => leaveEditor()} disabled={busy} /></div>
+      <div className="ep-scroll" ref={teamScroll} onScroll={event => { teamScrollTop.current = event.currentTarget.scrollTop; }}>
+        <p className="ep-hint">{mcp ? t(matrixMessages, "proposalHint") : t(m, "teamHint")}</p>
+        <Matrix data={data} knownModels={models} knownSkills={skills} choice={draft.current} base={draft.base} update={update} search={search} setSearch={setSearch}
+          disabled={busy} issues={issues} capability={capability} updateCapability={setCapability} mcp={mcp} mcpStatus={mcpReport.length > 0 && <div className="ep-health" role="alert">
+            <ul className="ep-issues">{mcpReport.map(issue => <li key={`${issue.role}:${issue.serverId}:${issue.code}`}>{t(matrixMessages, "mcpIssue", {
+              role: roleName[issue.role], subject: [mcp?.rows.find(row => row.id === issue.serverId)?.name ?? issue.serverId, ...(issue.toolNames ?? [])].join(" / "),
+              reason: t(matrixMessages, issue.code),
+            })}</li>)}</ul>
+          </div>} />
       </div>
     </section>}
     {menu && <Plans presets={presets} data={data} draft={draft} models={models} status={libraryStatus} select={apply}
@@ -641,7 +682,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
         activeWrite.current = true; save.mutate({ fields, target: form });
       }} />}
   </>;
-  return { team, blocked: !team || !!issues.length || mcpInvalid, busy, back, editPage, menu: active && menu, layer, teamToolbar, dialogBody, subpage, reject,
+  return { team, blocked: !team || !!issues.length || mcpInvalid || (mcpReport.length > 0 && mcpCatalog.isFetching), busy, back, editPage, menu: active && menu, layer, teamToolbar, dialogBody, subpage, reject,
     returnToReader: () => leaveEditor(false),
   };
 }

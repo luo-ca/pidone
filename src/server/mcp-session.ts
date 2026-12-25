@@ -13,6 +13,7 @@ import { mcpRoleScopeSchema, type McpRoleScope } from "../shared/mcp-grants.js";
 import type { McpToolScope } from "../shared/mcp-servers.js";
 import type { McpGrantAuthority } from "./mcp-grants.js";
 import type { McpLibrary } from "./mcp-library.js";
+import { intersectMcpScope, type TaskMcpAdmission } from "./task-mcp-admission.js";
 import {
   createManagedMcpTransport, McpTransportError, type ManagedMcpTransport, type McpTransportAccess,
 } from "./mcp-transport.js";
@@ -21,6 +22,8 @@ export interface ActorMcpInput {
   authority: McpGrantAuthority;
   library: McpLibrary;
   ceiling?: McpRoleScope;
+  /** Per-task admission with live reads, including while SDK setup or a Worker is queued. */
+  taskAdmission?: TaskMcpAdmission;
 }
 type Exposure = "deferred" | "direct" | "hidden";
 interface ActorBinding extends ActorMcpInput {
@@ -88,7 +91,7 @@ export class ActorMcpSession {
   private readonly tools = new Map<string, Registered>();
   private readonly handles = new Map<ManagedMcpTransport, Projection>();
   private readonly draining = new Set<Promise<void>>();
-  private readonly input: Pick<ActorBinding, "role" | "cwd" | "authority" | "library">;
+  private readonly input: Pick<ActorBinding, "role" | "cwd" | "authority" | "library" | "taskAdmission">;
   private searchParameters?: TSchema;
   private pi?: ExtensionAPI;
   private off?: () => void;
@@ -117,9 +120,10 @@ export class ActorMcpSession {
   }
 
   constructor(input: ActorBinding) {
-    const { role, cwd, authority, library } = input;
-    this.input = { role, cwd, authority, library };
-    this.ceiling = acceptedCeiling(input.ceiling).flatMap(scope => {
+    const { role, cwd, authority, library, taskAdmission } = input;
+    const taskBound = taskAdmission?.role === role ? taskAdmission : undefined;
+    this.input = { role, cwd, authority, library, taskAdmission: taskBound };
+    this.ceiling = acceptedCeiling(taskAdmission ? taskBound?.current() : input.ceiling).flatMap(scope => {
       const exposures = new Map<string, Exposure>();
       for (const name of scope.toolNames) {
         const exposure = input.toolExposure?.(scope.serverId, name);
@@ -191,22 +195,31 @@ export class ActorMcpSession {
     }];
   }
 
+  private liveCeiling(): McpRoleScope {
+    const admission = this.input.taskAdmission;
+    return admission ? intersectMcpScope(this.ceiling, admission.current()) : this.ceiling;
+  }
+
   private effective(): McpRoleScope {
     if (this.stopped) return [];
-    try { return this.input.authority.effectiveScope(this.input.role, this.ceiling); }
+    try { return this.input.authority.effectiveScope(this.input.role, this.liveCeiling()); }
     catch { return []; }
   }
 
   private project(): McpServerEntry[] {
     // There is one initial projection for this Actor, not a live config source.
     if (this.routes.size || this.stopped) return [];
-    const { authority, library, role } = this.input;
+    const { authority, library, role, taskAdmission } = this.input;
     const scope = this.effective();
     if (!scope.length) return [];
     try {
-      this.off ??= authority.subscribe(event => {
-        if (event.source === "library" || event.roles.includes(role)) this.invalidate();
-      });
+      if (!this.off) {
+        const off = authority.subscribe(event => {
+          if (event.source === "library" || event.roles.includes(role)) this.invalidate();
+        });
+        const offTask = taskAdmission?.subscribe(() => this.invalidate());
+        this.off = () => { off(); offTask?.(); };
+      }
       const views = new Map(library.list().map(server => [server.id, server]));
       for (const limit of scope) {
         const publicServer = views.get(limit.serverId);
@@ -231,8 +244,8 @@ export class ActorMcpSession {
   }
 
   private permitted({ scope, live }: Projection, raw: string) {
-    return !this.stopped && live.has(raw) &&
-      this.input.authority.canCall(this.input.role, this.ceiling, scope.serverId, scope.connectionVersion, raw);
+    const { authority, role } = this.input;
+    return !this.stopped && live.has(raw) && authority.canCall(role, this.liveCeiling(), scope.serverId, scope.connectionVersion, raw);
   }
 
   private register<T extends TSchema, D, S>(definition: ToolDefinition<T, D, S>) {

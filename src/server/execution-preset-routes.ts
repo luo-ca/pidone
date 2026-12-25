@@ -2,11 +2,12 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { z } from "zod";
 import {
   executionPresetDeleteSchema, executionPresetEditSchema, executionPresetFieldsSchema, executionPresetIdSchema,
-  taskExecutionTeamInputSchema,
+  taskExecutionTeamInputSchema, taskMcpTeamInputSchema,
 } from "../shared/execution-presets.js";
 import { executionCandidates, ExecutionSelectionError, validateExecutionPreset } from "./execution-presets.js";
 import { projectRuntime } from "./project-request.js";
 import { AppError } from "./store.js";
+import { TaskMcpSelectionError } from "./mcp-grants.js";
 
 const noQuery = z.strictObject({});
 const taskId = z.string().regex(/^[A-Za-z0-9-]{1,128}$/);
@@ -29,7 +30,7 @@ export function registerExecutionPresetRoutes(app: FastifyInstance) {
   const write = {
     ...read,
     errorHandler: (error: Error & { code?: string }, request: FastifyRequest, reply: FastifyReply) => {
-      if (error instanceof ExecutionSelectionError)
+      if (error instanceof ExecutionSelectionError || error instanceof TaskMcpSelectionError)
         return reply.code(error.status).send({ code: error.code, message: error.message, issues: error.issues });
       if (error.code === "FST_ERR_CTP_INVALID_JSON_BODY" || error.code === "FST_ERR_CTP_EMPTY_JSON_BODY")
         return reply.code(400).send({ code: "INVALID_INPUT", message: "执行方案请求格式不正确" });
@@ -40,6 +41,9 @@ export function registerExecutionPresetRoutes(app: FastifyInstance) {
   app.post("/tasks/:id/execution-team", write, async request => ({
     team: await projectRuntime(request).applyTaskExecutionTeam(taskIdFor(request), input(taskExecutionTeamInputSchema, request.body)),
   }));
+  app.get("/tasks/:id/mcp-team", read, request => projectRuntime(request).taskMcpTeam(taskIdFor(request)));
+  app.post("/tasks/:id/mcp-team", write, request =>
+    projectRuntime(request).applyTaskMcpTeam(taskIdFor(request), input(taskMcpTeamInputSchema, request.body)));
   app.get("/execution-team-candidates", read, request => executionCandidates(projectRuntime(request).factory));
   app.get("/execution-presets", read, request => ({ presets: projectRuntime(request).factory.modelSettingsStore.listExecutionPresets() }));
   app.post("/execution-presets", write, async (request, reply) => {
