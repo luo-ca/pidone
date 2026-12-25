@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createMcpExtension, createToolSearchExtension, type AgentSession, type ExtensionAPI,
   type ExtensionFactory, type McpServerEntry, type ToolDefinition,
@@ -41,7 +42,6 @@ interface Registered {
 }
 
 const denied = () => new McpTransportError("denied", "MCP tool is not available under current authorization");
-const outcomeUnknown = () => new McpTransportError("outcome-unknown", "MCP tool operation outcome is unknown; do not automatically retry");
 const invalidResponse = () => new McpTransportError("connection", "MCP server returned an invalid response");
 const requestTimeoutMs = 15_000;
 const inventoryTimeoutMs = 20_000;
@@ -95,6 +95,22 @@ export class ActorMcpSession {
   private stopped?: Promise<void>;
   private closing?: Promise<void>;
   private bound = false;
+  private readonly toolAttempt = new AsyncLocalStorage<{ signal: AbortSignal; dispatched: boolean }>();
+  private uncertainOutcome = false;
+  private runCancelled?: () => boolean;
+
+  get hasUncertainOutcome() { return this.uncertainOutcome; }
+
+  /** Queued input resumed by the SDK is not a fresh recovery allowance. */
+  beginRun(cancelled?: () => boolean, continuing = false) {
+    this.runCancelled = cancelled;
+    if (!continuing) this.uncertainOutcome = false;
+  }
+
+  private unknownOutcome() {
+    this.uncertainOutcome = true;
+    return new McpTransportError("outcome-unknown", "MCP tool operation outcome is unknown; do not automatically retry");
+  }
 
   static forMainRequest(input: Omit<ActorBinding, "role" | "ceiling">, request: { mcpCeiling?: McpRoleScope }): ActorMcpSession {
     return new ActorMcpSession({ ...input, role: "main", ceiling: request.mcpCeiling });
@@ -136,7 +152,7 @@ export class ActorMcpSession {
         const registered = this.tools.get(event.toolName);
         // SDK deferred tools are callable by other tools even before discovery.
         // Managed MCP only supports model calls, not nested/codemode dispatch.
-        if (event.parentToolCallId || !registered || registered.hidden || !this.permitted(registered.route, registered.raw))
+        if (event.parentToolCallId || !registered || registered.hidden || this.runCancelled?.() || !this.permitted(registered.route, registered.raw))
           return { block: true, reason: denied().message };
       });
       pi.on("context_with_system", ({ messages }) => {
@@ -237,13 +253,16 @@ export class ActorMcpSession {
     this.tools.set(name, admitted);
     this.pi?.registerTool({ ...definition,
       execute: async (callId, args, signal, onUpdate, context) => {
-        if (this.tools.get(name) !== admitted || !this.permitted(route, raw)) throw denied();
+        if (this.tools.get(name) !== admitted || this.runCancelled?.() || !this.permitted(route, raw)) throw denied();
         signal?.throwIfAborted();
         const deadline = AbortSignal.timeout(requestTimeoutMs);
+        const attempt = { signal: signal ? AbortSignal.any([signal, deadline]) : deadline, dispatched: false };
         try {
-          return await execute(callId, args, signal ? AbortSignal.any([signal, deadline]) : deadline, onUpdate, context);
+          return await this.toolAttempt.run(attempt, () => execute(callId, args, attempt.signal, onUpdate, context));
         } catch (error) {
-          if (error instanceof McpAbortError || error instanceof McpTimeoutError || error instanceof McpConnectionClosedError) throw outcomeUnknown();
+          const interrupted = error instanceof McpAbortError || error instanceof McpTimeoutError || error instanceof McpConnectionClosedError;
+          const uncertain = error instanceof McpTransportError && error.code === "outcome-unknown";
+          if (uncertain || (attempt.dispatched && interrupted)) throw this.unknownOutcome();
           throw error;
         }
       },
@@ -299,7 +318,8 @@ export class ActorMcpSession {
     const route = this.routes.get(entry.name);
     if (!route || route.entry !== entry || cwd !== this.input.cwd || this.stopped) throw denied();
     const allowed = () => [...route.live].some(name => this.permitted(route, name));
-    if (!allowed()) throw denied();
+    const connectAllowed = () => !this.runCancelled?.() && !this.toolAttempt.getStore()?.signal.aborted && allowed();
+    if (!connectAllowed()) throw denied();
     const target = this.input.library.connectionForScope({ ...route.scope, toolNames: [...route.live] });
     if (!target || target.connection.id !== route.scope.serverId || target.connection.connectionVersion !== route.scope.connectionVersion) throw denied();
     let offered = new Set<string>();
@@ -314,19 +334,23 @@ export class ActorMcpSession {
     const pending = new Map<number | string, { method: string; tool?: string }>();
     const cancellations = new WeakMap<JsonRpcMessage, { method: string; tool?: string }>();
     const authorize = (access: McpTransportAccess) => {
-      if (access.phase === "start" || !access.message) return allowed();
+      if (access.phase === "start" || !access.message) return connectAllowed();
       const message = access.message;
       if (isJsonRpcRequest(message)) {
-        if (message.method === "initialize" || message.method === "tools/list") return allowed();
+        if (message.method === "initialize" || message.method === "tools/list") return connectAllowed();
         const name = object(message.params) ? message.params.name : undefined;
-        return message.method === "tools/call" && typeof name === "string" && offered.has(name) && this.permitted(route, name);
+        return message.method === "tools/call" && !this.runCancelled?.() && !this.toolAttempt.getStore()?.signal.aborted &&
+          typeof name === "string" && offered.has(name) && this.permitted(route, name);
       }
       if (!isJsonRpcNotification(message)) return false;
-      if (message.method === "notifications/initialized") return allowed();
+      if (message.method === "notifications/initialized") return connectAllowed();
       const tag = cancellations.get(message);
       return message.method === "notifications/cancelled" && !!tag && (tag.tool ? this.permitted(route, tag.tool) : allowed());
     };
-    const base = createManagedMcpTransport(target.connection.config, { baseCwd: cwd, authorize });
+    const base = createManagedMcpTransport(target.connection.config, { baseCwd: cwd, authorize, onBusinessDispatch: () => {
+      const attempt = this.toolAttempt.getStore();
+      if (attempt) attempt.dispatched = true;
+    } });
     this.handles.set(base, route);
     base.onClose(() => {
       finishInventory();
@@ -343,8 +367,11 @@ export class ActorMcpSession {
         const tag = pending.get(message.id);
         if (!tag) return;
         pending.delete(message.id);
-        if (tag.tool && !this.permitted(route, tag.tool)) throw outcomeUnknown();
+        if (tag.tool && (this.runCancelled?.() || !this.permitted(route, tag.tool))) throw this.unknownOutcome();
         if ("error" in message) {
+          // A JSON-RPC error can also be synthesized by native HTTP when the
+          // response stream is lost. It is not a completed tool result.
+          if (tag.tool) throw this.unknownOutcome();
           if (tag.method === "tools/list") { listing = undefined; finishInventory(); }
           return message; // The managed transport already replaces error strings and removes data.
         }
@@ -354,7 +381,7 @@ export class ActorMcpSession {
           finishInventory();
           throw invalidResponse();
         }
-        if (!object(result)) throw invalidResponse();
+        if (!object(result)) throw tag.tool ? this.unknownOutcome() : invalidResponse();
         if (tag.method === "initialize") {
           if (!(SUPPORTED_PROTOCOL_VERSIONS as readonly unknown[]).includes(result.protocolVersion) ||
               !object(result.capabilities) || !object(result.serverInfo) ||
@@ -397,10 +424,11 @@ export class ActorMcpSession {
           if (!cursor) { offered = listing; listing = undefined; finishInventory(); }
           return { ...message, result: { tools, ...(cursor && { nextCursor: cursor }) } };
         }
+        if (!Array.isArray(result.content)) throw this.unknownOutcome();
         return { ...message, result: {
           // Tool-only policy: no linked/embedded resource or binary output reaches Pi or its spill files.
-          content: Array.isArray(result.content) ? result.content.flatMap(block =>
-            object(block) && block.type === "text" && typeof block.text === "string" ? [{ type: "text", text: redact(block.text) }] : []) : [],
+          content: result.content.flatMap(block =>
+            object(block) && block.type === "text" && typeof block.text === "string" ? [{ type: "text", text: redact(block.text) }] : []),
           ...(object(result.structuredContent) && { structuredContent: redactJson(result.structuredContent, redact) }),
           ...(result.isError === true && { isError: true }),
         } };

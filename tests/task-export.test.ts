@@ -15,7 +15,8 @@ import { buildFixtureServer as buildServer } from "./project-server.js";
 import { attachFixtureRuntime as registerRuntimeRoutes } from "./project-server.js";
 import { controlledFactory } from "./fakes.js";
 import { tempDir, taskFixture, testConfig, writeFixturePlan, gitProject } from "./helpers.js";
-import type { TaskView, Message, TaskMonitorView } from "../src/shared/contracts.js";
+import { compactionLabels, type CompactionActivity, type TaskView, type Message, type TaskMonitorView } from "../src/shared/contracts.js";
+import type { WorkerExecutionDetail } from "../src/shared/worker-observability.js";
 
 it("downloads independent task directories with attributed history and offline materials", async () => {
   const project = await tempDir();
@@ -108,6 +109,10 @@ it("downloads independent task directories with attributed history and offline m
     attempt.transport("response_headers");
     attempt.progress("reasoning");
     attempt.finish("disconnect");
+    activity.scheduleRetry(false);
+    activity.finishRetry(false); // Cancelled while waiting: no second attempt or recovery event.
+    store.event({ taskId: task.id, actorId: "worker-a", role: "worker", kind: "agent",
+      summary: compactionLabels.stream_disconnect, data: { compaction: "stream_disconnect" } });
     const reports = join(cfg.dataDir, "reports", task.id);
     await mkdir(reports, { recursive: true });
     for (const id of ["browser-1", "browser-2"]) {
@@ -190,10 +195,22 @@ it("downloads independent task directories with attributed history and offline m
     const query = queried.json<TaskMonitorView>();
     expect(monitor.usage).toEqual(query.usage);
     expect(monitor.executions.map(row => row.modelActivity)).toEqual(query.executions.map(row => row.modelActivity));
-    expect(monitor.executions.find(row => row.id === "worker-a")?.modelActivity?.attempts).toMatchObject([
-      { outcome: "disconnect", lastProgressKind: "reasoning", state: "ended" },
-    ]);
-    expect(monitor.executions.find(row => row.id === "worker-b")?.modelActivity?.collection).toBe("unrecorded");
+    const worker = monitor.executions.find(row => row.id === "worker-a")!;
+    expect(worker.modelActivity).toMatchObject({
+      attempts: [{ outcome: "disconnect", lastProgressKind: "reasoning", requests: 1, state: "ended", retryOf: null }],
+      phases: [{ kind: "sdk_retry", outcome: "cancelled", parentId: worker.modelActivity!.attempts[0]!.id }],
+    });
+    expect(worker.usage).toBeNull();
+    const detail = await app.inject({ method: "GET", url: `/api/projects/P-000000000001/tasks/${task.id}/monitor/executions/worker-a`, headers });
+    expect(detail.statusCode).toBe(200);
+    const member = detail.json<WorkerExecutionDetail>();
+    expect(member.execution.modelActivity).toEqual(worker.modelActivity);
+    const diagnostics = data.events.filter(event => event.data.compaction);
+    expect(diagnostics).toMatchObject([{ actorId: worker.id, data: { compaction: "stream_disconnect" } }]);
+    expect(member.events.filter(event => event.data.compaction)).toEqual(diagnostics);
+    expect(monitor.executions.find(row => row.id === "worker-b")).toMatchObject({
+      modelActivity: { collection: "unrecorded", attempts: [], phases: [] }, compactions: null, usage: null,
+    });
     const check = data.checks.find(c => c.id === "browser-1")!;
     const report = JSON.parse(check.output);
     expect(report).toEqual({ results: ["page ready"], screenshot: "reports/browser-1.png", url: "http://localhost" });
@@ -216,6 +233,70 @@ it("downloads independent task directories with attributed history and offline m
     expect(await readFile(cfg.globalModelSettingsFile, "utf8")).toBe("unreadable model settings");
   } finally {
     vi.unstubAllEnvs();
+    await runtime.close();
+    await app.close();
+    store.close();
+  }
+});
+
+it("preserves separate capped, resumed, blocked and failed Worker evidence without inventing requests", async () => {
+  const cfg = testConfig(await tempDir(), await tempDir(), 4310);
+  const store = new Store(":memory:");
+  const runtime = new Runtime(cfg, store, controlledFactory(cfg, store, async () => "").factory);
+  const app = await buildServer(cfg, store, { logger: false, snapshot: () => runtime.snapshot() });
+  registerRuntimeRoutes(app, runtime);
+  try {
+    // Storage contract only: startAttempt represents a sent request. In
+    // particular there is no attempt for an identical skipped segment.
+    const task = store.insertTask(taskFixture(store, { status: "failed" }));
+    const session = store.createSession("Task", task.id);
+    for (const id of ["resumed", "blocked", "other"]) {
+      store.putExecution({ id, role: "worker", sessionId: session.id, taskId: task.id, model: "fixture",
+        thinkingLevel: null, name: id, result: "", status: id === "resumed" ? "completed" : "failed",
+        assignment: id, createdAt: task.createdAt, updatedAt: task.updatedAt });
+      const activity = new ModelActivityCollector(store.modelActivity, { taskId: task.id, executionId: id });
+      const report = (kind: CompactionActivity) => store.event({ taskId: task.id, actorId: id, role: "worker",
+        kind: "agent", summary: compactionLabels[kind], data: { compaction: kind } });
+      report("compaction_start");
+      activity.startCompaction();
+      const summary = activity.startAttempt("compaction", false);
+      summary.transport("request");
+      summary.finish(id === "other" ? "error" : "length");
+      activity.finishCompaction("failed");
+      report(id === "other" ? "compaction_failed" : "compaction_limit");
+      if (id === "blocked") report("context_exhausted");
+      if (id === "resumed") {
+        const next = activity.startAttempt("delegation", true);
+        next.transport("request");
+        report("generation_resumed");
+        next.finish("stop");
+      }
+    }
+    const zip = unzipSync(await buffer(exportTasks(runtime, [task.id])));
+    const monitor: TaskMonitorView = JSON.parse(strFromU8(zip[`${task.id}/monitor.json`]!));
+    const data: TaskView = JSON.parse(strFromU8(zip[`${task.id}/task.json`]!));
+    expect(monitor.executions).toHaveLength(3);
+    for (const row of monitor.executions) {
+      const detail = await app.inject({ method: "GET", url: `/api/projects/P-000000000001/tasks/${task.id}/monitor/executions/${row.id}`,
+        headers: { host: "localhost:4310" } });
+      expect(detail.statusCode).toBe(200);
+      const member = detail.json<WorkerExecutionDetail>();
+      expect(row.modelActivity).toEqual(member.execution.modelActivity);
+      const diagnostics = data.events.filter(event => event.actorId === row.id && event.data.compaction);
+      expect(member.events.filter(event => event.data.compaction)).toEqual(diagnostics);
+      const kinds = diagnostics.map(event => event.data.compaction);
+      expect(kinds).toEqual(row.id === "other" ? ["compaction_start", "compaction_failed"] :
+        ["compaction_start", "compaction_limit", row.id === "resumed" ? "generation_resumed" : "context_exhausted"]);
+      const { attempts, phases } = row.modelActivity!;
+      expect(phases).toMatchObject([{ kind: "compaction", outcome: "failed" }]);
+      expect(attempts.map(a => [a.purpose, a.outcome, a.requests, a.retryOf])).toEqual([
+        ["compaction", row.id === "other" ? "error" : "length", 1, null],
+        ...(row.id === "resumed" ? [["delegation", "stop", 1, null]] : []),
+      ]);
+      expect(row.usage).toBeNull();
+      expect(row.compactions).toBeNull();
+    }
+  } finally {
     await runtime.close();
     await app.close();
     store.close();

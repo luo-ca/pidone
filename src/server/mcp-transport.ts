@@ -26,6 +26,8 @@ export interface ManagedMcpTransportOptions {
   expectedCommand?: string;
   /** Must check the current owner and authority synchronously. A POST is checked here twice. */
   authorize: (access: McpTransportAccess) => boolean;
+  /** Marks the current tool execution as potentially sent, after the final policy gate. */
+  onBusinessDispatch?: () => void;
   signal?: AbortSignal;
   /** False for independent test (initialize + list only). Default is native behavior. */
   openGetStream?: boolean;
@@ -244,7 +246,7 @@ async function closeStdio(transport: StdioTransport, group: number) {
 
 /** A closeable public McpTransport delegate; the owner must track it from creation, including while connecting. */
 export function createManagedMcpTransport(config: ManagedMcpTransportConfig, options: ManagedMcpTransportOptions): ManagedMcpTransport {
-  const { baseCwd, expectedCwd, expectedCommand, authorize, signal, openGetStream } = options;
+  const { baseCwd, expectedCwd, expectedCommand, authorize, onBusinessDispatch, signal, openGetStream } = options;
   let closing: Promise<void> | undefined;
   let closeStarted = false;
   let expired = false;
@@ -304,6 +306,7 @@ export function createManagedMcpTransport(config: ManagedMcpTransportConfig, opt
           };
           check({ phase: "dispatch", method, message });
           context.dispatched = true;
+          if (isJsonRpcRequest(message) && message.method === "tools/call") onBusinessDispatch?.();
         } else if (method === "GET") {
           // For a native response stream resume, also pass the originating tool call.
           check({ phase: "dispatch", method, ...(message && isJsonRpcRequest(message) && message.method === "tools/call" && { message }) });
@@ -413,7 +416,10 @@ export function createManagedMcpTransport(config: ManagedMcpTransportConfig, opt
       const context = { message, dispatched: false };
       try {
         if (dispatchContext) await dispatchContext.run(context, () => transport.send(message));
-        else await transport.send(message);
+        else {
+          if (business) onBusinessDispatch?.();
+          await transport.send(message);
+        }
       } catch (error) {
         if (error instanceof McpSessionExpiredError) {
           expired = true;

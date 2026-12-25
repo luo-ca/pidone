@@ -1,6 +1,94 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { strFromU8, unzipSync } from "fflate";
+import type { Message, TaskMonitorView, TaskView } from "../../src/shared/contracts";
+import { trackChatFixtureTasks } from "./chat-task.fixture";
+
+const trackTask = trackChatFixtureTasks();
+
+test("downloaded recovery diagnostics match the original execution, HTTP counts and retry target", async ({ page, request }, info) => {
+  const setup = await request.post("/__test/recovery/setup");
+  expect(setup.ok()).toBeTruthy();
+  const { task, session, lead, worker, failure } = await setup.json();
+  trackTask(task);
+  expect([lead.calls, worker.calls, failure.calls]).toEqual([5, 2, 2]);
+  expect(lead.segments).toEqual(["history", "prefix", "prefix"]);
+  const url = `/api/projects/P-000000000001/tasks/${task}/monitor`;
+  const monitor = await (await request.get(url)).json() as TaskMonitorView;
+  expect(monitor.status).toBe("failed");
+  expect(monitor.executions.map(e => e.id).sort()).toEqual([lead.id, worker.id, failure.id].sort());
+  for (const actor of [lead, worker, failure]) {
+    const execution = monitor.executions.find(e => e.id === actor.id)!;
+    expect(execution).toMatchObject({ taskId: task, sessionId: session, status: actor.status, compactions: actor === lead ? 1 : 0 });
+    const { attempts, phases } = execution.modelActivity!;
+    expect(attempts).toHaveLength(actor.calls);
+    expect(attempts.every(a => a.requests === 1 && a.state === "ended")).toBe(true);
+    const lost = attempts.at(-2)!;
+    expect(lost).toMatchObject({ outcome: "disconnect", retryOf: null });
+    expect(attempts.at(-1)).toMatchObject({ retryOf: lost.id, outcome: actor === failure ? "disconnect" : "stop" });
+    expect(phases.filter(p => p.kind === "sdk_retry")).toMatchObject([{ parentId: lost.id, outcome: "completed" }]);
+    if (actor === lead) {
+      const compaction = phases.find(p => p.kind === "compaction")!;
+      expect(compaction.outcome).toBe("completed");
+      expect(attempts.filter(a => a.parentId === compaction.id).map(a => [a.purpose, a.outcome, a.retryOf])).toEqual([
+        ["compaction", "stop", null], ["compaction", "disconnect", null], ["compaction", "stop", lost.id],
+      ]);
+    }
+    const detail = await (await request.get(`${url}/executions/${actor.id}`)).json();
+    expect(detail.execution.modelActivity).toEqual(execution.modelActivity);
+    expect(JSON.stringify(detail)).not.toMatch(/PRIVATE_RECOVERY_|stream disconnected before completion|response\.completed/);
+  }
+  expect(monitor.usage).toMatchObject({ input: 205004, output: 5 });
+  expect(monitor.executions.find(e => e.id === failure.id)!.usage).toBeNull();
+  await page.goto("/projects/P-000000000001");
+  const card = page.locator(`.task-card[data-task-id="${task}"]`);
+  await expect(card.locator(".badge.failed")).toHaveText("需处理");
+  await card.click();
+  await page.locator("#task-detail-tab-team").click();
+  for (const actor of [worker, lead]) {
+    await page.locator(`.task-team-member[data-execution-id="${actor.id}"]`).click();
+    await expect(page.locator(".worker-execution-id")).toHaveText(actor.id);
+    const history = page.locator(".worker-model-history li span");
+    const attempts = monitor.executions.find(e => e.id === actor.id)!.modelActivity!.attempts;
+    const label = actor === lead ? "摘要请求" : "模型请求";
+    await expect(history.filter({ hasText: label })).toHaveCount(actor === lead ? 3 : 2);
+    await expect(history.last()).toHaveText(`${label} #${attempts.at(-1)!.id} · 正常结束 · 重试请求 #${attempts.at(-2)!.id}`);
+    if (actor === worker) {
+      await expect(page.locator(".worker-execution-detail")).toContainText("模型响应流提前断开");
+      await expect(page.locator(".worker-execution-detail")).toContainText("正在重试模型请求");
+    }
+    await history.last().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`recovery-${actor.id}.png`) });
+    await page.keyboard.press("Escape");
+  }
+  await page.keyboard.press("Escape");
+  await page.locator("[data-model-settings-trigger]").click();
+  await page.locator("#settings-tab-records").click();
+  const panel = page.locator("#settings-panel-records");
+  await panel.getByRole("searchbox").fill(task);
+  await panel.getByRole("button", { name: "仅选当前结果" }).click();
+  const download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "导出 ZIP" }).click();
+  const file = await download;
+  const zip = unzipSync(await readFile(await file.path()));
+  const read = (name: string) => JSON.parse(strFromU8(zip[`${task}/${name}.json`]!));
+  const exported: TaskMonitorView = read("monitor");
+  expect(exported.executions).toEqual(monitor.executions);
+  expect(exported.usage).toEqual(monitor.usage);
+  const data: TaskView = read("task");
+  expect(data.status).toBe("failed");
+  expect(data.events.filter(e => e.data.compaction).map(e => [e.actorId, e.data.compaction])).toEqual([
+    [worker.id, "stream_disconnect"], [worker.id, "model_retry"],
+  ]);
+  const messages: Message[] = read("messages");
+  const replies = messages.flatMap(m => m.replyActivity ?? []);
+  expect(replies.map(r => r.status)).toEqual(["completed", "completed", "failed"]);
+  expect(replies[1]!.events.map(e => e.kind)).toEqual([
+    "started", "text", "compaction_start", "stream_disconnect", "model_retry", "compaction_done", "completed",
+  ]);
+  expect(replies[2]!.events.map(e => e.kind)).toEqual(["started", "stream_disconnect", "model_retry", "stream_disconnect", "failed"]);
+  for (const bytes of Object.values(zip)) expect(strFromU8(bytes)).not.toMatch(/PRIVATE_RECOVERY_|stream disconnected before completion|response\.completed/);
+});
 
 test("downloads only the tasks checked across searches by title, ID and tag", async ({ page, request }) => {
   const { five, upper, lower, suffix, total } = await (await request.post("/__test/tags/setup", { data: {} })).json();

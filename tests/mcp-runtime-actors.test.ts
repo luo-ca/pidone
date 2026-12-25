@@ -43,6 +43,8 @@ afterEach(async () => {
 type Part = { type: string; text?: string; tool_use_id?: string; is_error?: boolean };
 type ModelRequest = { tools?: { name: string }[]; messages: { role: string; content: Part[] }[] };
 type LedgerEntry = { event: string; name?: string; cwd?: string; pid?: number; known?: boolean };
+const disconnected = 'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"connection lost"}}\n\n';
+const unavailable = Symbol("HTTP 503");
 type Endpoint = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["endpoint"]>>;
 const tools = (body: ModelRequest) => body.tools?.map(tool => tool.name) ?? [];
 const last = (body: ModelRequest) => body.messages.at(-1)?.content ?? [];
@@ -51,7 +53,7 @@ const received = (body: ModelRequest, id: string) => !!receipt(body, id);
 const prompt = (body: ModelRequest) => last(body).find(p => p.type === "text")?.text ?? "";
 const eventOf = (body: ModelRequest) => prompt(body).startsWith('{"event":') ? JSON.parse(prompt(body)) : undefined;
 
-async function fixture(respond: (body: ModelRequest) => string | Promise<string>) {
+async function fixture(respond: (body: ModelRequest) => string | typeof unavailable | Promise<string | typeof unavailable>) {
   const root = await tempDir();
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const pi = join(root, "pi");
@@ -68,7 +70,9 @@ async function fixture(respond: (body: ModelRequest) => string | Promise<string>
       const body = JSON.parse(raw) as ModelRequest;
       requests.push(body);
       const events = await respond(body);
-      if (!response.destroyed) response.writeHead(200, { "content-type": "text/event-stream" }).end(events);
+      if (response.destroyed) return;
+      if (events === unavailable) response.writeHead(503).end();
+      else response.writeHead(200, { "content-type": "text/event-stream" }).end(events);
     } catch { if (!response.destroyed) response.writeHead(500).end(); }
   }).listen(0, "127.0.0.1");
   await once(model, "listening");
@@ -219,6 +223,119 @@ it("does not expand admitted Main or its queued supplement, then replaces the Ac
   p.store.createSession("Keep another Main");
   await p.runtime.deleteMainSession(p.main);
   expect(await stdio.closes()).toBe(3);
+});
+
+it.each(["stdio", "http"] as const)("retries only the model after a confirmed %s write and rechecks authority before the next tool", async mode => {
+  let endpoint: Endpoint;
+  let p: Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["project"]>>;
+  let requestsAfterWrite = 0;
+  const h = await fixture(body => {
+    if (prompt(body) === "recover-after-write") return search("search_write");
+    if (received(body, "search_write")) return call(endpoint.write, {}, "issued_write");
+    if (received(body, "issued_write")) {
+      if (++requestsAfterWrite > 1) return call(endpoint.write, {}, "revoked_write");
+      p.grant("main", endpoint.entry, []);
+      return disconnected;
+    }
+    return done;
+  });
+  p = await h.project(h.root);
+  endpoint = await h.endpoint(mode, h.root);
+  p.grant("main", endpoint.entry, [writeTool]);
+  await p.runtime.send(p.main, "recover-after-write");
+  await p.idle();
+  expect(requestsAfterWrite).toBe(2);
+  const continuations = h.requests.filter(body => received(body, "issued_write"));
+  expect(receipt(continuations[0]!, "issued_write")).not.toMatchObject({ is_error: true });
+  expect(receipt(continuations[1]!, "issued_write")).toEqual(receipt(continuations[0]!, "issued_write"));
+  expect(tools(continuations[1]!)).not.toContain(endpoint.write);
+  expect(h.requests.some(body => receipt(body, "revoked_write")?.is_error)).toBe(true);
+  expect(await endpoint.calls()).toEqual([writeTool]);
+  expect((await endpoint.wire()).filter(row => row.event === "ledger-write")).toHaveLength(1);
+  await p.close();
+  expect(await endpoint.closes()).toBe(1);
+});
+
+it.each([
+  ["stdio", "disconnect", "model disconnect", disconnected],
+  ["http", "session-expired", "model 503", unavailable],
+  ["http", "disconnect", "truncated model call", anthropicToolResponse("read", {}, "max_tokens", "toolu_truncated")],
+] as const)("does not recover after an uncertain %s write (%s) and %s", async (mode, behavior, _failure, reply) => {
+  let endpoint: Endpoint;
+  let requestsAfterWrite = 0;
+  const h = await fixture(body => {
+    if (prompt(body) === "uncertain-write") return search("search_uncertain");
+    if (received(body, "search_uncertain")) return call(endpoint.write, { behavior }, "uncertain");
+    if (received(body, "uncertain")) return ++requestsAfterWrite === 1 ? reply : call(endpoint.write, {}, "duplicate");
+    if (prompt(body) === "new-read") return search("new_search");
+    if (received(body, "new_search")) return call(endpoint.read, {}, "fresh_read");
+    return done;
+  });
+  const p = await h.project(h.root);
+  endpoint = await h.endpoint(mode, h.root);
+  p.grant("main", endpoint.entry, [readTool, writeTool]);
+  await p.runtime.send(p.main, "uncertain-write");
+  await p.idle();
+  expect(requestsAfterWrite).toBe(1);
+  expect(receipt(h.requests.find(body => received(body, "uncertain"))!, "uncertain")).toMatchObject({ is_error: true });
+  expect(JSON.stringify(h.requests)).toContain("MCP tool operation outcome is unknown");
+  expect(p.store.messages(p.main).some(row => row.role === "system" && row.content.includes("Model recovery stopped"))).toBe(true);
+  expect(await endpoint.calls()).toEqual([writeTool]);
+
+  await p.runtime.send(p.main, "new-read");
+  await p.idle();
+  expect(await endpoint.calls()).toEqual([writeTool, readTool]);
+  expect(receipt(h.requests.at(-1)!, "fresh_read")).toBeDefined();
+  expect(receipt(h.requests.at(-1)!, "fresh_read")).not.toMatchObject({ is_error: true });
+  expect((await endpoint.wire()).filter(row => row.event === "ledger-write")).toHaveLength(1);
+  await p.close();
+  expect(await endpoint.closes()).toBe(mode === "stdio" ? 2 : 1);
+});
+
+it("reports an uncertain write in a normal tool continuation without another write", async () => {
+  let endpoint: Endpoint;
+  const reported = "The write may have run; verify the ledger before repeating it.";
+  const h = await fixture(body => {
+    if (prompt(body) === "report-uncertain-write") return search("search_for_report");
+    if (received(body, "search_for_report")) return call(endpoint.write, { behavior: "disconnect" }, "write_to_report");
+    if (received(body, "write_to_report")) return anthropicTextResponse(reported);
+    return done;
+  });
+  const p = await h.project(h.root);
+  endpoint = await h.endpoint("stdio", h.root);
+  p.grant("main", endpoint.entry, [writeTool]);
+  await p.runtime.send(p.main, "report-uncertain-write");
+  await p.idle();
+  const continuations = h.requests.filter(body => received(body, "write_to_report"));
+  expect(continuations).toHaveLength(1);
+  expect(receipt(continuations[0]!, "write_to_report")).toMatchObject({ is_error: true });
+  expect(p.store.messages(p.main).some(row => row.role === "assistant" && row.content === reported)).toBe(true);
+  expect(await endpoint.calls()).toEqual([writeTool]);
+  await p.close();
+  expect(await endpoint.closes()).toBe(1);
+});
+
+it("allows model recovery and a first authorized write after a call was denied before dispatch", async () => {
+  let endpoint: Endpoint;
+  let requestsAfterDenial = 0;
+  const h = await fixture(body => {
+    if (prompt(body) === "recover-before-write") return call(endpoint.read, {}, "unauthorized_read");
+    if (received(body, "unauthorized_read")) return ++requestsAfterDenial === 1 ? disconnected : search("search_allowed_write");
+    if (received(body, "search_allowed_write")) return call(endpoint.write, {}, "first_write");
+    return done;
+  });
+  const p = await h.project(h.root);
+  endpoint = await h.endpoint("http", h.root);
+  p.grant("main", endpoint.entry, [writeTool]);
+  await p.runtime.send(p.main, "recover-before-write");
+  await p.idle();
+  expect(requestsAfterDenial).toBe(2);
+  expect(receipt(h.requests.find(body => received(body, "unauthorized_read"))!, "unauthorized_read")).toMatchObject({ is_error: true });
+  expect(receipt(h.requests.at(-1)!, "first_write")).toBeDefined();
+  expect(receipt(h.requests.at(-1)!, "first_write")).not.toMatchObject({ is_error: true });
+  expect(await endpoint.calls()).toEqual([writeTool]);
+  await p.close();
+  expect(await endpoint.closes()).toBe(1);
 });
 
 it("pins Main permission before asynchronous admission, even if grants change before the first model request", async () => {

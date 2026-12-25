@@ -84,6 +84,8 @@ Main 专用的 `search_skills` 按需比较本轮 SDK 清单与最新保存状�
 - **TaskLead / Worker**：以任务确认时持久化的稳定服务器身份、连接版本和工具名为上限；审批后新增权限、暂停恢复、重启和后续委派不扩大快照。无快照的旧任务按空权限运行。个人执行方案不覆盖该快照。
 - **当前授权与关闭**：实际权限是上限和当前有效项目授权的交集，还要通过当前服务器状态和工具清单校验。会话创建、重连与实际发送都受查；撤权使旧定义不可再向服务端发出调用。停用、删除和实质目标更改立即阻止后续调用。不承诺回滚已发操作；结果不明不重放。收尾覆盖在建与已建连接，角色销毁或项目关闭等退出路径等待清理，不让迟到回调恢复权限。Linux 受管 STDIO 进程组也参与收尾；适用的平台实测范围见[验证指南](validation.md#native-mcp-validation)。
 
+模型恢复沿用同一执行的 MCP 权限，仍查当前授权，只重试失败的模型请求，不重新执行已有回执的工具。如果 MCP 请求可能已执行但没有确定结果，本轮仍可正常报告不明状态；若后续模型调用失败，不进入模型重试或压缩后续接。该限制不是对新请求的授权，也不代表原操作未执行。
+
 凭据只留在服务端库及建连所需的内存/受限子进程环境或请求头。已知敏感值在注册、进度和结果进入 SDK/日志前过滤，原始 STDERR 和服务端日志通知不直接转发；任务快照不含配置或密钥，任务导出另做脱敏。不要把这理解为任意第三方输出的通用秘密检测或操作系统沙箱。底层复用和受控探针见 [Pi SDK 1.0.2 验证笔记](../tests/fixtures/mcp-native/sdk-1.0.2.md)。
 
 ## 编写一个主 Harness
@@ -97,6 +99,10 @@ Main 专用的 `search_skills` 按需比较本轮 SDK 清单与最新保存状�
 ## Runtime 输入事实
 
 Runtime 提供事实而非另一份角色 Prompt。`task_created`、`task_start`、`task_continue`、`worker_assignment`、`task_paused`、`task_failed`、`task_delivered`、`lead_request`、`goal_update`、`goal_update_failed`、`question_answer` 的字段和工具契约以 [Runtime](../src/server/runtime.ts)、[共享类型](../src/shared/)及[规格](../openspec/specs/agent-harness/spec.md)为准。`read_scope` 支持概览及按 Worker / check ID 读取详情；截断、目标版本和实际代码版本须结合现场核对。Worker 不读取其他成员私有会话。
+
+TaskLead 通过 `ask_main` 转告事项或请求决定时，`lead_request` 发往任务的发起会话。若接收方使用默认 Main 包，通知保留原文和通知时的任务、目标版本、状态、目标更新控制及交付阻塞信息，不附带 `scope.results` 和 `scope.checks`。Main 可用 `get_task` 按任务 ID 查阅当前公开明细。自定义 Main 仍收到包含这两组明细的原通知。
+
+发起会话如有待答问题，Runtime 只把转交内容记入 Task 事件，不唤起 Main，也不覆盖问题。通知不是用户决定或恢复授权。
 
 ### 实施策略与开工
 

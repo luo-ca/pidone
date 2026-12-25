@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { setTimeout as realDelay } from "node:timers/promises";
 import { compactionThreshold } from "../src/shared/model-settings.js";
-import { normalizeContext } from "@earendil-works/pi-ai";
+import { isRetryableAssistantError, normalizeContext } from "@earendil-works/pi-ai";
 import { requestBudget } from "../src/server/context-budget.js";
-import { createAgentSession, ModelRuntime, shouldCompact } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, ModelRuntime, shouldCompact, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory, tool } from "../src/server/agents.js";
 import { z } from "zod";
 import { loadSettings } from "../src/server/config.js";
@@ -21,9 +21,20 @@ import { anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 import { testModelConnection } from "../src/server/model-test.js";
 
 const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const interrupted = "stream disconnected before completion: stream closed before response.completed";
+const proxyError = (message = interrupted, code = "stream_error") =>
+  `data: ${JSON.stringify({ error: { message, type: "error", code } })}\n\n`;
+const chatChunk = (delta: object, finish_reason: string | null, prompt_tokens = 1) =>
+  `data: ${JSON.stringify({ id: "chat", object: "chat.completion.chunk", model: "fixture",
+    choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason }],
+    ...(finish_reason && { usage: { prompt_tokens, completion_tokens: 1, total_tokens: prompt_tokens + 1 } }),
+  })}\n\n`;
+const chatCall = (id: string, args: string, done: boolean) => chatChunk({
+  tool_calls: [{ id, index: 0, type: "function", function: { name: "count_once", arguments: args } }],
+}, done ? "tool_calls" : null) + (done ? "data: [DONE]\n\n" : "");
 function response(api: string, text = "OK", delta: string | null = text) {
   if (api === "anthropic-messages") return anthropicTextResponse();
-  if (api === "openai-completions") return `data: ${JSON.stringify({ id: "chat", object: "chat.completion.chunk", model: "fixture", choices: [{ index: 0, delta: { role: "assistant", content: "OK" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
+  if (api === "openai-completions") return chatChunk({ content: text }, "stop") + "data: [DONE]\n\n";
   const item = { id: "msg", type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
   return event("response.output_item.added", { type: "response.output_item.added", output_index: 0, item: { ...item, content: [] } }) +
     (delta === null ? "" : event("response.output_text.delta", {
@@ -218,8 +229,8 @@ it("protects the original connection on a stream failure after a key change", as
 });
 
 async function streamFixture(test: TestContext, api: "anthropic-messages" | "openai-responses" | "openai-completions" = "anthropic-messages",
-  limits?: { contextWindow: number; maxTokens: number }) {
-  const requests: { body: { max_tokens: number; messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
+  limits?: { contextWindow: number; maxTokens: number }, capture?: (listener: (event: AgentSessionEvent) => void) => void) {
+  const requests: { body: { max_tokens: number; max_completion_tokens?: number; messages: { role: string; content: unknown }[] }; response: ServerResponse }[] = [];
   const server = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
@@ -238,7 +249,12 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
     models: [{ id: "fixture", name: "fixture", reasoning: !limits, input: ["text"], contextWindow: 32000, maxTokens: 1000, ...limits,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }],
   });
-  const factory = new AgentFactory(config, store, createAgentSession, { models, provider: "fixture", model: "fixture" });
+  const factory = new AgentFactory(config, store, capture ? async options => {
+    const result = await createAgentSession(options);
+    const subscribe = result.session.subscribe.bind(result.session);
+    vi.spyOn(result.session, "subscribe").mockImplementation(listener => { capture(listener); return subscribe(listener); });
+    return result;
+  } : createAgentSession, { models, provider: "fixture", model: "fixture" });
   const task = store.insertTask(taskFixture(store));
   const session = store.createSession("Task", task.id);
   const actors: Awaited<ReturnType<typeof factory.createActor>>[] = [];
@@ -283,12 +299,211 @@ async function streamFixture(test: TestContext, api: "anthropic-messages" | "ope
     },
     usage: () => store.monitorSnapshots(task.id),
     toolStarts: () => store.eventList(task.id).filter(row => row.data.toolName === "count_once" && row.data.phase === "start"),
-    store, task, config, factory,
+    store, task, config, factory, baseUrl: `http://127.0.0.1:${address.port}/v1`,
   };
 }
 
 const reply = (response: ServerResponse, text = anthropicTextResponse()) =>
   response.writeHead(200, { "content-type": "text/event-stream" }).end(text);
+
+for (const role of ["main", "taskLead", "worker"] as const) {
+  it.for(["openai-completions", "openai-responses"] as const)(
+    `recovers a pre-terminal %s error in ${role} without replaying the edit`, async (api, test) => {
+      const f = await streamFixture(test, api);
+      const { actor, activity, run } = await f.makeActor(role);
+      const id = actor.sdk.sessionManager.getSessionId();
+      const result = run(api === "openai-completions");
+      const chat = api === "openai-completions";
+      reply(await f.request(0), chat ? chatCall("complete", "{}", true) : responsesCall("count_once", "{}"));
+      const lost = await f.request(1);
+      expect(f.edits).toBe(1);
+      lost.writeHead(200, { "content-type": "text/event-stream" });
+      lost.write(chat ? chatChunk({ content: "already public" }, null) + chatCall("unfinished", '{"arg":"private', false)
+        : event("response.created", { type: "response.created", response: { id: "lost" } }));
+      await realDelay(30);
+      expect(f.requests).toHaveLength(2);
+      lost.end(chat ? proxyError() : event("error", { type: "error", code: "stream_error", message: interrupted }));
+      await eventually(() => f.requests.length > 2 || actor.record.status !== "running");
+      expect(f.requests).toHaveLength(3);
+      expect(lost.writableFinished).toBe(true);
+      expect(f.requests[2]!.body).toEqual(f.requests[1]!.body);
+      reply(f.requests[2]!.response, response(api));
+      await expect(result).resolves.toBe("OK");
+      expect(actor.sdk.sessionManager.getSessionId()).toBe(id);
+      const entries = actor.sdk.sessionManager.getEntries();
+      expect(entries.filter(e => e.type === "message" && e.message.role === "user")).toHaveLength(1);
+      expect(entries.filter(e => e.type === "message" && e.message.role === "toolResult")).toHaveLength(1);
+      const errors = entries.flatMap(e => e.type === "message" && e.message.role === "assistant" &&
+        e.message.stopReason === "error" ? [e.message] : []);
+      expect(errors).toHaveLength(1);
+      expect(isRetryableAssistantError(errors[0]!)).toBe(true);
+      expect(errors[0]!.content).toEqual(chat ? [{ type: "text", text: "already public" }] : []);
+      expect(JSON.stringify(errors)).not.toMatch(/unfinished|stream disconnected before completion/);
+      expect(f.edits).toBe(1);
+      const messages = f.store.messages(actor.record.sessionId);
+      if (chat && role !== "worker") expect(messages.some(m => m.content === "already public")).toBe(true);
+      const events = role === "worker" ? f.store.eventList(f.task.id).flatMap(e => e.data.compaction ?? [])
+        : messages.at(-1)!.replyActivity!.events.map(e => e.kind);
+      expect(events.filter(k => k === "stream_disconnect" || k === "model_retry")).toEqual(["stream_disconnect", "model_retry"]);
+      if (role === "main") expect(activity()).toBeUndefined();
+      else {
+        const { attempts } = activity();
+        expect(attempts).toMatchObject([{ outcome: "tool_use" }, { outcome: "disconnect", requests: 1 },
+          { outcome: "stop", requests: 1, retryOf: attempts[1]!.id }]);
+        expect(JSON.stringify(activity())).not.toMatch(/private|stream disconnected|count_once/);
+      }
+    });
+
+  it.for(["history", "prefix"] as const)(`retries only the interrupted automatic %s in ${role}`, async (segment, test) => {
+    const api = "openai-completions";
+    const f = await streamFixture(test, api, { contextWindow: 256000, maxTokens: 16384 });
+    const { actor, activity, run } = await f.makeActor(role);
+    const first = run(false, "history ".repeat(100));
+    reply(await f.request(0), response(api));
+    await first;
+    actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+    const next = run(false, "current ".repeat(100));
+    const answer = "public answer ".repeat(50);
+    reply(await f.request(1), chatChunk({ content: answer }, "stop", 205000) + "data: [DONE]\n\n");
+    const failed = segment === "history" ? 2 : 3;
+    if (failed === 3) reply(await f.request(2), response(api, "private history"));
+    reply(await f.request(failed), proxyError("stream error: " + interrupted));
+    await eventually(() => f.requests.length > failed + 1 || actor.record.status !== "running");
+    expect(f.requests).toHaveLength(failed + 2);
+    expect(f.requests[failed + 1]!.body).toEqual(f.requests[failed]!.body);
+    if (failed === 2) reply(await f.request(3), response(api, "private history"));
+    reply(await f.request(4), response(api, "private prefix"));
+    await expect(next).resolves.toBe(answer);
+    expect(f.requests).toHaveLength(5);
+    const budgets = f.requests.slice(2).map(({ body }) => body.max_tokens ?? body.max_completion_tokens);
+    expect(budgets).toEqual(failed === 2 ? [13107, 13107, 8192] : [13107, 8192, 8192]);
+    for (const request of f.requests.slice(2)) {
+      const prompt = JSON.stringify(request.body.messages);
+      expect(prompt.split("Write a compact handoff")).toHaveLength(2);
+      expect(prompt).toContain("authorization limits");
+      expect(prompt).toContain("verification commands");
+    }
+    expect(f.requests.slice(0, 2).every(({ body }) => !JSON.stringify(body).includes("Write a compact handoff"))).toBe(true);
+    const history = JSON.stringify(f.requests[2]!.body.messages);
+    const prefix = JSON.stringify(f.requests[4]!.body.messages);
+    expect(history).toContain("[User]: " + "history ".repeat(100));
+    expect(history).not.toContain("current ".repeat(100));
+    expect(prefix).toContain("[User]: " + "current ".repeat(100));
+    expect(prefix).not.toContain("history ".repeat(100));
+    expect(prefix).not.toContain(answer);
+    expect(prefix).toContain("Do not infer or recreate later messages");
+    expect(actor.sdk.settingsManager.getCompactionKeepRecentTokens(actor.sdk.model)).toBe(40);
+    const checkpoints = actor.sdk.sessionManager.getEntries().filter(e => e.type === "compaction");
+    expect(checkpoints).toMatchObject([{ summary: expect.stringMatching(/private history[\s\S]*private prefix/),
+      usage: { input: 2, output: 2 } }]);
+    const messages = f.store.messages(actor.record.sessionId);
+    const events = role === "worker" ? f.store.eventList(f.task.id).flatMap(e => e.data.compaction ?? [])
+      : messages.at(-1)!.replyActivity!.events.map(e => e.kind);
+    expect(events.filter(e => e !== "started" && e !== "text" && e !== "completed"))
+      .toEqual(["compaction_start", "stream_disconnect", "model_retry", "compaction_done"]);
+    expect(JSON.stringify([messages, f.store.eventList(f.task.id), activity()])).not.toMatch(/private history|private prefix|stream disconnected/);
+    if (role !== "main") {
+      const { attempts, phases } = activity();
+      expect(attempts).toHaveLength(5);
+      expect(attempts.slice(2).map(a => a.purpose)).toEqual(["compaction", "compaction", "compaction"]);
+      expect(attempts[failed]).toMatchObject({ outcome: "disconnect", requests: 1 });
+      expect(attempts[failed + 1]).toMatchObject({ outcome: "stop", requests: 1, retryOf: attempts[failed]!.id });
+      expect(phases).toMatchObject([{ kind: "compaction", outcome: "completed" },
+        { kind: "sdk_retry", parentId: attempts[failed]!.id, outcome: "completed" }]);
+      expect(f.usage()[0]?.compactions).toBe(1);
+    }
+  });
+}
+
+it("recovers a split proxy error on managed Main and rejects a repaired retry tool", async test => {
+  const f = await streamFixture(test, "openai-completions");
+  f.factory.modelSettingsStore.save({ protocol: "openai", modelId: "fixture", apiKey: "private-key",
+    baseUrl: f.baseUrl, expectedRevision: 0 });
+  const { run, actor } = await f.makeActor("main");
+  const result = run(false);
+  const first = await f.request(0);
+  const frame = proxyError();
+  first.writeHead(200, { "content-type": "text/event-stream" });
+  first.write(frame.slice(0, 45));
+  first.end(frame.slice(45));
+  reply(await f.request(1), chatCall("repaired", '{"arg":"unfinished', true));
+  await eventually(() => f.requests.length > 2 || actor.record.status !== "running");
+  expect(f.requests).toHaveLength(2);
+  await expect(result).rejects.toThrow("invalid tool arguments");
+  expect(f.edits).toBe(0);
+});
+
+it.for(["EOF", "generic", "quoted", "auth", "quota", "overflow", "HTTP 401", "after finish", "key"] as const)(
+  "does not classify an unrelated proxy error as a disconnect (%s)", async (mode, test) => {
+    const f = await streamFixture(test, "openai-completions");
+    if (mode === "key") f.factory.modelSettingsStore.save({ protocol: "openai", modelId: "fixture",
+      apiKey: interrupted, baseUrl: f.baseUrl, expectedRevision: 0 });
+    const { run, actor, activity } = await f.makeActor("taskLead");
+    const result = run(false);
+    const first = await f.request(0);
+    if (mode === "HTTP 401") first.writeHead(401, { "content-type": "application/json" })
+      .end(JSON.stringify({ error: { message: interrupted, code: "invalid_api_key" } }));
+    else reply(first, {
+      EOF: proxyError("EOF"), generic: proxyError("stream error"), quoted: proxyError("invalid prompt: " + interrupted),
+      auth: proxyError(interrupted, "authentication_error"), quota: proxyError(interrupted, "insufficient_quota"),
+      overflow: proxyError("Your input exceeds the context window. " + interrupted, "context_length_exceeded"),
+      "after finish": chatChunk({ content: "published" }, "stop") + proxyError(), key: proxyError(),
+    }[mode]);
+    await eventually(() => f.requests.length > 1 || actor.record.status !== "running");
+    expect(f.requests).toHaveLength(1);
+    await expect(result).rejects.toMatchObject({ code: "MODEL_FAILED" });
+    expect(activity()).toMatchObject({ phases: [], attempts: [{ outcome: "error", requests: 1 }] });
+    if (mode === "key") expect(JSON.stringify(actor.sdk.sessionManager.getEntries())).not.toContain(interrupted);
+  });
+
+it("never starts a disconnect retry with an unconfirmed tool side effect", async test => {
+  let emit!: (event: AgentSessionEvent) => void;
+  const f = await streamFixture(test, "openai-completions", undefined, listener => { emit = listener; });
+  const { actor, activity, run } = await f.makeActor("taskLead");
+  const result = run();
+  const first = await f.request(0);
+  emit({ type: "tool_execution_start", toolName: "count_once", toolCallId: "pending", args: {} });
+  reply(first, proxyError());
+  await eventually(() => f.requests.length > 1 || actor.record.status !== "running");
+  expect(f.requests).toHaveLength(1);
+  await expect(result).rejects.toThrow("pending tools");
+  expect(activity()).toMatchObject({ phases: [], attempts: [{ outcome: "disconnect" }] });
+});
+
+it.for(["main", "taskLead", "worker"] as const)("exhausts only the SDK disconnect budget in %s even with queued input", async (role, test) => {
+  const f = await streamFixture(test, "openai-completions");
+  const { actor, run, activity } = await f.makeActor(role);
+  const result = run(false);
+  reply(await f.request(0), proxyError());
+  const retry = await f.request(1);
+  await actor.sdk.followUp("queued during last retry");
+  reply(retry, proxyError());
+  await eventually(() => f.requests.length > 2 || actor.record.status !== "running");
+  expect(f.requests).toHaveLength(2);
+  await expect(result).rejects.toMatchObject({ code: "MODEL_FAILED" });
+  if (role !== "main") expect(activity().attempts.map(a => a.outcome)).toEqual(["disconnect", "disconnect"]);
+  const fresh = run(false);
+  reply(await f.request(2), response("openai-completions"));
+  await expect(fresh).resolves.toBe("OK");
+});
+
+it.for(["turn", "automatic summary"] as const)("stops during the %s disconnect backoff without announcing a retry", async (mode, test) => {
+  const f = await streamFixture(test, "openai-completions");
+  const { actor, run, activity } = await f.makeActor("worker");
+  const summary = mode === "automatic summary";
+  actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: summary }, retry: { baseDelayMs: 60000 } });
+  const result = run(true, "history ".repeat(200));
+  if (summary) reply(await f.request(0), chatChunk({ content: "answer ".repeat(90) }, "stop", 26000) + "data: [DONE]\n\n");
+  reply(await f.request(summary ? 1 : 0), proxyError());
+  await eventually(() => activity().phases.some(p => p.kind === "sdk_retry"));
+  await actor.abort();
+  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  expect(f.requests).toHaveLength(summary ? 2 : 1);
+  expect(activity().phases.find(p => p.kind === "sdk_retry")).toMatchObject({ outcome: "cancelled" });
+  const events = f.store.eventList(f.task.id).flatMap(e => e.data.compaction ?? []);
+  expect(events).toEqual(summary ? ["compaction_start", "stream_disconnect"] : ["stream_disconnect"]);
+  expect(actor.sdk.sessionManager.getEntries().filter(e => e.type === "compaction")).toHaveLength(0);
+});
 
 it("isolates a terminal background HTTP 500 while the real Worker SDK finishes its request", async test => {
   const { config, store, task, factory, request, requests } = await streamFixture(test);
@@ -570,6 +785,27 @@ async function dependentWorkers(test: TestContext) {
   await invoke(lead, "delegate_worker", { workItems });
   return { ...fixture, jobs: runtime.scope(task.id).workerJobs };
 }
+
+it("executes a native write once and settles an interrupted report only on a complete retry", async test => {
+  const f = await dependentWorkers(test);
+  const name = "submit_work_item_result";
+  const report = (summary: string) => responsesCall(name, JSON.stringify({ status: "completed", summary }));
+  reply(await f.request(0), responsesCall("write", JSON.stringify({ path: "first", content: "saved" })));
+  const interruptedReport = report("not accepted");
+  reply(await f.request(1), interruptedReport.slice(0, interruptedReport.indexOf("event: response.completed")) +
+    event("error", { type: "error", message: interrupted, code: "stream_error" }));
+  const retry = await f.request(2);
+  expect(f.store.workItemOutcomes(f.task.id, 1).map(r => r.status)).toEqual(["claimed", "queued"]);
+  expect(f.requests[2]!.body).toEqual(f.requests[1]!.body);
+  reply(retry, report("verified"));
+  reply(await f.request(3), report("downstream"));
+  await f.jobs.drain();
+  expect(f.store.workItemOutcomes(f.task.id, 1).map(r => r.result)).toEqual(["verified", "downstream"]);
+  const events = f.store.taskExportEvents(f.task.id);
+  expect(events.filter(e => e.data.toolName === "write" && e.data.phase === "start")).toHaveLength(1);
+  expect(events.filter(e => e.data.workItemId === "first" && e.data.workItemStatus === "completed")).toHaveLength(1);
+  expect(f.requests).toHaveLength(4);
+}, 15000);
 
 it.for(["correct", "text"] as const)("rejects a repaired Responses report before releasing a dependent (%s)", async (mode, test) => {
   const { store, task, request, requests, jobs } = await dependentWorkers(test);
@@ -930,6 +1166,7 @@ it("uses inclusive context thresholds and preserves ordinary and split summary b
   reply(await fixture.request(3), anthropicTextResponse("prefix summary"));
   await summary;
   expect(fixture.requests.slice(2).map(req => req.body.max_tokens)).toEqual([13107, 8192]);
+  expect(JSON.stringify(fixture.requests.map(r => r.body))).not.toContain("Write a compact handoff");
 });
 
 it("checks the final request budget at the exact trigger and after a context edit", async test => {
@@ -1012,7 +1249,7 @@ it("does not loop when a compressed budget still cannot fit the pending user inp
   expect(fixture.requests).toHaveLength(2);
   expect(worker.activity().attempts.map(a => a.purpose)).toEqual(["delegation", "compaction"]);
   expect(fixture.store.eventList(fixture.task.id).flatMap(row => row.data.compaction ?? []))
-    .toEqual(["compaction_start", "compaction_done"]);
+    .toEqual(["compaction_start", "compaction_done", "context_exhausted"]);
   expect(fixture.usage()[0]?.compactions).toBe(1);
 });
 
@@ -1065,12 +1302,309 @@ it("distinguishes a threshold summary hitting its limit from an exhausted window
   lead.actor.sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
   const next = lead.run(false, "trigger the threshold ".repeat(12));
   reply(await fixture.request(1), anthropicTextResponse("private unfinished summary").replace("end_turn", "max_tokens"));
-  await expect(next).rejects.toThrow("达到压缩阈值");
+  await eventually(() => fixture.requests.length > 2 || lead.actor.record.status !== "running");
+  expect(fixture.requests).toHaveLength(3);
+  reply(await fixture.request(2));
+  await expect(next).resolves.toBe("OK");
   const messages = fixture.store.messages(lead.actor.record.sessionId);
-  expect(messages.at(-1)?.replyActivity?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "compaction_limit", "failed"]);
+  expect(messages.at(-1)?.replyActivity?.events.map(e => e.kind)).toEqual(["started", "compaction_start", "compaction_limit", "generation_resumed", "text", "completed"]);
   expect(JSON.stringify(messages)).not.toContain("private unfinished summary");
-  expect(fixture.requests).toHaveLength(2);
+  expect(lead.activity().attempts.map(a => [a.purpose, a.outcome, a.requests])).toEqual([
+    ["foreground", "stop", 1], ["compaction", "length", 1], ["foreground", "stop", 1],
+  ]);
 });
+
+const largeWindow = { contextWindow: 256000, maxTokens: 16384 };
+const capped = () => anthropicTextResponse("PRIVATE_PARTIAL_CHECKPOINT", "max_tokens");
+const highUsage = (tokens: number, text = "saved") => anthropicTextResponse(text, "end_turn", { input: tokens - 1, output: 1 });
+
+async function thresholdCase(test: TestContext, role: "main" | "taskLead" | "worker", natural = false) {
+  let emit!: (event: AgentSessionEvent) => void;
+  const f = await streamFixture(test, "anthropic-messages", largeWindow, listener => { emit = listener; });
+  const client = await f.makeActor(role);
+  const sdk = client.actor.sdk;
+  const seed = client.run(false, "history ".repeat(100));
+  reply(await f.request(0), natural ? anthropicTextResponse() : highUsage(213521));
+  await seed;
+  const manager = sdk.sessionManager;
+  if (natural) {
+    const prior = client.run(false, "retained ".repeat(100));
+    reply(await f.request(1), highUsage(204800));
+    await prior;
+  } else {
+    const hidden = manager.appendMessage({ role: "user", content: "omit", timestamp: Date.now() });
+    manager.appendContextEdit(hidden, null);
+  }
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const before = f.requests.length;
+  const events = () => role === "worker" ? f.store.eventList(f.task.id).flatMap(e => e.data.compaction ?? []) :
+    f.store.messages(client.actor.record.sessionId).at(-1)?.replyActivity?.events.map(e => e.kind) ?? [];
+  return { ...client, f, sdk, manager, before, events, emit };
+}
+
+for (const role of ["main", "taskLead", "worker"] as const) {
+  it.for(["preflight", "local"] as const)(`allows one %s continuation after a capped summary in ${role}`, async (path, test) => {
+    const natural = path === "preflight";
+    const { f, actor, sdk, manager, before, events, activity } = await thresholdCase(test, role, natural);
+    const id = manager.getSessionId(), level = sdk.thinkingLevel;
+    const resume = vi.spyOn(sdk.agent, "continue");
+    const text = JSON.stringify({ event: natural ? "answer" : "task_start", note: "accepted once", revision: 1, evidence: "path ".repeat(30) });
+    const message = f.store.message(actor.record.sessionId, "user", text);
+    const started = vi.fn();
+    const result = actor.run(text, "followUp", [], { started, background: true, userMessageId: message.id });
+    void result.catch(() => {});
+    reply(await f.request(before), capped());
+    await eventually(() => f.requests.length > before + 1 || (actor.record.status !== "running" && started.mock.calls.length > 0));
+    expect(f.requests).toHaveLength(before + 2);
+    const [summary, turn] = f.requests.slice(before).map(r => r.body);
+    expect(summary!.max_tokens).toBe(13107);
+    expect(JSON.stringify(summary!.messages)).not.toContain("accepted once");
+    expect(JSON.stringify(turn!.messages).split("accepted once")).toHaveLength(2);
+    expect(turn!.max_tokens).toBe(16384);
+    reply(await f.request(before + 1), anthropicTextResponse("continued"));
+    await expect(result).resolves.toBe("continued");
+    expect(resume).toHaveBeenCalledTimes(natural ? 0 : 1);
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(manager.getSessionId()).toBe(id);
+    expect(sdk.thinkingLevel).toBe(level);
+    expect(f.requests).toHaveLength(before + 2);
+    expect(manager.getEntries().filter(e => e.type === "compaction")).toHaveLength(0);
+    expect(manager.getEntries().filter(e => e.type === "message" && e.message.role === "user" && JSON.stringify(e.message).includes("accepted once"))).toHaveLength(1);
+    expect(events().filter(kind => kind !== "started" && kind !== "completed" && kind !== "text"))
+      .toEqual(["compaction_start", "compaction_limit", "generation_resumed"]);
+    if (role !== "main") {
+      expect(activity().attempts.slice(before)).toMatchObject([{ outcome: "length", purpose: "compaction", requests: 1 },
+        { outcome: "stop", requests: 1, retryOf: null }]);
+      expect(f.usage()[0]?.compactions).toBe(0);
+    } else {
+      expect(activity()).toBeUndefined();
+      expect(f.store.messages(actor.record.sessionId).at(-1)?.anchorUserMessageId).toBe(message.id);
+    }
+    expect(JSON.stringify([f.store.messages(actor.record.sessionId), f.store.eventList(), activity()])).not.toContain("PRIVATE_PARTIAL_CHECKPOINT");
+  });
+}
+
+it("keeps compact automatic history and update material, SDK file tracking and usage across checkpoints", async test => {
+  const f = await streamFixture(test, "anthropic-messages", largeWindow);
+  const { actor, run } = await f.makeActor("taskLead");
+  const { sdk } = actor;
+  const checkpoints = () => sdk.sessionManager.getEntries().filter(e => e.type === "compaction");
+  const settings = sdk.settingsManager.getCompactionSettings(sdk.model);
+  await writeFile(join(f.config.project, "source.txt"), "existing evidence");
+  const first = run(false, "verify ".repeat(80));
+  reply(await f.request(0), anthropicToolResponse("read", { path: "source.txt" }, "tool_use", "read_1"));
+  reply(await f.request(1), anthropicTextResponse("read confirmed"));
+  await first;
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const verbatim = "PRESERVE all existing information from the previous summary";
+  const second = run(false, "record ".repeat(80) + verbatim);
+  reply(await f.request(2), anthropicToolResponse("write", { path: "proof.txt", content: "verified" }, "tool_use", "write_1"));
+  reply(await f.request(3), highUsage(204800));
+  const initial = await f.request(4);
+  const initialText = JSON.stringify(f.requests[4]!.body.messages);
+  expect(initialText).toContain("existing evidence");
+  expect(initialText).toContain("verify ".repeat(80));
+  expect(initialText).not.toContain("record ".repeat(80));
+  reply(initial, anthropicTextResponse("checkpoint A", "end_turn", { input: 31, output: 7 }));
+  await second;
+  expect(checkpoints()).toMatchObject([{ details: { readFiles: ["source.txt"], modifiedFiles: [] }, usage: { input: 31, output: 7 } }]);
+  expect(existsSync(join(f.config.project, "proof.txt"))).toBe(true);
+  const third = run(false, "check result ".repeat(80));
+  reply(await f.request(5), highUsage(204800, "finished"));
+  const update = await f.request(6);
+  const updateText = JSON.stringify(f.requests[6]!.body.messages);
+  expect(updateText).toContain(JSON.stringify(checkpoints()[0]!.summary).slice(1, -1));
+  expect(updateText).not.toContain("check result ".repeat(80));
+  expect(updateText).toContain("Merge only still-relevant facts");
+  expect(updateText).toContain("record ".repeat(80) + verbatim);
+  expect(updateText.split(verbatim)).toHaveLength(2);
+  expect(updateText).not.toMatch(/Include previously done items|preserve all previous/);
+  reply(update, anthropicTextResponse("checkpoint B", "end_turn", { input: 13, output: 3 }));
+  await expect(third).resolves.toBe("finished");
+  expect(checkpoints()).toHaveLength(2);
+  expect(checkpoints()[1]).toMatchObject({ details: { readFiles: ["source.txt"], modifiedFiles: ["proof.txt"] }, usage: { input: 13, output: 3 } });
+  expect(f.requests.map(({ body }) => body.max_tokens)).toEqual([16384, 16384, 16384, 16384, 13107, 16384, 13107]);
+  expect(f.requests.map(({ body }) => JSON.stringify(body).split("Write a compact handoff").length - 1)).toEqual([0, 0, 0, 0, 1, 0, 1]);
+  expect(sdk.settingsManager.getCompactionSettings(sdk.model)).toEqual({ ...settings, enabled: true });
+  expect(f.usage()[0]).toMatchObject({ compactions: 2, sources: 7, input: 3 + 204799 * 2 + 31 + 13, output: 5 + 7 + 3 });
+});
+
+it.for(["limit", "cancel"] as const)("does not commit partial history after a prefix %s and only remembers confirmed limits", async (failure, test) => {
+  const f = await streamFixture(test, "anthropic-messages", largeWindow);
+  const { actor, run, activity } = await f.makeActor("taskLead");
+  const { sdk } = actor;
+  const first = run(false, "history ".repeat(100));
+  reply(await f.request(0));
+  await first;
+  sdk.settingsManager.applyOverrides({ compaction: { enabled: true } });
+  const answer = "earlier answer ".repeat(30);
+  const second = run(false, "split turn ".repeat(100));
+  reply(await f.request(1), highUsage(204800, answer));
+  reply(await f.request(2), anthropicTextResponse("partial history"));
+  const prefix = await f.request(3);
+  expect(f.requests[3]!.body.max_tokens).toBe(8192);
+  if (failure === "limit") reply(prefix, capped());
+  else sdk.abortCompaction();
+  await expect(second).resolves.toBe(answer);
+  expect(f.requests).toHaveLength(4);
+  expect(sdk.sessionManager.getEntries().filter(e => e.type === "compaction")).toHaveLength(0);
+  expect(f.usage()[0]).toMatchObject({ sources: 2, input: 204800, output: 2, compactions: 0 });
+  const third = run(false, "new question");
+  const cancelled = failure === "cancel";
+  if (cancelled) {
+    reply(await f.request(4), anthropicTextResponse("full history"));
+    reply(await f.request(5), anthropicTextResponse("full prefix"));
+  }
+  const next = cancelled ? 6 : 4;
+  const ordinary = await f.request(next);
+  expect(f.requests[next]!.body.max_tokens).toBe(16384);
+  expect(JSON.stringify(f.requests[next]!.body.messages)).not.toMatch(/partial history|PRIVATE_PARTIAL_CHECKPOINT/);
+  reply(ordinary, anthropicTextResponse("new answer"));
+  await expect(third).resolves.toBe("new answer");
+  expect(activity().attempts.map(a => a.requests)).toEqual(Array(next + 1).fill(1));
+  expect(f.usage()[0]).toMatchObject({ sources: cancelled ? 4 : 3, compactions: cancelled ? 1 : 0 });
+});
+
+it("deduplicates capped history across identical new inputs and consecutive real tool results until the cut changes", async test => {
+  const { f, run, actor, sdk, manager, before, activity, events } = await thresholdCase(test, "taskLead", true);
+  // Keep both new inputs and tool batches inside the retained turn.
+  sdk.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 150 } });
+  const first = run(false, "same request");
+  reply(await f.request(before), capped());
+  reply(await f.request(before + 1), highUsage(204800, "first answer"));
+  await expect(first).resolves.toBe("first answer");
+  expect(f.requests).toHaveLength(before + 2);
+  const second = run(false, "same request");
+  for (let n = 0; n <= 2; n++) {
+    const index = before + 2 + n;
+    const request = await f.request(index);
+    const { max_tokens, messages } = f.requests[index]!.body;
+    if (n === 2) {
+      // The second tool consumes more of the window. Pi must clamp this
+      // ordinary request against its own result, not reuse the first budget.
+      expect(max_tokens).toBeGreaterThan(1);
+      expect(max_tokens).toBeLessThan(256000 - 245000);
+    } else expect(max_tokens).toBe(16384);
+    const body = JSON.stringify(messages);
+    expect(body.split("same request")).toHaveLength(3);
+    expect(body.split('"type":"tool_result"')).toHaveLength(n + 1);
+    for (let i = 0; i < n; i++) expect(body.split(`"tool_use_id":"real_${i}"`)).toHaveLength(2);
+    expect(f.edits).toBe(n);
+    reply(request, n === 2 ? anthropicTextResponse("second answer") :
+      anthropicToolResponse("count_once", { arg: String(n) }, "tool_use", `real_${n}`)
+        .replace('"input_tokens":1', `"input_tokens":${n === 0 ? 204799 : 244999}`));
+  }
+  await expect(second).resolves.toBe("second answer");
+  expect(manager.getEntries().filter(e => e.type === "compaction")).toHaveLength(0);
+  expect(f.toolStarts()).toHaveLength(2);
+  expect(f.requests).toHaveLength(before + 5);
+  expect(activity().attempts.slice(before).map(a => [a.outcome, a.requests]))
+    .toEqual([["length", 1], ["stop", 1], ["tool_use", 1], ["tool_use", 1], ["stop", 1]]);
+  expect(f.usage()[0]).toMatchObject({ sources: before + 4, compactions: 0 });
+  expect(events().filter(e => e === "compaction_start")).toHaveLength(3);
+  expect(events().filter(e => e === "compaction_limit")).toHaveLength(3);
+  expect(events().filter(e => e === "generation_resumed")).toHaveLength(3);
+  const third = run(false, "moved cut ".repeat(100));
+  reply(await f.request(before + 5), highUsage(204800, "complete"));
+  const retry = await f.request(before + 6);
+  expect(JSON.stringify(f.requests[before + 6]!.body.messages)).toContain("second answer");
+  reply(retry, anthropicTextResponse("changed history"));
+  await expect(third).resolves.toBe("complete");
+  expect(actor.record.status).not.toBe("failed");
+  expect(f.usage()[0]).toMatchObject({ sources: before + 6, compactions: 1 });
+});
+
+it("matches a preflight cap at the local overflow cut without another summary or duplicate input", async test => {
+  const { f, run, sdk, manager, before, events, activity } = await thresholdCase(test, "taskLead", true);
+  sdk.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 150 } });
+  const text = "same-input-7d65";
+  const first = run(false, text);
+  reply(await f.request(before), capped());
+  reply(await f.request(before + 1), highUsage(204800, "saved"));
+  await expect(first).resolves.toBe("saved");
+  // Invalidate projected usage only: Pi now skips preflight, whereas the
+  // outgoing transcript still crosses the same threshold with the same cut.
+  const hidden = manager.appendMessage({ role: "user", content: "omit", timestamp: Date.now() });
+  manager.appendContextEdit(hidden, null);
+  const resume = vi.spyOn(sdk.agent, "continue");
+  const second = run(false, text);
+  const request = await f.request(before + 2);
+  expect(f.requests[before + 2]!.body.max_tokens).toBe(16384);
+  expect(JSON.stringify(f.requests[before + 2]!.body.messages).split(text)).toHaveLength(3);
+  reply(request, anthropicTextResponse("continued"));
+  await expect(second).resolves.toBe("continued");
+  expect(resume).toHaveBeenCalledTimes(1);
+  expect(f.requests).toHaveLength(before + 3);
+  expect(activity().attempts.slice(before).map(a => a.outcome)).toEqual(["length", "stop", "stop"]);
+  expect(events()).toEqual(["started", "compaction_start", "compaction_limit", "generation_resumed", "text", "completed"]);
+});
+
+it("rechecks the hard budget on a capped hit after consecutive tool results instead of sending a placeholder", async test => {
+  const { f, run, actor, sdk, before, events, activity } = await thresholdCase(test, "taskLead", true);
+  sdk.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 150 } });
+  const result = run(false, "two edits");
+  reply(await f.request(before), capped());
+  for (const [n, input] of [204799, 251902].entries()) {
+    const request = await f.request(before + n + 1);
+    expect(f.edits).toBe(n);
+    reply(request, anthropicToolResponse("count_once", { arg: String(n) }, "tool_use", `budget_${n}`)
+      .replace('"input_tokens":1', `"input_tokens":${input}`));
+  }
+  await eventually(() => actor.record.status !== "running" || f.requests.length > before + 3);
+  expect(f.requests).toHaveLength(before + 3);
+  await expect(result).rejects.toThrow("上下文空间不足");
+  expect(f.edits).toBe(2);
+  expect(activity().attempts.slice(before).map(a => a.outcome)).toEqual(["length", "tool_use", "tool_use"]);
+  expect(events().filter(e => e === "compaction_limit")).toHaveLength(3);
+  expect(events().filter(e => e === "generation_resumed")).toHaveLength(2);
+  expect(events()).toContain("context_exhausted");
+});
+
+it.for(["unknown", "auth", "exhausted", "missing", "veto", "stop", "revoked", "pending tool", "no room"] as const)(
+  "does not force a soft-threshold continuation after %s", async (reason, test) => {
+    const { f, sdk, actor, before, events, manager, emit: notify } = await thresholdCase(test, "taskLead");
+    const resume = vi.spyOn(sdk.agent, "continue");
+    const emit = sdk.extensionRunner.emitBoundary.bind(sdk.extensionRunner);
+    let stop: Promise<void> | undefined, revoked = false;
+    sdk.extensionRunner.emitBoundary = async (event, context) => {
+      if (event.type === "agent_before_settle") {
+        if (reason === "stop") stop = actor.abort();
+        if (reason === "revoked") revoked = true;
+        if (reason === "missing") {
+          const user = manager.getBranch().findLast(e => e.type === "message" && e.message.role === "user")!;
+          manager.appendContextEdit(user.id, null);
+        }
+        if (reason === "veto") return emit(event, async entries => ({ ...await context(entries), canContinue: false }));
+      }
+      return emit(event, context);
+    };
+    const run = actor.run("current ".repeat(20), "steer", [], { started() {}, cancelled: () => revoked });
+    void run.catch(() => {});
+    const summary = await f.request(before);
+    if (reason === "unknown" || reason === "auth") {
+      summary.writeHead(reason === "auth" ? 401 : 400).end("generation hit the token cap and the summary is incomplete");
+    } else if (reason === "exhausted") {
+      reply(summary, anthropicTextResponse("partial").split("event: message_delta")[0] + event("error", { type: "error", error: { type: "api_error", message: "connection lost" } }));
+      reply(await f.request(before + 1), event("error", { type: "error", error: { type: "api_error", message: "connection lost" } }));
+    } else {
+      if (reason === "pending tool") notify({ type: "tool_execution_start", toolName: "count_once", toolCallId: "unresolved", args: {} });
+      if (reason === "no room") {
+        const transform = sdk.agent.transformContext!;
+        sdk.agent.transformContext = async (messages, signal) => [...await transform(messages, signal),
+          { role: "user", content: "x".repeat(200000), timestamp: Date.now() }];
+      }
+      reply(summary, capped());
+    }
+    await eventually(() => actor.record.status !== "running" || f.requests.length > before + (reason === "exhausted" ? 2 : 1));
+    expect(f.requests).toHaveLength(before + (reason === "exhausted" ? 2 : 1));
+    await stop;
+    await expect(run).rejects.toThrow();
+    expect(resume).toHaveBeenCalledTimes(reason === "no room" ? 1 : 0);
+    expect(events()).not.toContain("generation_resumed");
+    expect(events().includes("context_exhausted")).toBe(reason === "no room");
+    if (reason === "unknown" || reason === "auth" || reason === "exhausted") expect(events()).toContain("compaction_failed");
+    expect(manager.getEntries().filter(e => e.type === "compaction")).toHaveLength(0);
+  });
 
 function truncatedTool(response: ServerResponse, input = 1000) {
   begin(response, toolBlock, input);

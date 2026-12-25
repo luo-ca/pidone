@@ -84,6 +84,8 @@ Production sessions default to `deferred`: authorized servers may connect and li
 - **TaskLead / Worker:** the ceiling consists of stable server identities, connection versions and tool names stored at task confirmation. Later project grants, pause/resume, restart and further delegation cannot widen it. Old tasks with no snapshot have no MCP access. Personal execution presets cannot overwrite the snapshot.
 - **Current grants and shutdown:** effective access intersects the ceiling with current project grants and checks the current server and inventory. Session setup, reconnect and actual dispatch are checked. Revoked definitions can no longer send calls to the server. Disabling, deleting or changing the connection target blocks further calls. Already-issued work is not rolled back and uncertain outcomes are not replayed. Actor disposal and project shutdown drain both pending and established connections; late callbacks cannot restore access. Linux cleanup also covers the managed STDIO process group; see the [validation guide](validation.en.md#native-mcp-validation) for actual platform coverage.
 
+Model recovery keeps the same execution's MCP ceiling and still checks current grants. It retries only the failed model request, not a tool with a recorded result. If an MCP operation may have run but its result is uncertain, the turn can still report that uncertainty normally. If the following model call fails, the turn does not retry or recover through compaction. This does not authorize a new request or mean the original operation did not run.
+
 Credential values stay in the service-side library and, as needed to connect, in memory, the restricted child environment or request headers. Known sensitive values are filtered before SDK registration, progress and results; raw STDERR and server logging notifications are not relayed directly. Task snapshots contain no connection configuration or credentials, and task exports are filtered separately. This is neither general secret detection for arbitrary third-party output nor an OS sandbox. See the [Pi SDK 1.0.2 probe notes](../tests/fixtures/mcp-native/sdk-1.0.2.md) for the underlying integration and controlled probe.
 
 ## Author a primary Harness
@@ -97,6 +99,10 @@ After changing a local package, recreate or reload the Agent; active calls and f
 ## Runtime input facts
 
 Runtime supplies facts, not another role prompt. The fields and tool contracts for `task_created`, `task_start`, `task_continue`, `worker_assignment`, `task_paused`, `task_failed`, `task_delivered`, `lead_request`, `goal_update`, `goal_update_failed` and `question_answer` are defined by the [Runtime](../src/server/runtime.ts), [shared types](../src/shared/) and [specification](../openspec/specs/agent-harness/spec.md). `read_scope` supports summaries and detail by Worker / check ID. Check truncation, goal revision and actual code version against the workspace. Workers do not read other members' private sessions.
+
+When TaskLead uses `ask_main` to pass on information or request a decision, `lead_request` goes to the Task’s originating conversation. If the recipient uses the default Main package, the notification keeps the original message and a snapshot of the Task, goal revision, status, goal update controls and delivery blockers at notification time. It omits `scope.results` and `scope.checks`. Main can use `get_task` with the Task ID to read current public details. A custom Main still receives the original notification with both sets of details.
+
+If the originating conversation has an unanswered question, Runtime only records the request in Task events. It does not wake Main or replace the question. The notification is neither a user decision nor authorization to resume.
 
 ### Strategy and start
 

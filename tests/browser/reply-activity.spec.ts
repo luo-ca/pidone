@@ -289,6 +289,96 @@ test("narrow TaskLead failure remains isolated from Main and can be reopened", a
   await expect(stopped).not.toContainText("模型接口已恢复");
 });
 
+test("recovery history distinguishes a capped summary, retry, exhausted budget and a cancelled retry", async ({ page, request }, info) => {
+  const setup = await request.post("/__test/recovery/setup");
+  expect(setup.ok()).toBeTruthy();
+  const { main, task, session, resume, blocked } = await setup.json();
+  trackChatTask(task);
+  expect(resume).toMatchObject({ calls: 3, segments: ["setup", "history", "generation"], triggers: ["overflow"], status: "completed" });
+  expect(blocked).toMatchObject({ calls: 2, segments: ["setup", "history"], triggers: ["overflow"], status: "failed" });
+  expect(resume.id).not.toBe(blocked.id);
+  await open(page, main);
+  const reply = (status: string) => page.locator(`.messages .reply-activity[data-status=${status}]`);
+  await expect(reply("completed")).toHaveCount(1);
+  await expect(page.locator(".messages")).toContainText("受控续接完成。");
+  await reply("completed").locator("button").click();
+  await expect(reply("completed").locator("li")).toHaveText([
+    "开始处理", "正在压缩上下文", "压缩失败，摘要达到输出上限", "摘要超限后继续生成", "正在回复", "回复完成",
+  ]);
+  await reply("failed").locator("button").click();
+  await expect(reply("failed").locator("li")).toHaveText([
+    "开始处理", "正在压缩上下文", "上下文压缩失败", "上下文空间不足，无法生成", "回复失败",
+  ]);
+  await reply("completed").getByText("压缩失败，摘要达到输出上限").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("main-budget-zh.png") });
+  await page.locator("#chat-draft").fill("stop-test");
+  await page.locator(".composer button[type=submit]").click();
+  await expect(reply("running")).toContainText("模型响应流提前断开");
+  await page.locator("[data-composer-stop]").click();
+  await reply("paused").locator("button").click();
+  await expect(reply("paused").locator("li")).toHaveText(["开始处理", "模型响应流提前断开", "已停止"]);
+  await ensureSessions(page);
+  await page.locator("#session-tab-task").click();
+  await page.locator(`button[data-session-id="${session}"]`).click();
+  await expect(reply("completed")).toHaveCount(2);
+  await reply("completed").last().locator("button").click();
+  await expect(reply("completed").last().locator("li")).toHaveText([
+    "开始处理", "正在回复", "正在压缩上下文", "模型响应流提前断开", "正在重试模型请求", "上下文已压缩", "回复完成",
+  ]);
+  await reply("failed").locator("button").click();
+  await expect(reply("failed").locator("li")).toHaveText([
+    "开始处理", "模型响应流提前断开", "正在重试模型请求", "模型响应流提前断开", "回复失败",
+  ]);
+  await reply("failed").locator("li").last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("task-retry-zh.png") });
+  await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
+  await page.setViewportSize({ width: 375, height: 790 });
+  await page.reload();
+  await page.locator('.workspace-rail button[aria-label="Chat"]').click();
+  await ensureSessions(page);
+  await page.locator("#session-tab-task").click();
+  await page.locator(`button[data-session-id="${session}"]`).click();
+  await expect(reply("completed")).toHaveCount(2);
+  await reply("completed").last().locator("button").click();
+  await expect(reply("completed").last().locator("li")).toHaveText([
+    "Started", "Responding", "Compacting context", "The model response stream ended early",
+    "Retrying the model request", "Context compacted", "Reply completed",
+  ]);
+  await expect(reply("failed")).toContainText("Reply failed");
+  await ensureSessions(page);
+  await page.locator("#session-tab-main").click();
+  await page.locator(`button[data-session-id="${main}"]`).click();
+  await reply("paused").locator("button").click();
+  await expect(reply("paused").locator("li")).toHaveText(["Started", "The model response stream ended early", "Stopped"]);
+  await reply("completed").locator("button").click();
+  await expect(reply("completed").locator("li")).toHaveText([
+    "Started", "Compacting context", "Compaction failed because the summary reached the output limit",
+    "Generation resumed after the summary reached the output limit", "Responding", "Reply completed",
+  ]);
+  await reply("failed").locator("button").click();
+  await expect(reply("failed").locator("li")).toHaveText([
+    "Started", "Compacting context", "Context compaction failed", "Not enough context space to generate a reply", "Reply failed",
+  ]);
+  await reply("completed").getByText(/^Compaction failed because/).evaluate(el => el.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: info.outputPath("main-budget-en-mobile.png") });
+  for (const id of [main, session]) {
+    const history = await request.get(`/api/projects/P-000000000001/sessions/${id}/messages`);
+    expect(history.ok()).toBeTruthy();
+    expect(await history.text()).not.toMatch(/PRIVATE_RECOVERY_|recovery:S-|stream disconnected before completion|response\.completed/);
+    if (id === main) {
+      const rows = await history.json();
+      expect(rows).toMatchObject([
+        { role: "user", content: "受控示例：摘要超限后还有生成空间" },
+        { role: "assistant", content: "受控续接完成。", anchorUserMessageId: rows[0].id },
+        { role: "user", content: "受控示例：上下文空间不足" },
+        { role: "assistant", content: "", anchorUserMessageId: rows[2].id },
+        { role: "user", content: "stop-test" },
+        { role: "assistant", content: "", anchorUserMessageId: rows[4].id },
+      ]);
+    }
+  }
+});
+
 test("compaction stays on the current reply and preserves completion, failure and stop", async ({ page, request }) => {
   const { id } = (await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "Context" } })).json());
   await open(page, id);

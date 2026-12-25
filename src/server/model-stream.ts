@@ -12,16 +12,22 @@ import { hasCredentialHeaders, modelDiagnosticFilter } from "./model-credentials
 
 const silenceMs = 90_000;
 const disconnected = /network connection lost|connection (?:lost|reset)|socket (?:hang up|connection was closed)|other side closed|\bterminated\b|(?:stream|response) ended (?:without|before)|fetch failed/i;
+const beforeCompletion = /^(?:(?:stream[ _]error|error code stream_error):\s*)?(?:stream disconnected before completion:\s*)?stream closed before response\.completed\.?$/i;
+const streamErrorField = (field: unknown) => field == null || (typeof field === "string" &&
+  /^(?:error|stream_error|api_error|server_error|upstream_error|response_failed)$/i.test(field));
+const rejected = /^(?:401|403)\b|\b(?:unauthorized|forbidden|authentication[_ ]error|invalid[_ ]api[_ ]key|insufficient_quota|quota exceeded|billing)\b/i;
 const stallMessage = "Model stream timed out after 90 seconds without progress";
 const repeatMessage = "Model stream repeated output";
 const invalidArgumentsMessage = "Model returned incomplete or invalid tool arguments";
+export const mcpRecoveryError = "Model recovery stopped because an MCP tool operation outcome is unknown";
 export type ModelStreamFailure = Extract<ModelAttemptOutcome, "stalled" | "repeated" | "disconnect" | "invalid_arguments">;
 
 function outcome(message: AssistantMessage): ModelAttemptOutcome {
   switch (message.stopReason) {
     case "toolUse": return "tool_use";
     case "aborted": return "cancelled";
-    case "error": return disconnected.test(message.errorMessage ?? "") ? "disconnect" : "error";
+    case "error": return disconnected.test(message.errorMessage ?? "") &&
+      !rejected.test(message.errorMessage ?? "") && !isContextOverflow(message) ? "disconnect" : "error";
     default: return message.stopReason;
   }
 }
@@ -102,22 +108,39 @@ export function modelStreamDiagnostics(...keys: (string | undefined)[]) {
   };
 }
 
-export function protectModelStream(model: Model<Api>, start: () => AssistantMessageEventStream | Promise<AssistantMessageEventStream>,
-  clean: (message: AssistantMessage) => AssistantMessage) {
-  const stream = createAssistantMessageEventStream();
-  void (async () => {
-    try {
-      const upstream = await start();
-      for await (const event of upstream) {
-        if (event.type !== "done" && event.type !== "error") stream.push({ ...event, partial: clean(event.partial) });
-      }
-      complete(stream, clean(await upstream.result()));
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "Model stream failed";
-      complete(stream, clean(errorResponse(model, detail, "error")));
-    }
-  })();
-  return stream;
+// The pinned OpenAI client consumes SSE error frames before the provider hook,
+// retaining only `message` (even for authentication and quota rejections).
+// Inspect just small single-line error envelopes in transit. Never tee, retain
+// a body, or act on a frame without the SDK's matching terminal error.
+export function observeOpenAIError(fetcher: typeof fetch = fetch) {
+  let confirmed = false;
+  const observe: typeof fetch = async (input, init) => {
+    const response = await fetcher(input, init);
+    if (!response.ok || !response.body) return response;
+    let pending = "";
+    const inspect = (line: string) => {
+      if (line.length > 8192 || !line.startsWith("data:") || !/response\.completed/i.test(line)) return;
+      try {
+        const data = JSON.parse(line.slice(5));
+        const error = data?.error ?? (data?.type === "response.failed" ? data.response?.error : data);
+        if (typeof error?.message !== "string" || !beforeCompletion.test(error.message.trim())) return;
+        confirmed = streamErrorField(error.type) && streamErrorField(error.code) && error.status == null;
+      } catch { /* Malformed SSE is left to the SDK. */ }
+    };
+    const decoder = new TextDecoder();
+    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        const lines = (pending + decoder.decode(chunk, { stream: true })).split(/[\r\n]/);
+        const tail = lines.pop()!;
+        pending = tail.length > 8192 ? "-" : tail;
+        for (const line of lines) inspect(line);
+        controller.enqueue(chunk);
+      },
+      flush() { inspect(pending + decoder.decode()); },
+    }));
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+  return { fetch: observe, confirmed: () => confirmed };
 }
 
 class ParameterProgress {
@@ -227,18 +250,25 @@ type Attempt = ReturnType<ModelActivityCollector["startAttempt"]>;
 export function observeModelStream(options: {
   model: Model<Api>;
   parentSignal: AbortSignal;
-  attempt: Attempt;
+  attempt?: Attempt;
   intervene: boolean;
+  clean: (message: AssistantMessage) => AssistantMessage;
+  interrupted?: () => boolean;
+  safeToRetry: () => boolean;
+  cancelled?: () => boolean;
+  uncertainMcpOutcome?: () => boolean;
+  recovering: boolean;
   submission?: WorkItemSubmission;
   run: (
     signal: AbortSignal,
     progress: (state: ModelTransportProgress) => void,
     providerEvent?: (data: unknown) => void,
   ) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>;
-  settled: (outcome: ModelAttemptOutcome) => void;
+  settled: (outcome: ModelAttemptOutcome, result: AssistantMessage) => void;
 }) {
   const { model, parentSignal, attempt, intervene, submission } = options;
-  const checkTools = intervene || !!submission;
+  const enforceArguments = intervene || options.recovering;
+  const checkTools = enforceArguments || !!submission;
   const stream = createAssistantMessageEventStream();
   const stop = new AbortController();
   const signal = intervene ? AbortSignal.any([parentSignal, stop.signal]) : parentSignal;
@@ -275,7 +305,7 @@ export function observeModelStream(options: {
   };
   const transport = (state: ModelTransportProgress) => {
     if (signal.aborted) return;
-    attempt.transport(state);
+    attempt?.transport(state);
     if (state === "response_headers") refresh();
     else clear();
   };
@@ -320,7 +350,7 @@ export function observeModelStream(options: {
     }
     if (kind) {
       block.hasContent = true;
-      attempt.progress(kind);
+      attempt?.progress(kind);
       refresh();
     }
     // Whitespace is part of the byte sequence, even when it is padding for
@@ -330,7 +360,7 @@ export function observeModelStream(options: {
       if (block.repetition.append(event.delta)) interrupt("repeated");
     }
     // A replacement need not start with the public text already forwarded.
-    if (!signal.aborted && intervene && event.type === "text_delta")
+    if (!signal.aborted && event.type === "text_delta")
       block.publishedText = (block.publishedText ?? "") + event.delta;
   };
 
@@ -345,12 +375,13 @@ export function observeModelStream(options: {
           // Some SDK routes do not expose fetch; start still confirms their stream.
           if (deadline === undefined) refresh();
         } else observe(event);
-        if (!signal.aborted) stream.push(event);
+        if (!signal.aborted) stream.push({ ...event, partial: options.clean(event.partial) });
       }
-      return await upstream.result();
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "Model stream failed";
-      return errorResponse(model, detail, "error", latest, blocks);
+      return options.clean(await upstream.result());
+    } catch {
+      // No confirmed provider termination: an arbitrary thrown message must
+      // not re-enter the SDK retry path or expose provider diagnostics.
+      return errorResponse(model, "Model stream failed", "error", latest, blocks);
     }
   };
 
@@ -365,12 +396,22 @@ export function observeModelStream(options: {
       if (part.type === "text") return repeatedFinal(part.text, block);
       return part.type === "toolCall" && responses?.repeated(part, block);
     })) interruption = "repeated";
-    if (parentSignal.aborted && (intervene || source.stopReason !== "aborted")) {
+    if (options.cancelled?.() || (parentSignal.aborted && (intervene || source.stopReason !== "aborted"))) {
       ending = "cancelled";
       result = errorResponse(model, "Model call cancelled", "aborted", source, blocks);
     } else if (interruption) {
       ending = interruption;
       result = errorResponse(model, interruption === "stalled" ? stallMessage : repeatMessage, "error", source, blocks);
+    } else if (source.stopReason === "error") {
+      // A finish_reason or completed/incomplete Responses status followed by
+      // an error does not establish an interruption before completion.
+      const cutoff = options.interrupted?.() && beforeCompletion.test(source.errorMessage?.trim() ?? "") &&
+        (!source.rawStopReason || source.rawStopReason === "failed");
+      if (cutoff) ending = "disconnect";
+      if (cutoff || (ending === "disconnect" && isRetryableAssistantError(source))) {
+        result = errorResponse(model, "Model stream connection lost", "error", source, blocks);
+        result.responseId = source.responseId;
+      }
     } else if (checkTools && (ending === "tool_use" || ending === "stop")) {
       for (const [index, part] of source.content.entries()) {
         if (part.type !== "toolCall") continue;
@@ -381,17 +422,24 @@ export function observeModelStream(options: {
         if (valid) continue;
         if (part.name === submission?.tool.name) {
           invalidReport = true;
-        } else if (intervene) {
+        } else if (enforceArguments) {
           ending = "invalid_arguments";
           result = errorResponse(model, invalidArgumentsMessage, "error", source, blocks);
           break;
         }
       }
     }
+    // An already returned tool error can still mean an uncertain business
+    // outcome. Do not fall through to native retry, overflow or length recovery.
+    const retryable = isRetryableAssistantError(result);
+    if (options.uncertainMcpOutcome?.() && (result.stopReason === "error" || result.stopReason === "length"))
+      result = errorResponse(model, mcpRecoveryError, "error", source, blocks);
+    else if (retryable && !options.safeToRetry())
+      result = errorResponse(model, "Model recovery unsafe with pending tools", "error", source, blocks);
     try {
       submission?.observe(result, invalidReport);
-      attempt.finish(ending);
-      options.settled(ending);
+      attempt?.finish(ending);
+      options.settled(ending, result);
     } finally {
       // The SDK may retain request callbacks for cache warming.
       responses?.clear();

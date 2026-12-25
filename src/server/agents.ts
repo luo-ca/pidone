@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { WorkItemSubmission } from "./work-item-result.js";
 import { Type } from "typebox";
-import type { Api, AssistantMessage, ImageContent, Model, UserMessage } from "@earendil-works/pi-ai";
+import type { Api, AssistantMessage, ImageContent, Model, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels,
@@ -51,8 +51,10 @@ import { memoryCreateSchema } from "../shared/memory.js";
 import { modelRetryFetch, type ModelAvailability, type ModelTransportProgress } from "./model-retry.js";
 import { ModelActivityCollector } from "./model-activity.js";
 import { WorkerActivityCollector } from "./worker-activity.js";
+import { AutoCompaction } from "./auto-compaction.js";
+import { ThresholdRefusal } from "./context-recovery.js";
 import { configureCompaction, hasCompactableHistory, localOverflow, preservePendingInput, requestBudget } from "./context-budget.js";
-import { localModelError, blockedModelStream, observeModelStream, modelStreamDiagnostics, protectModelStream, type ModelStreamFailure } from "./model-stream.js";
+import { localModelError, blockedModelStream, observeModelStream, modelStreamDiagnostics, observeOpenAIError, mcpRecoveryError, type ModelStreamFailure } from "./model-stream.js";
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
 import type { McpRoleScope } from "../shared/mcp-grants.js";
 import { ActorMcpSession, actorMcpCeilingKey, type ActorMcpInput } from "./mcp-session.js";
@@ -102,7 +104,7 @@ export interface Actor {
     images?: ImageContent[],
     handoff?: RunHandoff,
   ): Promise<string>;
-  resumeQueuedInput(): Promise<string>;
+  resumeQueuedInput(cancelled?: RunHandoff["cancelled"]): Promise<string>;
   readonly hasHeldInputs?: boolean;
   trackSkillPrompt(text: string, skills: SkillPrompt["skills"], source?: PromptSource): void;
   abort(): Promise<void>;
@@ -504,6 +506,17 @@ export class AgentFactory {
     const policy = prepared.context ?? defaultContext;
     let summaryReserve: number;
     let compacted = false;
+    const summaries = new AutoCompaction();
+    const pending: (UserMessage | ToolResultMessage)[] = [];
+    let refusal: ThresholdRefusal | undefined;
+    let resumeAfterLimit = false;
+    let hardBlocked = false;
+    let runCancelled: RunHandoff["cancelled"];
+    const toolsSettled = () => !toolsInFlight.size && !input.submission?.closed;
+    const safeToRecover = () => !mcp?.hasUncertainOutcome && toolsSettled();
+    const canResume = () => transportActive && !transportAbort.signal.aborted && !disposed &&
+      !runCancelled?.() && record.status === "running" && safeToRecover() &&
+      !failedStream && !consecutiveTruncations && !session.retryAttempt && settingsManager.getCompactionEnabled();
     // SDK recovery can remove an attempt from the projection. Keep its
     // outcome until the corresponding reply has been settled.
     let lastAttempt: { message: AssistantMessage; retrying: boolean } | undefined;
@@ -525,9 +538,10 @@ export class AgentFactory {
           const { preparation } = event;
           preparation.settings = { ...preparation.settings, reserveTokens: summaryReserve };
           if (event.reason !== "manual") {
-            if (compacted || recoveryExhausted()) return { cancel: true };
+            if (compacted || recoveryExhausted() || mcp?.hasUncertainOutcome) return { cancel: true };
             compacted = true;
             if (budgetError && !preservePendingInput(event)) return { cancel: true };
+            summaries.begin(event);
           }
         });
         if (memoryContext) pi.on("context", (event, ctx) => memoryContext.prepare(event, ctx.signal));
@@ -608,12 +622,6 @@ export class AgentFactory {
         context.key = undefined;
       }
     };
-    const protectLegacyRequest = (headers: Headers) => {
-      // The SDK may keep fetch callbacks for cache warming after the call ends.
-      const context = diagnostics.getStore();
-      if (!context?.started) return;
-      context.key = headers.get("x-api-key") ?? headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-    };
     const modelFetch = prepared.connection
       ? this.modelTransport.fetchFor(prepared.connection)
       : undefined;
@@ -662,9 +670,10 @@ export class AgentFactory {
     const finishTurn = session.agent.finishTurn;
     session.agent.finishTurn = async (turn, signal) => {
       const decision = await finishTurn?.(turn, signal);
+      if (decision?.action === "end") refusal = undefined;
       if (turn.message.stopReason === "length") {
         consecutiveTruncations++;
-        if (recoveryExhausted()) return { action: "end" };
+        if (recoveryExhausted() || mcp?.hasUncertainOutcome) return { action: "end" };
         // The SDK reissues truncated tool calls through the tool loop,
         // without an auto_retry_start event.
         if (lastAttempt && turn.toolResults.length && decision?.action !== "end")
@@ -683,26 +692,37 @@ export class AgentFactory {
       }
       return decision || undefined;
     };
-    if (input.submission) {
-      // finishTurn ends the core loop. AgentSession separately honors queued
-      // input and agent_before_settle. Let extensions finalize their entries
-      // without re-opening this WorkItem or aborting its successful turn.
-      const runner = session.extensionRunner;
-      const emit = runner.emitBoundary.bind(runner);
-      runner.emitBoundary = async (event, context) => {
-        const result = await emit(event, context);
-        if (event.type !== "agent_before_settle" || !input.submission?.closed) return result;
-        session.clearQueue();
-        return { ...result, continue: false };
-      };
-    }
+    // Pi 1.0.2 checks the queue synchronously when there are no settlement
+    // handlers. Only opt this session into a boundary for a capped refusal.
+    const runner = session.extensionRunner;
+    const hasHandlers = runner.hasHandlers.bind(runner);
+    const emit = runner.emitBoundary.bind(runner);
+    runner.hasHandlers = type => hasHandlers(type) ||
+      (type === "agent_before_settle" && !!refusal?.capped && !refusal.continuing);
+    runner.emitBoundary = (event, context) => {
+      if (event.type !== "agent_before_settle") return emit(event, context);
+      // Pi folds an explicit veto and no decision into the same false result.
+      // If real handlers are present, leave the decision entirely to them.
+      const step = refusal?.capped && !hasHandlers(event.type) ? refusal : undefined;
+      if (!step && !input.submission) return emit(event, context);
+      return emit(event, context).then(result => {
+        // Let extensions finalize their entries without reopening a WorkItem.
+        if (input.submission?.closed) {
+          session.clearQueue();
+          return { ...result, continue: false };
+        }
+        if (!step || step !== refusal || !result.valid || !step.canResume({ ...event, ...result }, lastAttempt?.message) ||
+            !canResume() || session.agent.hasQueuedMessages()) return result;
+        step.continuing = true;
+        return { ...result, continue: true };
+      });
+    };
     // Wrap this session only, preserving SDK request preparation and provider routing.
     const sdkStream = session.agent.streamFunction;
     // Keep authentication diagnostics out of SDK assistant entries as well as
     // public errors, without filtering the actual assistant message content.
     const cleanDiagnostics = requestKey ? modelStreamDiagnostics(requestKey, prepared.connection?.apiKey) : undefined;
-    const streamFunction: typeof sdkStream = cleanDiagnostics ? (...args) =>
-      protectModelStream(args[0], () => sdkStream(...args), cleanDiagnostics) : sdkStream;
+    let summaryRetry = false;
     let transportAbort = new AbortController();
     let transportActive = false;
     let callPurpose: ModelAttemptPurpose = "unknown";
@@ -740,10 +760,20 @@ export class AgentFactory {
       const handoff = turn ? requestHandoffs.get(sdkSignal) : undefined;
       if (turn) requestHandoffs.delete(sdkSignal);
       const requestFetch = modelFetch ?? options?.fetch;
-      if (modelActivity && failedStream && (turn ? !modelActivity.willRetryTurn : transportActive)) {
+      const cancelled = runCancelled ?? submission.getStore()?.cancelled;
+      if (signal.aborted || cancelled?.()) return localModelError(model, "Model call cancelled", true);
+      const summary = !turn && summaries.prepare(model, context, options);
+      const automatic = !!summary;
+      const uncertainMcpOutcome = () => (turn || automatic) && !!mcp?.hasUncertainOutcome;
+      const retrying = turn ? (modelActivity?.willRetryTurn ?? session.retryAttempt > 0) : automatic && summaryRetry;
+      if (failedStream && (turn ? !retrying : transportActive)) {
         return blockedModelStream(model, failedStream, signal.aborted);
       }
-      if (signal.aborted) return localModelError(model, "Model call cancelled", true);
+      if (summary && summary.hit) return localModelError(model, "Automatic summary segment already capped");
+      if (summary) context = summary.context;
+      const original = context;
+      if (retrying && !safeToRecover()) return localModelError(model, mcp?.hasUncertainOutcome
+        ? mcpRecoveryError : "Model recovery unsafe with pending tools");
       const skillContent = turn && currentMainUser && currentMainUser === skillWakeInput ? skillContinuationContent : undefined;
       if (skillContent) {
         const i = context.messages.findLastIndex(isMainSkillWake);
@@ -756,21 +786,40 @@ export class AgentFactory {
       } else if (input.role === "main" && context.messages.some(isMainSkillWake)) {
         context = { ...context, messages: context.messages.filter(message => !isMainSkillWake(message)) };
       }
+      let announceResume = false;
       if (turn) {
         const { exhausted, reached } = requestBudget(model, context, policy.thresholdPercent);
         const enabled = settingsManager.getCompactionEnabled();
         // Threshold checks in the SDK can run before user/steering input joins
         // the request, and use a different estimate after a context edit.
-        if (enabled && !compacted && (exhausted || (reached &&
+        if (refusal?.continuing && (!canResume() || !refusal.matches(model, options?.reasoning, original)))
+          return localModelError(model, "Unconfirmed context recovery");
+        if (enabled && !compacted && !resumeAfterLimit && !mcp?.hasUncertainOutcome && (exhausted || (reached &&
           hasCompactableHistory(session.sessionManager, settingsManager.getCompactionKeepRecentTokens(model))))) {
           budgetError = exhausted ? "上下文空间不足，未能完成压缩" : "达到压缩阈值，上下文压缩未完成";
-          return localModelError(model, localOverflow);
+          hardBlocked = exhausted;
+          const blocked = localModelError(model, localOverflow);
+          if (!exhausted && !retrying && canResume()) {
+            const step = new ThresholdRefusal(session.sessionManager, pending, model, options?.reasoning);
+            if (step.matches(model, options?.reasoning, original)) {
+              refusal = step;
+              void blocked.result().then(message => step.bind(message));
+            }
+          }
+          return blocked;
         }
         if (exhausted) {
+          if (uncertainMcpOutcome()) return localModelError(model, mcpRecoveryError);
+          hardBlocked = true;
           budgetError = !enabled ? "上下文空间不足，自动压缩已关闭"
             : compressionFailed ? "上下文空间不足，未能完成压缩" : "压缩后上下文空间仍不足";
           return localModelError(model, budgetError);
         }
+        announceResume = resumeAfterLimit;
+        resumeAfterLimit = false;
+        refusal = undefined;
+        hardBlocked = false;
+        pending.length = 0;
         budgetError = undefined;
       }
       if (skillContent) skillProjected = true;
@@ -781,13 +830,22 @@ export class AgentFactory {
         diagnostic.started = true;
         diagnostic.key = options?.apiKey;
       }
-      const protectRequest = diagnostic && !modelRuntime.isUsingOAuth(model.provider) ? protectLegacyRequest : undefined;
+      let clean = cleanDiagnostics ?? modelStreamDiagnostics(options?.apiKey);
+      const protectRequest = !prepared.connection ? (headers: Headers) => {
+        const key = headers.get("x-api-key") ?? headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+        if (key) clean = modelStreamDiagnostics(key, options?.apiKey);
+        // Cached fetch callbacks must not change another call's error details.
+        if (diagnostic?.started && !modelRuntime.isUsingOAuth(model.provider)) diagnostic.key = key;
+      } : undefined;
+      const errorFrame = (turn || automatic) && (model.api === "openai-completions" || model.api === "openai-responses")
+        ? observeOpenAIError(requestFetch) : undefined;
+      let announceRetry = retrying;
       const requestMemory = turn && memoryContext?.take(sdkSignal);
       const delivery = requestMemory && observeMemory(requestMemory, evidence => this.store.memoryHistory.record(record, evidence));
       const observeMain = !!handoff?.onMainResponseHeaders;
       const sdkSessionId = observeMain ? session.sessionManager.getSessionId() : undefined;
       const run = (requestSignal: AbortSignal, progress?: (state: ModelTransportProgress) => void,
-        providerEvent?: (data: unknown) => void) => streamFunction(model, context, {
+        providerEvent?: (data: unknown) => void) => sdkStream(model, context, {
         ...options,
         onPayload: delivery ? async (payload, currentModel) => {
           const result = await options?.onPayload?.(payload, currentModel);
@@ -810,8 +868,18 @@ export class AgentFactory {
         timeoutMs: 2_147_483_647,
         fetch: modelRetryFetch((state) => {
           if (transportActive && !signal.aborted) input.onModelAvailability?.(state);
-        }, requestFetch, options?.timeoutMs, observeMain ? state => {
+        }, errorFrame?.fetch ?? requestFetch, options?.timeoutMs, state => {
+          if (state === "request" && (requestSignal.aborted || controller !== transportAbort || cancelled?.()))
+            throw new DOMException("Model call cancelled", "AbortError");
           progress?.(state);
+          if (state === "request" && announceResume) {
+            announceResume = false;
+            reportCompaction("generation_resumed");
+          }
+          if (state === "request" && announceRetry && !requestSignal.aborted) {
+            announceRetry = false;
+            reportCompaction("model_retry");
+          }
           if (state !== "response_headers" || !handoff?.onMainResponseHeaders || !transportActive || requestSignal.aborted) return;
           const notify = handoff.onMainResponseHeaders;
           handoff.onMainResponseHeaders = undefined;
@@ -819,17 +887,24 @@ export class AgentFactory {
             notify({ model, apiKey: requestKey ?? options?.apiKey, fetch: requestFetch,
               executionId: record.id, sdkSessionId: sdkSessionId! });
           } catch { /* Naming cannot affect the Main response stream. */ }
-        } : progress, protectRequest),
+        }, protectRequest, () => !uncertainMcpOutcome()),
       });
-      if (!modelActivity) return run(signal);
       const purpose = turn ? callPurpose : session.isCompacting ? "compaction" : "summary";
       const intervene = this.streamIntervention && turn && (purpose === "background" || purpose === "delegation");
       return observeModelStream({
-        model, parentSignal: signal, attempt: modelActivity.startAttempt(purpose, turn), intervene, run,
+        model, parentSignal: signal, attempt: modelActivity?.startAttempt(purpose, turn), intervene, run,
+        clean: message => clean(message), interrupted: errorFrame?.confirmed,
+        safeToRetry: toolsSettled,
+        cancelled,
+        uncertainMcpOutcome,
+        recovering: turn && retrying && failedStream === "disconnect",
         submission: turn ? input.submission : undefined,
-        settled: outcome => {
+        settled: (outcome, result) => {
+          if (controller !== transportAbort || signal.aborted || cancelled?.()) return;
+          if (summary && result.stopReason === "length") summary.capped();
+          if ((turn || automatic) && outcome === "disconnect") reportCompaction("stream_disconnect");
           if (!turn) return;
-          failedStream = intervene && (outcome === "stalled" || outcome === "repeated" || outcome === "disconnect" || outcome === "invalid_arguments")
+          failedStream = outcome === "stalled" || outcome === "repeated" || outcome === "disconnect" || outcome === "invalid_arguments"
             ? outcome : undefined;
         },
       });
@@ -881,7 +956,7 @@ export class AgentFactory {
       mainRequestOrigin = signal => {
         const message = currentMainUser;
         const requestId = message && inputIds.get(message);
-        if (!requestId || !transportActive || transportAbort.signal.aborted || signal?.aborted) return;
+        if (!requestId || !transportActive || transportAbort.signal.aborted || runCancelled?.() || signal?.aborted) return;
         const sdkSessionFile = session.sessionManager.getSessionFile();
         // Identity (not text or the latest UI message) binds the actual SDK entry.
         const source = session.sessionManager.getBranch().findLast(row => row.type === "message" && row.message === message);
@@ -1048,7 +1123,9 @@ export class AgentFactory {
       this.store.replyActivity(reply);
     };
     const reportCompaction = (kind: CompactionActivity) => {
-      if (!transportActive || transportAbort.signal.aborted) return;
+      // A Worker may summarize its restored history before SDK admission;
+      // observing that activity must not mark the assignment as started.
+      if ((!transportActive && !(input.role === "worker" && submission.getStore())) || transportAbort.signal.aborted) return;
       if (input.role === "worker") {
         this.store.event({ ...context, kind: "agent", summary: compactionLabels[kind], data: { compaction: kind } });
       } else addReplyEvent(kind);
@@ -1067,7 +1144,7 @@ export class AgentFactory {
     let settledBody: { activityId: string; text: string } | undefined;
     const settledActivityIds = new Set<string>();
     const outputs = new Map<string, ActivityOutput>();
-    const leadToolsInFlight = new Set<string>();
+    const toolsInFlight = new Set<string>();
     const writeCalls = new Map<string, string>();
     const hiddenTools = new Set(["read_scope", "get_task", "list_tasks", "read_memory", "propose_memory", "search_skills", "propose_skill_action",
       "mcp_status", "propose_mcp_action"]);
@@ -1105,18 +1182,27 @@ export class AgentFactory {
           modelActivity?.startCompaction();
           reportCompaction("compaction_start");
           break;
-        case "compaction_end":
+        case "compaction_end": {
+          const limit = summaries.finish(!event.aborted && !event.result);
+          summaryRetry = false;
           if (recoveryExhausted() && event.reason !== "manual") break;
           // Summary failures can contain the full provider response. Publish
           // only the failure category, never the raw error or summary.
           if (!event.aborted) {
             compressionFailed = !event.result;
             if (lastAttempt && event.willRetry && event.result) lastAttempt.retrying = true;
-            const incomplete = event.errorMessage?.endsWith("generation hit the token cap and the summary is incomplete");
-            reportCompaction(event.result ? "compaction_done" : incomplete ? "compaction_limit" : "compaction_failed");
+            if (event.reason !== "manual") {
+              if (limit?.overflow && refusal) {
+                refusal.capped = true;
+                if (lastAttempt && session.agent.hasQueuedMessages()) lastAttempt.retrying = true;
+              }
+              resumeAfterLimit = !!limit;
+            }
+            reportCompaction(event.result ? "compaction_done" : limit ? "compaction_limit" : "compaction_failed");
           }
           modelActivity?.finishCompaction(event.aborted ? "cancelled" : event.result ? "completed" : "failed");
           break;
+        }
         case "auto_retry_start":
           if (lastAttempt) lastAttempt.retrying = true;
           modelActivity?.scheduleRetry(false);
@@ -1126,7 +1212,13 @@ export class AgentFactory {
           modelActivity?.finishRetry(false);
           break;
         case "summarization_retry_scheduled": modelActivity?.scheduleRetry(true); break;
-        case "summarization_retry_finished": modelActivity?.finishRetry(true); break;
+        case "summarization_retry_attempt_start":
+          summaryRetry = event.source === "compaction" && event.reason !== "manual";
+          break;
+        case "summarization_retry_finished":
+          summaryRetry = false;
+          modelActivity?.finishRetry(true);
+          break;
         case "message_start":
           if (input.role === "main" && event.message.role === "user") {
             currentMainUser = event.message;
@@ -1136,6 +1228,8 @@ export class AgentFactory {
           // length-truncated message. No tool actually ran in this case.
           if (event.message.role === "user" ||
               (event.message.role === "toolResult" && lastAttempt?.message.stopReason !== "length")) {
+            if (!pending.includes(event.message)) pending.push(event.message);
+            refusal = undefined;
             consecutiveTruncations = 0;
             compacted = false;
             compressionFailed = false;
@@ -1235,7 +1329,7 @@ export class AgentFactory {
         chatDelta(event.assistantMessageEvent.delta);
       }
       if (event.type === "tool_execution_start") {
-        if (input.role === "taskLead") leadToolsInFlight.add(event.toolCallId);
+        toolsInFlight.add(event.toolCallId);
         workerActivity?.toolStart(event.toolCallId, event.toolName);
         if (input.onWorkerWrite && (event.toolName === "edit" || event.toolName === "write") &&
             session.getAllTools().some(t => t.name === event.toolName && t.sourceInfo.source === "builtin")) {
@@ -1274,7 +1368,7 @@ export class AgentFactory {
         outputs.get(event.toolCallId)?.snapshot(toolText(event.partialResult));
       if (event.type === "tool_execution_end") {
         if (event.toolCallId === strategyParent) strategyParent = undefined;
-        leadToolsInFlight.delete(event.toolCallId);
+        toolsInFlight.delete(event.toolCallId);
         workerActivity?.toolEnd(event.toolCallId);
         const written = writeCalls.get(event.toolCallId);
         writeCalls.delete(event.toolCallId);
@@ -1399,8 +1493,13 @@ export class AgentFactory {
     // SDK itself queues subsequent prompts once preflight has started it.
     let starting: Promise<void> | undefined;
     let settleLeadTurn: (() => void) | undefined;
-    const beginRun = (text: string, purpose: ModelAttemptPurpose) => {
-      if (transportAbort.signal.aborted) transportAbort = new AbortController();
+    const beginRun = (text: string, purpose: ModelAttemptPurpose, cancelled?: RunHandoff["cancelled"], continuing = false) => {
+      transportAbort = new AbortController();
+      runCancelled = cancelled;
+      mcp?.beginRun(cancelled, continuing);
+      hardBlocked = false;
+      refusal = undefined;
+      pending.length = 0;
       transportActive = true;
       lastAttempt = undefined;
       budgetError = undefined;
@@ -1422,7 +1521,12 @@ export class AgentFactory {
       this.store.putExecution(record, input.implementationWorker);
     };
     const finishRun = () => {
+      if (hardBlocked && record.status === "failed") reportCompaction("context_exhausted");
       transportActive = false;
+      runCancelled = undefined;
+      refusal = undefined;
+      pending.length = 0;
+      resumeAfterLimit = false;
       consecutiveTruncations = 0;
       lastAttempt = undefined;
       if (reply) finishReply(record.status === "running" ? "failed" : record.status);
@@ -1434,9 +1538,10 @@ export class AgentFactory {
       record.updatedAt = now();
       this.store.putExecution(record);
     };
-    const modelFailure = (message: string) => callPurpose === "background" && !leadToolsInFlight.size
+    const modelFailure = (message: string) => callPurpose === "background" && safeToRecover()
       ? new BackgroundModelFailure(message) : new AppError(502, "MODEL_FAILED", message);
     const resultOfRun = () => {
+      if (runCancelled?.()) throw new DOMException("Agent execution aborted", "AbortError");
       const last = lastAttempt?.message;
       if (last?.stopReason === "error")
         throw modelFailure(budgetError ?? last.errorMessage ?? "模型调用失败");
@@ -1460,18 +1565,17 @@ export class AgentFactory {
       text: string | undefined,
       behavior: "steer" | "followUp" = "followUp",
       images?: ImageContent[],
-      handoff?: () => void,
-      background?: boolean,
+      handoff?: RunHandoff,
     ) => {
       const revision = abortRevision;
       const checkAbort = () => {
-        if (disposed || revision !== abortRevision) throw new DOMException("Agent execution aborted", "AbortError");
+        if (disposed || revision !== abortRevision || handoff?.cancelled?.()) throw new DOMException("Agent execution aborted", "AbortError");
       };
       checkAbort();
       while (starting) await starting;
       checkAbort();
       if (text === undefined && (!session.isIdle || !session.pendingMessageCount)) return "";
-      const purpose = input.goalUpdate ? "goal_update" : background ? "background" : "foreground";
+      const purpose = input.goalUpdate ? "goal_update" : handoff?.background ? "background" : "foreground";
       if (text !== undefined && !handoff && !session.isIdle) {
         await leadInput.run({ foreground: purpose === "foreground" }, () => behavior === "steer"
           ? session.steer(text, images) : session.followUp(text, images));
@@ -1516,7 +1620,7 @@ export class AgentFactory {
           if (!appliedWhileIdle) session.setThinkingLevel(thinkingLevel, { persist: false });
           started = true;
           settleLeadTurn = settle;
-          beginRun(assignment, purpose);
+          beginRun(assignment, purpose, handoff?.cancelled, text === undefined);
         };
         if (text === undefined) {
           start();
@@ -1527,7 +1631,7 @@ export class AgentFactory {
             checkAbort();
             if (disposition === "started") start();
             release();
-            if (disposition !== "handled") handoff?.();
+            if (disposition !== "handled") handoff?.started();
           } }));
         }
       } catch (error) {
@@ -1552,7 +1656,7 @@ export class AgentFactory {
       },
       run: (text, behavior = "followUp", images, handoff) => withModelErrors(async () => {
         if (disposed) throw new DOMException("Agent execution aborted", "AbortError");
-        if (input.role === "taskLead") return runLead(text, behavior, images, handoff?.started, handoff?.background);
+        if (input.role === "taskLead") return runLead(text, behavior, images, handoff);
         if (input.role === "main" && actorMcpCeilingKey(handoff?.mcpCeiling) !== mainMcpCeiling)
           throw new AppError(409, "MCP_SCOPE_CHANGED", "Main 请求的 MCP 授权范围与会话绑定不一致");
         const revision = abortRevision;
@@ -1570,7 +1674,7 @@ export class AgentFactory {
             mainHandoff = handoff;
             mainRunFinished = new Promise(resolve => { releaseRun = resolve; });
           }
-          beginRun(text, input.implementationWorker ? "delegation" : "unknown");
+          beginRun(text, input.implementationWorker ? "delegation" : "unknown", handoff?.cancelled);
         };
         try {
           if (ordinary && session.isCompacting && !session.isStreaming) await session.waitForIdle();
@@ -1610,6 +1714,11 @@ export class AgentFactory {
           checkAbort();
           if (ordinary) session.agent.steeringMode = "all";
           const workerPreflight = input.implementationWorker && !!handoff;
+          if (workerPreflight) {
+            compacted = false;
+            resumeAfterLimit = false;
+            if (transportAbort.signal.aborted) transportAbort = new AbortController();
+          }
           if (!workerPreflight && (!ordinary || session.isIdle)) startRun();
           // The SDK decides whether to enqueue or start *after* processing
           // input extensions. Only a started request owns execution lifecycle.
@@ -1659,7 +1768,7 @@ export class AgentFactory {
           }
         }
       }),
-      resumeQueuedInput: () => withModelErrors(() => runLead(undefined)),
+      resumeQueuedInput: cancelled => withModelErrors(() => runLead(undefined, undefined, undefined, { started() {}, cancelled })),
       abort: async () => {
         if (disposed) return;
         skillPrompts.clear();
@@ -1667,6 +1776,8 @@ export class AgentFactory {
         abortRevision++;
         transportActive = false;
         transportAbort.abort();
+        summaries.finish(false);
+        refusal = undefined;
         if (input.role === "main") holdQueuedInputs();
         try {
           await session.abort();
@@ -1686,6 +1797,8 @@ export class AgentFactory {
         return disposing = disposeActorSession(session, mcp, () => {
           transportActive = false;
           transportAbort.abort();
+          summaries.dispose();
+          refusal = undefined;
           abortRevision++;
           skillPrompts.clear();
           skillReadCalls.clear();
