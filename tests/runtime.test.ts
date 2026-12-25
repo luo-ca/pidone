@@ -345,8 +345,98 @@ it("settles a rejected Task source check even when the lead never prepares deliv
   } finally { await f.close(); }
 });
 
+it.each([
+  { busy: false, custom: false }, { busy: false, custom: true },
+  { busy: true, custom: false }, { busy: true, custom: true },
+])("projects both lead_request snapshots for the receiving Main (busy: $busy, custom: $custom)", async ({ busy, custom }) => {
+  const root = await tempDir(), data = await tempDir(), config = testConfig(root, data, 4310);
+  const settings = await loadSettings(config);
+  settings.roles.main.harness = custom ? "./legacy" : undefined;
+  settings.roles.taskLead.harness = custom ? undefined : "./legacy";
+  await writeFile(config.settingsFile, JSON.stringify(settings));
+  const store = new Store(":memory:"), release = gate();
+  const info = "另开 Task 的建议：导出核验结果", decision = "是否允许替换？\n请明确范围。";
+  let atForward!: ReturnType<Runtime["readScope"]>;
+  const controlled = controlledFactory(config, store, async (input, text, signal) => {
+    if (input.role === "main") {
+      if (text === "先处理原问题") await release.promise;
+      return "收到";
+    }
+    const { call } = taskTools(input, signal);
+    atForward = runtime.readScope(input.taskId!);
+    expect(await call("ask_main", { message: info, waitForDecision: false })).toEqual({ forwarded: true });
+    await call("report_progress", { summary: "准备确认授权" });
+    expect(await call("ask_main", { message: decision })).toEqual({ awaitingMain: true, request: decision });
+    return "等待确认";
+  });
+  const runtime = new Runtime(config, store, controlled.factory);
+  try {
+    const task = store.insertTask(taskFixture(store, {
+      status: "paused", worktree: root, changeRoot: join(root, "change"), goalRevision: 3,
+    }));
+    const main = task.originMainSessionId, session = store.createSession(task.title, task.id);
+    store.createSession("另一场讨论");
+    for (let i = 0; i < 12; i++) {
+      store.putExecution({
+        id: newId("W"), sessionId: session.id, taskId: task.id, role: "worker", name: `模块 ${i}`,
+        model: "fixture/controlled", thinkingLevel: "low", status: "completed", assignment: `核对模块 ${i}`,
+        result: `检查 src/module-${i}.ts\n` + `模块 ${i}：已核对边界条件，原有行为保持不变。\n`.repeat(80),
+        createdAt: now(), updatedAt: now(),
+      });
+      store.check({
+        id: newId("check"), taskId: task.id, name: `模块 ${i}`, kind: "test", command: `node --test module-${i}.test.js`,
+        codeSha: "current", goalRevision: task.goalRevision, exitCode: 0, createdAt: now(),
+        output: `PASS module-${i}.test.js: keeps the existing behavior\n`.repeat(50),
+      });
+    }
+    if (busy) {
+      await runtime.send(main, "先处理原问题");
+      await waitFor(() => controlled.runs.length === 1);
+      // A settings edit cannot switch the Harness of an in-flight Main.
+      settings.roles.main.harness = custom ? undefined : "./later";
+      await writeFile(config.settingsFile, JSON.stringify(settings));
+    }
+    await runtime.resume(task.id);
+    await runtime.scope(task.id).job;
+    const atDecision = runtime.readScope(task.id);
+    expect(atDecision.task).toMatchObject({ status: "failed", phase: "等待 Main 决定", pauseReason: decision });
+    if (busy) {
+      await waitFor(() => runtime.mainLayer.agents.get(main)?.actor?.sdk.pendingMessageCount === 2);
+      release.resolve();
+    }
+    const received = () => controlled.runs.filter(run => run.input.role === "main" && run.text !== "先处理原问题");
+    await waitFor(() => received().length === 2);
+    const [forwarded, waiting] = received();
+    expect(forwarded!.input).toBe(waiting!.input);
+    expect(forwarded!.input).toMatchObject({ sessionId: main, taskId: null });
+    expect(store.messages(main).filter(m => m.role === "user").map(m => m.content)).toEqual(busy ? ["先处理原问题"] : []);
+    for (const [run, message, scope] of [[forwarded!, info, atForward], [waiting!, decision, atDecision]] as const) {
+      const { results, checks, ...facts } = scope;
+      const original = JSON.stringify({ event: "lead_request", scope, message });
+      expect(results).toHaveLength(12);
+      expect(checks).toHaveLength(12);
+      console.info(`lead_request ${scope.task.status}: ${original.length} -> ${run.text.length} characters`);
+      if (custom) expect(run.text).toBe(original);
+      else {
+        expect(run.text).toBe(JSON.stringify({ event: "lead_request", scope: facts, message }));
+        expect(run.text.length).toBeLessThan(original.length);
+      }
+    }
+    const details = toolData<typeof atDecision>(await invoke(waiting!.input, "get_task", { taskId: task.id }));
+    expect(details.results).toEqual(atDecision.results);
+    expect(details.checks).toEqual(atDecision.checks);
+    await expect(invoke(waiting!.input, "resume_task", { taskId: task.id, decision: "允许" }))
+      .rejects.toMatchObject({ code: "USER_INPUT_REQUIRED" });
+  } finally {
+    release.resolve();
+    await runtime.close();
+    store.close();
+    await Promise.all([root, data].map(path => rm(path, { recursive: true, force: true })));
+  }
+});
+
 it.each(["resume", "decision"])("settles a Main decision request without integrating and gives %s one recheck", async handoff => {
-  const request = "请确认是否授权替换项目现有内容";
+  const request = "请确认是否授权替换项目现有内容", decision = "先保留本地改动，按兼容方案继续";
   let starts = 0, peerId = "";
   const f = await completionFixture(async (input, text, signal) => {
     if (input.taskId === peerId) {
@@ -384,7 +474,6 @@ it.each(["resume", "decision"])("settles a Main decision request without integra
     if (handoff === "decision") {
       const main = f.controlled.inputs.find(input => input.role === "main")!;
       await waitFor(() => now() > f.store.task(f.task.id).updatedAt);
-      const decision = "先保留本地改动，按兼容方案继续";
       f.store.message(f.task.originMainSessionId, "user", decision);
       await invoke(main, "resume_task", { taskId: f.task.id, decision });
     } else await f.runtime.resume(f.task.id);
@@ -392,6 +481,10 @@ it.each(["resume", "decision"])("settles a Main decision request without integra
     await waitFor(() => f.store.task(f.task.id).status === "failed");
     await f.runtime.scope(f.task.id).job;
     expect(leadEvents()).toEqual(["task_start", "task_start"]);
+    const restart = f.controlled.runs.findLast(run => run.input.taskId === f.task.id && run.input.role === "taskLead")!;
+    const prompt = JSON.parse(restart.text);
+    expect(prompt.mainDecision).toEqual(handoff === "decision" ? { request, decision } : { request });
+    expect(prompt.scope.checks.map((check: { checkId: string }) => check.checkId)).toEqual(f.store.checks(f.task.id).map(c => c.id));
     expect(mainEvents().map(event => event.event)).toEqual(["lead_request"]);
     expect(f.store.task(f.task.id).pauseReason).toContain(request);
     expect(prepare).not.toHaveBeenCalled();
@@ -663,8 +756,15 @@ it.each([false, true])("reports a block once and settles without another attempt
     });
     expect(f.store.task(f.task.id).pauseReason).not.toContain("commit or stash");
     await waitFor(() => f.controlled.runs.some(run => run.input.role === "main"));
-    expect(f.controlled.runs.filter(run => run.input.role === "main").map(run => JSON.parse(run.text).event))
-      .toEqual([forwarded ? "lead_request" : "task_failed"]);
+    const notifications = f.controlled.runs.filter(run => run.input.role === "main").map(run => JSON.parse(run.text));
+    expect(notifications.map(item => item.event)).toEqual([forwarded ? "lead_request" : "task_failed"]);
+    expect(notifications[0].scope.integrationBlock).toMatchObject({
+      code: "INTEGRATION_APPLY_BLOCKED", reason: localFileBlock().message, nextStep: "我会在任务工作区验证兼容版本",
+    });
+    if (!forwarded) {
+      expect(notifications[0].scope.results).toEqual([]);
+      expect(notifications[0].scope.checks).toEqual(f.store.checks(f.task.id));
+    }
   } finally { await f.close(); }
 });
 
@@ -2419,12 +2519,16 @@ it("does not start a waiting Main for background Task notifications", async () =
     const task = store.insertTask(
       taskFixture(store, { status: "running", originMainSessionId: main.id }),
     );
+    const sessionId = store.createSession(task.title, task.id).id;
+    const lead = { role: "taskLead" as const, taskId: task.id, sessionId, name: "Lead", cwd: root,
+      tools: runtime["leadTools"](sessionId, task.id) };
+    const message = "等待 Main 决定替换范围";
+    await invoke(lead, "ask_main", { message, waitForDecision: false });
     await runtime.pause(task.id, "Background pause");
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(
-      controlled.runs.some((run) => run.text.includes("task_paused")),
-    ).toBe(false);
+    expect(store.eventList(task.id).filter(event => event.data.event === "lead_request").map(event => event.data))
+      .toEqual([{ event: "lead_request", message }]);
     const question = store.messages(main.id).find((message) => message.question)!;
+    expect(store.session(main.id).pendingQuestionId).toBe(question.id);
     await runtime.answer(main.id, {
       questionId: question.id,
       text: "继续",
@@ -2433,9 +2537,8 @@ it("does not start a waiting Main for background Task notifications", async () =
     await waitFor(() =>
       controlled.runs.some((run) => run.text.includes("question_answer")),
     );
-    expect(
-      controlled.runs.find((run) => run.text.includes("question_answer"))?.text,
-    ).toContain("继续");
+    expect(controlled.runs.map(run => run.text)).toEqual(["ask", expect.stringContaining("question_answer")]);
+    expect(controlled.runs[1]!.text).toContain("继续");
   } finally {
     await runtime.close();
     store.close();
@@ -2743,6 +2846,7 @@ it("applies a goal change only after stopped work and successful artifact valida
         const shared = await invoke(input, "read_scope", {}, signal);
         const context = JSON.parse((shared.content[0] as { text: string }).text);
         expect(context.control.kind).toBe("goal_update");
+        if (!planRevision) await invoke(input, "ask_main", { message: "正在更新计划", waitForDecision: false }, signal);
         expect(context.control.attachments.map((file: { name: string }) => file.name))
           .toEqual([planRevision ? "updated.md" : "original.md"]);
         await writeFile(
@@ -2803,6 +2907,13 @@ it("applies a goal change only after stopped work and successful artifact valida
   expect(updated.id).toBe(task.id);
   expect(updated.goalRevision).toBe(2);
   expect(updated.confirmedGoal).toBe("New confirmed behavior");
+  const request = () => controlled.runs.find(run => run.input.role === "main" && JSON.parse(run.text).event === "lead_request");
+  await waitFor(() => !!request());
+  const forwarded = JSON.parse(request()!.text);
+  expect(forwarded).toMatchObject({ event: "lead_request", message: "正在更新计划", scope: {
+    task: { id: task.id, goalRevision: 1, status: "paused" },
+    control: { kind: "goal_update", goal: { goal: updated.confirmedGoal }, attachments: [{ name: "original.md" }] },
+  } });
   expect(updated.attachmentIds).toEqual([materials[0]!.id]);
   expect(updated.tags).toEqual(["聊天", "UX"]);
   const replaced = await runtime.changeGoal(

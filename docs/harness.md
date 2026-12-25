@@ -84,6 +84,10 @@ Main 专用的 `search_skills` 按需比较本轮 SDK 清单与最新保存状�
 
 Runtime 提供事实而非另一份角色 Prompt。`task_created`、`task_start`、`task_continue`、`worker_assignment`、`task_paused`、`task_failed`、`task_delivered`、`lead_request`、`goal_update`、`goal_update_failed`、`question_answer` 的字段和工具契约以 [Runtime](../src/server/runtime.ts)、[共享类型](../src/shared/)及[规格](../openspec/specs/agent-harness/spec.md)为准。`read_scope` 支持概览及按 Worker / check ID 读取详情；截断、目标版本和实际代码版本须结合现场核对。Worker 不读取其他成员私有会话。
 
+TaskLead 通过 `ask_main` 转告事项或请求决定时，`lead_request` 发往任务的发起会话。若接收方使用默认 Main 包，通知保留原文和通知时的任务、目标版本、状态、目标更新控制及交付阻塞信息，不附带 `scope.results` 和 `scope.checks`。Main 可用 `get_task` 按任务 ID 查阅当前公开明细。自定义 Main 仍收到包含这两组明细的原通知。
+
+发起会话如有待答问题，Runtime 只把转交内容记入 Task 事件，不唤起 Main，也不覆盖问题。通知不是用户决定或恢复授权。
+
 ### 实施策略与开工
 
 默认方法以 [TaskLead 指令](../src/harness/task-lead/instructions.md)为准；策略、首动作和目标版本的校验由 Runtime 实施。旧任务和自定义包的兼容规则见[规格](../openspec/specs/agent-harness/spec.md)。

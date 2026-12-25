@@ -37,12 +37,15 @@ export function requestBudget(model: Model<Api>, context: TranscriptContext, per
   return { exhausted, reached };
 }
 
+// The omitted assistant was never sent. A tool result must stay with its
+// call, including when steering inputs were admitted after the tool batch.
 // On overflow the SDK may move the cut past the last visible input, as it
 // assumes the omitted assistant already saw it. A local refusal was never sent.
 export function preservePendingInput({ branchEntries, preparation }: SessionBeforeCompactEvent) {
   const { entries } = buildSessionProjection(branchEntries);
   const lastAssistant = entries.findLastIndex(row => row.messages.some(m => m.role === "assistant"));
-  const pending = entries.findIndex((row, i) => i > lastAssistant && row.messages.some(m => m.role === "user"));
+  const toolBatch = entries.some((row, i) => i > lastAssistant && row.messages.some(m => m.role === "toolResult"));
+  const pending = toolBatch ? lastAssistant : entries.findIndex((row, i) => i > lastAssistant && row.messages.some(m => m.role === "user"));
   if (pending < 0 || entries.findIndex(row => row.sourceEntry.id === preparation.firstKeptEntryId) <= pending) return true;
   const history = entries.slice(0, pending).flatMap(row =>
     row.sourceEntry.type === "compaction" ? [] : row.messages.filter(m => m.role !== "system"));

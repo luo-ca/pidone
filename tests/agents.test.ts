@@ -1504,6 +1504,62 @@ it("keeps Skill bodies lazy, loads selected references, and isolates role instru
   }
 });
 
+it.each([false, true])("defers soft-threshold settlement to an existing SDK extension (continue: %s)", async allow => {
+  const root = await tempDir(), config = serverConfig(root, root, 4310), store = new Store(":memory:");
+  await loadSettings(config);
+  const extensions = join(config.piDir, "extensions");
+  await mkdir(extensions, { recursive: true });
+  await writeFile(join(extensions, "settle.ts"), `
+    export default function(pi) {
+      pi.on("agent_before_settle", event => {
+        if (event.outcome === "error") return { continue: ${allow} };
+      });
+    }
+  `);
+  const replies = [anthropicTextResponse("saved", "end_turn", { input: 213520, output: 1 }),
+    anthropicTextResponse("partial summary", "max_tokens"), anthropicTextResponse("continued")];
+  const requests: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    requests.push(body);
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.end(replies.shift() ?? anthropicTextResponse("unexpected"));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("Missing test port");
+  const models = await ModelRuntime.create({ refreshOnCreate: false });
+  models.registerProvider("settlement", { baseUrl: `http://127.0.0.1:${address.port}`, apiKey: "fixture", api: "anthropic-messages",
+    models: [{ id: "fixture", name: "Fixture", reasoning: false, input: ["text"], contextWindow: 256000,
+      maxTokens: 16384, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
+  const factory = new AgentFactory(config, store, createAgentSession, { models, provider: "settlement", model: "fixture" });
+  const actor = await factory.createActor({ role: "main", taskId: null, name: "Main", sessionId: store.createSession("Main").id, cwd: root, tools: [] });
+  try {
+    const { settingsManager, sessionManager, agent } = actor.sdk;
+    settingsManager.applyOverrides({ compaction: { enabled: false, keepRecentTokens: 40 } });
+    await actor.run("history ".repeat(100));
+    // Skip projected preflight while the final request still exceeds the threshold.
+    const hidden = sessionManager.appendMessage({ role: "user", content: "omit", timestamp: Date.now() });
+    sessionManager.appendContextEdit(hidden, null);
+    settingsManager.applyOverrides({ compaction: { enabled: true } });
+    const resume = vi.spyOn(agent, "continue");
+    const result = actor.run("current ".repeat(20));
+    if (allow) await expect(result).resolves.toBe("continued");
+    else await expect(result).rejects.toThrow("达到压缩阈值");
+    expect(requests[1]).toContain("Write a compact handoff");
+    expect(requests).toHaveLength(allow ? 3 : 2);
+    expect(resume).toHaveBeenCalledTimes(allow ? 1 : 0);
+  } finally {
+    actor.dispose();
+    factory.modelSettingsStore.close();
+    store.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 it.each(["correct", "text", "error", "abort", "extension", "queued", "late request"] as const)("ends a real SDK report turn only after an acknowledged submission (%s)", async mode => {
   const config = serverConfig(await tempDir(), await tempDir(), 4310);
   const store = new Store(":memory:");

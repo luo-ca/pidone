@@ -33,6 +33,7 @@ import { changeReaderLimits } from "../src/shared/change-reader.js";
 import { proposalTaskId } from "../src/shared/task-identity.js";
 import { FileMoves } from "../src/server/prototype-files.js";
 import { DeliveryStore } from "../src/server/delivery-store.js";
+import { recoveryFixture } from "./recovery-preview.js";
 
 initializeAgentProcessEnvironment();
 // PIDONE_E2E_PORT remains the Playwright override; PORT/HOST allow managed previews.
@@ -623,6 +624,7 @@ const monitorProvider = createServer(async (request, reply) => {
   for await (const chunk of request) body += chunk;
   const messages = (JSON.parse(body) as { messages: { content: unknown }[] }).messages;
   const inputText = JSON.stringify(messages);
+  if (request.url?.startsWith("/recovery/")) return recovery.respond(inputText, reply);
   const orderSession = inputText.match(/order-case:(S-[a-f0-9]+)/)?.[1];
   if (orderSession && orderSessions.has(orderSession)) {
     const text = JSON.stringify(messages.at(-1)?.content);
@@ -691,6 +693,7 @@ const monitorFactory = new AgentFactory(config, store, createAgentSession, {
   provider: "e2e-monitor",
   model: "fixture",
 });
+const recovery = recoveryFixture(monitorFactory, monitorModels, `http://127.0.0.1:${monitorAddress.port}`);
 // Opt-in SDK event fixture: AgentFactory still owns event sanitization, persistence and SSE.
 const activityFixtureSessions = new Set<string>();
 const availabilityControls = new Map<string, (state: "waiting" | "recovered") => void>();
@@ -724,6 +727,7 @@ const activityFactory = new AgentFactory(config, store, activityCreate, { models
 const originalCreateActor = fixture.factory.createActor.bind(fixture.factory);
 fixture.factory.createActor = (input) => {
   if (namingEnabled && input.role === "main") return managedThinkingFactory.createActor(input);
+  if (recovery.mains.has(input.sessionId)) return recovery.create(input, true);
   if (orderSessions.has(input.sessionId)) return monitorFactory.createActor({ ...input, preparedModel: undefined });
   if (activityFixtureSessions.has(input.sessionId) && input.role !== "worker") {
     if (input.onModelAvailability) availabilityControls.set(input.sessionId, input.onModelAvailability);
@@ -2301,6 +2305,7 @@ app.post<{ Params: { id: string } }>("/__test/chat/order/:id/finish", request =>
   finish?.();
   return { finished: !!finish };
 });
+app.post("/__test/recovery/setup", () => recovery.seed());
 app.post<{ Body: { sessionId: string } }>("/__test/activity/enable", async (request) => { activityFixtureSessions.add(request.body.sessionId); return { enabled: true }; });
 app.post<{ Body: { sessionId: string } }>("/__test/activity/disable", async (request) => { activityFixtureSessions.delete(request.body.sessionId); return { enabled: false }; });
 app.get<{ Params: { id: string } }>("/__test/activity/:id", (request) => ({ ready: activityControls.has(request.params.id) }));
@@ -3377,6 +3382,12 @@ app.post<{ Body: { sessionId: string } }>(
 // This server exposes powerful test controls; never bind it to a network interface.
 const host = process.env.HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost") throw new Error("E2E server requires loopback HOST");
+if (process.env.PIDONE_RECOVERY_PREVIEW === "1") {
+  const seeded = await recovery.seed();
+  const entry = `/projects/P-000000000001?chat=${seeded.main}`;
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log("Controlled recovery fixture: open / and send stop-test, then Stop generation", seeded);
+}
 if (process.env.PIDONE_SCOPE_REVIEW_PREVIEW === "1") {
   const title = "受控范围评审 / Controlled scope review";
   const session = store.createSession(title);

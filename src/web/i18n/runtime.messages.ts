@@ -14,6 +14,10 @@ export const replyFailureMessages = defineMessages({
 
 export const compactionMessages = defineMessages(compactionLabels, {
   compaction_limit: "Compaction failed because the summary reached the output limit",
+  stream_disconnect: "The model response stream ended early",
+  model_retry: "Retrying the model request",
+  generation_resumed: "Generation resumed after the summary reached the output limit",
+  context_exhausted: "Not enough context space to generate a reply",
   compaction_start: "Compacting context", compaction_done: "Context compacted", compaction_failed: "Context compaction failed",
 });
 export const runtimeMessages = defineMessages({

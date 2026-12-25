@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { Runtime } from "../src/server/runtime.js";
-import { AgentFactory, executionModelReference } from "../src/server/agents.js";
+import { AgentFactory, executionModelReference, type Actor } from "../src/server/agents.js";
 import { createManagedModelRuntime } from "../src/server/model-runtime.js";
 import { projectModelUsage } from "../src/server/model-usage.js";
 import { loadSettings } from "../src/server/config.js";
@@ -16,7 +16,7 @@ import { resolveExecutionTeam } from "../src/server/execution-presets.js";
 import type { ExecutionTeam } from "../src/shared/execution-presets.js";
 import { attachFixtureRuntime, buildFixtureServer, fixtureApi } from "./project-server.js";
 import { tempDir, testConfig, taskFixture, gitProject, reviewedProposalFixture } from "./helpers.js";
-import { waitFor } from "./fakes.js";
+import { invoke, waitFor } from "./fakes.js";
 import { anthropicInterruptedText, anthropicTextResponse, anthropicToolResponse } from "./model-http.js";
 
 async function provider(hold = false, holdSecond = false, responseText: string | ((index: number) => string | 400 | 429) = "OK") {
@@ -247,6 +247,117 @@ it.each([
       .toEqual(outcome === "completed" ? ["started", "text", "completed"] : ["started", "failed"]);
     expect(replies[0]?.replyActivity?.id).not.toBe(replies[1]?.replyActivity?.id);
     expect(replies[1]?.replyActivity?.events.at(-1)?.reason).toBeUndefined();
+  } finally { p.releaseSecond(); await f.close(); await p.close(); }
+});
+
+const disconnected = `data: ${JSON.stringify({ error: {
+  type: "error", code: "stream_error", message: "stream disconnected before completion: stream closed before response.completed",
+} })}\n\n`;
+const chatSuccess = (content: string) => `data: ${JSON.stringify({ id: "chat", object: "chat.completion.chunk", model: model.modelId,
+  choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: "stop" }],
+})}\n\ndata: [DONE]\n\n`;
+
+// Explicit cancellation must interrupt a long SDK wait. For a revision change
+// alone, let that wait elapse to exercise the pre-transport ownership check.
+async function enterDisconnectBackoff(actor: Actor, release: () => void, revisionChanged: boolean) {
+  actor.sdk.settingsManager.applyOverrides({ retry: { enabled: true, baseDelayMs: revisionChanged ? 500 : 60000, maxRetries: 1 } });
+  release();
+  await waitFor(() => actor.sdk.isRetrying);
+}
+
+function expectCancelledRetry(store: Store, taskId: string, actor: Actor) {
+  const activity = store.modelActivity.read(taskId).get(actor.record.id)!;
+  expect(activity.attempts).toMatchObject([{ outcome: "disconnect", requests: 1 }]);
+  expect(activity.phases).toMatchObject([{ kind: "sdk_retry", outcome: "cancelled" }]);
+}
+
+it.each(["stop", "pause", "delete", "close", "revision"] as const)("cancels SDK disconnect backoff on Runtime %s", async action => {
+  const p = await provider(true, false, index => index === 0 ? disconnected : chatSuccess("late success")), f = await workbench();
+  try {
+    await configureModel(f, "global", p.baseUrl, "openai");
+    const main = f.store.sessions()[0]!;
+    f.store.renameSession(main.id, "Backoff control");
+    const task = action === "stop" || action === "close" ? undefined : f.store.insertTask(taskFixture(f.store, { status: "running" }));
+    // A task_paused notification must not send a separate Main request while Main awaits an answer.
+    if (task) f.store.askQuestion(main.id, "Waiting", { kind: "text" }, { type: "attention", taskId: null });
+    const id = task ? f.store.createSession(task.title, task.id).id : main.id;
+    await f.runtime.send(id, "one input");
+    await waitFor(() => p.requests.length === 1);
+    const actor = task ? f.runtime.scope(task.id).lead! : f.runtime.mainLayer.agents.get(id)!.actor!;
+    await enterDisconnectBackoff(actor, p.release, action === "revision");
+    if (action === "close") await f.runtime.close();
+    else if (action === "stop") await f.runtime.stopSession(id);
+    else if (action === "pause") await f.runtime.pause(task!.id);
+    else if (action === "delete") await f.runtime.deleteTask(task!.id);
+    else f.store.patchTask(task!.id, { goalRevision: 2 });
+    await waitFor(() => !f.runtime.snapshot().busySessionIds.includes(id));
+    expect(actor.sdk.isRetrying).toBe(false);
+    expect(actor.record.status).toBe("paused");
+    expect(p.requests).toHaveLength(1);
+    const messages = f.store.messages(id);
+    expect(messages.filter(m => m.role === "user").map(m => m.content)).toEqual(["one input"]);
+    expect(messages.filter(m => m.role === "assistant")).toMatchObject([{ content: "", replyActivity: { status: "paused" } }]);
+    const kinds = messages.at(-1)!.replyActivity!.events.map(e => e.kind);
+    expect(kinds.filter(k => k === "stream_disconnect" || k === "model_retry")).toEqual(["stream_disconnect"]);
+    if (task) {
+      expect(f.store.task(task.id).status).toBe(action === "revision" ? "running" : "paused");
+      expect(!!f.store.task(task.id).deletedAt).toBe(action === "delete");
+      expectCancelledRetry(f.store, task.id, actor);
+    }
+  } finally { p.release(); await f.close(); await p.close(); }
+});
+
+it("does not retry a stale background task_start or settle the replacement goal", async () => {
+  const p = await provider(true, false, index => index === 0 ? disconnected : chatSuccess("late success")), f = await workbench();
+  try {
+    await configureModel(f, "global", p.baseUrl, "openai");
+    const task = f.store.insertTask(taskFixture(f.store, {
+      status: "paused", worktree: f.config.project, changeRoot: join(f.config.project, "plan"),
+    }));
+    await f.runtime.resume(task.id);
+    const scope = f.runtime.scope(task.id);
+    await waitFor(() => p.requests.length === 1);
+    const messages = p.requests[0]!.body.messages as { role: string; content: unknown }[];
+    const inputs = messages.filter(m => m.role === "user");
+    expect(inputs).toHaveLength(1);
+    expect(JSON.stringify(inputs[0]!.content).match(/task_start/g)).toHaveLength(1);
+    const actor = scope.lead!;
+    await enterDisconnectBackoff(actor, p.release, true);
+    f.store.patchTask(task.id, { goalRevision: 2, phase: "replacement" });
+    await scope.job;
+    expect(p.requests).toHaveLength(1);
+    expect(actor.record.status).toBe("paused");
+    expectCancelledRetry(f.store, task.id, actor);
+    expect(f.store.task(task.id)).toMatchObject({ goalRevision: 2, phase: "replacement", status: "running" });
+  } finally { p.release(); await f.close(); await p.close(); }
+});
+
+it.each(["cancel", "revision"] as const)("prevents a Worker retry after %s during SDK disconnect backoff", async action => {
+  const p = await provider(false, true, index => index === 0 ? chatSuccess("ready") : index === 1 ? disconnected :
+    chatSuccess(JSON.stringify({ status: "completed", summary: "late success" })));
+  const f = await workbench();
+  try {
+    await configureModel(f, "global", p.baseUrl, "openai");
+    const task = f.store.insertTask(taskFixture(f.store, { status: "running", worktree: f.config.project }));
+    const session = f.store.createSession(task.title, task.id), scope = f.runtime.scope(task.id);
+    vi.spyOn(f.runtime.engineering, "requirePlan").mockResolvedValue();
+    const actors = vi.spyOn(f.runtime.factory, "createActor");
+    await f.runtime.send(session.id, "read scope");
+    await waitFor(() => p.requests.length === 1 && !f.runtime.snapshot().busySessionIds.includes(session.id));
+    const [lead] = actors.mock.calls.find(([input]) => input.role === "taskLead")!;
+    await invoke(lead, "delegate_worker", { workItems: [{ id: "one", name: "one", objective: "test", assignment: "test",
+      thinkingLevel: "low", dependencies: [], ownedPaths: ["one"], acceptanceCriteria: ["test"], expectedArtifacts: ["one"] }] });
+    await waitFor(() => p.requests.length === 2);
+    const worker = [...scope.workers.values()][0]!;
+    await enterDisconnectBackoff(worker, p.releaseSecond, action === "revision");
+    if (action === "cancel") await invoke(lead, "cancel_work_item", { assignmentId: "one", goalRevision: 1 });
+    else f.store.patchTask(task.id, { goalRevision: 2 });
+    await scope.workerJobs.drain();
+    expect(p.requests).toHaveLength(2);
+    expect(worker.sdk.isRetrying).toBe(false);
+    expect(f.store.workItemOutcomes(task.id, 1)).toMatchObject([{ id: "one", status: action === "cancel" ? "cancelled" : "failed", result: null }]);
+    expect(f.runtime.readScope(task.id).results).toEqual([]);
+    expectCancelledRetry(f.store, task.id, worker);
   } finally { p.releaseSecond(); await f.close(); await p.close(); }
 });
 

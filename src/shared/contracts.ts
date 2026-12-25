@@ -279,6 +279,10 @@ export const compactionLabels = {
   compaction_done: "上下文已压缩",
   compaction_failed: "上下文压缩失败",
   compaction_limit: "压缩失败，摘要达到输出上限",
+  stream_disconnect: "模型响应流提前断开",
+  model_retry: "正在重试模型请求",
+  generation_resumed: "摘要超限后继续生成",
+  context_exhausted: "上下文空间不足，无法生成",
 } as const;
 export type CompactionActivity = keyof typeof compactionLabels;
 export type ReplyActivityKind = CompactionActivity | "started" | "tool_start" | "tool_end" | "tool_error" | "text" | "completed" | "paused" | "failed" | "model_waiting" | "model_recovered";
