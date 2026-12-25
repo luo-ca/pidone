@@ -280,15 +280,49 @@ PIDONE_TEST_HARNESS_ROOT="$PWD/dist/harness" pnpm exec vitest run tests/harness.
 
 ## 上下文预算与恢复
 
-用 `pnpm exec vitest run tests/model-activity.test.ts tests/monitor.test.ts tests/model-usage.test.ts tests/model-retry-sdk.test.ts` 复验。用例采用独立临时目录、合成消息和本地回环服务，不读取日常会话。先检查 256K 窗口的 204799 和 204800 边界及 1M 窗口的普通、分段摘要预算。再对照 128K 窗口下 72382 和 126027 两种占用估算，并用旧 usage 加上下文编辑触发同类分歧。
+**受控回归。** 在锁定 Pi SDK 1.0.2、独立临时目录和 HTTP/SSE 回环上游用合成消息复验，不读取事故任务或日常会话。按上游实际收到的请求计数，不把生成步骤、SDK 尝试、HTTP 请求和成功压缩混为一谈。
+
+```sh
+pnpm exec vitest run tests/model-retry.test.ts tests/model-retry-sdk.test.ts
+pnpm exec vitest run tests/agents.test.ts tests/runtime.test.ts tests/model-runtime.test.ts tests/worker-dispatch.test.ts
+pnpm exec vitest run tests/model-activity.test.ts tests/monitor.test.ts tests/model-usage.test.ts tests/task-export.test.ts tests/i18n.test.ts
+```
+
+- **断流**：对 Main、TaskLead、Worker 的普通请求及自动摘要，检查直接断流与 Chat Completions 代理转发的 `stream disconnected before completion: stream closed before response.completed`。首次断流后成功应只有原请求及其一次串行重试；历史成功、前缀断流后成功应为历史 1 次、前缀 2 次、完整检查点 1 个。核对原流已结束、执行和会话未变，已完成写入、输入和分工结算各一次。孤立 EOF、认证或额度拒绝、真实超窗不因此重试，副作用不明或耗尽不强行恢复。503 等待、停滞和重复检测另见[模型流与诊断](#模型流与诊断)。
+- **摘要**：核对初始、增量历史和轮次前缀的精简要求、原材料和 1M 窗口下的分段预算（原预留 16384 且模型允许时，历史 13107、前缀 8192）。普通、手动及自定义路径不注入。任一段不完整不写检查点；成功保留文件追踪及可归属用量，不重复计账。预检查和最终请求双触发、新输入、连续工具返回或只变另一段时，同材料同策略的已超限段不再发出。改变该段材料或有效策略可重评，其他会话独立。
+- **比例**：256K/80% 下 204799 不触发，204800 触发。对照预检查已触发后自然继续，以及预检查低于阈值、仅最终请求达到比例但仍有空间的情形。从首次触发起各 1 次超限摘要、1 次成功普通生成，无人工继续或需处理。自然继续不追加；仅本地比例拦截的未发送步骤最多额外续接一次。核对同文不同输入、排队补充、结构化回答、`task_start` 和工具结果各自归属，逐次复算。输入不全、SDK 不允许、授权失效或未知失败不额外放行，事后压缩失败不重开回复。
+- **空间耗尽**：128K 下对照 72382 与 126027 两种估算（含旧 usage 加上下文编辑）。仅余 1 token 占位不得发送。该夹具含此前的历史请求：压缩后恢复共 3 次（历史、摘要、生成），摘要失败或取消共 2 次，关闭压缩仅历史 1 次。首次请求无材料且无空间为 0 次；压缩后仍不足不循环。
 
 TaskLead 预压缩用例在普通生成开始前核对动态，分别验证正常完成只保留一条回复和主动停止后记录已停止、下轮可继续。连续截断用例覆盖 Main、TaskLead 和 Worker。自动压缩关闭或未达阈值时，只收到两次生成请求。首次截断后达到阈值时，两次生成之间可有一次摘要请求。核对没有工具副作用、没有第三次生成、失败后新请求可正常完成，以及有效工具执行后可再次恢复。
 
-用 `pnpm exec vitest run tests/model-runtime.test.ts tests/service-models.test.ts` 检查排队补充与两处保存接口。前一条回复连续截断，或截断后的恢复请求返回 HTTP 400 且没有正文时，核对其失败状态、工具日志和正文归属不受后续答复影响。首次工具截断后重新发起完整调用、正常纯工具续接、429 或部分正文后的重试均可合并补充输入。核对恢复过程中没有提前发出失败事件，成功只结算一次，后续失败或停止不覆盖原有正文。旧 Pi 配置损坏时，核对用户和项目入口均拒绝修改，项目只读查询保留各角色的可用状态。恢复后仍可使用原版本提交一次。
+在 `tests/model-runtime.test.ts` 核对初始化中、输入扩展准备中和停止时的排队补充顺序与单次接收，以及已排队的请求沿用原连接和上下文策略、下次空闲调用才切换。另用 `pnpm exec vitest run tests/service-models.test.ts` 检查两处保存接口。前一条回复连续截断，或截断后的恢复请求返回 HTTP 400 且没有正文时，核对其失败状态、工具日志和正文归属不受后续答复影响。首次工具截断后重新发起完整调用、正常纯工具续接、429 或部分正文后的重试均可合并补充输入。核对恢复过程中没有提前发出失败事件，成功只结算一次，后续失败或停止不覆盖原有正文。旧 Pi 配置损坏时，核对用户和项目入口均拒绝修改，项目只读查询保留各角色的可用状态。恢复后仍可使用原版本提交一次。
 
-回环用例中恢复成功共收到三次请求（历史、压缩、续接），压缩失败或取消为两次，关闭压缩时只有历史请求。没有材料且空间耗尽的首次请求不会发往上游。核对未发送的新输入只出现一次、截断工具参数未执行、原工具不重放、取消 503 等待后无新请求，以及监视统计不重复记账。运行 `pnpm exec vitest run tests/agents.test.ts -t "settles only this invocation"` 复验历史消息不决定本轮终态。
+在预检查、退避和结算续接处核对停止、暂停、撤销、删除、目标失效与服务关闭后无额外恢复请求或迟到成功。后台 Lead 最终失败后不再开工，安全在途 Worker 只结算一次；失败 Task 仍需显式恢复，其他 Task 不受影响。用 `pnpm exec vitest run tests/agents.test.ts -t "settles only this invocation"` 复验历史消息不决定本轮终态。
 
-真实验收需另建项目、数据目录和用户级模型库，使用受支持的实际连接及无敏感信息的测试材料，降低测试窗口或比例以触发压缩。分别记录同会话继续、工具副作用次数、主动停止后再次发送的结果。预算计算和回环测试均无法证明上游真实窗口容量。
+**浏览器与导出。** 先 `pnpm build`，再运行 `pnpm test:e2e tests/browser/reply-activity.spec.ts tests/browser/task-export.spec.ts --workers=1`。打开 Main 和 Task 对话，展开原回复动态，切换简中和英文，核对恢复完成、真实失败和主动停止。查看 Task 终态与成员详情，下载 [Eval ZIP](usage.md#导出可观测数据)。按执行和尝试 ID 对照 `monitor.json`、监视查询及回环次数；前缀重试的 `retryOf` 指向断流而非成功历史。对照回复与 Worker 事件区分 `stream_disconnect`、`compaction_limit`、`compaction_failed`、`context_exhausted` 和实际发生的 `model_retry`、`generation_resumed`。取消等待不算恢复，本地阻止或去重不产生上游尝试和用量，不补旧记录，Main 不计入 Task。新增诊断不得包含请求或上游原文、摘要、推理、参数或凭据。区分界面预置事件、回环调用与真实模型；实际整合候选及合入后版本分别构建、复验并留证。
+
+**手动复核受管预览。** 构建后由管理器提供空闲 `PORT` 和回环 `HOST`，设置 `PIDONE_RECOVERY_PREVIEW=1` 启动 `node --import tsx tests/e2e-server.ts`。不要设置会覆盖端口的 `PIDONE_E2E_PORT`。仅限本机回环，不要公开测试路由。等价本地示例：
+
+```sh
+PIDONE_RECOVERY_PREVIEW=1 HOST=127.0.0.1 PORT=4179 node --import tsx tests/e2e-server.ts
+```
+
+1. 打开服务根路径（示例 `http://127.0.0.1:4179/`），展开「受控恢复 · Main」两条回复动态，向上滚动日志并对照启动输出。两例各用独立 SDK 会话，先发 1 次不显示在对话中的预备请求，以合成高用量和上下文编辑触发最终预算检查（256K、80%）。`resume` 共 3 次 HTTP：预备、历史摘要达到输出上限（`length`）、原输入续接成功。`blocked` 共 2 次：预备、历史摘要失败（HTTP 400）；空间不足，普通生成 0 次。再发送 `stop-test`，看到断流后在 60 秒退避内停止生成；应显示已停止、无重试。该交互不载入前两例的 SDK 历史。
+2. 在会话列表切到「受控恢复 · Task」，展开完成和失败动态。在看板打开「需处理」卡片，进入团队查看执行详情。项目设置 → 任务执行记录，按 Task ID 搜索、仅选当前结果、导出 ZIP。用完停止测试服务。
+3. [夹具](../tests/recovery-preview.ts) 的 Main 预算检查、主动停止和 Task 执行均使用实际 SDK 与本机 Chat Completions 回环。首次 TaskLead 共 5 次 HTTP（普通 2、历史 1、前缀 2），完整压缩 1 次；Worker 2 次后成功，另一次 TaskLead 2 次后失败。Task 合计输入 205004、输出 5，失败执行无用量。Task 终态由夹具根据失败执行设置；该预览不验证 Runtime 调度或真实上游。
+
+### 多轮自动摘要实测
+
+[验收脚本](../scripts/verify-context-recovery.ts) 需要项目依赖、Node 24 和系统 Git，不需前端构建。先运行离线自测；只有取得**本次**授权后才可在待验源码版本运行第二条，不能沿用事故任务的许可。用获准的已保存连接 ID 设置 `PIDONE_TEST_MODEL_ID`，不要传 Key。连接须支持工具和长输入；如保存的是环境变量引用，须在当前进程可解析。
+
+```sh
+pnpm exec tsx scripts/verify-context-recovery.ts --dry-run
+PIDONE_TEST_MODEL_ID="$approved_id" pnpm exec tsx scripts/verify-context-recovery.ts --live
+```
+
+- 离线模式用进程内固定响应，不读日常模型库、不访问上游。实测只读 `~/.pidone/model-settings.sqlite` 中指定的连接，不回退默认模型，检查所选模型和接口，拒绝跨源请求和重定向。每次新建临时 Git 项目、数据目录、Pi 环境和模型库，用实际 AgentFactory 与 SDK 的一个 Main 会话，只开放两个夹具工具。测试窗口 64000、比例 30%，近期保留 20000。实测会消耗 Token；正常 7 次请求，最多 10 次，6 分钟取消，另留 10 秒退出。正常退出清理临时目录。
+- 检查 `stage: passed`、两次自动检查点和分项断言：首次暂存 37 行，增量补充批次码。两份摘要都要保留有效目标、约束、最终决定、禁止发布、审批阻塞、已完成操作的回执、待办、文件名和核验工具。各摘要短于对应输入的一半，废案与重复日志标记合计不超过两处。原始工作单与批次码不再位于保留的用户消息中，模型仍能在同会话凭回执、文件名和新批次码完成核验，最终回复保留边界，写入和核验各一次。
+- 分别记录源码版本、获准公开的模型代号、JSON 中的条件、次数和断言；不要公开数据库、请求或原始日志。固定代号检查只证明本样本，不代表通用语义评测、真实断流或上游容量验证。缺授权或上游不可用标为未验；脚本失败保留实际阶段和限制，不用离线或历史结果替代。主动停止后再发送另行核对，不计入这三轮。
 
 ## 真实模型验收
 

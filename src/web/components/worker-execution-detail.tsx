@@ -71,7 +71,7 @@ function ModelHistory({ history }: { history: MonitorModelActivity | undefined }
   const { t, locale } = useI18n();
   if (!history || history.collection === "unrecorded") return null;
   const items = [
-    ...history.attempts.map(a => ({ interval: a, label: t(m, "modelAttempt"), state: a.outcome ? t(m, `model_${a.outcome}`) : t(m, `interval_${a.state}`), retryOf: a.retryOf })),
+    ...history.attempts.map(a => ({ interval: a, label: t(m, a.purpose === "compaction" || a.purpose === "summary" ? "summaryAttempt" : "modelAttempt"), state: a.outcome ? t(m, `model_${a.outcome}`) : t(m, `interval_${a.state}`), retryOf: a.retryOf })),
     ...history.phases.map(p => ({ interval: p, label: t(m, p.kind === "http_503" ? "retry503" : p.kind === "sdk_retry" ? "retryWait" : "compaction"), state: p.outcome ? t(m, `settlement_${p.outcome}`) : t(m, `interval_${p.state}`), retryOf: null })),
   ].sort((a, b) => a.interval.id - b.interval.id);
   if (!items.length) return null;

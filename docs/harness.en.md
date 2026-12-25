@@ -84,6 +84,10 @@ After changing a local package, recreate or reload the Agent; active calls and f
 
 Runtime supplies facts, not another role prompt. The fields and tool contracts for `task_created`, `task_start`, `task_continue`, `worker_assignment`, `task_paused`, `task_failed`, `task_delivered`, `lead_request`, `goal_update`, `goal_update_failed` and `question_answer` are defined by the [Runtime](../src/server/runtime.ts), [shared types](../src/shared/) and [specification](../openspec/specs/agent-harness/spec.md). `read_scope` supports summaries and detail by Worker / check ID. Check truncation, goal revision and actual code version against the workspace. Workers do not read other members' private sessions.
 
+When TaskLead uses `ask_main` to pass on information or request a decision, `lead_request` goes to the Task’s originating conversation. If the recipient uses the default Main package, the notification keeps the original message and a snapshot of the Task, goal revision, status, goal update controls and delivery blockers at notification time. It omits `scope.results` and `scope.checks`. Main can use `get_task` with the Task ID to read current public details. A custom Main still receives the original notification with both sets of details.
+
+If the originating conversation has an unanswered question, Runtime only records the request in Task events. It does not wake Main or replace the question. The notification is neither a user decision nor authorization to resume.
+
 ### Strategy and start
 
 Default methods are in [TaskLead instructions](../src/harness/task-lead/instructions.md); Runtime validates strategy, first action and goal revision. See the [specification](../openspec/specs/agent-harness/spec.md) for compatibility with old Tasks and custom packages.

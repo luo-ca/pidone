@@ -1805,7 +1805,7 @@ The workbench SHALL render product-owned copy and accessible names in the active
 
 ### Requirement: Chat displays actual per-reply execution activity
 
-Main 与 TaskLead Chat SHALL 在回复署名之后、正文之前用一行展示本轮已确认的实际 Thinking 档位及最新公开执行动态，不重复显示处理占位。动态 MUST 按会话和回复归属，由实际公开事件推进；没有事件 MUST NOT 轮播，未知档位或进度 MUST NOT 猜测。服务端 MUST NOT 向 Chat 发送私有推理、服务端认证字段或未经批准的原始参数和输出。上下文压缩开始、成功和失败 SHALL 沿用该行与本轮日志，Worker 沿用所属 Task 的公开执行记录。界面 MUST 区分回复完成、回复失败和已停止，失败时明确反馈可公开的原因，MUST NOT 展示私有摘要。
+Main 与 TaskLead Chat SHALL 在回复署名之后、正文之前用一行展示本轮已确认的实际 Thinking 档位及最新公开执行动态，不重复显示处理占位。动态 MUST 按会话和回复归属，由实际公开事件推进；没有事件 MUST NOT 轮播，未知档位或进度 MUST NOT 猜测。服务端 MUST NOT 向 Chat 发送私有推理、服务端认证字段或未经批准的原始参数和输出。上下文压缩开始、成功和失败 SHALL 沿用该行与本轮日志，Worker 沿用所属 Task 的公开执行记录。记录 SHALL 区分已确认的断流、摘要超限、其他压缩失败、生成空间不足和实际发生的重试或续接，不把中间失败当作整轮终态。界面 MUST 区分回复完成、回复失败和已停止，失败时明确反馈可公开的原因，MUST NOT 展示私有摘要。
 
 #### Scenario: An event arrives during a reply
 - **WHEN** 当前回复收到新的公开执行动态
@@ -1835,6 +1835,15 @@ Main 与 TaskLead Chat SHALL 在回复署名之后、正文之前用一行展示
 - **WHEN** 截断后恢复失败或因上下文预算耗尽不能继续
 - **THEN** 本轮显示“回复失败”，保留已经显示的正文并说明已知原因，未知具体错误时不猜测提供商故障或用户操作
 - **AND** 确认本轮被中断时显示“已停止”，重新打开历史仍能区分上述状态
+
+#### Scenario: An interruption or capped summary is followed by a successful reply
+- **WHEN** 断流后实际重试，或自动摘要达到输出上限后普通请求安全继续，最终回复成功
+- **THEN** 在原回复展开日志能核对中间原因与后续生成，最终为回复完成；没有完整摘要时不显示压缩成功，不新增聊天消息或要求用户发送“继续”
+- **AND** 简中与英文固定提示含义一致，不显示请求正文、上游原始错误或凭据
+
+#### Scenario: A scheduled recovery is cancelled
+- **WHEN** 用户在恢复请求发出前停止，或已完成的回复仅在事后预防性压缩时收到错误
+- **THEN** 前者按实际停止结算，后者保留完成结果；均不显示未发生的重试或续接
 
 ### Requirement: Gear settings use responsive category navigation
 项目弹窗 SHALL 以文字标明并支持切换「项目设置」与「全局设置」。项目范围只包含模型用量、Agent、回收站、任务执行记录；全局范围在两个入口中均为模型、Skills、通知、语言、服务日志、关于。切换范围或分类不离开弹窗；长内容可滚动。导航与正文 SHALL 共用弹窗白底，以留白分隔，不用整块灰底或贯穿竖线；只有当前分类常驻浅灰蓝高亮，范围选中态及各控件悬停和键盘焦点可辨。
