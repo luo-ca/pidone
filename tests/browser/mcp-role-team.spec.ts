@@ -85,12 +85,12 @@ const names = {
     server: (name: string) => `Select current tools for ${name}`, tool: (name: string) => `Select tool ${name}`, back: "Back to server list", servers: "MCP servers", details: "Server details",
     workspace: "Workspace navigation", view: "View proposal", adjust: "Adjust team for this task", create: "Create and run", approval: "Require human review before merge", preset: /Execution preset:/,
     teamBack: "Back to proposal, keep this selection", team: "MCP tools for this task", backChat: "Back to chat", toggle: (role: string, name: string) => `${role}: select ${name}`,
-    expand: (name: string) => `Expand ${name}`, bulk: (role: string, name: string) => `${role}: select granted tools on ${name}` },
+    expand: (name: string) => `Expand ${name}`, collapse: (name: string) => `Collapse ${name}`, bulk: (role: string, name: string) => `${role}: select granted tools on ${name}` },
   "zh-CN": { settings: "设置", choose: (role: string) => `为 ${role} 选择 MCP`, save: "保存角色授权", cancel: "取消", search: "搜索服务器或工具",
     server: (name: string) => `选择 ${name} 的当前工具`, tool: (name: string) => `选择工具 ${name}`, back: "返回服务器列表", servers: "MCP 服务器", details: "服务器详情",
     workspace: "工作区导航", view: "查看提案", adjust: "调整本次执行团队", create: "创建并执行", approval: "合并前需要人工验收", preset: /执行方案：/,
     teamBack: "返回提案，保留本次选择", team: "本次任务的 MCP 工具", backChat: "返回聊天", toggle: (role: string, name: string) => `${role}：选择 ${name}`,
-    expand: (name: string) => `展开 ${name}`, bulk: (role: string, name: string) => `${role}：选择 ${name} 的已授权工具` },
+    expand: (name: string) => `展开 ${name}`, collapse: (name: string) => `收起 ${name}`, bulk: (role: string, name: string) => `${role}：选择 ${name} 的已授权工具` },
 };
 async function enter(page: Page, id: string, sessionId: string, locale: keyof typeof names, width: number) {
   await page.addInitScript(({ id, sessionId, locale }) => {
@@ -524,20 +524,42 @@ for (const [locale, width, first] of [["zh-CN", 1280, "mcp"], ["en", 390, "plan"
     await expect(picker.getByText(w.legacy)).toBeVisible();
     expect((await savedMcp(request, mcpPath)).version).toBeNull();
     expect(await savedModelTeam(request, planPath)).toBeNull();
+    // Sample focus on the panel commit, without waiting for a late focus handoff before pressing Enter.
+    const entryFocus = await picker.evaluateHandle(dialog => {
+      const snapshot = { label: null as string | null };
+      const observer = new MutationObserver(() => {
+        snapshot.label = document.activeElement?.getAttribute("aria-label") ?? null;
+        observer.disconnect();
+      });
+      observer.observe(dialog, { attributeFilter: ["data-page"] });
+      return snapshot;
+    });
     await button(picker, w.adjust).click();
+    await button(picker, n.expand(server.name)).press("Enter");
+    expect(await entryFocus.jsonValue()).toEqual({ label: locale === "en" ? "TaskLead model" : "TaskLead 模型" });
+    await entryFocus.dispose();
+    const collapse = button(picker, n.collapse(server.name));
+    await expect(collapse).toHaveAttribute("aria-expanded", "true");
+    await expect(collapse).toBeFocused();
     const search = picker.getByRole("searchbox", { name: w.search });
     const workerSkill = check(picker, `${locale === "en" ? "Worker: " : "Worker："}${skillName}`);
     const leadSkill = check(picker, `${locale === "en" ? "TaskLead: " : "TaskLead："}${skillName}`);
     const shot = check(picker, n.toggle("Worker", screenshotTool));
-    await button(picker, n.expand(server.name)).press("Enter");
     const scroller = picker.locator(".ep-menu-body");
     await expect.poll(() => scroller.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(300);
+    if (width === 1280) {
+      await page.keyboard.press("PageDown");
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
+      await expect(collapse).toBeFocused();
+    }
     if (width === 360) {
       await check(picker, n.toggle("Worker", grantableTools.at(-1)!)).scrollIntoViewIfNeeded();
       const scrollTop = await scroller.evaluate(el => el.scrollTop);
       expect(scrollTop).toBeGreaterThan(300);
       await button(picker, w.back).click();
+      await expect(button(picker, w.adjust)).toBeFocused();
       await button(picker, w.adjust).click();
+      await expect(button(picker, w.back)).toBeFocused();
       await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(scrollTop);
     }
     await search.fill(locale === "en" ? "browser" : "浏览器");

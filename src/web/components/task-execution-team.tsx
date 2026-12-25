@@ -98,6 +98,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const keep = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
   const formReturn = useRef<{ page: "adjust" | "library"; presetId?: string } | null>(null);
+  const enteringAdjust = useRef(false);
   const inFlight = useRef(false);
   const alive = useRef(false);
   const data = candidates.data;
@@ -147,7 +148,14 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       window.visualViewport?.removeEventListener("resize", place); window.visualViewport?.removeEventListener("scroll", place);
     };
   }, [anchor, page]);
-  useLayoutEffect(() => { if (body.current) body.current.scrollTop = positions.current[page] ?? 0; }, [page]);
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = positions.current[page] ?? 0;
+    // Focus on entry, before the next key can reach a control in the new panel.
+    if (page === "adjust" && enteringAdjust.current) {
+      enteringAdjust.current = false;
+      focus(positions.current.adjust ? dismiss.current : currentSelect());
+    }
+  }, [page]);
   useEffect(() => {
     if (!data) return;
     setKnown(old => ({ models: mergeKnown(data.models, old.models, (a, b) => sameModel(a.ref, b.ref)),
@@ -358,7 +366,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     {page !== "form" && <header className="ep-menu-head"><strong>{title}</strong><small>{t(m, page === "library" ? "personal" : "taskContext")}</small>
       <div className="ep-tools">
         {ready && page === "plans" && <>
-          <HandoffIcon ref={adjust} label={t(m, "editTeam")} icon={SlidersHorizontal} disabled={writing} onClick={() => { setPage("adjust"); go(() => positions.current.adjust ? dismiss.current : currentSelect()); }} />
+          <HandoffIcon ref={adjust} label={t(m, "editTeam")} icon={SlidersHorizontal} disabled={writing} onClick={() => { enteringAdjust.current = true; setPage("adjust"); }} />
           <HandoffIcon ref={manage} label={t(m, "manage")} icon={Settings} disabled={writing} onClick={() => { setPage("library"); setNotice(""); void library.refetch({ cancelRefetch: false }); go(() => add.current); }} />
         </>}
         {page === "adjust" && draft && <>
