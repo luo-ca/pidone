@@ -469,9 +469,9 @@ const TaskCard = memo(function TaskCard({
     done = todos.filter((t) => t.done).length;
   // A hidden card has no log to present; use the latest query data when the
   // board becomes visible again rather than deriving each hidden update.
-  const { status, executions, events } = data ?? {};
-  const preview = useMemo(() => status && executions && events ? latestTaskLogPreview({ status, executions, events }, locale) : undefined,
-    [status, executions, events, locale]);
+  const { id, status, executions, events, result, originMainSessionId } = data ?? {};
+  const preview = useMemo(() => status && executions && events ? latestTaskLogPreview({ id, status, executions, events, result, originMainSessionId }, locale) : undefined,
+    [id, status, executions, events, result, originMainSessionId, locale]);
   return (
     <article
       className="task-card"

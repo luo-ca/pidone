@@ -660,3 +660,90 @@ test("a streaming body settles in place without a second record", async ({
     await request.post("/__test/live/merged/cleanup");
   }
 });
+
+
+test.use({ timezoneId: "UTC" });
+for (const locale of ["zh-CN", "en"]) {
+  test(`delivery card keeps verified author across forwarding and reload (${locale})`, async ({ page, request }) => {
+    const post = async (url: string, options: { data: object }) => {
+      const response = await request.post(url, options);
+      expect(response.ok(), `${url}: ${response.status()} ${await response.text()}`).toBeTruthy();
+      return response;
+    };
+    const task = await (await post("/__test/live/delivery-board", { data: locale === "en" ? { legacy: true } : {} })).json() as { id: string; title: string; originMainSessionId: string; leadId: string; otherLeadId: string; workerName: string };
+    await page.addInitScript((language) => localStorage.setItem("pidone.language", language), locale);
+    await page.goto("/projects/P-000000000001");
+    const card = page.locator(`.task-card[data-task-id="${task.id}"]`);
+    const log = card.getByTestId("card-log");
+    await expect(card).toBeVisible();
+    await post(`/__test/live/delivery-board/${task.id}`, { data: { action: "submit" } });
+    await expect(log).toContainText("TaskLead");
+    await expect(log).toContainText("已合并并同步到 main");
+    await expect(log.locator("time")).toHaveAttribute("datetime", "2026-11-10T21:54:59.000Z");
+    await expect(log.locator("time")).toHaveText("21:54");
+    await expect(card.locator(".card-log")).toHaveCount(1);
+    await expect(card.locator(".card-log-text")).toHaveCSS("white-space", "nowrap");
+    await expect(card.locator(".avatar-stack [title]").first()).toHaveAttribute("title", new RegExp(task.workerName));
+    await expect(card.locator(".todo-count")).toHaveText("1 / 1");
+    const copy = card.locator(".identity-copy-button");
+    await expect(copy).toHaveAccessibleName(/.+/);
+    await expect(copy).toHaveText("");
+    await expect(copy.locator("svg")).toHaveCount(1);
+    const avatarStyle = await log.locator(".pixel-avatar").getAttribute("style");
+    expect(avatarStyle).toBeTruthy();
+    if (process.env.PIDONE_DELIVERY_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.PIDONE_DELIVERY_SCREENSHOT_DIR}/before-empty-${locale}.png`, fullPage: true });
+    await post(`/__test/live/delivery-board/${task.id}`, { data: { action: "empty" } });
+    await expect(log).toContainText("已合并并同步到 main");
+    await expect(log.locator("time")).toHaveText("21:54");
+    if (process.env.PIDONE_DELIVERY_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.PIDONE_DELIVERY_SCREENSHOT_DIR}/after-empty-${locale}.png`, fullPage: true });
+    const forwarded = await (await post(`/__test/live/delivery-board/${task.id}`, { data: { action: "forward" } })).json() as { id: string; createdAt: string };
+    expect(forwarded.createdAt).toBe("2026-11-10T21:55:10.000Z");
+    await expect(log).toContainText("TaskLead");
+    await page.reload();
+    await expect(log).toContainText("已合并并同步到 main");
+    await expect(log.locator("time")).toHaveAttribute("datetime", "2026-11-10T21:54:59.000Z");
+    if (process.env.PIDONE_DELIVERY_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.PIDONE_DELIVERY_SCREENSHOT_DIR}/delivery-${locale}.png`, fullPage: true });
+    }
+    await card.locator(".card-open").click();
+    const detail = page.getByRole("dialog", { name: locale === "en" ? "Task details" : "Task 详情" });
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText(task.title);
+    await detail.getByRole("tab", { name: locale === "en" ? "Team" : "团队", exact: true }).click();
+    await expect(detail.locator(`.task-team-member[data-execution-id="${task.leadId}"] .pixel-avatar`)).toHaveAttribute("style", avatarStyle!);
+    await expect(detail.locator(`.task-team-member[data-execution-id="${task.otherLeadId}"] .pixel-avatar`)).not.toHaveAttribute("style", avatarStyle!);
+    const finish = detail.locator(`.log-entry[data-key="${task.id}-finish"]`);
+    await expect(finish).toHaveAttribute("data-actor-id", task.leadId);
+    await expect(finish).toContainText("finish_task");
+    await page.keyboard.press("Escape");
+    await post(`/__test/live/delivery-board/${task.id}`, { data: { action: "stop" } });
+    await expect(log).toContainText("Fixture preview stopped");
+    await expect(log).toContainText("Runtime");
+    await expect(log.locator("time")).toHaveText("21:56");
+    await page.reload();
+    await expect(log).toContainText("Fixture preview stopped");
+    if (process.env.PIDONE_DELIVERY_SCREENSHOT_DIR) {
+      await page.screenshot({ path: `${process.env.PIDONE_DELIVERY_SCREENSHOT_DIR}/stopped-${locale}.png`, fullPage: true });
+    }
+
+    // A separate task exercises stop before the first forwarding message.
+    const before = await (await post("/__test/live/delivery-board", { data: { legacy: true } })).json() as { id: string };
+    const beforeLog = page.locator(`.task-card[data-task-id="${before.id}"]`).getByTestId("card-log");
+    await post(`/__test/live/delivery-board/${before.id}`, { data: { action: "submit" } });
+    await expect(beforeLog).toContainText("已合并并同步到 main");
+    await page.reload();
+    await expect(beforeLog).toContainText("已合并并同步到 main");
+    await post(`/__test/live/delivery-board/${before.id}`, { data: { action: "stop" } });
+    await expect(beforeLog).toContainText("Fixture preview stopped");
+    await expect(beforeLog).toContainText("Runtime");
+    await expect(beforeLog.locator("time")).toHaveText("21:55");
+    await post(`/__test/live/delivery-board/${before.id}`, { data: { action: "forward" } });
+    await expect(beforeLog).toContainText("Fixture preview stopped");
+    await page.reload();
+    await expect(beforeLog).toContainText("Fixture preview stopped");
+    await page.goto(`/projects/P-000000000001?chat=${task.originMainSessionId}`);
+    const original = page.locator(`[data-message-id="${forwarded.id}"]`);
+    await expect(original).toContainText(`${task.title} 已完成。`);
+    await expect(original).toContainText("已合并并同步到 main（a419f642） · 验证通过");
+  });
+}

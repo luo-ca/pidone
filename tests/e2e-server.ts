@@ -2860,6 +2860,65 @@ app.post("/__test/live/large/cleanup", async () => {
   return { removed: true };
 });
 
+// Isolated delivery records use the same Store events and SSE as the workbench.
+const legacyDeliveryFixtures = new Set<string>();
+const forwardedDeliveryFixtures = new Set<string>();
+function atDeliveryFixtureTime<T>(iso: string, write: () => T): T {
+  const RealDate = globalThis.Date;
+  globalThis.Date = new Proxy(RealDate, { construct(target, args, newTarget) { return Reflect.construct(target, args.length ? args : [iso], newTarget); } });
+  try { return write(); } finally { globalThis.Date = RealDate; }
+}
+async function deliveryBoardFixture(legacy = false) {
+  const deliveredAt = "2026-11-10T21:54:59.000Z";
+  const origin = store.createSession("交付摘要验证原会话");
+  const changeRoot = join(root, "delivery-board", newId("fixture"));
+  await mkdir(changeRoot, { recursive: true });
+  const todoPath = join(changeRoot, "tasks.md");
+  await writeFile(todoPath, "# Tasks\n\n- [x] README fixture\n");
+  const task = store.insertTask(taskFixture(store, { title: legacy ? "交付摘要验证 README · 历史" : "交付摘要验证 README", status: legacy ? "running" : "completed", originMainSessionId: origin.id, changeRoot, worktree: root, artifacts: { tasks: [todoPath] } }));
+  if (legacy) legacyDeliveryFixtures.add(task.id);
+  const session = store.createSession(task.title, task.id);
+  const lead: Execution = { id: `${task.id}-lead`, taskId: task.id, sessionId: session.id, role: "taskLead", name: "TaskLead", model: "fixture", thinkingLevel: "high", status: "completed", assignment: "Delivery", result: null, createdAt: deliveredAt, updatedAt: deliveredAt };
+  store.putExecution(lead);
+  store.putExecution({ ...lead, id: `${task.id}-other1` });
+  store.putExecution({ ...lead, id: `${task.id}-worker`, role: "worker", name: "README Worker" });
+  return { ...task, leadId: lead.id, otherLeadId: `${task.id}-other1`, workerName: "README Worker" };
+}
+function submitDelivery(task: Task) {
+  const common = { summary: "已合并并同步到 main（a419f642） · 验证通过", commitSha: "a419f642", mergeSha: "a419f642", checks: [], deliveredAt: "2026-11-10T21:54:59.000Z" };
+  const result = legacyDeliveryFixtures.has(task.id)
+    ? { ...common, url: `http://127.0.0.1:${port}/api/health`, previewStatus: "running" as const }
+    : { ...common, kind: "materials" as const, deliveryRevision: 1 };
+  const lead = store.executions(task.id).find((execution) => execution.id === `${task.id}-lead`)!;
+  atDeliveryFixtureTime(result.deliveredAt, () => {
+    store.patchTask(task.id, { status: "completed", result });
+    store.event({ taskId: task.id, sessionId: lead.sessionId, actorId: lead.id, role: "taskLead", kind: "tool", summary: "finish_task · 完成", data: { activityId: `${task.id}-finish`, toolName: "finish_task", phase: "end", output: JSON.stringify(result) } });
+  });
+  return store.task(task.id);
+}
+function emptyDelivery(task: Task) {
+  const lead = store.executions(task.id).find((execution) => execution.id === `${task.id}-lead`)!;
+  atDeliveryFixtureTime("2026-11-10T21:55:00.000Z", () => store.event({ taskId: task.id, sessionId: lead.sessionId, actorId: lead.id, role: "taskLead", kind: "message", summary: "", data: { activityId: `${task.id}-empty`, logOnly: true, output: "" } }));
+}
+function forwardDelivery(task: Task) {
+  forwardedDeliveryFixtures.add(task.id);
+  return atDeliveryFixtureTime("2026-11-10T21:55:10.000Z", () => store.message(task.originMainSessionId, "assistant", `**${task.title}** 已完成。\n\n${task.result!.summary}`, { taskId: task.id, type: "completion", delivery: task.result }, { role: "main" }));
+}
+if (process.env.PIDONE_DELIVERY_BOARD_PREVIEW === "1") {
+  const task = submitDelivery(await deliveryBoardFixture());
+  emptyDelivery(task);
+  forwardDelivery(task);
+}
+app.post<{ Body: { legacy?: boolean } | undefined }>("/__test/live/delivery-board", async (request) => deliveryBoardFixture(request.body?.legacy === true));
+app.post<{ Params: { id: string }; Body: { action: "submit" | "empty" | "forward" | "stop" } }>("/__test/live/delivery-board/:id", async (request) => {
+  const task = store.task(request.params.id);
+  if (request.body.action === "submit") submitDelivery(task);
+  else if (request.body.action === "empty") emptyDelivery(task);
+  else if (request.body.action === "forward") return forwardDelivery(task);
+  else atDeliveryFixtureTime(forwardedDeliveryFixtures.has(task.id) ? "2026-11-10T21:56:00.000Z" : "2026-11-10T21:55:05.000Z", () => store.event({ taskId: task.id, kind: "system", summary: "成果应用进程已停止", data: { preview: { deliveryRevision: 1 }, output: "Fixture preview stopped" } }));
+  return { ok: true };
+});
+
 // A merged-log fixture shaped like T-76f556893e08: 198 body fragments across
 // nine narrated tool steps, one oversized public body, a narration-only card,
 // a legacy body without a settlement fact, and a writable live task. Events go
