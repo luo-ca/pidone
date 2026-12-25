@@ -2304,9 +2304,9 @@ app.post<{ Params: { id: string } }>("/__test/chat/order/:id/finish", request =>
 app.post<{ Body: { sessionId: string } }>("/__test/activity/enable", async (request) => { activityFixtureSessions.add(request.body.sessionId); return { enabled: true }; });
 app.post<{ Body: { sessionId: string } }>("/__test/activity/disable", async (request) => { activityFixtureSessions.delete(request.body.sessionId); return { enabled: false }; });
 app.get<{ Params: { id: string } }>("/__test/activity/:id", (request) => ({ ready: activityControls.has(request.params.id) }));
-app.post<{ Params: { id: string }; Body: { kind: string; tool?: string } }>("/__test/activity/:id", async (request) => {
+app.post<{ Params: { id: string }; Body: { kind: string; tool?: string; text?: string } }>("/__test/activity/:id", async (request) => {
   const control = activityControls.get(request.params.id);
-  const { kind, tool = "bash" } = request.body;
+  const { kind, tool = "bash", text = "受控流式正文" } = request.body;
   if (kind === "waiting" || kind === "recovered") {
     availabilityControls.get(request.params.id)?.(kind);
     return { accepted: true };
@@ -2323,8 +2323,8 @@ app.post<{ Params: { id: string }; Body: { kind: string; tool?: string } }>("/__
   }
   else if (kind === "unrelated") store.message(request.params.id, "assistant", "独立消息");
   else if (kind === "text" || kind === "delta" || kind === "message_end") {
-    const message = { role: "assistant", content: [{ type: "text", text: "受控流式正文" }] };
-    if (kind !== "message_end") control.emit({ type: "message_update", message, assistantMessageEvent: { type: "text_delta", delta: "受控流式正文" } } as AgentSessionEvent);
+    const message = { role: "assistant", content: [{ type: "text", text }] };
+    if (kind !== "message_end") control.emit({ type: "message_update", message, assistantMessageEvent: { type: "text_delta", delta: text } } as AgentSessionEvent);
     if (kind !== "delta") control.emit({ type: "message_end", message } as AgentSessionEvent);
   } else control.emit({ type: kind === "start" ? "tool_execution_start" : "tool_execution_end", toolName: tool, toolCallId: "fixture-call", args: { command: "SECRET_ARGUMENT" }, result: { content: [{ type: "text", text: "SECRET_OUTPUT" }] }, isError: false } as AgentSessionEvent);
   return { accepted: true };

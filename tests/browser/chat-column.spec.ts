@@ -16,7 +16,7 @@ test.afterEach(async ({request}) => {
   createdTasks.clear();
   runningTasks.clear();
 });
-async function openChat(page: Page, request: APIRequestContext, target: "main" | "task", running = false) {
+async function openChat(page: Page, request: APIRequestContext, target: "main" | "task", running = false, activity = false) {
   let session;
   if (target === "main") {
     session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "阅读列验证" } })).json();
@@ -30,6 +30,7 @@ async function openChat(page: Page, request: APIRequestContext, target: "main" |
     session = (await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json()).session;
   }
   if(session.taskId) createdTasks.add(session.taskId);
+  if (activity) await request.post('/__test/activity/enable', { data: { sessionId: session.id } });
   await page.addInitScript(id => localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ state: { sessionId: id, expanded: true, height: 520, drafts: {}, offset: { x: 0, y: 0 } }, version: 0 })), session.id);
   await page.goto("/projects/P-000000000001");
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
@@ -78,14 +79,18 @@ for (const target of ["main", "task"] as const) {
     await aligned(page, ".message.streaming");
   });
 
-  test(`${target} narrow reading column confines overflow and keeps input reachable`, async ({ page, request }, info) => {
-    await page.setViewportSize({ width: 360, height: 720 });
+  for (const width of [360, 390]) test(`${target} ${width}px reading column confines overflow and keeps input reachable`, async ({ page, request }, info) => {
+    await page.setViewportSize({ width, height: 720 });
     const session = await openChat(page, request, target);
     const headers = Array.from({ length: 24 }, (_, i) => `列${i + 1}`);
-    const text = `${headers.join(" | ")}\n${headers.map(() => "---").join(" | ")}\n\n\`\`\`\n${"unbroken-code-".repeat(80)}\n\`\`\``;
+    const text = `${"longpath/".repeat(70)}\n\n\`${"longpath/".repeat(70)}\`\n\n${headers.join(" | ")}\n${headers.map(() => "---").join(" | ")}\n\n\`\`\`\n${"unbroken-code-".repeat(80)}\n\`\`\``;
     for (let i = 0; i < 12; i++) await request.post(`/__test/messages/${session.id}`, { data: { type: "normal", content: i === 11 ? text : `历史消息 ${i}` } });
     const message = page.locator(".message.assistant").filter({ hasText: "列24" });
     await expect(message).toBeVisible();
+    for (const selector of ['p:first-child', 'p:nth-child(2)']) {
+      const wrap = await message.locator(selector).evaluate(el => ({ height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), overflow: el.scrollWidth - el.clientWidth }));
+      expect(wrap.height).toBeGreaterThan(wrap.line * 2); expect(wrap.overflow).toBeLessThanOrEqual(5);
+    }
     const composer = (await page.locator(".composer").boundingBox())!;
     const deck = (await page.locator(".command-deck").boundingBox())!;
     expect(composer.x - deck.x).toBeGreaterThanOrEqual(10);
@@ -97,7 +102,7 @@ for (const target of ["main", "task"] as const) {
       const element = message.locator(selector);
       expect(await element.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
       await element.evaluate(el => { el.scrollLeft = el.scrollWidth; });
-      expect(await element.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+      expect(await element.evaluate(el => Math.abs(el.scrollWidth - el.clientWidth - el.scrollLeft))).toBeLessThanOrEqual(1);
     }
     const metrics = await page.locator(".messages").evaluate(el => ({ x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight }));
     expect(metrics.x).toBe(0);
@@ -105,12 +110,84 @@ for (const target of ["main", "task"] as const) {
     await page.locator(".messages").evaluate(el => { el.scrollTop = 0; });
     await expect(page.locator(".message.assistant").filter({ hasText: "历史消息 0" })).toBeInViewport();
     await page.locator(".messages").evaluate(el => { el.scrollTop = el.scrollHeight; });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     const input = page.getByRole("textbox", { name: "输入消息" });
     await input.fill("窄屏输入");
     await expect(input).toBeInViewport();
     await expect(page.getByRole("button", { name: "发送消息" })).toBeInViewport();
-    await page.screenshot({ path: info.outputPath(`${target}-360.png`) });
+    await page.screenshot({ path: info.outputPath(`${target}-${width}.png`) });
+  });
+
+  test(`${target} assistant reading typography survives legacy streaming and reload`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await openChat(page, request, target);
+    const text = '前言\n\n第二段\n\n## 章节\n\n- **重点**\n- 次项\n  - 子项\n\n1. 第一\n2. 第二\n\n---\n\n## 下一章\n\n> 引用\n\n行内 `code`\n\n| 项目 | 数字 |\n| --- | ---: |\n| A | 42 |\n\n```text\n  left | right\n    next | end\n```';
+    await request.post(`/__test/messages/${session.id}/delta`, { data: { text } });
+    const stream = page.locator('.message.streaming');
+    await expect(stream.locator('h2').first()).toHaveText('章节');
+    const check = async (message: ReturnType<Page['locator']>) => {
+      const md = message.locator('.markdown');
+      const values = await md.evaluate(el => {
+        const style = getComputedStyle(el), h = el.querySelector('h2')!, ps = el.querySelectorAll('p');
+        return { width: el.getBoundingClientRect().width, parent: el.parentElement!.getBoundingClientRect().width, font: style.fontSize, heading: getComputedStyle(h).fontSize, weight: Number(getComputedStyle(h).fontWeight), gap: h.getBoundingClientRect().top - ps[1]!.getBoundingClientRect().bottom, list: getComputedStyle(el.querySelector('li')!).listStyleType, quote: getComputedStyle(el.querySelector('blockquote')!).borderLeftWidth, align: getComputedStyle(el.querySelector('td:last-child')!).textAlign };
+      });
+      expect(values.width).toBeGreaterThanOrEqual(values.parent - 4); expect(values.font).toBe('15px'); expect(values.heading).toBe('18px'); expect(values.weight).toBeGreaterThanOrEqual(700); expect(values.gap).toBeGreaterThan(12); expect(values.list).not.toBe('none'); expect(values.quote).toBe('3px'); expect(values.align).toBe('right');
+      const details = await md.evaluate(el => {
+        const p = el.querySelectorAll(':scope > p'), h = el.querySelectorAll(':scope > h2'), hr = el.querySelector('hr')!;
+        const gap = (a: Element, b: Element) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+        const css = (selector: string) => getComputedStyle(el.querySelector(selector)!);
+        const th = css('th'), td = css('td'), inline = css('p code'), pre = css('pre'), code = css('pre code');
+        return { paragraphGap: gap(p[0]!, p[1]!), sectionGap: gap(p[1]!, h[0]!), hrBefore: gap(hr.previousElementSibling!, hr), hrAfter: gap(hr, h[1]!),
+          listFont: css('li').fontSize, unordered: css('ul').listStyleType, ordered: css('ol').listStyleType, nested: css('ul ul').listStyleType,
+          strong: Number(css('strong').fontWeight), tableFont: th.fontSize, tableWeight: Number(th.fontWeight), tableBg: th.backgroundColor, cellBg: td.backgroundColor,
+          bottom: td.borderBottomWidth, left: td.borderLeftWidth, right: td.borderRightWidth,
+          inlineBg: inline.backgroundColor, preBg: pre.backgroundColor, codeBg: code.backgroundColor };
+      });
+      expect(details.sectionGap).toBeGreaterThan(details.paragraphGap);
+      expect(details.hrBefore).toBeGreaterThan(0); expect(details.hrAfter).toBeGreaterThan(0);
+      expect(details.listFont).toBe('15px'); expect(details.unordered).toBe('disc'); expect(details.ordered).toBe('decimal'); expect(details.nested).not.toBe('none'); expect(details.strong).toBeGreaterThan(400);
+      expect(details.tableFont).toBe('14px'); expect(details.tableWeight).toBeGreaterThan(400); expect(details.tableBg).not.toBe(details.cellBg);
+      expect(details.bottom).toBe('1px'); expect(details.left).toBe('0px'); expect(details.right).toBe('0px');
+      expect(details.inlineBg).not.toBe(details.preBg); expect(details.codeBg).toBe('rgba(0, 0, 0, 0)');
+      expect(await md.locator('pre code').textContent()).toBe('  left | right\n    next | end\n');
+    };
+    await check(stream);
+    await request.post(`/__test/messages/${session.id}`, { data: { type: 'normal', content: text, finishStream: true } });
+    await page.reload();
+    await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
+    const saved = page.locator('.message.assistant').filter({ hasText: 'left | right' });
+    await expect(saved).toBeVisible(); await check(saved);
+    await aligned(page, '.message.ordinary-assistant');
+    await page.getByRole('button', { name: '关闭会话列表' }).click();
+    await aligned(page, '.message.ordinary-assistant');
+    await page.locator('.session-trigger').click();
+    await aligned(page, '.message.ordinary-assistant');
+    await page.getByRole('button', { name: '与任务看板并排' }).click();
+    expect(await saved.locator('.markdown').evaluate(el => getComputedStyle(el).fontSize)).toBe('14px');
+    await page.getByRole('button', { name: '退出并排' }).click();
+    await expect(page.locator('.workbench')).not.toHaveClass(/workbench-split/);
+    await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
+    await expect(saved).toBeVisible();
+    await check(saved);
+  });
+
+  test(`${target} controlled segmented reply keeps typography after refresh`, async ({ page, request }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const session = await openChat(page, request, target, false, true);
+    const input = page.getByRole('textbox', { name: '输入消息' });
+    await input.fill(`fixture:activity:${session.id}`); await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    await expect.poll(async () => (await (await request.get(`/__test/activity/${session.id}`)).json()).ready).toBe(true);
+    const text = '## 实时章节\n\n正文与 **重点**\n\n- 第一项\n- 第二项';
+    await request.post(`/__test/activity/${session.id}`, { data: { kind: 'delta', text } });
+    const row = page.locator('.message.assistant').filter({ hasText: '实时章节' });
+    await expect(row.locator('h2')).toBeVisible();
+    const measure = () => row.locator('.markdown').evaluate(el => ({ size: getComputedStyle(el).fontSize, width: el.getBoundingClientRect().width, heading: getComputedStyle(el.querySelector('h2')!).fontSize }));
+    const live = await measure(); expect(live.size).toBe('15px'); expect(live.heading).toBe('18px');
+    await request.post(`/__test/activity/${session.id}`, { data: { kind: 'message_end', text } });
+    await request.post(`/__test/activity/${session.id}`, { data: { kind: 'completed' } });
+    await expect(page.getByRole('button', { name: '停止生成' })).toHaveCount(0);
+    await page.reload(); await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
+    await expect(row.locator('h2')).toBeVisible(); expect(await measure()).toEqual(live);
   });
 
   test(`${target} ordinary user bubbles fit and preserve Markdown`, async ({ page, request }, info) => {

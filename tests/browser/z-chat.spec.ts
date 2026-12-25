@@ -1045,6 +1045,8 @@ for (const language of ["zh", "en"] as const) for (const layout of ["standalone"
     await expect(title).toHaveCount(1);
     await expect(title.getByRole("link")).toHaveAttribute("href", "https://example.com/piwork");
     await expect(markdown.locator("p").first()).toHaveText(sample.conclusion);
+    await expect(scope).not.toHaveClass(/ordinary-assistant/);
+    await expect(scope.locator('.ordinary-assistant')).toHaveCount(0);
     await expect(markdown.getByRole("heading", { level: 2 })).toHaveText([sample.requirements, sample.coverage, sample.exclusions, sample.checks]);
     await expect(markdown.locator("ul > li")).toHaveCount(3);
     await expect(markdown.locator("ol > li")).toHaveCount(3);
@@ -1091,6 +1093,7 @@ for (const language of ["zh", "en"] as const) for (const layout of ["standalone"
     page.on("request", req => { if (req.method() === "POST" && req.url().endsWith("/confirm")) confirmRequests.push(req.url()); });
     await doSubmit();
     await expect(proposal).toBeVisible();
+    await expect(proposal.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " message ")][1]')).not.toHaveClass(/ordinary-assistant/);
     await expect(scope.locator(".scope-status")).toHaveText(labels.confirmed);
     await expect(footer).toHaveCount(0);
     await expect(title).toBeVisible();
