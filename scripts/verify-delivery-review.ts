@@ -33,7 +33,7 @@ import type { ProjectSummary } from "../src/shared/projects.js";
 import { ccProfile } from "./cc-profile.js";
 import { prepareDemo } from "./prepare-demo.js";
 import { exec } from "./validation-process.js";
-import { observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairGoal, repairRequestAudit, seedRepair } from "./verify-delivery-auto-repair.js";
+import { newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairGoal, repairRequestAudit, seedRepair } from "./verify-delivery-auto-repair.js";
 
 const { values } = parseArgs({ options: {
   scenario: { type: "string", default: "both" }, model: { type: "string", default: "saved" },
@@ -145,7 +145,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
   const redact = (text: string) => profile?.redact(modelDiagnostic(text)) ?? text;
   const save = () => writeFile(reportPath, JSON.stringify(report, (_, x) => typeof x === "string" ? redact(x) : x, 2) + "\n", { mode: 0o600 });
   let stage = "setup";
-  async function step<T>(name: string, perform: () => Promise<T>): Promise<T> {
+  async function step<T>(name: string, perform: () => Promise<T>, recordObservation = true): Promise<T> {
     signal.throwIfAborted();
     stage = name;
     const entry: typeof stages[number] = { name, at: new Date().toISOString() };
@@ -153,7 +153,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     await save();
     console.log(`[${mode}] ${stage}`);
     const observed = await perform();
-    entry.observed = observed;
+    if (recordObservation) entry.observed = observed;
     await save();
     return observed;
   }
@@ -286,12 +286,15 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       report.unverified = repair ? ["The pre-confirmation regression test failed as expected; no real model, browser delivery, or zero-intervention evidence was collected."] : ["All live model and browser behavior"];
       return true;
     }
-    browser = await chromium.launch({ headless: true, timeout: uiTimeout });
-    signal.throwIfAborted();
-    const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1536, height: 960 } });
-    context.setDefaultTimeout(uiTimeout);
-    const page = await context.newPage();
-    await page.goto(`${base}/projects/${projectId}?lang=zh-CN`);
+    const { context, page } = await step("open-project-workbench-in-Chromium", async () => {
+      browser = await chromium.launch({ headless: true, timeout: uiTimeout });
+      signal.throwIfAborted();
+      const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1536, height: 960 } });
+      context.setDefaultTimeout(uiTimeout);
+      const page = await context.newPage();
+      await page.goto(`${base}/projects/${projectId}?lang=zh-CN`);
+      return { context, page };
+    }, false); // Browser handles are not report evidence.
     const nav = page.getByRole("navigation", { name: ui.nav });
     const button = (box: Page | Locator, name: string | RegExp) => box.getByRole("button", { name, exact: true });
     const clickPost = async (control: Locator, path: string | RegExp) => {
@@ -309,16 +312,18 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     }
     const mainChat = page.locator('[data-session-target="main"]:visible');
     const leadChat = page.locator('[data-session-target="task"]:visible');
-    const { mainId, proposalId } = await step("Main-scope-and-reviewed-proposal", async () => {
-      await button(nav, "Chat").click();
-      await button(mainChat, "新建 Main 会话").click();
-      const mainId = await wait("fresh Main conversation", async () => (await snapshot()).sessions.find(s => s.target === "main" && s.id !== initialMain[0]!.id)?.id, 45_000);
-      await say(mainChat, repair ? repairGoal : launchGoal, `/sessions/${mainId}/messages`);
-      const scopeId = await wait("real Scope card", async () => {
-        const scope = (await snapshot()).sessions.find(s => s.id === mainId)?.pendingQuestionId;
-        return scope && (await messages(mainId)).some(m => m.id === scope && m.question?.purpose === "task-scope") ? scope : undefined;
-      });
-      await clickPost(button(mainChat, ui.scope), `/sessions/${mainId}/answers`);
+    await step("open-Main-chat-from-workspace-nav", () => button(nav, "Chat").click());
+    const mainId = await step("create-fresh-Main-from-chat-header", async () => {
+      await clickPost(newMainConversationControl(mainChat), "/sessions");
+      return wait("fresh Main conversation", async () => (await snapshot()).sessions.find(s => s.target === "main" && s.id !== initialMain[0]!.id)?.id, 45_000);
+    });
+    await step("send-goal-in-fresh-Main", () => say(mainChat, repair ? repairGoal : launchGoal, `/sessions/${mainId}/messages`));
+    const scopeId = await step("wait-for-Main-scope-card", () => wait("real Scope card", async () => {
+      const scope = (await snapshot()).sessions.find(s => s.id === mainId)?.pendingQuestionId;
+      return scope && (await messages(mainId)).some(m => m.id === scope && m.question?.purpose === "task-scope") ? scope : undefined;
+    }));
+    await step("confirm-Main-scope-card", () => clickPost(button(mainChat, ui.scope), `/sessions/${mainId}/answers`));
+    const { proposalId } = await step("Main-scope-and-reviewed-proposal", async () => {
       const proposal = await wait("real proposal", async () => (await snapshot()).sessions.find(s => s.id === mainId)?.pendingProposal ?? undefined);
       assert.equal(proposal.review?.scopeId, scopeId);
       assert(proposal.review.files.length > 0);

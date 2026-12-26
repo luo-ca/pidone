@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { chromium } from "@playwright/test";
 import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,13 +13,35 @@ import { CommandRunner } from "../src/server/engineering.js";
 import { Previews } from "../src/server/preview.js";
 import { repositoryGit, verifyProjectRepository } from "../src/server/repository.js";
 import { Store } from "../src/server/store.js";
-import { checkedCounterBehavior, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairRequestAudit } from "../scripts/verify-delivery-auto-repair.js";
+import { checkedCounterBehavior, newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairRequestAudit } from "../scripts/verify-delivery-auto-repair.js";
 import type { Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
 import type { DeliveryVersion } from "../src/shared/delivery.js";
 import { taskFixture } from "./helpers.js";
 
 const repo = resolve(import.meta.dirname, "..");
 const run = promisify(execFile);
+
+test.skipIf(!existsSync(chromium.executablePath()))("delivery driver opens fresh Main from the header even when the session picker is open", async () => {
+  const home = await mkdtemp(join(tmpdir(), "pidone-main-control-"));
+  const browser = await chromium.launch({ env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home } })
+    .catch(async error => { await rm(home, { recursive: true, force: true }); throw error; });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<section data-session-target="main">
+      <aside><button>新建 Main 会话</button></aside>
+      <div class="deck-controls"><button class="new-main-button" onclick="this.textContent = 'opened'">新建 Main 会话</button></div>
+    </section>`);
+    const chat = page.locator('[data-session-target="main"]:visible');
+    expect(await chat.getByRole("button", { name: "新建 Main 会话", exact: true }).count()).toBe(2);
+    const control = newMainConversationControl(chat);
+    await control.click({ timeout: 3000 });
+    expect(await control.textContent()).toBe("opened");
+  } finally {
+    await browser.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("auto-repair requires explicit dedicated selection; its credential-free baseline is never a live pass", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pidone-auto-repair-test-"));
   let isolated: string | undefined;

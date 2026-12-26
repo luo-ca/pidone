@@ -4,12 +4,19 @@ import type { IncomingMessage } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { Locator } from "@playwright/test";
 import type { Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
 import type { DeliveryVersion } from "../src/shared/delivery.js";
 import { exec } from "./validation-process.js";
 
 export const repairGoal = "请先提交 Explore 范围卡，等我确认范围后再拟提案；创建任务前不要改应用。仓库里已有零依赖 Web 计数器，但点击一次从 0 变成 2。请团队在任务工作区先运行原有 npm test 复现错误，再修复计数器并保留原有测试和 package.json，不添加依赖、功能或改变界面。保留浏览器标题 Delivery Review Counter、按钮可访问名称‘增加’和 [data-testid=\"count\"] 显示纯数字。验收是 npm test 通过；npm start 以前台命令遵循 HOST/PORT，浏览器初始显示 0，点击一次显示 1。隔离候选和正式合入同步后的版本都各自运行 npm test 和受管浏览器检查（断言 #count 为 0，点击 #increment，再断言 #count 为 1）。把实际候选的浏览器截图或运行引用作为交付证据，交付实际可打开的正式入口。我选自动交付；确认任务后团队自行修复并复验，我不会回来催办、继续、代跑或传报告。只使用本地项目和已配置的模型，不请求额外服务、权限或依赖。";
 export const repairTestTitle = "counter click increments exactly once";
+
+export function newMainConversationControl(chat: Locator) {
+  // The session picker can be open at the same time and has the same button name.
+  return chat.locator(".deck-controls .new-main-button");
+}
+
 const fixture = {
   "package.json": JSON.stringify({ name: "pidone-auto-repair-fixture", version: "0.0.0", private: true, type: "module",
     scripts: { start: "node server.mjs", test: "node --test --test-reporter=tap tests/counter.test.mjs" } }, null, 2) + "\n",
