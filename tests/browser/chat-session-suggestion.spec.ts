@@ -74,12 +74,20 @@ test.describe('on-demand Main name', () => {
       await button.click();
       await expect(button).toHaveAttribute('aria-busy', 'true');
       await expect(button).toHaveAttribute('aria-disabled', 'true');
+      // Folding the row must not reset the in-flight request or its disabled state.
+      await search(page).focus();
+      await page.mouse.move(0, 0);
+      await expect(button).toHaveCount(0);
+      await row(page, main.id).locator('.session-row-open').hover();
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
       // Trigger the handler even though Playwright correctly treats aria-disabled as disabled.
       await button.dispatchEvent('click');
       await expect.poll(() => stats(request)).toHaveLength(calls + 1);
       await setMode(request, 'release');
       await expect(editor(page)).toHaveValue(fixture.title);
-      await expect(editor(page)).toBeFocused();
+      await expect(search(page)).toBeFocused(); // Completion must not steal focus after the user moved it.
+      await editor(page).focus();
       await expect(row(page, main.id).getByRole('status')).toContainText('保存后才会生效');
       await expect(header(page)).toHaveText(fixture.name);
       await expect(stop(page)).toBeVisible();
@@ -215,6 +223,7 @@ test.describe('on-demand Main name', () => {
     await withLateResponse(async () => { await search(page).fill(lookup); }, async () => {
       await expect(editor(page)).toHaveCount(0);
       await expect(search(page)).toBeFocused();
+      await row(page, main.id).locator('.session-row-open').hover();
       await expect(suggest(page, main.id)).toHaveAttribute('aria-busy', 'false');
     });
     await search(page).clear();

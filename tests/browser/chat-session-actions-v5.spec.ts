@@ -23,9 +23,13 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     const third = (await rows.nth(2).getAttribute('data-session-row'))!;
     const initialChat = await page.locator('.session-trigger').textContent();
     const owner = (id: string) => expect(expanded(page)).toHaveAttribute('data-session-row', id);
+    await page.mouse.move(0, 0);
     await expect(expanded(page)).toHaveCount(0);
+    await expect(picker.locator('.session-row-actions')).toHaveCount(0);
     await open(page, first).hover();
     await owner(first);
+    await expect(row(page, first).locator('.session-row-actions button')).toHaveCount(4);
+    await expect(picker.locator('.session-row-actions')).toHaveCount(1);
     const firstCopy = row(page, first).locator('.session-row-copy');
     await firstCopy.hover();
     await expect(page.locator('.session-details-tip')).toHaveText('复制会话 ID');
@@ -100,4 +104,44 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(title).toHaveAttribute('aria-current', 'true');
     await expect(expanded(page)).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+
+test('row dates match native formatting after language changes', async ({ page, request }) => {
+  const session = await (await request.post(`${api}/sessions`, { data: { name: 'Date comparison' } })).json();
+  const task = await (await request.post('/__test/chat/task', { data: { status: 'paused' } })).json();
+  await page.addInitScript(id => localStorage.setItem('pidone-ui:P-000000000001', JSON.stringify({ state: { sessionId: id }, version: 0 })), session.id);
+  await page.goto(project);
+  await page.getByRole('navigation').getByRole('button', { name: 'Chat', exact: true }).click();
+  for (const [language, locale] of [['zh', 'zh-CN'], ['en', 'en']] as const) {
+    if (language === 'en') {
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('button', { name: '全局设置', exact: true }).click();
+      await page.getByRole('tab', { name: '语言' }).click();
+      await page.getByRole('combobox', { name: '语言' }).selectOption('en');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await page.keyboard.press('Escape');
+    }
+    if (!await page.locator('.session-picker').isVisible()) await page.locator('.session-trigger').click();
+    await page.getByRole('tab', { name: language === 'zh' ? 'Main 讨论' : 'Main conversations' }).click();
+    const title = open(page, session.id);
+    const timestamp = time(page, session.id).locator('time');
+    const value = (await timestamp.getAttribute('datetime'))!;
+    const expected = await page.evaluate(({value, locale}) => {
+      const date = new Date(value);
+      return { full: date.toLocaleString(locale), short: date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false }) };
+    }, {value, locale});
+    await expect(title).toHaveAttribute('title', `Date comparison · ${expected.full}`);
+    await expect(timestamp).toHaveText(expected.short);
+    await expect(time(page, session.id)).toHaveAttribute('title', expected.full);
+    await expect(time(page, session.id)).toHaveAccessibleName(language === 'zh'
+      ? `显示 Date comparison 的操作，更新于 ${expected.full}`
+      : `Show actions for Date comparison, updated ${expected.full}`);
+    await page.getByRole('tab', { name: language === 'zh' ? 'Task 会话' : 'Task sessions' }).click();
+    await page.mouse.move(0, 0);
+    await expect(page.locator('.session-row-actions')).toHaveCount(0);
+    await open(page, task.session.id).hover();
+    await expect(row(page, task.session.id).locator('.session-row-actions button')).toHaveCount(2);
+    await expect(page.locator('.session-row-actions')).toHaveCount(1);
+  }
 });

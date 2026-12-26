@@ -2295,7 +2295,10 @@ test("session picker restores focus and keeps drafts, attachments and background
     await request.post("/api/projects/P-000000000001/sessions", { data: { taskId: task.id } })
   ).json()) as ChatSession;
   const input = page.getByRole("textbox", { name: "输入消息" });
-  await input.fill("Main 的待用草稿");
+  await input.fill("Main 的待用草稿 @READ");
+  await expect(page.getByRole("option", { name: /README.md/ })).toBeVisible();
+  await input.press("Enter");
+  await expect(input.locator(".chat-reference")).toHaveCount(1);
   await choose(page, [file("return-draft.md")]);
   await request.post(`/api/projects/P-000000000001/sessions/${main.id}/messages`, {
     data: { content: "fixture:chat:slow" },
@@ -2304,13 +2307,19 @@ test("session picker restores focus and keeps drafts, attachments and background
     page.getByRole("button", { name: "停止生成", exact: true }),
   ).toBeVisible();
   await openSessions(page);
+  await page.locator('.session-trigger').click();
+  await page.locator('.session-trigger').click();
+  await expect(input.locator('.chat-reference')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '移除附件 return-draft.md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停止生成', exact: true })).toBeVisible();
   await expect(
     page.locator(`button[data-session-id="${main.id}"] [aria-label="回复中"]`),
   ).toBeVisible();
   await sessionTab(page, "task").click();
   await page.getByRole("button", { name: "关闭会话列表", exact: true }).click();
   await expect(page.locator(".session-trigger")).toBeFocused();
-  await expect(input).toHaveJSProperty("textContent", "Main 的待用草稿");
+  await expect(input).toContainText("Main 的待用草稿");
+  await expect(input.locator('.chat-reference')).toHaveCount(1);
   await openSessions(page);
   await expect(sessionTab(page, "main")).toHaveAttribute(
     "aria-selected",
@@ -2333,7 +2342,8 @@ test("session picker restores focus and keeps drafts, attachments and background
   );
   await sessionTab(page, "main").click();
   await page.locator(`button[data-session-id="${main.id}"]`).click();
-  await expect(input).toHaveJSProperty("textContent", "Main 的待用草稿");
+  await expect(input).toContainText("Main 的待用草稿");
+  await expect(input.locator('.chat-reference')).toHaveCount(1);
   await expect(
     page.getByRole("button", { name: "移除附件 return-draft.md", exact: true }),
   ).toBeVisible();
@@ -2357,6 +2367,12 @@ test("closing the session list returns to the latest messages", async ({
   await openStoredSession(page, session, 420);
   const messages = page.getByLabel("聊天消息", { exact: true });
   await expect(messages).toContainText("历史消息 15");
+  await messages.evaluate((element) => { element.scrollTop = 100; });
+  const readingTop = await messages.evaluate(element => element.scrollTop);
+  expect(readingTop).toBeGreaterThan(0);
+  await page.locator('.session-trigger').click();
+  await page.locator('.session-trigger').click();
+  await expect.poll(() => messages.evaluate(element => element.scrollTop)).toBe(readingTop);
   await messages.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });

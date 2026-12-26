@@ -191,6 +191,15 @@ done
 - **报告：**在隔离入口打印的 `test-results/<运行 ID>/<尝试号>/results/` 下找 `workbench-updates-{1x,4x,probes,real-sse}.json`（也作为附件）。按阶段保留各轮，比较三轮中位数：`rendererBusyMs` 是 Chromium CDP `TaskDuration` 的差值（主线程忙时，跨文档冷导航不报该差值），含 600 ms 尾部及必要的网络等待，不扣静默对照；对照 `deliveryMs` 的实际节奏。`longTasks` 记录 ≥50 ms 的数量、最长时长和原始条目。普通 CPU 的稳态无关后台突发目标为零长任务，超标逐轮列出并定位；冷启动、诊断探针和 4 倍降速压力结果分开，不设跨机硬门槛。`keyToPaintMs`/`switchToHistoryMs` 记录键入/切换到内容可见的绘制机会，不是物理屏幕呈现时间。
 - **请求与边界：**分别计详情与快照 GET 的 `started`、`completed`、`canceled`、`failed`、`pending`；已发出即计数，包括已取消的请求。`bytes` 仅累计已完成响应的 Playwright `responseBodySize`（无头部），取消/未完整读取的字节不计，采集不到大小另标识。集中回放调用已连接原生 EventSource 上的页面监听器，不测传输吞吐；`real-sse` 与浏览器专项另走 Store → 原生 SSE，包括真实断线，均非上游模型验收或用户设备 CPU 归因。`reply-activity`、`chat-initial-scroll`、`z-chat`、`workbench` 回归顺序、首屏/跟随/主动上翻、草稿引用、页内附件与提醒去重；`z-chat` 的输入法用浏览器合成事件验证确认键，不代替操作系统输入法实测。另用 `team-sse-reconnect`、`task-elapsed`、`completed-board`、`split-persistence` 及 `chat-session-{delete,copy,rename}`、`chat-sessions-v3` 核对状态、筛选、恢复、会话操作与回焦。
 
+**会话列表重开计时：**在基线 `fa419510a5ee16cafb02efdd419f4e316e470bb2` 独立 worktree 中，从候选复制 `tests/e2e-server.ts`、`tests/browser/workbench-updates.fixture.ts`、`tests/browser/chat-session-reopen-benchmark.spec.ts`，不复制产品源码；两边分别 `pnpm install --frozen-lockfile && pnpm build`。同机串行、相同 Node/Chromium、空闲负载，在每个检出分别运行：
+
+```sh
+PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 PIDONE_REOPEN_SHORT=1 pnpm test:e2e tests/browser/chat-session-reopen-benchmark.spec.ts --workers=1
+PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 pnpm test:e2e tests/browser/chat-session-reopen-benchmark.spec.ts --workers=1
+```
+
+结果路径由命令打印；保存逐轮 JSON 和版本证据（报告含 HEAD、工作树状态、脚本及构建资源 SHA-256；未提交实现还须另存补丁并确认构建来自该补丁）。按 10/124 Main、1x/4x 分组报告中位数及最小至最大范围；断言 100 Task 和当前 15 条消息。独立临时项目、受控数据，无模型请求；每档丢弃一轮暖机，随后五轮各用新上下文、禁 HTTP 缓存，1440×1000、zh-CN、headless。真实标题 click 的 `syncMs` 从可信事件时间戳到冒泡后的微任务，只有在此时能观察到 React 提交的列表状态才记入，包含输入排队，并非纯处理器耗时。`paintOpportunityMs` 是首次 rAF 检查到当前行完整位于实际滚动区域且中心命中，或列表退出且编辑器中心命中的时间；这是绘制机会而非物理显示时间。逐条保留与 click 到 click+600ms 窗口有时间重叠的 ≥50ms 长任务（含点击开始前已启动但覆盖点击者），并非仅窗口内起始的任务。首次悬停从行接收可信 pointerover、触屏从时间按钮接收可信 touch click 起，到同一行的可命中可用图标的首次 rAF 检查；不点击图标，不含 Playwright 往返，但包含事件排队与帧量化。两次操作间移开指针并重开以重置状态；切行不计入开合。先完成两边生产构建再串行取样，避免并发构建干扰。该结果不同于上方历史后台更新基线；重算诊断 `rowDates` 必须单独正对照真实时间格式化，不能用 `sessionFilters` 代替，也不参与计时。
+
 **隔离手动验证：**构建后运行 `PIDONE_WORKBENCH_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（使用空闲端口，受管预览沿用分配的 loopback HOST/PORT）。宽屏打开 `/`（或 `/__test/workbench-updates/preview`），在独立 Chat 看到 `BENCH-PAIR Main` 及展开的会话栏。切到 `Bench background Main`，发送 `fixture:workbench:stream`；见到 `BENCH-DEMO-LIVE` 后切回 `BENCH-PAIR Main`，趁约 13 秒受控流式窗口输入草稿、搜索 `bench-pair`、切换 Main/Task，再回背景会话检查 `BENCH-STREAM-END`。点击「与任务看板并排」，打开 `BENCH-PAIR Task`，在「团队」中看 `BENCH-DEMO-TOOL`，回「任务」检查 `Bench final checklist marker` 为完成。手动预览使用较慢节奏以便操作，不是基准采样；结束后停止服务，不暴露到网络。
 
 ### 设置范围检查

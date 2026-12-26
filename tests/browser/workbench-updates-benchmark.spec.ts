@@ -70,6 +70,16 @@ async function instrument(page: Page, seed: WorkbenchSeed, probe: boolean) {
     if (probe) {
       const date = Date.prototype.toLocaleString;
       Date.prototype.toLocaleString = function (...args: Parameters<typeof date>) { work.rowDates++; return date.apply(this, args); };
+      const time = Date.prototype.toLocaleTimeString;
+      Date.prototype.toLocaleTimeString = function (...args: Parameters<typeof time>) { work.rowDates++; return time.apply(this, args); };
+      const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format")!;
+      Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
+        ...format,
+        get() {
+          const bound = format.get!.call(this) as (value?: number | Date) => string;
+          return (value?: number | Date) => { work.rowDates++; return bound(value); };
+        },
+      });
       const filter = Array.prototype.filter;
       Array.prototype.filter = function (...args: Parameters<typeof filter>) {
         if (this[0]?.target === "main" || this[0]?.target === "task") work.sessionFilters += this.length;
@@ -512,7 +522,8 @@ test("workbench structural probes (outside timing rounds)", async ({ browser, re
   const result = await runRound(browser, baseURL, seed, 1, true);
   await attach(info, "workbench-updates-probes.json", { environment: environment(browser, 1, info), purpose: "diagnostic only; do not compare timings", ...result });
   const byName = Object.fromEntries(result.samples.map(phase => [phase.name, phase.work]));
-  expect(byName["cold-standalone-chat"]!.rowDates + byName["cold-standalone-chat"]!.sessionFilters).toBeGreaterThanOrEqual(b.mainCount);
+  expect(byName["cold-standalone-chat"]!.rowDates).toBeGreaterThanOrEqual(b.mainCount);
+  expect(byName["cold-standalone-chat"]!.sessionFilters).toBeGreaterThanOrEqual(b.mainCount);
   if (baseline) {
     expect(byName["text-burst-90"]!.historyFilters).toBeGreaterThanOrEqual(b.messageCount);
     expect(byName["text-burst-90"]!.logBodySplits).toBeGreaterThan(0);
@@ -523,7 +534,8 @@ test("workbench structural probes (outside timing rounds)", async ({ browser, re
     const unrelated = result.samples.filter(({ name }) => /^(text-|task-(burst|paced)-|foreground-keys-)/.test(name));
     for (const { name: phase } of unrelated) {
       const work = byName[phase]!;
-      expect(work.rowDates + work.sessionFilters, phase).toBeLessThan(b.mainCount);
+      expect(work.rowDates, phase).toBeLessThan(b.mainCount);
+      expect(work.sessionFilters, phase).toBeLessThan(b.mainCount);
       expect(work.historyFilters, phase).toBeLessThan(b.messageCount);
       expect(work.logBodySplits, phase).toBe(0);
     }

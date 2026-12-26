@@ -2679,7 +2679,8 @@ if (process.env.PIDONE_WORKBENCH_BENCH === "1" || process.env.PIDONE_WORKBENCH_R
     const current = store.renameSession(old[0]!.id, `${b.search} Main`);
     const alternate = store.createSession("Bench alternate Main");
     const background = store.createSession("Bench background Main");
-    for (let i = 3; i < b.mainCount; i++) store.createSession(`Bench Main ${String(i).padStart(3, "0")}`);
+    const mainCount = process.env.PIDONE_REOPEN_SHORT === "1" ? 10 : b.mainCount;
+    for (let i = 3; i < mainCount; i++) store.createSession(`Bench Main ${String(i).padStart(3, "0")}`);
     for (let i = 0; i < b.messageCount; i++) {
       const content = `Bench history message ${String(i).padStart(2, "0")}\n\n` +
         "Synthetic notes with **emphasis**, `inline code`, and a [reference](https://example.invalid).\n\n- Verify the first fixture item.\n- Verify the second fixture item.\n\n".repeat(4) +

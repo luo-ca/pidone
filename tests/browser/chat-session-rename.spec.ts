@@ -21,7 +21,7 @@ test('rename retains search and draft, validates and restores focus', async ({ p
   const input = page.getByLabel('会话名称');
   await input.fill('   ');
   await input.press('Enter');
-  await expect(page.getByRole('alert')).toContainText('1–100');
+  await expect(page.locator('.session-picker').getByRole('alert')).toContainText('1–100');
   await input.fill('renamed topic');
   await input.press('Enter');
   await expect(input).toHaveCount(0);
@@ -34,6 +34,31 @@ test('rename retains search and draft, validates and restores focus', async ({ p
   await expect(page.locator('.deck-context b')).toHaveText('renamed topic');
   await page.reload();
   await expect(page.locator('.deck-context b')).toHaveText('renamed topic');
+});
+
+test('cancel does not steal focus after moving away or closing', async ({ page, request }) => {
+  const session = await (await request.post(`${api}/sessions`, { data: { name: 'cancel focus boundary' } })).json();
+  await page.goto(`/projects/P-000000000001?chat=${session.id}`);
+  const row = page.locator(`[data-session-row="${session.id}"]`);
+  const search = page.getByLabel('搜索会话');
+  await row.locator('.session-row-open').hover();
+  await row.locator('.session-row-rename').click();
+  await row.getByRole('button', { name: '取消改名' }).evaluate(button => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.querySelector<HTMLInputElement>('[aria-label="搜索会话"]')!.focus();
+  });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(search).toBeFocused();
+  await row.locator('.session-row-open').hover();
+  await row.locator('.session-row-rename').click();
+  await row.getByRole('button', { name: '取消改名' }).evaluate(button => {
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const trigger = document.querySelector<HTMLElement>('.session-trigger')!;
+    trigger.focus();
+    trigger.click();
+  });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator('.session-trigger')).toBeFocused();
 });
 
 test('IME and Escape do not close the list; failed save keeps the edit', async ({ page, request }) => {
@@ -56,7 +81,7 @@ test('IME and Escape do not close the list; failed save keeps the edit', async (
   await input.dispatchEvent('compositionend');
   await page.route(`**/sessions/${session.id}/name`, route => route.fulfill({ status: 500, json: { message: 'save failed' } }));
   await input.press('Enter');
-  await expect(page.getByRole('alert')).toContainText('save failed');
+  await expect(page.locator('.session-picker').getByRole('alert')).toContainText('save failed');
   await expect(input).toHaveValue('pending');
   expect(writes).toBe(1);
   await input.press('Escape');
@@ -76,7 +101,7 @@ test('name length counts Unicode code points', async ({ page, request }) => {
   const input = page.getByLabel('会话名称');
   await input.fill('😀'.repeat(101));
   await input.press('Enter');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.session-picker').getByRole('alert')).toBeVisible();
   await input.fill('😀'.repeat(100));
   await input.press('Enter');
   await expect(input).toHaveCount(0);
@@ -85,6 +110,7 @@ test('name length counts Unicode code points', async ({ page, request }) => {
 
 test('real SSE automatic update keeps filtered editing intact', async ({ page, request }) => {
   const session = await (await request.post(`${api}/sessions`, { data: { name: 'sse original' } })).json();
+  await page.addInitScript(id => localStorage.setItem('pidone-ui:P-000000000001', JSON.stringify({ state: { sessionId: id, expanded: true, height: 520, drafts: {}, offset: { x: 0, y: 0 } }, version: 0 })), session.id);
   await page.goto('/projects/P-000000000001');
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
   await ensureSessions(page);
@@ -96,13 +122,18 @@ test('real SSE automatic update keeps filtered editing intact', async ({ page, r
   const refreshed = page.waitForResponse(async response => response.url().endsWith('/snapshot') && response.ok() && (await response.json()).sessions.some((s: any) => s.id === session.id && s.name === 'automatic topic'));
   expect((await (await request.post(`/__test/session/${session.id}/automatic-name`, { data: { name: 'automatic topic' } })).json()).updated).toBe(true);
   await refreshed;
+  // The selected chat title proves the SSE-triggered snapshot was applied, not merely received.
+  await expect(page.locator('.deck-context b')).toHaveText('automatic topic');
+  await expect(page.locator(`[data-session-row="${session.id}"]`)).toBeVisible();
   await expect(input).toHaveValue('manual in progress');
   await expect(input).toBeFocused();
   await input.press('Escape');
   await expect(input).toHaveCount(0);
   await expect(page.getByLabel('搜索会话')).toHaveValue('sse original');
   await expect(page.getByLabel('搜索会话')).toBeFocused();
+  await expect(page.locator(`[data-session-row="${session.id}"]`)).toHaveCount(0);
   await expect(page.locator('.session-row')).toHaveCount(0);
+  await expect(page.locator('.deck-context b')).toHaveText('automatic topic');
   await page.getByLabel('搜索会话').fill('automatic topic');
   await expect(page.locator('.session-row-name')).toHaveText('automatic topic');
 });
@@ -170,7 +201,7 @@ test('pending save locks edit and restores focus on failure', async ({ page, req
   await input.press('Escape');
   await expect(input).toHaveValue('retain pending');
   release();
-  await expect(page.getByRole('alert')).toContainText('save failed');
+  await expect(page.locator('.session-picker').getByRole('alert')).toContainText('save failed');
   await expect(input).toHaveValue('retain pending');
   await expect(input).toBeFocused();
 });
@@ -238,8 +269,8 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
   const desktop = await browser.newContext({ baseURL: page.url(), viewport: { width: 1280, height: 760 } });
   try {
     const en = await desktop.newPage(); await initialize(en, 'en');
-    await expect(en.locator(`[data-session-row="${session.id}"] .session-row-rename`)).toHaveAttribute('data-tip', 'Rename');
     await checkEditor(en, 'rename-desktop-en.png');
+    await expect(en.locator(`[data-session-row="${session.id}"] .session-row-rename`)).toHaveAttribute('data-tip', 'Rename');
     await en.getByRole('button', { name: 'Close session list' }).click();
     await en.locator('.split-toggle').click();
     await en.locator('[role=separator]').focus();
