@@ -1,0 +1,191 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/app
+> tsx scripts/isolated-playwright.ts tests/browser/chat-initial-scroll.spec.ts tests/browser/chat-scroll-follow.spec.ts tests/browser/chat-column.spec.ts tests/browser/message-center.spec.ts tests/browser/reply-activity.spec.ts tests/browser/delivery-review.spec.ts --workers=1
+
+{"port":38809,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/app/test-results/0c9ff72d-5ea0-49e4-a04c-0763c4423296/1"}
+
+Running 60 tests using 1 worker
+
+  ✓   1 tests/browser/chat-column.spec.ts:52:3 › main standalone reading column aligns history, cards and streaming (11.8s)
+  ✓   2 tests/browser/chat-column.spec.ts:82:35 › main 360px reading column confines overflow and keeps input reachable (334ms)
+  ✓   3 tests/browser/chat-column.spec.ts:82:35 › main 390px reading column confines overflow and keeps input reachable (339ms)
+  ✓   4 tests/browser/chat-column.spec.ts:121:3 › main assistant reading typography survives legacy streaming and reload (604ms)
+  ✓   5 tests/browser/chat-column.spec.ts:174:3 › main controlled segmented reply keeps typography after refresh (766ms)
+main B long measurements {
+  bubble: 567.375,
+  markdown: 543.375,
+  ch: 543.375,
+  padding: 24,
+  gaps: [ 6, 6, 6, 6 ],
+  listGap: 8,
+  line: 23.8,
+  align: 'left'
+}
+main wide {
+  short: 124.1875,
+  long: 567.375,
+  reading: 768,
+  rightError: 0,
+  longRightError: 0
+}
+main 360 {
+  short: 124.1875,
+  long: 255,
+  reading: 283,
+  rightError: 1,
+  longRightError: 1
+}
+main split-320 {
+  short: 136,
+  long: 261,
+  reading: 297,
+  rightError: 0,
+  longRightError: 0
+}
+  ✓   6 tests/browser/chat-column.spec.ts:193:3 › main ordinary user bubbles fit and preserve Markdown (1.1s)
+  ✓   7 tests/browser/chat-column.spec.ts:312:3 › main split resizing and viewport changes preserve draft attachment and generation (669ms)
+  ✓   8 tests/browser/chat-column.spec.ts:52:3 › task standalone reading column aligns history, cards and streaming (394ms)
+  ✓   9 tests/browser/chat-column.spec.ts:82:35 › task 360px reading column confines overflow and keeps input reachable (2.5s)
+  ✓  10 tests/browser/chat-column.spec.ts:82:35 › task 390px reading column confines overflow and keeps input reachable (2.6s)
+  ✓  11 tests/browser/chat-column.spec.ts:121:3 › task assistant reading typography survives legacy streaming and reload (2.1s)
+  ✓  12 tests/browser/chat-column.spec.ts:174:3 › task controlled segmented reply keeps typography after refresh (2.3s)
+task B long measurements {
+  bubble: 567.375,
+  markdown: 543.375,
+  ch: 543.375,
+  padding: 24,
+  gaps: [ 6, 6, 6, 6 ],
+  listGap: 8,
+  line: 23.8,
+  align: 'left'
+}
+task wide {
+  short: 124.1875,
+  long: 567.375,
+  reading: 768,
+  rightError: 0,
+  longRightError: 0
+}
+task 360 {
+  short: 124.1875,
+  long: 255,
+  reading: 283,
+  rightError: 1,
+  longRightError: 1
+}
+task split-320 {
+  short: 136,
+  long: 261,
+  reading: 297,
+  rightError: 0,
+  longRightError: 0
+}
+  ✓  13 tests/browser/chat-column.spec.ts:193:3 › task ordinary user bubbles fit and preserve Markdown (2.2s)
+  ✓  14 tests/browser/chat-column.spec.ts:312:3 › task split resizing and viewport changes preserve draft attachment and generation (3.3s)
+  ✓  15 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: main (1.3s)
+  ✓  16 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: task (2.9s)
+  ✓  17 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: work (1.5s)
+  ✓  18 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: split (1.3s)
+  ✓  19 tests/browser/chat-initial-scroll.spec.ts:74:1 › empty and short history render, failed history can be retried (2.4s)
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  20 tests/browser/chat-scroll-follow.spec.ts:12:5 › desktop › first target frame is at the end after cold and cached switches (6.1s)
+scroll first frames split: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  21 tests/browser/chat-scroll-follow.spec.ts:12:5 › split › first target frame is at the end after cold and cached switches (4.8s)
+scroll first frames touch: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  22 tests/browser/chat-scroll-follow.spec.ts:12:5 › touch › first target frame is at the end after cold and cached switches (4.5s)
+scroll send positions: {"before":{"top":4235,"end":5103},"settled":{"top":5189,"end":5189}}
+  ✓  23 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: sse-first (3.2s)
+  ✓  24 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: http-first (4.0s)
+  ✓  25 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: failure (2.8s)
+  ✓  26 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: read (1.5s)
+  ✓  27 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: switch (2.4s)
+  ✓  28 tests/browser/chat-scroll-follow.spec.ts:113:3 › confirmed composer send respects operation order: source (2.8s)
+scroll writes: {"stable":{"before":{"top":4928,"end":4928},"after":{"top":4928,"end":4928},"writes":0,"moved":0},"growing":{"before":{"top":4928,"end":4928},"after":{"top":5850,"end":5850},"writes":1,"moved":1},"reading":{"before":{"top":5270,"end":5850},"after":{"top":5270,"end":6548},"writes":0,"moved":0},"background":{"before":{"top":5270,"end":6548},"after":{"top":5270,"end":6548},"writes":0,"moved":0}}
+  ✓  29 tests/browser/chat-scroll-follow.spec.ts:229:1 › follow writes only on growth, stops during reading, and resumes via keyboard or hand scroll (3.8s)
+trusted paste {"before":{"top":6864,"end":6864},"after":{"top":7428,"end":7428},"height":45,"grownHeight":609,"arrow":false}
+  ✓  30 tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history (2.9s)
+native reflow draft {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow divider down {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow widen 1 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow widen 2 {"top":5815,"end":5815,"viewport":770,"following":true,"editor":{"width":432,"height":67},"arrow":false}
+native reflow widen 3 {"top":5292,"end":5292,"viewport":770,"following":true,"editor":{"width":478,"height":67},"arrow":false}
+native reflow widen 4 {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow divider up {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow return to latest {"top":7232,"end":7232,"viewport":748,"following":true,"editor":{"width":340,"height":89},"arrow":false}
+native reflow narrow standalone {"top":9052,"end":9052,"viewport":447,"following":true,"editor":{"width":265,"height":110},"arrow":false}
+  ✓  31 tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow (2.1s)
+scrollbar drag paused at {"top":5872,"end":6843}; growth wrote 0 positions
+  ✓  32 tests/browser/chat-scroll-follow.spec.ts:439:1 › native scrollbar drag stops following and protects against later reply growth (2.2s)
+  ✓  33 tests/browser/chat-scroll-follow.spec.ts:479:1 › a late image load adjusts the message viewport without losing composer focus (3.9s)
+  ✘  34 tests/browser/delivery-review.spec.ts:52:1 › a real Web delivery is reviewed, revised, and approved through version-bound workbench actions (52.0s)
+  ✓  35 tests/browser/delivery-review.spec.ts:440:1 › a failed post-merge command leaves a real delivery in progress, not completed (48.0s)
+  ✓  36 tests/browser/message-center.spec.ts:4:3 › mark read icon keyboard and tooltip zh-CN 1440px (456ms)
+  ✓  37 tests/browser/message-center.spec.ts:4:3 › mark read icon keyboard and tooltip en 1440px (438ms)
+  ✓  38 tests/browser/message-center.spec.ts:4:3 › mark read icon keyboard and tooltip zh-CN 360px (426ms)
+  ✓  39 tests/browser/message-center.spec.ts:4:3 › mark read icon keyboard and tooltip en 360px (410ms)
+  ✓  40 tests/browser/message-center.spec.ts:49:3 › mixed pending read states zh-CN 1440px (482ms)
+  ✓  41 tests/browser/message-center.spec.ts:49:3 › mixed pending read states en 1440px (428ms)
+  ✓  42 tests/browser/message-center.spec.ts:49:3 › mixed pending read states zh-CN 360px (460ms)
+  ✓  43 tests/browser/message-center.spec.ts:49:3 › mixed pending read states en 360px (431ms)
+  ✓  44 tests/browser/message-center.spec.ts:90:1 › read storage failure stays on this page and is reported locally (352ms)
+  ✓  45 tests/browser/message-center.spec.ts:116:3 › message center retry, pending priority and keyboard dismissal at 1440px (1.6s)
+  ✓  46 tests/browser/message-center.spec.ts:116:3 › message center retry, pending priority and keyboard dismissal at 360px (1.6s)
+  ✓  47 tests/browser/message-center.spec.ts:142:1 › notification failure stays local and cached list refetch can be retried (1.6s)
+  ✓  48 tests/browser/message-center.spec.ts:169:1 › SSE reconnect reconciles loaded history pages (3.4s)
+  ✓  49 tests/browser/message-center.spec.ts:200:1 › live invalidation refetches loaded history pages and removes pending duplicates (452ms)
+  ✓  50 tests/browser/reply-activity.spec.ts:12:3 › Main follow-ups retain their input position during streaming and reload (late C: false) (774ms)
+  ✓  51 tests/browser/reply-activity.spec.ts:12:3 › Main follow-ups retain their input position during streaming and reload (late C: true) (728ms)
+  ✓  52 tests/browser/reply-activity.spec.ts:53:1 › queued Main input preserves the previous truncation and its reason after reload (563ms)
+  ✓  53 tests/browser/reply-activity.spec.ts:84:1 › a partial retry keeps the original text and settles only the combined reply (2.8s)
+  ✓  54 tests/browser/reply-activity.spec.ts:114:1 › a bodyless recovery error keeps its tool log when a queued Main reply succeeds (613ms)
+  ✓  55 tests/browser/reply-activity.spec.ts:148:1 › split words stay intact during streaming, on reconnect and in saved history (426ms)
+  ✓  56 tests/browser/reply-activity.spec.ts:185:1 › Main activity follows SDK events, preserves scroll and terminal history (1.6s)
+  ✓  57 tests/browser/reply-activity.spec.ts:233:1 › 503 uses the same activity row and retains bilingual evidence (634ms)
+  ✓  58 tests/browser/reply-activity.spec.ts:255:1 › narrow TaskLead failure remains isolated from Main and can be reopened (1.9s)
+  ✓  59 tests/browser/reply-activity.spec.ts:292:1 › recovery history distinguishes a capped summary, retry, exhausted budget and a cancelled retry (1.6s)
+  ✓  60 tests/browser/reply-activity.spec.ts:382:1 › compaction stays on the current reply and preserves completion, failure and stop (2.6s)
+
+
+  1) tests/browser/delivery-review.spec.ts:52:1 › a real Web delivery is reviewed, revised, and approved through version-bound workbench actions 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 3
+    + Received  + 3
+
+      Array [
+    -   "pending_review",
+    -   1,
+    -   null,
+    +   "running",
+    +   undefined,
+    +   "2026-12-26T16:04:19.717Z",
+      ]
+
+    Call Log:
+    - Timeout 30000ms exceeded while waiting on the predicate
+
+      131 |         if (current.status === "failed" || f.diagnostics.length) throw new Error([current.phase, current.pauseReason, ...f.diagnostics].join("\n"));
+      132 |         return [current.status, current.deliverySummary?.revision, current.elapsed?.state === "recorded" && current.elapsed.runningSince];
+    > 133 |       }, { timeout: 30_000 }).toEqual([status, revision, null]);
+          |                               ^
+      134 |     }
+      135 |     const card = (column: string) => page.getByRole("region", { name: column, exact: true }).locator(`.task-card[data-task-id="${taskId}"]`);
+      136 |     const mainReview = (revision: number) => attention(revision).getByRole("button", { name: `Review v${revision}`, exact: true });
+        at waitTask (/tmp/pidone-native-reflow.yRmqsa/app/tests/browser/delivery-review.spec.ts:133:31)
+        at /tmp/pidone-native-reflow.yRmqsa/app/tests/browser/delivery-review.spec.ts:142:11
+
+    Error Context: test-results/0c9ff72d-5ea0-49e4-a04c-0763c4423296/1/results/delivery-review-a-real-Web-b74d8-ion-bound-workbench-actions/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/0c9ff72d-5ea0-49e4-a04c-0763c4423296/1/results/delivery-review-a-real-Web-b74d8-ion-bound-workbench-actions/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/0c9ff72d-5ea0-49e4-a04c-0763c4423296/1/results/delivery-review-a-real-Web-b74d8-ion-bound-workbench-actions/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/delivery-review.spec.ts:52:1 › a real Web delivery is reviewed, revised, and approved through version-bound workbench actions 
+  59 passed (3.7m)
+ ELIFECYCLE  Command failed with exit code 1.

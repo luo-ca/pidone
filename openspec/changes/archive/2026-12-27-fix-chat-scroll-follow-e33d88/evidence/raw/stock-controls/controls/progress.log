@@ -1,0 +1,414 @@
+Plan: 4x block 1 WB A1 A2 C1 C2 then FG C1 C2 A1 A2; block 2 FG A1 A2 C1 C2 then WB C1 C2 A1 A2; 1x WB A C then FG A C.
+2026-12-27T00:22:44,785433523+08:00
+ 00:22:44 up 21 days, 10:40,  4 users,  load average: 0.01, 0.24, 0.43
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+v24.20.0
+10.29.2
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+Version 1.65.0
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+Version 1.65.0
+START B1.1-A-wb-4x
+2026-12-27T00:22:45,638438504+08:00
+ 00:22:45 up 21 days, 10:40,  4 users,  load average: 0.09, 0.25, 0.43
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/e25a8d48-7845-4d3b-b75a-faa409e30eae/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B1.1-A-wb-4x rc=0 json_rc=0 2026-12-27T00:24:08,089827697+08:00
+START B1.2-A-wb-4x
+2026-12-27T00:24:08,090351258+08:00
+ 00:24:08 up 21 days, 10:42,  4 users,  load average: 0.78, 0.42, 0.47
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/75a18723-d184-4fed-980a-5582a898717d/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B1.2-A-wb-4x rc=0 json_rc=0 2026-12-27T00:25:31,681222687+08:00
+START B1.1-C-wb-4x
+2026-12-27T00:25:31,681709008+08:00
+ 00:25:31 up 21 days, 10:43,  4 users,  load average: 0.93, 0.54, 0.51
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/fcc15606-e2ae-4c0c-b34b-62d544d13189/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B1.1-C-wb-4x rc=0 json_rc=0 2026-12-27T00:26:54,991091458+08:00
+START B1.2-C-wb-4x
+2026-12-27T00:26:54,991562249+08:00
+ 00:26:54 up 21 days, 10:45,  4 users,  load average: 0.70, 0.55, 0.52
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/c0c3e2a3-be05-4ee6-abb4-3e8973092df1/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B1.2-C-wb-4x rc=0 json_rc=0 2026-12-27T00:28:17,727491546+08:00
+START B1.1-C-fg-4x
+2026-12-27T00:28:17,728074548+08:00
+ 00:28:17 up 21 days, 10:46,  4 users,  load average: 1.19, 0.75, 0.59
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/3539b894-2dca-4671-8015-dcb9d8449f9d/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B1.1-C-fg-4x rc=0 json_rc=0 2026-12-27T00:29:00,087816240+08:00
+START B1.2-C-fg-4x
+2026-12-27T00:29:00,088288211+08:00
+ 00:29:00 up 21 days, 10:47,  4 users,  load average: 1.15, 0.81, 0.62
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/7f41d763-515d-4f1b-94ed-697672063ab8/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B1.2-C-fg-4x rc=0 json_rc=0 2026-12-27T00:29:42,585865510+08:00
+START B1.1-A-fg-4x
+2026-12-27T00:29:42,586392271+08:00
+ 00:29:42 up 21 days, 10:47,  4 users,  load average: 1.02, 0.82, 0.63
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/dc59b173-c1e3-4d20-83a0-51aac8643dac/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B1.1-A-fg-4x rc=0 json_rc=0 2026-12-27T00:30:24,582350793+08:00
+START B1.2-A-fg-4x
+2026-12-27T00:30:24,582872604+08:00
+ 00:30:24 up 21 days, 10:48,  4 users,  load average: 0.84, 0.80, 0.64
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Rsl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/523a115b-4984-4426-8bd1-092e6fc1a2a5/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B1.2-A-fg-4x rc=0 json_rc=0 2026-12-27T00:31:07,939033624+08:00
+START B2.1-A-fg-4x
+2026-12-27T00:31:07,939570556+08:00
+ 00:31:07 up 21 days, 10:49,  4 users,  load average: 1.00, 0.87, 0.67
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/099c07fd-2ec8-4d1d-9554-39924bf70f25/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B2.1-A-fg-4x rc=0 json_rc=0 2026-12-27T00:31:50,062854416+08:00
+START B2.2-A-fg-4x
+2026-12-27T00:31:50,063372408+08:00
+ 00:31:50 up 21 days, 10:50,  4 users,  load average: 1.03, 0.90, 0.69
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/c6b7dce8-68b2-4603-84a3-deba3e8d8702/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B2.2-A-fg-4x rc=0 json_rc=0 2026-12-27T00:32:32,407106311+08:00
+START B2.1-C-fg-4x
+2026-12-27T00:32:32,407648302+08:00
+ 00:32:32 up 21 days, 10:50,  4 users,  load average: 1.01, 0.93, 0.71
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/d1a4ac60-2374-4599-8151-66a570ec83f0/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B2.1-C-fg-4x rc=0 json_rc=0 2026-12-27T00:33:14,773492010+08:00
+START B2.2-C-fg-4x
+2026-12-27T00:33:14,774047612+08:00
+ 00:33:14 up 21 days, 10:51,  4 users,  load average: 0.89, 0.90, 0.71
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/b6620fb0-b5bc-4b8c-a3a1-7ac4fb64457f/1/results/workbench-updates-benchmar-44797-croll-measurement-at-4x-CPU/chat-foreground-4x.json
+END B2.2-C-fg-4x rc=0 json_rc=0 2026-12-27T00:33:57,606280758+08:00
+START B2.1-C-wb-4x
+2026-12-27T00:33:57,606808169+08:00
+ 00:33:57 up 21 days, 10:52,  4 users,  load average: 0.85, 0.89, 0.72
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/532e7f70-d290-4c45-bb56-51602676ee34/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B2.1-C-wb-4x rc=0 json_rc=0 2026-12-27T00:35:21,609363009+08:00
+START B2.2-C-wb-4x
+2026-12-27T00:35:21,609870181+08:00
+ 00:35:21 up 21 days, 10:53,  4 users,  load average: 0.92, 0.88, 0.73
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/627ca526-8865-44fe-98d5-70f2c60b4562/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B2.2-C-wb-4x rc=0 json_rc=0 2026-12-27T00:36:44,969050249+08:00
+START B2.1-A-wb-4x
+2026-12-27T00:36:44,969599270+08:00
+ 00:36:44 up 21 days, 10:54,  4 users,  load average: 0.93, 0.89, 0.75
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/14470d2c-467d-4727-8275-04640103f182/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B2.1-A-wb-4x rc=0 json_rc=0 2026-12-27T00:38:07,660663625+08:00
+START B2.2-A-wb-4x
+2026-12-27T00:38:07,661126546+08:00
+ 00:38:07 up 21 days, 10:56,  4 users,  load average: 1.11, 0.95, 0.78
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/570977dd-ef7c-4852-a071-8f326778e9c3/1/results/workbench-updates-benchmar-98ded-ction-measurement-at-4x-CPU/workbench-updates-4x.json
+END B2.2-A-wb-4x rc=0 json_rc=0 2026-12-27T00:39:30,245702914+08:00
+START AC-A-wb-1x
+2026-12-27T00:39:30,246442386+08:00
+ 00:39:30 up 21 days, 10:57,  4 users,  load average: 0.71, 0.86, 0.77
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/c3b3bf05-7a2d-4a0e-b36b-17202f3a0b31/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END AC-A-wb-1x rc=0 json_rc=0 2026-12-27T00:40:43,633673786+08:00
+START AC-C-wb-1x
+2026-12-27T00:40:43,634208007+08:00
+ 00:40:43 up 21 days, 10:58,  4 users,  load average: 0.47, 0.77, 0.74
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/484c83ac-39ab-401f-90c6-eec0a9fbe84e/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END AC-C-wb-1x rc=0 json_rc=0 2026-12-27T00:41:52,568269993+08:00
+START AC-A-fg-1x
+2026-12-27T00:41:52,568797214+08:00
+ 00:41:52 up 21 days, 11:00,  4 users,  load average: 0.43, 0.71, 0.72
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/1e7a5653-bbcc-4532-88b8-0d05a1ade212/1/results/workbench-updates-benchmar-45bcf-croll-measurement-at-1x-CPU/chat-foreground-1x.json
+END AC-A-fg-1x rc=0 json_rc=0 2026-12-27T00:42:33,748815244+08:00
+START AC-C-fg-1x
+2026-12-27T00:42:33,749425745+08:00
+ 00:42:33 up 21 days, 11:00,  4 users,  load average: 0.22, 0.62, 0.69
+    PID    PPID STAT %CPU COMMAND
+2897990    2149 Sl    0.8 codex
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/47e6da07-5371-49fe-ab8b-1d2f17399d59/1/results/workbench-updates-benchmar-45bcf-croll-measurement-at-1x-CPU/chat-foreground-1x.json
+END AC-C-fg-1x rc=0 json_rc=0 2026-12-27T00:43:13,461398331+08:00
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+Version 1.65.0
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+Version 1.65.0

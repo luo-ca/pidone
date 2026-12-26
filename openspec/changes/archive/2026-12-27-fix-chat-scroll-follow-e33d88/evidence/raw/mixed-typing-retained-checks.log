@@ -1,0 +1,16 @@
+
+> pidone@0.12.0 typecheck /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+> tsc --noEmit
+
+
+ RUN  v4.1.12 /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  21:36:10
+   Duration  244ms (transform 129ms, setup 0ms, import 185ms, tests 4ms, environment 0ms)
+
+Change 'fix-chat-scroll-follow-e33d88' is valid
+93296159b63eea7788927600934ede2c534d88136a75d75cf79fc8f42f15a564  dist/web/assets/index-BPtDosVH.css
+bef292ff77609d53eb63ab82105073a7dbb1b9e22d5a700bd58b31b10edcaa2d  dist/web/assets/index-DW8zE0WF.js

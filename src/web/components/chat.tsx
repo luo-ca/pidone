@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   ArrowUp,
+  ArrowDown,
   ArrowLeft,
   Check,
   CheckCheck,
@@ -38,6 +39,7 @@ import { Button, DialogCloseButton, DialogHeader, cn } from "./ui";
 import { useSessionRowInteraction } from "./session-row-interaction";
 import { SessionAvatar } from "./session-avatar";
 import { ChatEditor } from "./chat-editor";
+import { useChatScroll, type ChatSource } from "./chat-scroll";
 import { ChatMarkdown } from "./chat-markdown";
 import { ReplyActivityLine } from "./reply-activity";
 import { TaskTagList } from "./task-tags";
@@ -1172,7 +1174,7 @@ const emptyFiles: DraftFile[] = [];
 export const Chat = memo(function Chat({ data, visible, source, onSourceDone, review }: {
   data: Snapshot;
   visible: boolean;
-  source?: { sessionId: string; messageId: string } | null;
+  source?: ChatSource | null;
   onSourceDone?(ok: boolean): void;
   review?: EmbeddedReviewChat;
 }) {
@@ -1200,6 +1202,8 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
   const sessionId = session?.id ?? "";
   const mainSessionId = !review && session?.target === "main" ? sessionId : null;
   const skillActions = useMainSkillActions(mainSessionId);
+  const { refetch: refetchSkillActions } = skillActions;
+  const recheckSkillActions = useCallback(() => void refetchSkillActions(), [refetchSkillActions]);
   const mcpActions = useMainMcpActions(mainSessionId);
   const { refetch: refetchMcpActions } = mcpActions;
   const recheckMcpActions = useCallback(() => void refetchMcpActions(), [refetchMcpActions]);
@@ -1291,6 +1295,15 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
     }
     return groups;
   }, [historyIndex, mainSessionId, mcpActions.data]);
+  // Draft/composer updates must not rebuild the transcript's child list.
+  const transcript = useMemo(() => historyRows.map((row, index) => <React.Fragment key={row.key}>
+    {row}
+    {skillActionsAfter.get(displayed[index]!.id)?.map(card => <MainSkillAction key={card.id} card={card}
+      readError={skillActions.isError} recheck={recheckSkillActions} />)}
+    {mcpActionsAfter.get(displayed[index]!.id)?.map(card => <MainMcpAction key={card.id} card={card} projectName={data.project}
+      readError={mcpActions.isError} connected={eventsConnected} recheck={recheckMcpActions} />)}
+  </React.Fragment>), [historyRows, displayed, skillActionsAfter, mcpActionsAfter, skillActions.isError, mcpActions.isError,
+    recheckSkillActions, recheckMcpActions, data.project, eventsConnected]);
   useLayoutEffect(() => setInputExpanded(false), [sessionId]);
   useLayoutEffect(() => {
     const editor = input.current;
@@ -1306,40 +1319,45 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
       if (nextWidth !== width) {
         width = nextWidth;
         measure();
+        // The list observer can run earlier in this same delivery and will
+        // not run again if measuring leaves the editor the same height.
+        scroll.composerWidthMeasured();
       }
     });
     observer.observe(editor);
     return () => observer.disconnect();
   }, [draft, inputExpanded, sessionId, viewport.height]);
-  useLayoutEffect(() => {
-    const list = messageList.current;
-    if (source && visible && sessionId === source.sessionId && list && history.isSuccess) {
-      const target = Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"))
-        .find(node => node.dataset.messageId === source.messageId);
+  const beforePaint = useMemo(() => ({}), [history.isSuccess, history.error, transcript, showSessions, temporarySessions, viewport,
+    draft, inputExpanded, files, error, busy, taskRunning, settings.isPending, settings.error, settings.data?.reason]);
+  const scroll = useChatScroll({ listRef: messageList, sessionId, visible: !review && visible && !(temporarySessions && showSessions),
+    ready: history.isSuccess, source, beforePaint, hasMessage: id => historyIndex.byId.has(id),
+    onSource(list, targetSource) {
+      const target = list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(targetSource.messageId)}"]`);
       if (target) {
-        following.current = false;
-        initiallyPositioned.current = true;
-        target.scrollIntoView({ block: "center" });
+        const viewport = list.getBoundingClientRect();
+        const row = target.getBoundingClientRect();
+        const offset = row.top - viewport.top + (row.height - list.clientHeight) / 2;
+        list.scrollTop = Math.min(list.scrollHeight - list.clientHeight, Math.max(0, list.scrollTop + offset));
         target.focus({ preventScroll: true });
         if (session?.target === "main" && document.activeElement === target && !target.dataset.landing) {
           target.dataset.landing = "true";
           target.addEventListener("blur", () => { delete target.dataset.landing; }, { once: true });
         }
-        onSourceDone?.(true);
-      } else onSourceDone?.(false);
-      return;
-    }
-    if (!source && visible && list && history.isSuccess && (!initiallyPositioned.current || (review && following.current))) {
+      }
+      onSourceDone?.(!!target);
+    },
+  });
+  useLayoutEffect(() => {
+    const list = messageList.current;
+    if (review && visible && list && history.isSuccess && (!initiallyPositioned.current || following.current)) {
       list.scrollTop = list.scrollHeight;
       initiallyPositioned.current = true;
     }
-  }, [source, visible, history.isSuccess, sessionId, showSessions]);
-  // A descendant follows the selected stream after it commits, without
-  // requiring each painted fragment to render the composer or history.
+  }, [!!review, visible, history.isSuccess, sessionId]);
   const followBottom = useCallback(() => {
-    if (!source && following.current && messageList.current && visible)
+    if (following.current && messageList.current && visible)
       messageList.current.scrollTop = messageList.current.scrollHeight;
-  }, [source, visible]);
+  }, [visible]);
   useEffect(() => {
     if (session?.target === "main")
       void query.invalidateQueries({ queryKey: ["main-settings"] });
@@ -1359,6 +1377,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
       content: string;
       files: DraftFile[];
       references: ChatReference[];
+      position: ReturnType<typeof scroll.beginSend>;
     }) => {
       const attachments: AttachmentInput[] = await Promise.all(
         value.files.map(async ({ file }) => ({
@@ -1376,7 +1395,10 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
     },
     onSuccess: (result, value) => {
       if (isDeletedSession(query, value.sessionId)) return;
-      if (result?.message?.sessionId === value.sessionId) cacheAcceptedMessage(query, result.message);
+      if (result?.message?.sessionId === value.sessionId) {
+        scroll.confirmSend(result.message.id, value.sessionId, value.position);
+        cacheAcceptedMessage(query, result.message);
+      }
       ui.sent(
         value.sessionId,
         value.content,
@@ -1594,7 +1616,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
     }
     inFlight.current.add(session.id);
     setSending(new Set(inFlight.current));
-    send.mutate({ sessionId: session.id, content, files: pending, references: refs });
+    send.mutate({ sessionId: session.id, content, files: pending, references: refs, position: scroll.beginSend() });
   };
   const stop = async () => {
     try {
@@ -1665,6 +1687,44 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
                     preference.mutate({ level, sessionId: session.id });
                 }}
               />) : null;
+  const thread = <>
+    {history.isPending ? (
+      <p className="chat-notice" role="status">
+        {t(uiMessages, "uiLoadingMessages")}
+      </p>
+    ) : history.error ? (
+      <p className="chat-notice" role="alert">
+        {t(uiMessages, "historyFailed", { error: presentError(locale, history.error) })}
+        <Button size="small" onClick={() => void history.refetch()}>
+          {t(uiMessages, "uiRetry") }
+        </Button>
+      </p>
+    ) : (
+      !messages.length && (
+        <div className="empty-chat">
+          <SessionAvatar session={session} />
+          <h3>{task ? t(uiMessages, "uiTalkToTaskLead") : t(uiMessages, "uiStartWithADeliveryGoal")}</h3>
+          <p>
+            {task
+              ? t(uiMessages, "uiAskAboutProgressOrAdjust")
+              : t(uiMessages, "uiDescribeYourGoalAndOptionally")}
+          </p>
+          {mainSessionId && <p>{t(mcpActionMessages, "example")}</p>}
+        </div>
+      )
+    )}
+    {transcript}
+    {session.target === "main" && skillActions.isError && !skillActions.data?.length && <p className="chat-notice" role="alert">
+      {t(skillActionMessages, "readError")}{" "}
+      <Button type="button" size="small" onClick={() => void skillActions.refetch()}>{t(skillActionMessages, "recheck")}</Button>
+    </p>}
+    {mainSessionId && mcpActions.isError && !mcpActions.data?.length && <div className="chat-notice main-mcp-read-error" role="alert">
+      <span>{t(mcpActionMessages, "readError")}</span>
+      <McpIconButton label={t(mcpActionMessages, "recheck")} onClick={recheckMcpActions}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+    </div>}
+    {session.target === "main" && <ChatMemoryProposals key={session.id} sessionId={session.id} />}
+    {!segmentId && <LegacyReply sessionId={session.id} busy={busy} senderName={targetName} />}
+  </>;
   return (
     <section
       ref={deck}
@@ -1741,51 +1801,22 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
         <span className="chat-focus-hint list-hint" aria-hidden="true">{t(uiMessages, "uiSessionList")}</span></>}
       </div>
         <div className="chat-body">
-          <div ref={messageList} className="messages" tabIndex={review ? 0 : undefined} aria-label={t(uiMessages, "uiChatMessages")} onScroll={event => { const node = event.currentTarget; if (visible && node.clientHeight > 0) following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; }}>
-            {history.isPending ? (
-              <p className="chat-notice" role="status">
-                {t(uiMessages, "uiLoadingMessages")}
-              </p>
-            ) : history.error ? (
-              <p className="chat-notice" role="alert">
-                {t(uiMessages, "historyFailed", { error: presentError(locale, history.error) })}
-                <Button size="small" onClick={() => void history.refetch()}>
-                  {t(uiMessages, "uiRetry") }
-                </Button>
-              </p>
-            ) : (
-              !messages.length && (
-                <div className="empty-chat">
-                  <SessionAvatar session={session} />
-                  <h3>{task ? t(uiMessages, "uiTalkToTaskLead") : t(uiMessages, "uiStartWithADeliveryGoal")}</h3>
-                  <p>
-                    {task
-                      ? t(uiMessages, "uiAskAboutProgressOrAdjust")
-                      : t(uiMessages, "uiDescribeYourGoalAndOptionally")}
-                  </p>
-                  {mainSessionId && <p>{t(mcpActionMessages, "example")}</p>}
-                </div>
-              )
-            )}
-            {historyRows.map((row, index) => <React.Fragment key={row.key}>
-              {row}
-              {skillActionsAfter.get(displayed[index]!.id)?.map(card => <MainSkillAction key={card.id} card={card}
-                readError={skillActions.isError} recheck={() => void skillActions.refetch()} />)}
-              {mcpActionsAfter.get(displayed[index]!.id)?.map(card => <MainMcpAction key={card.id} card={card} projectName={data.project}
-                readError={mcpActions.isError} connected={eventsConnected} recheck={recheckMcpActions} />)}
-            </React.Fragment>)}
-            {session.target === "main" && skillActions.isError && !skillActions.data?.length && <p className="chat-notice" role="alert">
-              {t(skillActionMessages, "readError")}{" "}
-              <Button type="button" size="small" onClick={() => void skillActions.refetch()}>{t(skillActionMessages, "recheck")}</Button>
-            </p>}
-            {mainSessionId && mcpActions.isError && !mcpActions.data?.length && <div className="chat-notice main-mcp-read-error" role="alert">
-              <span>{t(mcpActionMessages, "readError")}</span>
-              <McpIconButton label={t(mcpActionMessages, "recheck")} onClick={recheckMcpActions}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
-            </div>}
-            {session.target === "main" && <ChatMemoryProposals key={session.id} sessionId={session.id} />}
-            {!segmentId && <LegacyReply sessionId={session.id} busy={busy} senderName={targetName} />}
-            <ChatFollowBottom sessionId={session.id} messageCount={messages.length + (skillActions.data?.length ?? 0) + (mcpActions.data?.length ?? 0)} showSessions={showSessions} follow={followBottom} />
+          <div ref={messageList} className={cn("messages", !review && "workbench-messages")} tabIndex={0} aria-label={t(uiMessages, "uiChatMessages")}
+            onScroll={review ? event => { const node = event.currentTarget; if (visible && node.clientHeight > 0) following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 8; } : scroll.scrolled}
+            onWheel={review ? undefined : event => { if (!event.ctrlKey && !event.defaultPrevented) scroll.wheel(event.deltaY); }}
+            onTouchStart={review ? undefined : event => scroll.startTouch(event.touches.length === 1 ? event.touches[0]?.clientY : undefined)}
+            onTouchMove={review ? undefined : event => scroll.moveTouch(event.touches.length === 1 ? event.touches[0]?.clientY : undefined)}
+            onKeyDown={review ? undefined : event => {
+              if (!event.defaultPrevented && !event.altKey && !event.metaKey && !event.ctrlKey && !(event.target as Element).closest("button, input, textarea, select, [contenteditable], [role=slider]"))
+                scroll.key(event.key, event.shiftKey);
+            }}>
+            {review ? <>{thread}<ReviewFollowBottom sessionId={session.id} messageCount={messages.length} follow={followBottom} /></>
+              : <div ref={scroll.contentRef} className="chat-thread">{thread}</div>}
           </div>
+          {!review && scroll.away && <Button type="button" variant="outline" className="chat-jump-latest"
+            aria-label={t(uiMessages, "uiJumpToLatest")} data-tooltip={t(uiMessages, "uiJumpToLatest")} onClick={scroll.toLatest}>
+            <ArrowDown size={18} aria-hidden="true" />
+          </Button>}
         </div>
       {!review && error?.message && (
         <div className="chat-error" role="alert">
@@ -1944,14 +1975,14 @@ const LegacyReply = memo(function LegacyReply({ sessionId, busy, senderName }: {
   </div>;
 });
 
-const ChatFollowBottom = memo(function ChatFollowBottom({ sessionId, messageCount, showSessions, follow }: {
-  sessionId: string; messageCount: number; showSessions: boolean; follow(): void;
+const ReviewFollowBottom = memo(function ReviewFollowBottom({ sessionId, messageCount, follow }: {
+  sessionId: string; messageCount: number; follow(): void;
 }) {
   const { streamKey, stream } = useUI(useShallow(state => {
     const streamKey = state.replyActivities[sessionId]?.segment?.id ?? sessionId;
     return { streamKey, stream: state.streams[streamKey] };
   }));
-  useLayoutEffect(follow, [follow, sessionId, streamKey, stream, messageCount, showSessions]);
+  useLayoutEffect(follow, [follow, sessionId, streamKey, stream, messageCount]);
   return null;
 });
 

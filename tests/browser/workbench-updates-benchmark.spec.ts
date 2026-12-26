@@ -5,6 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { arch, cpus, platform, release } from "node:os";
 import type { Snapshot, TaskView } from "../../src/shared/contracts.js";
 import { taskOutput, textPieces, workbenchBench as b, type ReplayFrame, type WorkbenchSeed } from "./workbench-updates.fixture.js";
+import { atBottom, messages, readHistory, seedScroll } from "./chat-scroll.fixture.js";
 
 const enabled = process.env.PIDONE_WORKBENCH_BENCH === "1";
 const baseline = process.env.PIDONE_WORKBENCH_BENCH_BASELINE === "1";
@@ -30,7 +31,8 @@ type MeasuredPage = {
 };
 declare global { interface Window { __workbenchBench: MeasuredPage } }
 
-test.skip(!enabled, "opt-in isolated workbench performance fixture (PIDONE_WORKBENCH_BENCH=1)");
+const foreground = process.env.PIDONE_CHAT_SCROLL_BENCH === "1";
+test.skip(!enabled && !foreground, "opt-in isolated workbench performance fixture");
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium CDP and Long Tasks API");
 
 function git(...args: string[]) {
@@ -321,16 +323,21 @@ async function measureKeys(page: Page, text: string) {
   return keys.map(key => key.ms);
 }
 
-async function switchSession(page: Page, id: string, marker: string) {
-  await page.evaluate(({ id, marker }) => {
+async function switchSession(page: Page, id: string, marker: string, clipToHistory = false) {
+  await page.evaluate(({ id, marker, clipToHistory }) => {
     const item = document.querySelector<HTMLElement>(`.session-row-open[data-session-id="${CSS.escape(id)}"]`);
     if (!item) throw new Error("switch target missing");
     window.__workbenchBench.switchMs = new Promise<number>((resolve, reject) => {
       item.addEventListener("click", event => {
         const start = event.timeStamp;
         const check = () => {
-          const msg = Array.from(document.querySelectorAll<HTMLElement>(".workspace-chat .messages [data-message-id]")).find(el =>
-            el.textContent?.includes(marker) && el.checkVisibility() && el.getBoundingClientRect().bottom > 0 && el.getBoundingClientRect().top < innerHeight);
+          const list = document.querySelector<HTMLElement>(".workspace-chat .messages");
+          const clip = clipToHistory && list?.getBoundingClientRect();
+          const msg = Array.from(list?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find(el => {
+            if (!el.textContent?.includes(marker) || !el.checkVisibility()) return false;
+            const rect = el.getBoundingClientRect();
+            return rect.bottom > (clip ? clip.top : 0) && rect.top < (clip ? clip.bottom : innerHeight);
+          });
           if (item.getAttribute("aria-current") === "true" && msg) requestAnimationFrame(() => resolve(performance.now() - start));
           else if (performance.now() - start > 10_000) reject(new Error("switch did not show target history"));
           else requestAnimationFrame(check);
@@ -338,7 +345,7 @@ async function switchSession(page: Page, id: string, marker: string) {
         requestAnimationFrame(check);
       }, { once: true, capture: true });
     });
-  }, { id, marker });
+  }, { id, marker, clipToHistory });
   // Activate the same session-row button a keyboard user would use.
   await row(page, id).press("Enter");
   return page.evaluate(() => window.__workbenchBench.switchMs!);
@@ -498,6 +505,7 @@ function assertOptimized(samples: { samples: Awaited<ReturnType<typeof sample>>[
 
 for (const rate of [1, 4]) {
   test(`workbench production measurement at ${rate}x CPU`, async ({ browser, request, baseURL }, info) => {
+    test.skip(!enabled, "PIDONE_WORKBENCH_BENCH=1");
     test.setTimeout(240_000);
     const env = environment(browser, rate, info);
     if (baseline) {
@@ -517,6 +525,7 @@ for (const rate of [1, 4]) {
 }
 
 test("workbench structural probes (outside timing rounds)", async ({ browser, request, baseURL }, info) => {
+  test.skip(!enabled, "PIDONE_WORKBENCH_BENCH=1");
   test.setTimeout(120_000);
   const seed = await verifyFixture(request);
   const result = await runRound(browser, baseURL, seed, 1, true);
@@ -543,6 +552,7 @@ test("workbench structural probes (outside timing rounds)", async ({ browser, re
 });
 
 test("fixture sends real SSE and reconnects with standalone Chat before showing the board", async ({ browser, page, request }, info) => {
+  test.skip(!enabled, "PIDONE_WORKBENCH_BENCH=1");
   test.setTimeout(90_000);
   const seed = await verifyFixture(request);
   await instrument(page, seed, false);
@@ -584,3 +594,76 @@ test("fixture sends real SSE and reconnects with standalone Chat before showing 
   await attach(info, "workbench-updates-real-sse.json", { environment: environment(browser, 1, info), transport: "Store → native EventSource", samples: [text, reconnect, tools] });
   if (!baseline) expect(networking(reconnect, "detail").started).toBe(0);
 });
+
+for (const rate of [1, 4]) {
+  test(`chat foreground scroll measurement at ${rate}x CPU`, async ({ browser, request, baseURL }, info) => {
+    test.skip(!foreground, "PIDONE_CHAT_SCROLL_BENCH=1");
+    test.setTimeout(160_000);
+    const fixture = await seedScroll(request);
+    const seed = { current: fixture.main, alternate: fixture.other } as WorkbenchSeed;
+    const makeFrames = (sessionId: string, label: string) => {
+      const texts = Array.from({ length: 90 }, (_, i) => `${i ? "\n\n" : ""}${label}-${i}: ${"Current public reply grows as more notes arrive. ".repeat(3)}`);
+      const frames: ReplayFrame[] = texts.map((text, i) => ({ kind: "delta", data: { actorId: "M-bench", sessionId, text, ...(i === 0 ? { snapshot: true } : {}) } }));
+      return { frames, text: texts.join("") };
+    };
+    const samples = [];
+    for (let round = 1; round <= rounds; round++) {
+      const context = await browser.newContext({ baseURL, viewport: b.viewport, locale: "zh-CN" });
+      try {
+        const page = await context.newPage();
+        await instrument(page, seed, false);
+        const network = networkRecorder(page, seed);
+        const cdp = await cpuSession(page, rate);
+        const take = <T,>(name: string, action: () => Promise<T>) => sample(name, page, cdp, network, action);
+        await page.goto(pagePath);
+        await expect(messages(page)).toContainText("Scroll A 44");
+        await row(page, fixture.other).click();
+        await expect(messages(page)).toContainText("Scroll B 44");
+        await row(page, fixture.main).click();
+        await expect(messages(page)).toContainText("Scroll A 44");
+        await network.settle();
+        await messages(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
+        await atBottom(page);
+        const follow = makeFrames(fixture.main, "FOREGROUND-FOLLOW");
+        const final = async (text: string) => {
+          const paragraphs = text.trimEnd().split("\n\n").map(line => line.trimEnd());
+          await expect(messages(page).locator(".streaming .markdown p").last()).toHaveText(paragraphs.at(-1)!);
+          const actual = await messages(page).locator(".streaming .markdown p").allTextContents();
+          expect(actual.map(line => line.trimEnd())).toEqual(paragraphs);
+        };
+        const following = await take("foreground-follow-30hz-3s", async () => {
+          const [delivery, keyToPaintMs] = await Promise.all([replay(page, follow.frames, 3000), measureKeys(page, "scrolltyping")]);
+          await final(follow.text);
+          return { delivery, keyToPaintMs,
+            distanceFromBottom: await messages(page).evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop) };
+        });
+        // Timing also runs on the old production build, which can lose
+        // bottom on a composer reflow. The structural test asserts the fix.
+        await messages(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
+        await atBottom(page);
+        await readHistory(page);
+        const read = makeFrames(fixture.main, "FOREGROUND-READ");
+        // Append to the active reply. Replacing it would temporarily shrink
+        // below the old reading position and clamp the viewport to bottom.
+        const appended = read.frames.map((frame, index): ReplayFrame => frame.kind === "delta" && index === 0
+          ? { ...frame, data: { actorId: frame.data.actorId, sessionId: frame.data.sessionId, text: `\n\n${frame.data.text}` } } : frame);
+        const reading = await take("foreground-reading-30hz-3s", async () => {
+          const delivery = await replay(page, appended, 3000);
+          await final(`${follow.text}\n\n${read.text}`);
+          expect(await messages(page).evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeGreaterThan(100);
+          return { delivery };
+        });
+        const switching = await take("foreground-switch-during-30hz", async () => {
+          const [delivery, switchToHistoryMs] = await Promise.all([
+            replay(page, follow.frames, 3000), switchSession(page, fixture.other, "Scroll B", true),
+          ]);
+          return { delivery, switchToHistoryMs };
+        });
+        for (const phase of [following, reading, switching]) expect(phase.replayReceived.delta).toBe(90);
+        samples.push({ round, samples: [following, reading, switching] });
+        console.log(`chat foreground ${rate}x CPU round ${round} recorded`);
+      } finally { await context.close(); }
+    }
+    await attach(info, `chat-foreground-${rate}x.json`, { environment: { ...environment(browser, rate, info), fixture: { history: 45, frameCount: 90, pacedTargetMs: 3000 } }, rounds: samples });
+  });
+}

@@ -1,0 +1,45 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-switch-callsite.bmYiOg/A
+> tsx scripts/isolated-playwright.ts tests/browser/switch-callsite-diagnostic.spec.ts --grep 'chat foreground scroll measurement at 4x CPU' --workers=1
+
+{"port":45047,"httpsPort":0,"output":"/tmp/pidone-switch-callsite.bmYiOg/A/test-results/01c2867b-8ce6-4013-8c62-0ffec095b39e/1"}
+
+Running 1 test using 1 worker
+
+chat foreground 4x CPU round 1 recorded
+fatal: not a git repository (or any parent up to mount point /)
+Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+  ✘  1 tests/browser/switch-callsite-diagnostic.spec.ts:649:3 › chat foreground scroll measurement at 4x CPU (14.8s)
+
+
+  1) tests/browser/switch-callsite-diagnostic.spec.ts:649:3 › chat foreground scroll measurement at 4x CPU 
+
+    Error: Command failed: git rev-parse HEAD
+    fatal: not a git repository (or any parent up to mount point /)
+    Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).
+
+
+      37 |
+      38 | function git(...args: string[]) {
+    > 39 |   return execFileSync("git", args, { encoding: "utf8" }).trim();
+         |          ^
+      40 | }
+      41 |
+      42 | function environment(browser: Browser, cpuRate: number, info: TestInfo) {
+        at git (/tmp/pidone-switch-callsite.bmYiOg/A/tests/browser/switch-callsite-diagnostic.spec.ts:39:10)
+        at environment (/tmp/pidone-switch-callsite.bmYiOg/A/tests/browser/switch-callsite-diagnostic.spec.ts:45:15)
+        at /tmp/pidone-switch-callsite.bmYiOg/A/tests/browser/switch-callsite-diagnostic.spec.ts:717:77
+
+    Error Context: test-results/01c2867b-8ce6-4013-8c62-0ffec095b39e/1/results/switch-callsite-diagnostic-a5874-croll-measurement-at-4x-CPU/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/01c2867b-8ce6-4013-8c62-0ffec095b39e/1/results/switch-callsite-diagnostic-a5874-croll-measurement-at-4x-CPU/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/01c2867b-8ce6-4013-8c62-0ffec095b39e/1/results/switch-callsite-diagnostic-a5874-croll-measurement-at-4x-CPU/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/switch-callsite-diagnostic.spec.ts:649:3 › chat foreground scroll measurement at 4x CPU 
+ ELIFECYCLE  Command failed with exit code 1.

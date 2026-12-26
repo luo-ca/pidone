@@ -1,0 +1,73 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-scroll-resolution.IDNlS9/reflow
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'complete history|keeps composition|icon-only|placement and|auto-growing|message center|reference drafts|inline file and Skill|session picker restores|sent image modal|HTML preview dialog|chosen prototype|scope landing visual' --workers=1
+
+{"port":38323,"httpsPort":0,"output":"/tmp/pidone-scroll-resolution.IDNlS9/reflow/test-results/5023c359-9163-4800-bd80-7ee4189f9144/1"}
+
+Running 23 tests using 1 worker
+
+  ✓   1 tests/browser/z-chat.spec.ts:218:34 › scope landing visual evidence 1440px (1.8s)
+  ✓   2 tests/browser/z-chat.spec.ts:218:34 › scope landing visual evidence 390px (1.5s)
+  ✓   3 tests/browser/z-chat.spec.ts:333:1 › message center returns to pending cards across sessions and retains history after reload (1.5s)
+  ✓   4 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Main context and supports keyboard and pointer dismissal (1.3s)
+  ✓   5 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Task context and supports keyboard and pointer dismissal (3.3s)
+  ✓   6 tests/browser/z-chat.spec.ts:1829:1 › sent image modal fits narrow screens and reports loading failure (1.3s)
+  ✓   7 tests/browser/z-chat.spec.ts:2288:1 › session picker restores focus and keeps drafts, attachments and background replies (813ms)
+  ✓   8 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 1440x1000 (1.0s)
+  ✓   9 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 1280x720 (1.0s)
+  ✓  10 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 360x720 (855ms)
+  ✓  11 tests/browser/z-chat.spec.ts:2735:3 › icon-only chat controls retain zh labels and keyboard operation (701ms)
+  ✓  12 tests/browser/z-chat.spec.ts:2735:3 › icon-only chat controls retain en labels and keyboard operation (687ms)
+  ✓  13 tests/browser/z-chat.spec.ts:2879:1 › placement and D1 toolbar operations do not stop an in-flight Main response (637ms)
+  ✘  14 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.6s)
+  ✓  15 tests/browser/z-chat.spec.ts:3005:1 › inline file and Skill references survive reload and send together (697ms)
+  ✓  16 tests/browser/z-chat.spec.ts:3073:1 › reference drafts stay with their session through rejection and delayed acceptance (463ms)
+  ✓  17 tests/browser/z-chat.spec.ts:3204:1 › auto-growing floating Main composer follows wrapping, paste, deletion and send (456ms)
+  ✓  18 tests/browser/z-chat.spec.ts:3235:1 › auto-growing narrow floating Main keeps scrolling and stop controls usable (559ms)
+  ✓  19 tests/browser/z-chat.spec.ts:3260:1 › auto-growing Task sidebar reflows on resize and keeps narrow toolbar usable (2.1s)
+  ✓  20 tests/browser/z-chat.spec.ts:3649:3 › HTML preview dialog preserves selection and layout in wide Chat (813ms)
+  ✓  21 tests/browser/z-chat.spec.ts:3649:3 › HTML preview dialog preserves selection and layout in split Chat (774ms)
+  ✓  22 tests/browser/z-chat.spec.ts:3649:3 › HTML preview dialog preserves selection and layout in narrow Chat (692ms)
+  ✓  23 tests/browser/z-chat.spec.ts:3716:1 › the chosen prototype is readable in its goal card, downloaded folder and task detail (21.2s)
+
+
+  1) tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "消息读取失败：受控读取失败"
+    Error: strict mode violation: getByRole('alert') resolved to 2 elements:
+        1) <p role="alert" class="chat-notice">…</p> aka getByText('消息读取失败：受控读取失败重新读取')
+        2) <div role="alert" class="chat-notice main-mcp-read-error">…</div> aka getByRole('alert').filter({ hasText: '无法读取 MCP 操作。' })
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 15000ms
+      - waiting for getByRole('alert')
+        6 × locator resolved to <div role="alert" class="chat-notice main-mcp-read-error">…</div>
+          - unexpected value "无法读取 MCP 操作。"
+
+
+      2910 |   );
+      2911 |   await openMain(page, request);
+    > 2912 |   await expect(page.getByRole("alert")).toContainText("消息读取失败：受控读取失败");
+           |                                         ^
+      2913 |   fail = false;
+      2914 |   await page.getByRole("button", { name: "重新读取", exact: true }).click();
+      2915 |   await expect(page.getByRole("alert")).toHaveCount(0);
+        at /tmp/pidone-scroll-resolution.IDNlS9/reflow/tests/browser/z-chat.spec.ts:2912:41
+
+    Error Context: test-results/5023c359-9163-4800-bd80-7ee4189f9144/1/results/z-chat-complete-history-re-5ccd3--failure-feedback-and-retry/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/5023c359-9163-4800-bd80-7ee4189f9144/1/results/z-chat-complete-history-re-5ccd3--failure-feedback-and-retry/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/5023c359-9163-4800-bd80-7ee4189f9144/1/results/z-chat-complete-history-re-5ccd3--failure-feedback-and-retry/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry ─
+  22 passed (49.4s)
+ ELIFECYCLE  Command failed with exit code 1.

@@ -1,0 +1,1186 @@
+{
+  "timing": [
+    {
+      "file": "diagnostic-4x-1-reflow.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-DW8zE0WF.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 376.71,
+          "keyToPaintMs": [
+            17.100000143051147,
+            20.200000047683716,
+            12.600000143051147,
+            23.100000143051147,
+            12.800000190734863,
+            28.299999952316284,
+            15.100000143051147,
+            32.10000014305115,
+            17.600000143051147,
+            11.900000095367432,
+            22.300000190734863,
+            11.600000143051147,
+            27.90000009536743,
+            16.40000009536743
+          ],
+          "keyToPaintMedianMs": 17.35,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 3000
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 206.95,
+          "keyToPaintMs": [
+            14.400000095367432,
+            13.099999904632568,
+            12.5,
+            17.5,
+            16
+          ],
+          "keyToPaintMedianMs": 14.4,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 662.29,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 38.10000014305115,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 93,
+            "entries": [
+              {
+                "start": 3092,
+                "duration": 93
+              },
+              {
+                "start": 3427.10009765625,
+                "duration": 83
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 3000.4000000953674
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-2-height.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-BSgFkT1G.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 397.18,
+          "keyToPaintMs": [
+            16.200000047683716,
+            17.09999990463257,
+            32,
+            16.799999952316284,
+            12.700000047683716,
+            20.800000190734863,
+            22.59999990463257,
+            11.5,
+            25.5,
+            12.099999904632568,
+            31.199999809265137,
+            16.5,
+            12.5,
+            20.5
+          ],
+          "keyToPaintMedianMs": 16.95,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 2999.699999809265
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 246.93,
+          "keyToPaintMs": [
+            14.5,
+            12.600000143051147,
+            12.900000095367432,
+            12.200000047683716,
+            12.899999856948853
+          ],
+          "keyToPaintMedianMs": 12.9,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 629.97,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 41.69999980926514,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 89,
+            "entries": [
+              {
+                "start": 3086.099853515625,
+                "duration": 89
+              },
+              {
+                "start": 3420.5,
+                "duration": 86
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 2999.7999999523163
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-3-height.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-BSgFkT1G.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 410.41,
+          "keyToPaintMs": [
+            17.200000047683716,
+            25.399999856948853,
+            12.700000047683716,
+            28.600000143051147,
+            17.09999990463257,
+            33.200000047683716,
+            18.700000047683716,
+            12.400000095367432,
+            23.5,
+            12.699999809265137,
+            27.59999990463257,
+            12.5,
+            31.40000009536743,
+            17.5
+          ],
+          "keyToPaintMedianMs": 18.1,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 2999.7000000476837
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 208.27,
+          "keyToPaintMs": [
+            14.099999904632568,
+            16.59999990463257,
+            16.90000009536743,
+            17.200000047683716,
+            12.900000095367432
+          ],
+          "keyToPaintMedianMs": 16.6,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 605.06,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 39.09999990463257,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 89,
+            "entries": [
+              {
+                "start": 3079.300048828125,
+                "duration": 89
+              },
+              {
+                "start": 3395,
+                "duration": 80
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 3000.0999999046326
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-4-reflow.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-DW8zE0WF.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 400.66,
+          "keyToPaintMs": [
+            16.299999952316284,
+            21.200000047683716,
+            12.200000047683716,
+            23.299999952316284,
+            13.400000095367432,
+            26.90000009536743,
+            28.200000047683716,
+            30.09999990463257,
+            17.200000047683716,
+            16.799999952316284,
+            20.300000190734863,
+            10.5,
+            11.600000143051147,
+            28.90000009536743
+          ],
+          "keyToPaintMedianMs": 18.75,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 2999.7000000476837
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 217.5,
+          "keyToPaintMs": [
+            23.600000143051147,
+            12.200000047683716,
+            11.600000143051147,
+            11.600000143051147,
+            17
+          ],
+          "keyToPaintMedianMs": 12.2,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 629.89,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 38.200000047683716,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 90,
+            "entries": [
+              {
+                "start": 3092.599853515625,
+                "duration": 90
+              },
+              {
+                "start": 3427,
+                "duration": 83
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 3000.399999856949
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-5-reflow.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-DW8zE0WF.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 404.82,
+          "keyToPaintMs": [
+            16.90000009536743,
+            33.10000014305115,
+            13.5,
+            20.09999990463257,
+            13.700000047683716,
+            20.700000047683716,
+            12.200000047683716,
+            25,
+            16.700000047683716,
+            31.200000047683716,
+            16.59999990463257,
+            10.800000190734863,
+            21.600000143051147,
+            23.300000190734863
+          ],
+          "keyToPaintMedianMs": 18.5,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 3000.2000000476837
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 215.04,
+          "keyToPaintMs": [
+            14.599999904632568,
+            12.700000047683716,
+            16.299999952316284,
+            21,
+            17.5
+          ],
+          "keyToPaintMedianMs": 16.3,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 614.61,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 37.799999952316284,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 91,
+            "entries": [
+              {
+                "start": 3077.10009765625,
+                "duration": 91
+              },
+              {
+                "start": 3443.5,
+                "duration": 82
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 3000.399999856949
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-6-height.json",
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-BSgFkT1G.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 397.75,
+          "keyToPaintMs": [
+            15.100000143051147,
+            19.800000190734863,
+            23,
+            27.90000009536743,
+            15.5,
+            19,
+            21.600000143051147,
+            12.700000047683716,
+            11.800000190734863,
+            26,
+            28.40000009536743,
+            16.799999952316284,
+            16.399999856948853,
+            18.40000009536743
+          ],
+          "keyToPaintMedianMs": 18.7,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 2999.7000000476837
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 202.94,
+          "keyToPaintMs": [
+            15.099999904632568,
+            13.099999904632568,
+            12.5,
+            16.399999856948853,
+            32.299999952316284
+          ],
+          "keyToPaintMedianMs": 15.1,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 638.14,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 37.5,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 92,
+            "entries": [
+              {
+                "start": 3089.300048828125,
+                "duration": 92
+              },
+              {
+                "start": 3456.199951171875,
+                "duration": 86
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 3000
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-7-old.json",
+      "assets": [
+        "index-BO9Le3QG.css",
+        "index-Cp4jqEGH.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 373.32,
+          "keyToPaintMs": [
+            16.699999809265137,
+            13.399999856948853,
+            24.700000047683716,
+            26.700000047683716,
+            12.299999952316284,
+            31.100000143051147,
+            17.200000047683716,
+            12.700000047683716,
+            19.5,
+            11.900000095367432,
+            24.799999952316284,
+            13.100000143051147,
+            27.59999990463257,
+            18.5
+          ],
+          "keyToPaintMedianMs": 17.85,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 3000.2000000476837
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 203.51,
+          "keyToPaintMs": [
+            17.899999856948853,
+            17.299999952316284,
+            10.700000047683716,
+            11,
+            11
+          ],
+          "keyToPaintMedianMs": 11,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 650.35,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 37,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 108,
+            "entries": [
+              {
+                "start": 3096.7001953125,
+                "duration": 108
+              },
+              {
+                "start": 3470.800048828125,
+                "duration": 84
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 2999.5
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    },
+    {
+      "file": "diagnostic-4x-8-old.json",
+      "assets": [
+        "index-BO9Le3QG.css",
+        "index-Cp4jqEGH.js"
+      ],
+      "round": 1,
+      "phases": {
+        "foreground-keys-during-30hz": {
+          "rendererBusyMs": 378.06,
+          "keyToPaintMs": [
+            17.100000143051147,
+            13.5,
+            25.59999990463257,
+            26.399999856948853,
+            16,
+            30.799999952316284,
+            16.799999952316284,
+            12.900000095367432,
+            20.700000047683716,
+            12.099999904632568,
+            24.09999990463257,
+            11.5,
+            30.600000143051147,
+            15.899999856948853
+          ],
+          "keyToPaintMedianMs": 16.95,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": {
+            "deliveryMs": 3000
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          }
+        },
+        "foreground-keys-only": {
+          "rendererBusyMs": 205.53,
+          "keyToPaintMs": [
+            19.200000047683716,
+            11.099999904632568,
+            13.700000047683716,
+            11.799999952316284,
+            10.200000047683716
+          ],
+          "keyToPaintMedianMs": 11.8,
+          "switchToHistoryMs": null,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "delivery": null,
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          }
+        },
+        "keyboard-switch-during-30hz": {
+          "rendererBusyMs": 686.8,
+          "keyToPaintMs": null,
+          "keyToPaintMedianMs": null,
+          "switchToHistoryMs": 39.200000047683716,
+          "longTasks": {
+            "count": 2,
+            "longestMs": 92,
+            "entries": [
+              {
+                "start": 3101.199951171875,
+                "duration": 92
+              },
+              {
+                "start": 3466.10009765625,
+                "duration": 90
+              }
+            ]
+          },
+          "delivery": {
+            "deliveryMs": 2999.9000000953674
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          }
+        }
+      }
+    }
+  ],
+  "traces": {
+    "probe-old-mixed.json": {
+      "events": {
+        "RunTask": {
+          "count": 623,
+          "ms": 476.83
+        },
+        "EvaluateScript": {
+          "count": 24,
+          "ms": 206.31
+        },
+        "Layout": {
+          "count": 42,
+          "ms": 24.98
+        },
+        "UpdateLayoutTree": {
+          "count": 45,
+          "ms": 13.16
+        },
+        "PrePaint": {
+          "count": 139,
+          "ms": 12.67
+        },
+        "Paint": {
+          "count": 30,
+          "ms": 49.09
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 14,
+          "ms": 95.5
+        },
+        "evaluation": {
+          "count": 24,
+          "ms": 207.79
+        },
+        "rendering": {
+          "count": 116,
+          "ms": 122.4
+        },
+        "other": {
+          "count": 469,
+          "ms": 51.14
+        }
+      }
+    },
+    "probe-old-only.json": {
+      "events": {
+        "RunTask": {
+          "count": 163,
+          "ms": 296.44
+        },
+        "EvaluateScript": {
+          "count": 22,
+          "ms": 199.71
+        },
+        "Layout": {
+          "count": 16,
+          "ms": 9.64
+        },
+        "UpdateLayoutTree": {
+          "count": 16,
+          "ms": 4.39
+        },
+        "PrePaint": {
+          "count": 18,
+          "ms": 4.54
+        },
+        "Paint": {
+          "count": 10,
+          "ms": 16.45
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 5,
+          "ms": 35.38
+        },
+        "evaluation": {
+          "count": 22,
+          "ms": 201.24
+        },
+        "rendering": {
+          "count": 11,
+          "ms": 36.52
+        },
+        "other": {
+          "count": 125,
+          "ms": 23.3
+        }
+      }
+    },
+    "probe-reflow-mixed.json": {
+      "events": {
+        "RunTask": {
+          "count": 640,
+          "ms": 527.99
+        },
+        "EvaluateScript": {
+          "count": 24,
+          "ms": 235.42
+        },
+        "Layout": {
+          "count": 42,
+          "ms": 23.74
+        },
+        "UpdateLayoutTree": {
+          "count": 45,
+          "ms": 15.47
+        },
+        "PrePaint": {
+          "count": 137,
+          "ms": 13.91
+        },
+        "Paint": {
+          "count": 30,
+          "ms": 49.51
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 14,
+          "ms": 106.09
+        },
+        "evaluation": {
+          "count": 24,
+          "ms": 235.78
+        },
+        "rendering": {
+          "count": 114,
+          "ms": 121.55
+        },
+        "other": {
+          "count": 488,
+          "ms": 64.57
+        }
+      }
+    },
+    "probe-reflow-only.json": {
+      "events": {
+        "RunTask": {
+          "count": 158,
+          "ms": 259.1
+        },
+        "EvaluateScript": {
+          "count": 22,
+          "ms": 174.56
+        },
+        "Layout": {
+          "count": 16,
+          "ms": 6.79
+        },
+        "UpdateLayoutTree": {
+          "count": 16,
+          "ms": 3.37
+        },
+        "PrePaint": {
+          "count": 19,
+          "ms": 3.27
+        },
+        "Paint": {
+          "count": 10,
+          "ms": 13.98
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 5,
+          "ms": 32.69
+        },
+        "evaluation": {
+          "count": 22,
+          "ms": 175.47
+        },
+        "rendering": {
+          "count": 11,
+          "ms": 33.5
+        },
+        "other": {
+          "count": 120,
+          "ms": 17.45
+        }
+      }
+    },
+    "probe-height-mixed.json": {
+      "events": {
+        "RunTask": {
+          "count": 1217,
+          "ms": 505.09
+        },
+        "EvaluateScript": {
+          "count": 24,
+          "ms": 220.86
+        },
+        "Layout": {
+          "count": 42,
+          "ms": 25.73
+        },
+        "UpdateLayoutTree": {
+          "count": 45,
+          "ms": 11.81
+        },
+        "PrePaint": {
+          "count": 139,
+          "ms": 13.37
+        },
+        "Paint": {
+          "count": 30,
+          "ms": 51.52
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 14,
+          "ms": 94.97
+        },
+        "evaluation": {
+          "count": 24,
+          "ms": 221.15
+        },
+        "rendering": {
+          "count": 117,
+          "ms": 126.98
+        },
+        "other": {
+          "count": 1062,
+          "ms": 61.98
+        }
+      }
+    },
+    "probe-height-only.json": {
+      "events": {
+        "RunTask": {
+          "count": 160,
+          "ms": 272.08
+        },
+        "EvaluateScript": {
+          "count": 22,
+          "ms": 183.99
+        },
+        "Layout": {
+          "count": 16,
+          "ms": 9.12
+        },
+        "UpdateLayoutTree": {
+          "count": 16,
+          "ms": 3.08
+        },
+        "PrePaint": {
+          "count": 20,
+          "ms": 4.32
+        },
+        "Paint": {
+          "count": 10,
+          "ms": 14.17
+        },
+        "ScrollLayer": {
+          "count": 0,
+          "ms": 0.0
+        }
+      },
+      "exclusiveTopLevelTasks": {
+        "nativeInput": {
+          "count": 5,
+          "ms": 34.9
+        },
+        "evaluation": {
+          "count": 22,
+          "ms": 184.8
+        },
+        "rendering": {
+          "count": 11,
+          "ms": 34.44
+        },
+        "other": {
+          "count": 122,
+          "ms": 17.94
+        }
+      }
+    }
+  }
+}

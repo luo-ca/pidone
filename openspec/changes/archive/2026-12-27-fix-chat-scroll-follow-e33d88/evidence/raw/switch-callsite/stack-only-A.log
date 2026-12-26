@@ -1,0 +1,12 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-switch-callsite.bmYiOg/A
+> tsx scripts/isolated-playwright.ts tests/browser/switch-callsite-diagnostic.spec.ts --grep 'chat foreground scroll measurement at 4x CPU' --workers=1
+
+{"port":37439,"httpsPort":0,"output":"/tmp/pidone-switch-callsite.bmYiOg/A/test-results/a0f3b311-13f3-491b-ae61-d0f80b6a2b5c/1"}
+
+Running 1 test using 1 worker
+
+chat foreground 4x CPU round 1 recorded
+  ✓  1 tests/browser/switch-callsite-diagnostic.spec.ts:649:3 › chat foreground scroll measurement at 4x CPU (13.5s)
+
+  1 passed (17.8s)

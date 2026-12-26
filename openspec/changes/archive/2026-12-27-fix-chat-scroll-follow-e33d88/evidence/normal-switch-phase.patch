@@ -1,0 +1,66 @@
+--- a/tests/browser/workbench-updates-benchmark.spec.ts
++++ b/tests/browser/workbench-updates-benchmark.spec.ts
+@@ -19,6 +19,15 @@
+ type LongTask = { start: number; duration: number };
+ type Work = { rowDates: number; sessionFilters: number; historyFilters: number; logBodySplits: number };
+ type MeasuredPage = {
++  switchPhase?: {
++    click: number;
++    firstRaf?: number;
++    firstNow?: number;
++    firstFound?: boolean;
++    matchedRaf?: number;
++    secondRaf?: number;
++    secondNow?: number;
++  };
+   events?: EventSource;
+   writes: { same: number; changed: number };
+   work: Work;
+@@ -330,7 +339,13 @@
+     window.__workbenchBench.switchMs = new Promise<number>((resolve, reject) => {
+       item.addEventListener("click", event => {
+         const start = event.timeStamp;
+-        const check = () => {
++        const phase = window.__workbenchBench.switchPhase = { click: start } as NonNullable<MeasuredPage["switchPhase"]>;
++        const check = (raf: number) => {
++          const first = phase.firstRaf === undefined;
++          if (first) {
++            phase.firstRaf = raf;
++            phase.firstNow = performance.now();
++          }
+           const list = document.querySelector<HTMLElement>(".workspace-chat .messages");
+           const clip = clipToHistory && list?.getBoundingClientRect();
+           const msg = Array.from(list?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find(el => {
+@@ -338,8 +353,17 @@
+             const rect = el.getBoundingClientRect();
+             return rect.bottom > (clip ? clip.top : 0) && rect.top < (clip ? clip.bottom : innerHeight);
+           });
+-          if (item.getAttribute("aria-current") === "true" && msg) requestAnimationFrame(() => resolve(performance.now() - start));
+-          else if (performance.now() - start > 10_000) reject(new Error("switch did not show target history"));
++          const found = item.getAttribute("aria-current") === "true" && !!msg;
++          if (first) phase.firstFound = found;
++          if (found) {
++            phase.matchedRaf = raf;
++            requestAnimationFrame(secondRaf => {
++              const now = performance.now();
++              phase.secondRaf = secondRaf;
++              phase.secondNow = now;
++              resolve(now - start);
++            });
++          } else if (performance.now() - start > 10_000) reject(new Error("switch did not show target history"));
+           else requestAnimationFrame(check);
+         };
+         requestAnimationFrame(check);
+@@ -462,4 +486,5 @@
+       await row(page, seed.current).click();
+       return { delivery, switchToHistoryMs };
+     });
++    const switchPhase = await page.evaluate(() => window.__workbenchBench.switchPhase);
+     // Reload as a fresh document so browser-side task replay cannot warm the
+@@ -475,5 +500,5 @@
+     });
+     const samples = [cold, taskSessions, quiet, single, burst, sustained, ...taskBursts, keys, keysOnly, switching, visible, visibleBurst];
+-    return { samples };
++    return { samples, switchPhase };
+   } finally { await context.close(); }
+ }

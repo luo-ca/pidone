@@ -1,0 +1,1081 @@
+{
+  "environment": {
+    "collectedAt": "2026-12-26T13:56:59.034Z",
+    "baseline": false,
+    "cpuRate": 4,
+    "rounds": 1,
+    "attribution": "lean",
+    "traced": false,
+    "snapshots": false,
+    "keyPhases": true,
+    "revision": "4995a719b4731687f7f9a795fc17d4bdd7a630ae",
+    "srcDirty": true,
+    "productionAssets": [
+      "index-BPtDosVH.css",
+      "index-DW8zE0WF.js"
+    ],
+    "host": {
+      "platform": "linux",
+      "release": "6.18.5-100.fc42.x86_64",
+      "arch": "x64",
+      "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+      "logicalCpus": 24
+    },
+    "node": "v24.20.0",
+    "chromium": "158.0.8127.18",
+    "playwright": "1.65.0",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "locale": "zh-CN",
+    "headless": true,
+    "cache": "new browser context and QueryClient per round; HTTP cache disabled; steady phases follow initial page/SSE sync",
+    "tailMs": 600,
+    "fixture": {
+      "main": 124,
+      "task": 100,
+      "history": 15,
+      "publicEvents": 500,
+      "streamChars": 2597,
+      "streamUtf8Bytes": 2597,
+      "toolEvents": 41,
+      "toolEnds": 7,
+      "extraWorkerActivity": 6,
+      "pacedTargetMs": 251
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "samples": [
+        {
+          "name": "cold-standalone-chat",
+          "wallMs": 1240.10009765625,
+          "actionMs": 635.60009765625,
+          "rendererBusyMs": null,
+          "longTasks": {
+            "count": 3,
+            "longestMs": 141,
+            "entries": [
+              {
+                "start": 43.5,
+                "duration": 134
+              },
+              {
+                "start": 276.5,
+                "duration": 141
+              },
+              {
+                "start": 441.199951171875,
+                "duration": 114
+              }
+            ]
+          },
+          "storage": {
+            "same": 0,
+            "changed": 1
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {},
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 2,
+                "completed": 2,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 292576
+              }
+            },
+            "requests": [
+              {
+                "kind": "snapshot",
+                "status": 200,
+                "bytes": 146288,
+                "responseStartMs": 2.664,
+                "responseEndMs": 3.829,
+                "pending": false,
+                "startMs": 0
+              },
+              {
+                "kind": "snapshot",
+                "status": 200,
+                "bytes": 146288,
+                "responseStartMs": 2.519,
+                "responseEndMs": 3.492,
+                "pending": false,
+                "startMs": 170.501953125
+              }
+            ]
+          }
+        },
+        {
+          "name": "task-tab-search-switch",
+          "wallMs": 1003.300048828125,
+          "actionMs": 399.900146484375,
+          "rendererBusyMs": 316.68499999999995,
+          "longTasks": {
+            "count": 1,
+            "longestMs": 79,
+            "entries": [
+              {
+                "start": 242.400146484375,
+                "duration": 79
+              }
+            ]
+          },
+          "storage": {
+            "same": 0,
+            "changed": 2
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {},
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "quiet-control",
+          "wallMs": 613.5,
+          "actionMs": 10.300048828125,
+          "rendererBusyMs": 9.413000000000238,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "text-burst-1",
+          "result": {
+            "deliveryMs": 0.7999999523162842
+          },
+          "wallMs": 606.099853515625,
+          "actionMs": 3.099853515625,
+          "rendererBusyMs": 1.6679999999998927,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 1
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "text-burst-90",
+          "result": {
+            "deliveryMs": 4.299999952316284
+          },
+          "wallMs": 619.5,
+          "actionMs": 15.199951171875,
+          "rendererBusyMs": 8.215999999999894,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "text-30hz-3s",
+          "result": {
+            "deliveryMs": 2999.600000143051
+          },
+          "wallMs": 3611.5,
+          "actionMs": 3007.60009765625,
+          "rendererBusyMs": 17.93899999999985,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "task-burst-without-workers",
+          "result": {
+            "deliveryMs": 6.400000095367432
+          },
+          "wallMs": 617.5,
+          "actionMs": 14.199951171875,
+          "rendererBusyMs": 11.545000000000073,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 41
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "task-burst-with-workers",
+          "result": {
+            "deliveryMs": 5
+          },
+          "wallMs": 614.900146484375,
+          "actionMs": 12.5,
+          "rendererBusyMs": 8.54099999999994,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 41,
+            "active-workers": 6
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "task-paced-without-workers",
+          "result": {
+            "deliveryMs": 250.80000019073486
+          },
+          "wallMs": 861.800048828125,
+          "actionMs": 258.10009765625,
+          "rendererBusyMs": 5.507999999999811,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 41,
+            "active-workers": 0
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "task-paced-with-workers",
+          "result": {
+            "deliveryMs": 251.39999985694885
+          },
+          "wallMs": 861.900146484375,
+          "actionMs": 258.900146484375,
+          "rendererBusyMs": 8.25500000000011,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 41,
+            "active-workers": 6
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-keys-during-30hz",
+          "result": {
+            "delivery": {
+              "deliveryMs": 2999.600000143051
+            },
+            "keyToPaintMs": [
+              20.399999856948853,
+              33.700000047683716,
+              17.800000190734863,
+              12.099999904632568,
+              20.700000047683716,
+              11.799999952316284,
+              24.700000047683716,
+              11.200000047683716,
+              29.199999809265137,
+              16.90000009536743,
+              32.90000009536743,
+              18.90000009536743,
+              11.599999904632568,
+              23.600000143051147
+            ],
+            "keyPhases": [
+              {
+                "key": "b",
+                "inputMs": 3.700000047683716,
+                "appCommitMs": 8.5,
+                "frame1Ms": 2.2999999999992724,
+                "frame2Ms": 18.899999999999636
+              },
+              {
+                "key": "e",
+                "inputMs": 2.5999999046325684,
+                "appCommitMs": 6.299999952316284,
+                "frame1Ms": 16.900000047684443,
+                "frame2Ms": 33.60000004768335
+              },
+              {
+                "key": "n",
+                "inputMs": 1.9000000953674316,
+                "appCommitMs": 5.900000095367432,
+                "frame1Ms": 1.032000143051846,
+                "frame2Ms": 17.600000143051147
+              },
+              {
+                "key": "c",
+                "inputMs": 2.0999999046325684,
+                "appCommitMs": 5.5,
+                "frame1Ms": 2.4320000476836867,
+                "frame2Ms": 2.4320000476836867
+              },
+              {
+                "key": "h",
+                "inputMs": 1.9000000953674316,
+                "appCommitMs": 5.799999952316284,
+                "frame1Ms": 4.000000095367795,
+                "frame2Ms": 20.60000009536816
+              },
+              {
+                "key": "m",
+                "inputMs": 1.7000000476837158,
+                "appCommitMs": 4.8999998569488525,
+                "frame1Ms": 4.9320000000006985,
+                "frame2Ms": 4.9320000000006985
+              },
+              {
+                "key": "a",
+                "inputMs": 1.7000000476837158,
+                "appCommitMs": 5,
+                "frame1Ms": 7.662000095368057,
+                "frame2Ms": 24.300000095367068
+              },
+              {
+                "key": "r",
+                "inputMs": 1.5,
+                "appCommitMs": 5,
+                "frame1Ms": -7.100000000000364,
+                "frame2Ms": 9.5
+              },
+              {
+                "key": "k",
+                "inputMs": 1.2999999523162842,
+                "appCommitMs": 5.099999904632568,
+                "frame1Ms": 11.663999952315862,
+                "frame2Ms": 28.299999952316284
+              },
+              {
+                "key": "d",
+                "inputMs": 2.3000001907348633,
+                "appCommitMs": 5.400000095367432,
+                "frame1Ms": -2.3679998569496092,
+                "frame2Ms": 14.300000143051875
+              },
+              {
+                "key": "r",
+                "inputMs": 1.9000000953674316,
+                "appCommitMs": 5.300000190734863,
+                "frame1Ms": 16.130000143051802,
+                "frame2Ms": 32.70000014305151
+              },
+              {
+                "key": "a",
+                "inputMs": 1.7999999523162842,
+                "appCommitMs": 5.1000001430511475,
+                "frame1Ms": 2.1000000953681592,
+                "frame2Ms": 18.800000095367068
+              },
+              {
+                "key": "f",
+                "inputMs": 1.2999999523162842,
+                "appCommitMs": 4.8999998569488525,
+                "frame1Ms": 3.8639999523165898,
+                "frame2Ms": 3.8639999523165898
+              },
+              {
+                "key": "t",
+                "inputMs": 1.9000000953674316,
+                "appCommitMs": 4.900000095367432,
+                "frame1Ms": 6.300000095367068,
+                "frame2Ms": 22.90000009536743
+              }
+            ]
+          },
+          "wallMs": 3628.199951171875,
+          "actionMs": 3024.39990234375,
+          "rendererBusyMs": 199.76,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 14
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-keys-only",
+          "result": [
+            13,
+            16.200000047683716,
+            17.200000047683716,
+            10.5,
+            12.799999952316284
+          ],
+          "wallMs": 1024.800048828125,
+          "actionMs": 421.400146484375,
+          "rendererBusyMs": 68.97800000000007,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 5
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 0,
+            "change": 0,
+            "active-workers": 0
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "keyboard-switch-during-30hz",
+          "result": {
+            "delivery": {
+              "deliveryMs": 2999.4000000953674
+            },
+            "switchToHistoryMs": 34.5
+          },
+          "wallMs": 3981.800048828125,
+          "actionMs": 3365.699951171875,
+          "rendererBusyMs": 393.18100000000004,
+          "longTasks": {
+            "count": 3,
+            "longestMs": 86,
+            "entries": [
+              {
+                "start": 3036.800048828125,
+                "duration": 86
+              },
+              {
+                "start": 3171.800048828125,
+                "duration": 51
+              },
+              {
+                "start": 3270.199951171875,
+                "duration": 83
+              }
+            ]
+          },
+          "storage": {
+            "same": 0,
+            "changed": 4
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "reply_activity": 0,
+            "delta": 90,
+            "change": 0,
+            "active-workers": 0
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "visible-split-and-team",
+          "wallMs": 1052.2001953125,
+          "actionMs": 449,
+          "rendererBusyMs": 398.667,
+          "longTasks": {
+            "count": 3,
+            "longestMs": 66,
+            "entries": [
+              {
+                "start": 44.60009765625,
+                "duration": 57
+              },
+              {
+                "start": 210.800048828125,
+                "duration": 52
+              },
+              {
+                "start": 350.2001953125,
+                "duration": 66
+              }
+            ]
+          },
+          "storage": {
+            "same": 0,
+            "changed": 1
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {},
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 7,
+                "completed": 7,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 3866329
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": [
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 10.912,
+                "responseEndMs": 13.598,
+                "pending": false,
+                "startMs": 0
+              },
+              {
+                "kind": "detail",
+                "task": "other",
+                "status": 200,
+                "bytes": 2163,
+                "responseStartMs": 1.429,
+                "responseEndMs": 1.802,
+                "pending": false,
+                "startMs": 0.619873046875
+              },
+              {
+                "kind": "detail",
+                "task": "other",
+                "status": 200,
+                "bytes": 2163,
+                "responseStartMs": 11.264,
+                "responseEndMs": 11.88,
+                "pending": false,
+                "startMs": 1.72900390625
+              },
+              {
+                "kind": "detail",
+                "task": "other",
+                "status": 200,
+                "bytes": 2163,
+                "responseStartMs": 11.149,
+                "responseEndMs": 11.476,
+                "pending": false,
+                "startMs": 1.93994140625
+              },
+              {
+                "kind": "detail",
+                "task": "other",
+                "status": 200,
+                "bytes": 2163,
+                "responseStartMs": 10.225,
+                "responseEndMs": 10.707,
+                "pending": false,
+                "startMs": 2.99169921875
+              },
+              {
+                "kind": "detail",
+                "task": "other",
+                "status": 200,
+                "bytes": 2163,
+                "responseStartMs": 9.839,
+                "responseEndMs": 10.595,
+                "pending": false,
+                "startMs": 3.71875
+              },
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 9.647,
+                "responseEndMs": 12.36,
+                "pending": false,
+                "startMs": 128.979736328125
+              }
+            ]
+          }
+        },
+        {
+          "name": "visible-tool-ends-paced",
+          "result": {
+            "deliveryMs": 1214.2000000476837
+          },
+          "wallMs": 1849.10009765625,
+          "actionMs": 1246,
+          "rendererBusyMs": 1271.7819999999997,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "change": 41,
+            "active-workers": 6
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 4,
+                "completed": 4,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 7711028
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": [
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 10.464,
+                "responseEndMs": 13.546,
+                "pending": false,
+                "startMs": 0
+              },
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 10.864,
+                "responseEndMs": 13.138,
+                "pending": false,
+                "startMs": 285.739990234375
+              },
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 10.155,
+                "responseEndMs": 12.686,
+                "pending": false,
+                "startMs": 572.503173828125
+              },
+              {
+                "kind": "detail",
+                "task": "large",
+                "status": 200,
+                "bytes": 1927757,
+                "responseStartMs": 10.488,
+                "responseEndMs": 12.907,
+                "pending": false,
+                "startMs": 876.806396484375
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

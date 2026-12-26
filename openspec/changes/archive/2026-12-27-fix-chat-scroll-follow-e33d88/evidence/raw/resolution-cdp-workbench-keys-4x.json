@@ -1,0 +1,269 @@
+{
+  "method": "diagnostic only: one 4x context per production build; same workbench runRound. CDP Tracing.start categories devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline,v8.execute; renderer main complete events (nested durations overlap). Renderer task groups use child events by interval and only tasks >=0.5ms; no timing acceptance threshold changed.",
+  "variants": {
+    "old": {
+      "assets": [
+        "index-BO9Le3QG.css",
+        "index-Cp4jqEGH.js"
+      ],
+      "phases": {
+        "mixed": {
+          "events": {
+            "EvaluateScript": {
+              "ms": 199.99,
+              "count": 24
+            },
+            "FunctionCall": {
+              "ms": 75.61,
+              "count": 762
+            },
+            "Layout": {
+              "ms": 21.03,
+              "count": 42
+            },
+            "Paint": {
+              "ms": 44.0,
+              "count": 30
+            },
+            "PrePaint": {
+              "ms": 13.17,
+              "count": 147
+            },
+            "RunTask": {
+              "ms": 465.72,
+              "count": 646
+            },
+            "ScrollLayer": {
+              "ms": 0,
+              "count": 0
+            },
+            "UpdateLayoutTree": {
+              "ms": 15.44,
+              "count": 45
+            },
+            "input": {
+              "ms": 58.42,
+              "count": 14
+            },
+            "keypress": {
+              "ms": 88.98,
+              "count": 14
+            },
+            "textInput": {
+              "ms": 86.55,
+              "count": 14
+            }
+          },
+          "rendererTasksAtLeast0_5ms": {
+            "EvaluateScript": {
+              "ms": 200.98,
+              "count": 24
+            },
+            "WithoutListedChildEvents": {
+              "ms": 10.36,
+              "count": 10
+            },
+            "InputDispatchWithLayout": {
+              "ms": 93.19,
+              "count": 14
+            }
+          }
+        },
+        "only": {
+          "events": {
+            "EvaluateScript": {
+              "ms": 181.16,
+              "count": 22
+            },
+            "FunctionCall": {
+              "ms": 23.34,
+              "count": 197
+            },
+            "Layout": {
+              "ms": 8.53,
+              "count": 16
+            },
+            "Paint": {
+              "ms": 15.23,
+              "count": 10
+            },
+            "PrePaint": {
+              "ms": 5.09,
+              "count": 22
+            },
+            "RunTask": {
+              "ms": 271.49,
+              "count": 172
+            },
+            "ScrollLayer": {
+              "ms": 0,
+              "count": 0
+            },
+            "UpdateLayoutTree": {
+              "ms": 4.96,
+              "count": 16
+            },
+            "input": {
+              "ms": 22.5,
+              "count": 5
+            },
+            "keypress": {
+              "ms": 33.03,
+              "count": 5
+            },
+            "textInput": {
+              "ms": 32.36,
+              "count": 5
+            }
+          },
+          "rendererTasksAtLeast0_5ms": {
+            "EvaluateScript": {
+              "ms": 182.13,
+              "count": 22
+            },
+            "WithoutListedChildEvents": {
+              "ms": 1.45,
+              "count": 2
+            },
+            "InputDispatchWithLayout": {
+              "ms": 34.0,
+              "count": 5
+            }
+          }
+        }
+      }
+    },
+    "reflow": {
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-DW8zE0WF.js"
+      ],
+      "phases": {
+        "mixed": {
+          "events": {
+            "EvaluateScript": {
+              "ms": 211.74,
+              "count": 24
+            },
+            "FunctionCall": {
+              "ms": 78.12,
+              "count": 762
+            },
+            "Layout": {
+              "ms": 24.78,
+              "count": 42
+            },
+            "Paint": {
+              "ms": 47.87,
+              "count": 30
+            },
+            "PrePaint": {
+              "ms": 14.56,
+              "count": 150
+            },
+            "RunTask": {
+              "ms": 502.21,
+              "count": 684
+            },
+            "ScrollLayer": {
+              "ms": 0,
+              "count": 0
+            },
+            "UpdateLayoutTree": {
+              "ms": 13.78,
+              "count": 45
+            },
+            "input": {
+              "ms": 62.64,
+              "count": 14
+            },
+            "keypress": {
+              "ms": 89.78,
+              "count": 14
+            },
+            "textInput": {
+              "ms": 88.32,
+              "count": 14
+            }
+          },
+          "rendererTasksAtLeast0_5ms": {
+            "EvaluateScript": {
+              "ms": 213.87,
+              "count": 24
+            },
+            "WithoutListedChildEvents": {
+              "ms": 21.39,
+              "count": 11
+            },
+            "InputDispatchWithLayout": {
+              "ms": 93.87,
+              "count": 14
+            }
+          }
+        },
+        "only": {
+          "events": {
+            "EvaluateScript": {
+              "ms": 198.24,
+              "count": 22
+            },
+            "FunctionCall": {
+              "ms": 23.69,
+              "count": 197
+            },
+            "Layout": {
+              "ms": 6.52,
+              "count": 16
+            },
+            "Paint": {
+              "ms": 14.39,
+              "count": 10
+            },
+            "PrePaint": {
+              "ms": 3.78,
+              "count": 23
+            },
+            "RunTask": {
+              "ms": 298.66,
+              "count": 238
+            },
+            "ScrollLayer": {
+              "ms": 0,
+              "count": 0
+            },
+            "UpdateLayoutTree": {
+              "ms": 4.66,
+              "count": 16
+            },
+            "input": {
+              "ms": 21.17,
+              "count": 5
+            },
+            "keypress": {
+              "ms": 31.37,
+              "count": 5
+            },
+            "textInput": {
+              "ms": 30.83,
+              "count": 5
+            }
+          },
+          "rendererTasksAtLeast0_5ms": {
+            "EvaluateScript": {
+              "ms": 198.46,
+              "count": 22
+            },
+            "WithoutListedChildEvents": {
+              "ms": 18.07,
+              "count": 12
+            },
+            "InputDispatchWithLayout": {
+              "ms": 32.3,
+              "count": 5
+            }
+          }
+        }
+      }
+    }
+  }
+}

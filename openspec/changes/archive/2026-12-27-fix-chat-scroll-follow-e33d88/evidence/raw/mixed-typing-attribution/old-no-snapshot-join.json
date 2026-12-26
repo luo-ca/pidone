@@ -1,0 +1,263 @@
+{
+  "clockBoundsEpochMinusTraceMs": [
+    1796449310022.478,
+    1796449310023.478
+  ],
+  "clocks": [
+    {
+      "name": "mixed-begin",
+      "start": 1798293210658,
+      "end": 1798293210659,
+      "traceMs": 1843900635.942
+    },
+    {
+      "name": "mixed-end",
+      "start": 1798293214274,
+      "end": 1798293214274,
+      "traceMs": 1843904251.5219998
+    }
+  ],
+  "renderer": [
+    2780948,
+    2780948
+  ],
+  "protocolSnapshots": [],
+  "apiCalls": [
+    {
+      "epochMs": 1798293210659.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293210659.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293210659.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293210660.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798293210661.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293210661.0,
+      "message": "=> locator.focus started"
+    },
+    {
+      "epochMs": 1798293210663.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798293210672.0,
+      "message": "  locator resolved to <div role=\"textbox\" id=\"chat-draft\" aria-label=\"输入消息\" class=\"chat-editor\" aria-multiline=\"true\" aria-disabled=\"false\" contenteditable=\"true\" aria-autocomplete=\"list\" data-placeholder=\"描述需求… 输入 /、@、$\" aria-describedby=\"composer-shortcuts\"></div>"
+    },
+    {
+      "epochMs": 1798293210680.0,
+      "message": "<= locator.focus succeeded"
+    },
+    {
+      "epochMs": 1798293210680.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293210680.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293210681.0,
+      "message": "=> keyboard.type started"
+    },
+    {
+      "epochMs": 1798293211851.0,
+      "message": "<= keyboard.type succeeded"
+    },
+    {
+      "epochMs": 1798293211852.0,
+      "message": "=> Expect \"toHaveText\" started"
+    },
+    {
+      "epochMs": 1798293211853.0,
+      "message": "Expect \"toHaveText\" locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]') with timeout 15000ms"
+    },
+    {
+      "epochMs": 1798293211853.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798293211857.0,
+      "message": "<= Expect \"toHaveText\" succeeded"
+    },
+    {
+      "epochMs": 1798293211858.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293211859.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293211859.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293211860.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293213666.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293213667.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293213668.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293213668.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293214269.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293214270.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293214271.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798293214271.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293214272.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293214273.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293214273.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293214274.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293214274.0,
+      "message": "<= cdpSession.send succeeded"
+    }
+  ],
+  "costs": {
+    "Layout": {
+      "count": 42,
+      "ms": 27.054
+    },
+    "UpdateLayoutTree": {
+      "count": 45,
+      "ms": 15.452
+    },
+    "PrePaint": {
+      "count": 140,
+      "ms": 15.741
+    },
+    "Paint": {
+      "count": 30,
+      "ms": 48.355
+    },
+    "ScrollLayer": {
+      "count": 0,
+      "ms": 0
+    },
+    "MajorGC": {
+      "count": 0,
+      "ms": 0
+    },
+    "MinorGC": {
+      "count": 0,
+      "ms": 0
+    },
+    "V8.GC_MC_INCREMENTAL": {
+      "count": 0,
+      "ms": 0
+    },
+    "EvaluateScript": {
+      "count": 0,
+      "ms": 0
+    }
+  },
+  "gc": [],
+  "exclusiveTopLevelTasks": {
+    "snapshot": {
+      "count": 0,
+      "ms": 0
+    },
+    "nativeInput": {
+      "count": 14,
+      "ms": 96.428
+    },
+    "rendering": {
+      "count": 122,
+      "ms": 126.3
+    },
+    "streamTimers": {
+      "count": 92,
+      "ms": 9.415
+    },
+    "other": {
+      "count": 378,
+      "ms": 30.777
+    }
+  },
+  "metricWindow": {
+    "start": {
+      "id": 264,
+      "traceMs": 1843900637.44,
+      "busyMs": 1221.327
+    },
+    "stop": {
+      "id": 326,
+      "traceMs": 1843904247.7480001,
+      "busyMs": 1481.5819999999999
+    },
+    "rendererBusyMs": 260.255,
+    "bucketsByTaskStart": {
+      "snapshot": {
+        "count": 0,
+        "ms": 0
+      },
+      "nativeInput": {
+        "count": 14,
+        "ms": 96.428
+      },
+      "rendering": {
+        "count": 122,
+        "ms": 126.3
+      },
+      "streamTimers": {
+        "count": 92,
+        "ms": 9.415
+      },
+      "other": {
+        "count": 370,
+        "ms": 29.42
+      }
+    },
+    "snapshotEvalByStart": {
+      "count": 0,
+      "ms": 0
+    }
+  }
+}

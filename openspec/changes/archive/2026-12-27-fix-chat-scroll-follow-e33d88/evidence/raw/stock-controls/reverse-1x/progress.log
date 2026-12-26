@@ -1,0 +1,142 @@
+Conditional 1x check, only if initial 1x A/C has a direction disagreement on a previously flagged metric: FG C A then WB C A.
+2026-12-27T00:45:04,429095894+08:00
+ 00:45:04 up 21 days, 11:03,  4 users,  load average: 0.36, 0.62, 0.68
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+v24.20.0
+10.29.2
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+Version 1.65.0
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+Version 1.65.0
+START CA-C-fg-1x
+2026-12-27T00:45:05,282646105+08:00
+ 00:45:05 up 21 days, 11:03,  4 users,  load average: 0.36, 0.62, 0.68
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/ef4c2dfd-6af6-44b7-a365-8dd44b5a7c13/1/results/workbench-updates-benchmar-45bcf-croll-measurement-at-1x-CPU/chat-foreground-1x.json
+END CA-C-fg-1x rc=0 json_rc=0 2026-12-27T00:45:46,447902038+08:00
+START CA-A-fg-1x
+2026-12-27T00:45:46,448470479+08:00
+ 00:45:46 up 21 days, 11:03,  4 users,  load average: 0.28, 0.56, 0.66
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/171dac98-38ea-45af-a735-bce7869a0fce/1/results/workbench-updates-benchmar-45bcf-croll-measurement-at-1x-CPU/chat-foreground-1x.json
+END CA-A-fg-1x rc=0 json_rc=0 2026-12-27T00:46:26,683376671+08:00
+START CA-C-wb-1x
+2026-12-27T00:46:26,683988942+08:00
+ 00:46:26 up 21 days, 11:04,  4 users,  load average: 0.33, 0.55, 0.65
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/app/test-results/53f1a91c-e3e8-4c1e-8d81-0fa5f4663ad0/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END CA-C-wb-1x rc=0 json_rc=0 2026-12-27T00:47:35,109772550+08:00
+START CA-A-wb-1x
+2026-12-27T00:47:35,110258612+08:00
+ 00:47:35 up 21 days, 11:05,  4 users,  load average: 0.24, 0.48, 0.62
+    PID    PPID STAT %CPU COMMAND
+2900753    2149 Sl    0.9 codex
+   1805       1 Ssl   0.6 dockerd
+2636984    1827 Ssl   0.5 MainThread
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+   2149    1973 Sl    0.3 MainThread
+2637329    2149 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+JSON /tmp/pidone-native-reflow.yRmqsa/A/test-results/2e225bee-c532-4e6c-91c2-d6a7615ec772/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END CA-A-wb-1x rc=0 json_rc=0 2026-12-27T00:48:44,086410297+08:00
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+Version 1.65.0
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+Version 1.65.0

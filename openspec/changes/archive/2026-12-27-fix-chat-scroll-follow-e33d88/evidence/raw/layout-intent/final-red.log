@@ -1,0 +1,70 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-layout-intent.YetcgW/retained
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --grep 'trusted multiline' --repeat-each=2 --workers=1
+
+{"port":33897,"httpsPort":0,"output":"/tmp/pidone-layout-intent.YetcgW/retained/test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1"}
+
+Running 2 tests using 1 worker
+
+trusted paste {"before":{"top":6864,"end":6864},"after":{"top":6843,"end":7428},"height":45,"grownHeight":609,"arrow":true}
+  ✘  1 tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history (2.1s)
+trusted paste {"before":{"top":6864,"end":6864},"after":{"top":6843,"end":7428},"height":45,"grownHeight":609,"arrow":true}
+  ✘  2 tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history (2.2s)
+
+
+  1) tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    585
+
+      331 |   await info.attach("trusted-paste.json", { body: JSON.stringify(record), contentType: "application/json" });
+      332 |   expect(grownHeight - height).toBeGreaterThan(200);
+    > 333 |   expect(after.end - after.top).toBeLessThanOrEqual(2);
+          |                                 ^
+      334 |   expect(record.arrow).toBe(false);
+      335 |
+      336 |   const divider = page.locator(".chat-sidebar-resize");
+        at /tmp/pidone-layout-intent.YetcgW/retained/tests/browser/chat-scroll-follow.spec.ts:333:33
+
+    Error Context: test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    585
+
+      331 |   await info.attach("trusted-paste.json", { body: JSON.stringify(record), contentType: "application/json" });
+      332 |   expect(grownHeight - height).toBeGreaterThan(200);
+    > 333 |   expect(after.end - after.top).toBeLessThanOrEqual(2);
+          |                                 ^
+      334 |   expect(record.arrow).toBe(false);
+      335 |
+      336 |   const divider = page.locator(".chat-sidebar-resize");
+        at /tmp/pidone-layout-intent.YetcgW/retained/tests/browser/chat-scroll-follow.spec.ts:333:33
+
+    Error Context: test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history-repeat1/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history-repeat1/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/342b2326-3d03-4591-8fe8-224d7d1f9d92/1/results/chat-scroll-follow-trusted-bf740-s-or-returning-from-history-repeat1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history 
+    tests/browser/chat-scroll-follow.spec.ts:305:1 › trusted multiline paste and width changes keep following without stealing focus or returning from history 
+ ELIFECYCLE  Command failed with exit code 1.

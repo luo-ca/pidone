@@ -1,0 +1,58 @@
+
+> pidone@0.12.0 typecheck /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+> tsc --noEmit
+
+
+ RUN  v4.1.12 /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  22:45:31
+   Duration  242ms (transform 128ms, setup 0ms, import 182ms, tests 4ms, environment 0ms)
+
+
+> pidone@0.12.0 build /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+> vite build && tsup src/server/cli.ts --format esm --target node24 --out-dir dist/server --clean && node scripts/copy-harness.mjs
+
+vite v7.3.8 building client environment for production...
+transforming...
+node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 2272 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/web/index.html                           0.80 kB │ gzip:   0.51 kB
+dist/web/assets/pidone-logo-Dg9pUPWD.png      3.04 kB
+dist/web/assets/index-Bb1NfhtT.css          300.10 kB │ gzip:  53.29 kB
+dist/web/assets/index-B9KTKByx.js         1,692.03 kB │ gzip: 537.51 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.84s
+CLI Building entry: src/server/cli.ts
+CLI Using tsconfig: tsconfig.json
+CLI tsup v8.5.1
+CLI Target: node24
+CLI Cleaning output folder
+ESM Build start
+ESM dist/server/cli.js 1.25 MB
+ESM ⚡️ Build success in 43ms
+Change 'fix-chat-scroll-follow-e33d88' is valid
+ca60ad701e045d626abad66715ad232635c27850768e1581194777376f6acbfd  dist/web/assets/index-B9KTKByx.js
+0babf48899b8453940c69ebe762ae2b3fe690a096fcb076caa8c64e3cc86b8f4  dist/web/assets/index-Bb1NfhtT.css
+v24.20.0
+10.29.2
+Version 1.65.0

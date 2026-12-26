@@ -1,0 +1,14 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/A
+> tsx scripts/isolated-playwright.ts tests/browser/workbench-updates-benchmark.spec.ts --grep 'workbench production measurement at 1x CPU' --workers=1
+
+{"port":37371,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/A/test-results/2e225bee-c532-4e6c-91c2-d6a7615ec772/1"}
+
+Running 1 test using 1 worker
+
+workbench-updates 1x CPU round 1 recorded
+workbench-updates 1x CPU round 2 recorded
+workbench-updates 1x CPU round 3 recorded
+  ✓  1 tests/browser/workbench-updates-benchmark.spec.ts:507:3 › workbench production measurement at 1x CPU (1.1m)
+
+  1 passed (1.1m)

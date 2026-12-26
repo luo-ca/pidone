@@ -52,6 +52,7 @@ const root = await gitProject(),
 await mkdir(serviceRoot, { recursive: true });
 await loadSettings(config);
 const workbenchPreview = process.env.PIDONE_WORKBENCH_PREVIEW === "1";
+const chatScrollPreview = process.env.PIDONE_CHAT_SCROLL_PREVIEW === "1";
 let runWorkbenchPreview: ((sessionId: string, signal: AbortSignal) => Promise<void>) | undefined;
 // Real project files for on-demand browser preview tests, isolated in this fixture repository.
 await mkdir(join(root, "ignored-fixture"));
@@ -89,6 +90,15 @@ const fixture = controlledFactory(
   config,
   store,
   async (input, text, signal) => {
+    if (chatScrollPreview && text === "fixture:chat-scroll:stream") {
+      const lines = Array.from({ length: 75 }, (_, i) => `核对记录 ${i + 1} · Review the original conversation and keep the latest output in view.`);
+      for (const line of lines) {
+        await sleep(150, undefined, { signal });
+        store.delta({ sessionId: input.sessionId, actorId: "M-fixture", text: `${line}\n\n` });
+      }
+      // The controlled actor persists the completed text through the regular path.
+      return `${lines.join("\n\n")}\n\nSCROLL-STREAM-END`;
+    }
     if (text.includes("fixture:conversation:slow")) {
       await runtime.runner.exec(input.taskId ?? "", input.cwd, process.execPath, [
         "-e", "setInterval(()=>{},50)",
@@ -3494,6 +3504,31 @@ app.post<{ Body: { sessionId: string } }>(
     return { accepted: true };
   },
 );
+async function seedChatScroll() {
+  const main = store.createSession("滚动验收 A · Main");
+  const other = store.createSession("滚动验收 B · Main");
+  const task = store.insertTask(taskFixture(store, { title: "滚动验收 C · Task", status: "paused", worktree: await gitProject() }));
+  const taskSession = store.createSession(task.title, task.id);
+  let sourceId = "";
+  for (const [label, session] of [["A", main], ["B", other], ["C", taskSession]] as const) {
+    for (let i = 0; i < 45; i++) {
+      const target = label === "A" && i === 12;
+      const row = store.message(session.id, i % 2 && !target ? "user" : "assistant",
+        `Scroll ${label} ${String(i).padStart(2, "0")} · ${target ? `原消息定位 ${main.id} · ` : ""}${"在工作台查看会话记录和后续进展。".repeat(5)}`,
+        target ? { type: "attention" } : {}, target ? { role: "main" } : {});
+      if (target) sourceId = row.id;
+    }
+  }
+  return { main: main.id, other: other.id, task: taskSession.id, taskId: task.id, sourceId };
+}
+app.post("/__test/chat-scroll/seed", seedChatScroll);
+if (chatScrollPreview) {
+  const seed = await seedChatScroll();
+  const entry = `/projects/P-000000000001?chat=${seed.main}`;
+  app.get("/__test/chat-scroll/preview", (_request, reply) => reply.redirect(entry));
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log(`Chat scroll preview: /__test/chat-scroll/preview → ${entry}`);
+}
 // This server exposes powerful test controls; never bind it to a network interface.
 const host = process.env.HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost") throw new Error("E2E server requires loopback HOST");

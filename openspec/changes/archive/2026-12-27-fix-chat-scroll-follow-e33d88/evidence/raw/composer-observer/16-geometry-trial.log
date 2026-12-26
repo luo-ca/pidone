@@ -1,0 +1,15 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composer-observer.PiBYbL/trial
+> tsx scripts/isolated-playwright.ts tests/browser/composer-observer-check.spec.ts --workers=1
+
+{"port":39933,"httpsPort":0,"output":"/tmp/pidone-composer-observer.PiBYbL/trial/test-results/af2b3b6c-42b8-46d1-a272-6445e68ee43b/1"}
+
+Running 2 tests using 1 worker
+
+paste first rAF {"keys":{"observe":0,"disconnect":0,"widthReads":0,"messageHeightReads":0,"writes":0},"empty":{"width":339,"height":24},"beforePaste":{"height":45,"cssHeight":"45px","top":6864,"end":6864,"follow":true,"focus":"chat-draft","scroll":0},"firstPasteFrame":{"trusted":true,"height":609,"top":6843,"end":7428,"follow":false,"focus":"chat-draft"},"settled":{"height":609,"cssHeight":"609px","top":6843,"end":7428,"follow":false,"focus":"chat-draft","scroll":0},"postProbe":{"observe":1,"disconnect":0,"widthReads":1,"messageHeightReads":33,"writes":2}}
+{"keys":{"observe":0,"disconnect":0,"widthReads":0,"messageHeightReads":0,"writes":0},"empty":{"width":339,"height":24},"unchanged":{"width":339,"height":24},"beforePaste":{"height":45,"cssHeight":"45px","top":6864,"end":6864,"follow":true,"focus":"chat-draft","scroll":0},"firstPasteFrame":{"trusted":true,"height":609,"top":6843,"end":7428,"follow":false,"focus":"chat-draft"},"beforeWidth":{"width":339,"height":609},"wider":{"width":499,"height":436},"expanded":96,"mobile":{"width":295,"height":392},"checks":[{"stage":"paste","height":609,"cssHeight":"609px","top":6843,"end":7428,"follow":false,"focus":"chat-draft","scroll":0},{"stage":"paste settled","height":609,"cssHeight":"609px","top":6843,"end":7428,"follow":false,"focus":"chat-draft","scroll":0},{"stage":"wider split","height":436,"cssHeight":"436px","top":5345,"end":5637,"follow":false,"focus":"","scroll":0},{"stage":"attachment added","height":436,"cssHeight":"436px","top":5704,"end":5704,"follow":true,"focus":"","scroll":0},{"stage":"cleared","height":24,"cssHeight":"24px","top":5225,"end":5225,"follow":true,"focus":"chat-draft","scroll":0},{"stage":"expanded","height":96,"cssHeight":"96px","top":5297,"end":5297,"follow":true,"focus":"chat-draft","scroll":0},{"stage":"collapsed","height":24,"cssHeight":"24px","top":5225,"end":5225,"follow":true,"focus":"chat-draft","scroll":0},{"stage":"mobile wrap","height":392,"cssHeight":"392px","top":7812,"end":8180,"follow":false,"focus":"chat-draft","scroll":0}]}
+  ✓  1 tests/browser/composer-observer-check.spec.ts:12:1 › trusted draft edits do not rebuild the width observer or move the transcript for a same-height edit (3.7s)
+{"before":{"observations":1,"disconnections":0},"gone":{"observations":1,"disconnections":1},"restored":{"observations":2,"disconnections":1},"height":154}
+  ✓  2 tests/browser/composer-observer-check.spec.ts:148:1 › review status removes and remounts the same Task's draft editor (8.7s)
+
+  2 passed (15.7s)

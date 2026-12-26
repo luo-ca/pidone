@@ -7,6 +7,8 @@ export type OpenMessageSource = (sessionId: string, messageId: string, signal: A
 export type ReviewDestination = Readonly<Pick<ReviewAttention, "taskId" | "revision">>;
 export type OpenReview = (destination: ReviewDestination, signal: AbortSignal) => Promise<boolean>;
 let open: OpenMessageSource | undefined;
+let sourceGeneration = 0;
+export const messageSourceGeneration = () => sourceGeneration;
 let openReview: OpenReview | undefined;
 type NavigationOwner = OpenMessageSource | OpenReview | undefined;
 let active: { controller: AbortController; owner: NavigationOwner } | undefined;
@@ -45,6 +47,7 @@ async function navigate(owner: NavigationOwner, run: (signal: AbortSignal) => Pr
 }
 
 export function openSource(sessionId: string, messageId: string): Promise<boolean> {
+  sourceGeneration++;
   const handler = open;
   return navigate(handler, signal => handler ? handler(sessionId, messageId, signal) : false);
 }

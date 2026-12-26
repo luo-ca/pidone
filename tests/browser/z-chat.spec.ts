@@ -2909,10 +2909,11 @@ test("complete history retains read failure feedback and retry", async ({ page, 
       : route.continue(),
   );
   await openMain(page, request);
-  await expect(page.getByRole("alert")).toContainText("消息读取失败：受控读取失败");
+  const historyError = page.getByRole("alert").filter({ hasText: "消息读取失败：受控读取失败" });
+  await expect(historyError).toBeVisible();
   fail = false;
-  await page.getByRole("button", { name: "重新读取", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await historyError.getByRole("button", { name: "重新读取", exact: true }).click();
+  await expect(historyError).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "从一个交付目标开始。", exact: true })).toBeVisible();
 });
 

@@ -1,0 +1,17 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/app
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'message navigation|superseded slow navigation|closing the session list|multiline expansion|minimum-width Task|session picker restores' --workers=1
+
+{"port":46719,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/app/test-results/8e319259-d0bf-44a4-86ce-593deed5ac4c/1"}
+
+Running 7 tests using 1 worker
+
+  ✓  1 tests/browser/z-chat.spec.ts:469:1 › message navigation preserves the visible split and its width (648ms)
+  ✓  2 tests/browser/z-chat.spec.ts:532:1 › superseded slow navigation cannot steal focus and live messages do not scroll away (729ms)
+  ✓  3 tests/browser/z-chat.spec.ts:2288:1 › session picker restores focus and keeps drafts, attachments and background replies (871ms)
+  ✓  4 tests/browser/z-chat.spec.ts:2353:1 › closing the session list returns to the latest messages (362ms)
+  ✓  5 tests/browser/z-chat.spec.ts:2445:3 › multiline expansion preserves the draft and does not write at 1280px (571ms)
+  ✓  6 tests/browser/z-chat.spec.ts:2445:3 › multiline expansion preserves the draft and does not write at 360px (627ms)
+  ✓  7 tests/browser/z-chat.spec.ts:2798:1 › minimum-width Task sidebar keeps reply status separate from its full identity (4.3s)
+
+  7 passed (11.5s)

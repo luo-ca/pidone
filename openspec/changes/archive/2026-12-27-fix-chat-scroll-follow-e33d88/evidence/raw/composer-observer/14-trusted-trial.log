@@ -1,0 +1,50 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composer-observer.PiBYbL/trial
+> tsx scripts/isolated-playwright.ts tests/browser/composer-observer-check.spec.ts --workers=1
+
+{"port":40683,"httpsPort":0,"output":"/tmp/pidone-composer-observer.PiBYbL/trial/test-results/6d03c7fe-9ea2-44dd-84f6-86acc4410baa/1"}
+
+Running 2 tests using 1 worker
+
+paste first rAF {"keys":{"observe":0,"disconnect":0,"widthReads":0,"messageHeightReads":0,"writes":0},"empty":{"width":339,"height":24},"beforePaste":{"height":45,"cssHeight":"45px","top":6864,"end":6864,"follow":true,"focus":"chat-draft","scroll":0},"firstPasteFrame":{"trusted":true,"height":609,"top":6843,"end":7428,"follow":false,"focus":"chat-draft"},"settled":{"height":609,"cssHeight":"609px","top":6843,"end":7428,"follow":false,"focus":"chat-draft","scroll":0},"postProbe":{"observe":1,"disconnect":0,"widthReads":1,"messageHeightReads":33,"writes":2}}
+  ✘  1 tests/browser/composer-observer-check.spec.ts:10:1 › trusted draft edits do not rebuild the width observer or move the transcript for a same-height edit (17.9s)
+{"before":{"observations":1,"disconnections":0},"gone":{"observations":1,"disconnections":1},"restored":{"observations":2,"disconnections":1},"height":154}
+  ✓  2 tests/browser/composer-observer-check.spec.ts:142:1 › review status removes and remounts the same Task's draft editor (8.2s)
+
+
+  1) tests/browser/composer-observer-check.spec.ts:10:1 › trusted draft edits do not rebuild the width observer or move the transcript for a same-height edit 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    292
+
+    Call Log:
+    - Timeout 15000ms exceeded while waiting on the predicate
+
+       at chat-scroll.fixture.ts:37
+
+      35 | }
+      36 | export async function atBottom(page: Page) {
+    > 37 |   await expect.poll(async () => { const { top, end } = await position(page); return end - top; }).toBeLessThanOrEqual(2);
+         |                                                                                                   ^
+      38 | }
+      39 |
+      40 | export async function readHistory(page: Page, delta = -580) {
+        at atBottom (/tmp/pidone-composer-observer.PiBYbL/trial/tests/browser/chat-scroll.fixture.ts:37:99)
+        at /tmp/pidone-composer-observer.PiBYbL/trial/tests/browser/composer-observer-check.spec.ts:115:9
+
+    Error Context: test-results/6d03c7fe-9ea2-44dd-84f6-86acc4410baa/1/results/composer-observer-check-tr-2196b-ript-for-a-same-height-edit/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/6d03c7fe-9ea2-44dd-84f6-86acc4410baa/1/results/composer-observer-check-tr-2196b-ript-for-a-same-height-edit/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/6d03c7fe-9ea2-44dd-84f6-86acc4410baa/1/results/composer-observer-check-tr-2196b-ript-for-a-same-height-edit/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/composer-observer-check.spec.ts:10:1 › trusted draft edits do not rebuild the width observer or move the transcript for a same-height edit 
+  1 passed (30.3s)
+ ELIFECYCLE  Command failed with exit code 1.

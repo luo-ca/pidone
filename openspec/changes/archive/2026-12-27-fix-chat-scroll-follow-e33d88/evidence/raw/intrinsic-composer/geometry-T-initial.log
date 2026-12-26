@@ -1,0 +1,50 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-intrinsic-composer.jLGaDC/T
+> tsx scripts/isolated-playwright.ts tests/browser/composer-intrinsic-trial.spec.ts --workers=1
+
+{"port":41535,"httpsPort":0,"output":"/tmp/pidone-intrinsic-composer.jLGaDC/T/test-results/4efbd49a-9ac4-4d44-b3f8-262d65a15d80/1"}
+
+Running 1 test using 1 worker
+
+{"chromium":"158.0.8127.18","samples":[{"state":"split empty","viewport":[1440,1000],"editorWidth":339,"editorHeight":24,"clientWidth":339,"clientHeight":24,"scrollHeight":24,"innerScrollTop":0,"inlineHeight":"","lines":0,"composerTop":913,"composerHeight":75,"listHeight":812.65625,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":false,"focusOffset":null,"documentScroll":[0,0,1440]},{"state":"split two typed lines","viewport":[1440,1000],"editorWidth":339,"editorHeight":45.375,"clientWidth":339,"clientHeight":45,"scrollHeight":45,"innerScrollTop":0,"inlineHeight":"","lines":2,"composerTop":891.625,"composerHeight":96.375,"listHeight":791.28125,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":11,"documentScroll":[0,0,1440]},{"state":"split undo","viewport":[1440,1000],"editorWidth":339,"editorHeight":24,"clientWidth":339,"clientHeight":24,"scrollHeight":24,"innerScrollTop":0,"inlineHeight":"","lines":0,"composerTop":913,"composerHeight":75,"listHeight":812.65625,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":0,"documentScroll":[0,0,1440]},{"state":"split wrap boundary","viewport":[1440,1000],"editorWidth":339,"editorHeight":67.0625,"clientWidth":339,"clientHeight":67,"scrollHeight":67,"innerScrollTop":0,"inlineHeight":"","lines":4,"composerTop":869.9375,"composerHeight":118.0625,"listHeight":769.59375,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":25,"documentScroll":[0,0,1440]},{"state":"split wrap boundary expanded","viewport":[1440,1000],"editorWidth":339,"editorHeight":96,"clientWidth":339,"clientHeight":96,"scrollHeight":96,"innerScrollTop":0,"inlineHeight":"96px","lines":4,"composerTop":841,"composerHeight":147,"listHeight":740.65625,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":25,"documentScroll":[0,0,1440]},{"state":"split wrap boundary collapsed","viewport":[1440,1000],"editorWidth":339,"editorHeight":67.0625,"clientWidth":339,"clientHeight":67,"scrollHeight":67,"innerScrollTop":0,"inlineHeight":"","lines":4,"composerTop":869.9375,"composerHeight":118.0625,"listHeight":769.59375,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":25,"documentScroll":[0,0,1440]},{"state":"split widened","viewport":[1440,1000],"editorWidth":524.5,"editorHeight":67.0625,"clientWidth":525,"clientHeight":67,"scrollHeight":67,"innerScrollTop":0,"inlineHeight":"","lines":4,"composerTop":869.9375,"composerHeight":118.0625,"listHeight":769.59375,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":52,"documentScroll":[0,0,1440]},{"state":"split narrowed","viewport":[1440,1000],"editorWidth":339.5,"editorHeight":88.75,"clientWidth":340,"clientHeight":89,"scrollHeight":89,"innerScrollTop":0,"inlineHeight":"","lines":5,"composerTop":848.25,"composerHeight":139.75,"listHeight":747.90625,"listBottomGap":0,"fileRowHeight":0,"sendBottom":978.5,"active":true,"focusOffset":52,"documentScroll":[0,0,1440]},{"state":"390 wrap boundary","viewport":[390,720],"editorWidth":295,"editorHeight":67.0625,"clientWidth":295,"clientHeight":67,"scrollHeight":67,"innerScrollTop":0,"inlineHeight":"","lines":4,"composerTop":589.9375,"composerHeight":118.0625,"listHeight":489.59375,"listBottomGap":0,"fileRowHeight":0,"sendBottom":698.5,"active":true,"focusOffset":24,"documentScroll":[0,0,390]},{"state":"360 wrap boundary","viewport":[360,720],"editorWidth":265,"editorHeight":67.0625,"clientWidth":265,"clientHeight":67,"scrollHeight":67,"innerScrollTop":0,"inlineHeight":"","lines":4,"composerTop":589.9375,"composerHeight":118.0625,"listHeight":489.59375,"listBottomGap":0,"fileRowHeight":0,"sendBottom":698.5,"active":true,"focusOffset":23,"documentScroll":[0,0,360]}]}
+  ✘  1 tests/browser/composer-intrinsic-trial.spec.ts:37:1 › compare intrinsic composer with native scrollbar geometry (19.2s)
+
+
+  1) tests/browser/composer-intrinsic-trial.spec.ts:37:1 › compare intrinsic composer with native scrollbar geometry 
+
+    Error: expect(locator).toHaveText(expected) failed
+
+    Locator:  locator('.workspace-chat #chat-draft').locator('.chat-reference')
+    Expected: "@tracked.txt"
+    Received: "@ignored-fixture/tracked.txt"
+    Timeout:  15000ms
+
+    Call log:
+      - Expect "toHaveText" locator('.workspace-chat #chat-draft').locator('.chat-reference') with timeout 15000ms
+      - waiting for locator('.workspace-chat #chat-draft').locator('.chat-reference')
+        34 × locator resolved to <span class="chat-reference" contenteditable="false" title="@ignored-fixture/tracked.txt" data-reference="{"kind":"file","path":"ignored-fixture/tracked.txt","workspace":"/home/p/.pidone/runtime-tmp/pidone-test-ZOi8w0","start":0,"end":28}">@ignored-fixture/tracked.txt</span>
+           - unexpected value "@ignored-fixture/tracked.txt"
+
+
+       96 |     await expect(option).toHaveCount(1);
+       97 |     await input.press("Enter");
+    >  98 |     await expect(input.locator(".chat-reference")).toHaveText("@tracked.txt");
+          |                                                    ^
+       99 |     await input.press("Shift+Enter");
+      100 |     await page.keyboard.insertText("非常长的自然换行 ".repeat(340));
+      101 |     await page.locator(".workspace-chat input[type=file]").setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("isolated attachment") });
+        at /tmp/pidone-intrinsic-composer.jLGaDC/T/tests/browser/composer-intrinsic-trial.spec.ts:98:52
+
+    Error Context: test-results/4efbd49a-9ac4-4d44-b3f8-262d65a15d80/1/results/composer-intrinsic-trial-c-cf3c8-h-native-scrollbar-geometry/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/4efbd49a-9ac4-4d44-b3f8-262d65a15d80/1/results/composer-intrinsic-trial-c-cf3c8-h-native-scrollbar-geometry/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/4efbd49a-9ac4-4d44-b3f8-262d65a15d80/1/results/composer-intrinsic-trial-c-cf3c8-h-native-scrollbar-geometry/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/composer-intrinsic-trial.spec.ts:37:1 › compare intrinsic composer with native scrollbar geometry 
+ ELIFECYCLE  Command failed with exit code 1.

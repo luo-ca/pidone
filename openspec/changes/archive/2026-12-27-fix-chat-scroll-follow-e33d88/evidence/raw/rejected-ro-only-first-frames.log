@@ -1,0 +1,105 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-scroll-resolution.IDNlS9/contain
+> tsx scripts/isolated-playwright.ts tests/browser/chat-initial-scroll.spec.ts tests/browser/chat-scroll-follow.spec.ts tests/browser/chat-column.spec.ts tests/browser/message-center.spec.ts tests/browser/reply-activity.spec.ts tests/browser/delivery-review.spec.ts --workers=1
+
+{"port":41239,"httpsPort":0,"output":"/tmp/pidone-scroll-resolution.IDNlS9/contain/test-results/2b4b15de-3f9d-4237-b723-b40157a9b401/1"}
+
+Running 57 tests using 1 worker
+
+  ✓   1 tests/browser/chat-column.spec.ts:52:3 › main standalone reading column aligns history, cards and streaming (12.3s)
+  ✓   2 tests/browser/chat-column.spec.ts:82:35 › main 360px reading column confines overflow and keeps input reachable (354ms)
+  ✓   3 tests/browser/chat-column.spec.ts:82:35 › main 390px reading column confines overflow and keeps input reachable (341ms)
+  ✓   4 tests/browser/chat-column.spec.ts:121:3 › main assistant reading typography survives legacy streaming and reload (588ms)
+  ✓   5 tests/browser/chat-column.spec.ts:174:3 › main controlled segmented reply keeps typography after refresh (766ms)
+main B long measurements {
+  bubble: 567.375,
+  markdown: 543.375,
+  ch: 543.375,
+  padding: 24,
+  gaps: [ 6, 6, 6, 6 ],
+  listGap: 8,
+  line: 23.8,
+  align: 'left'
+}
+main wide {
+  short: 124.1875,
+  long: 567.375,
+  reading: 768,
+  rightError: 0,
+  longRightError: 0
+}
+main 360 {
+  short: 124.1875,
+  long: 255,
+  reading: 283,
+  rightError: 1,
+  longRightError: 1
+}
+main split-320 {
+  short: 136,
+  long: 261,
+  reading: 297,
+  rightError: 0,
+  longRightError: 0
+}
+  ✓   6 tests/browser/chat-column.spec.ts:193:3 › main ordinary user bubbles fit and preserve Markdown (1.1s)
+  ✓   7 tests/browser/chat-column.spec.ts:312:3 › main split resizing and viewport changes preserve draft attachment and generation (689ms)
+  ✓   8 tests/browser/chat-column.spec.ts:52:3 › task standalone reading column aligns history, cards and streaming (408ms)
+  ✓   9 tests/browser/chat-column.spec.ts:82:35 › task 360px reading column confines overflow and keeps input reachable (1.9s)
+  ✓  10 tests/browser/chat-column.spec.ts:82:35 › task 390px reading column confines overflow and keeps input reachable (1.5s)
+  ✓  11 tests/browser/chat-column.spec.ts:121:3 › task assistant reading typography survives legacy streaming and reload (1.4s)
+  ✓  12 tests/browser/chat-column.spec.ts:174:3 › task controlled segmented reply keeps typography after refresh (2.7s)
+task B long measurements {
+  bubble: 567.375,
+  markdown: 543.375,
+  ch: 543.375,
+  padding: 24,
+  gaps: [ 6, 6, 6, 6 ],
+  listGap: 8,
+  line: 23.8,
+  align: 'left'
+}
+task wide {
+  short: 124.1875,
+  long: 567.375,
+  reading: 768,
+  rightError: 0,
+  longRightError: 0
+}
+task 360 {
+  short: 124.1875,
+  long: 255,
+  reading: 283,
+  rightError: 1,
+  longRightError: 1
+}
+task split-320 {
+  short: 136,
+  long: 261,
+  reading: 297,
+  rightError: 0,
+  longRightError: 0
+}
+  ✓  13 tests/browser/chat-column.spec.ts:193:3 › task ordinary user bubbles fit and preserve Markdown (3.6s)
+  ✓  14 tests/browser/chat-column.spec.ts:312:3 › task split resizing and viewport changes preserve draft attachment and generation (3.3s)
+  ✓  15 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: main (1.3s)
+  ✓  16 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: task (2.2s)
+  ✓  17 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: work (1.5s)
+  ✓  18 tests/browser/chat-initial-scroll.spec.ts:36:3 › first visible history frame is at bottom: split (1.3s)
+  ✓  19 tests/browser/chat-initial-scroll.spec.ts:74:1 › empty and short history render, failed history can be retried (2.6s)
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,54,0,0,0,0,0,0],"back":[0,54,0,0,0,0,0,0]}
+  ✘  20 tests/browser/chat-scroll-follow.spec.ts:12:5 › desktop › first target frame is at the end after cold and cached switches (3.7s)
+scroll first frames split: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,54,0,0,0,0,0,0],"back":[0,54,0,0,0,0,0,0]}
+  ✘  21 tests/browser/chat-scroll-follow.spec.ts:12:5 › split › first target frame is at the end after cold and cached switches (5.1s)
+scroll first frames touch: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,58,0,0,0,0,0,0],"back":[0,58,0,0,0,0,0,0]}
+  ✘  22 tests/browser/chat-scroll-follow.spec.ts:12:5 › touch › first target frame is at the end after cold and cached switches (4.9s)
+scroll send positions: {"before":{"top":4235,"end":5103},"settled":{"top":5103,"end":5189}}
+  ✓  23 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: sse-first (2.4s)
+  ✓  24 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: http-first (2.4s)
+  ✓  25 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: failure (2.2s)
+  ✓  26 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: read (2.3s)
+  ✓  27 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: switch (2.8s)
+  ✓  28 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: source (3.1s)
+scroll writes: {"stable":{"before":{"top":4928,"end":4928},"after":{"top":4928,"end":4928},"writes":0,"moved":0},"growing":{"before":{"top":4928,"end":4928},"after":{"top":5850,"end":5850},"writes":1,"moved":1},"reading":{"before":{"top":5270,"end":5850},"after":{"top":5270,"end":6548},"writes":0,"moved":0},"background":{"before":{"top":5270,"end":6548},"after":{"top":5270,"end":6548},"writes":0,"moved":0}}
+  ✓  29 tests/browser/chat-scroll-follow.spec.ts:227:1 › follow writes only on growth, stops during reading, and resumes via keyboard or hand scroll (2.9s)
+  ✓  30 tests/browser/chat-scroll-follow.spec.ts:303:1 › a late image load adjusts the message viewport without losing composer focus (1.2s)

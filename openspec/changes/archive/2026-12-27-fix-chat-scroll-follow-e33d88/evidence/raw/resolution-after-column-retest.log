@@ -1,0 +1,13 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-scroll-resolution.IDNlS9/reflow
+> tsx scripts/isolated-playwright.ts tests/browser/chat-column.spec.ts --grep 'main standalone reading column' --workers=1 --repeat-each=3
+
+{"port":34307,"httpsPort":0,"output":"/tmp/pidone-scroll-resolution.IDNlS9/reflow/test-results/a5afc4f4-6761-40cb-89eb-f59c5274d438/1"}
+
+Running 3 tests using 1 worker
+
+  ✓  1 tests/browser/chat-column.spec.ts:52:3 › main standalone reading column aligns history, cards and streaming (10.3s)
+  ✓  2 tests/browser/chat-column.spec.ts:52:3 › main standalone reading column aligns history, cards and streaming (9.3s)
+  ✓  3 tests/browser/chat-column.spec.ts:52:3 › main standalone reading column aligns history, cards and streaming (10.8s)
+
+  3 passed (33.6s)

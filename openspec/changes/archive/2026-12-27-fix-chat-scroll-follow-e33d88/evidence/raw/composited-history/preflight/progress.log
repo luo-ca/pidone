@@ -1,0 +1,29 @@
+2026-12-27T07:13:42,493690163+08:00
+ 07:13:42 up 21 days, 17:31,  4 users,  load average: 0.12, 0.14, 0.16
+pid 3006941's current affinity list: 0-23
+    PID    PPID STAT %CPU COMMAND
+3006860    2149 Sl    3.1 codex
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5289865
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3999201
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+CPU(s):                                  24
+Model name:                              AMD Ryzen 9 9900X 12-Core Processor
+v24.20.0
+10.29.2
+bd09bf48a5e78bf6785c98e05abb94e84b9a0277c81866455073f314d0c34fa5  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/composited-history-plan.md
+ff7a7148f8c2bdcb580d01a29bb838ce567c231cb5bb4205adbd1730f2526e6e  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/run-composited-history.sh
+704d7dddc8dc49e56fc27237566a930b231b989b354ba6b0a96c9d15fdaf5679  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/prepare-phase-balanced.py
+6a4d8afc66a6143983c1dceef772464cee9ad3459499edad50122fe94e30f1bc  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/normal-switch-phase.patch
+75f13e5a809f15158425c7c1d64d7d3ae181b575584f150fef039bebec0053c8  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/prepare-composited-history.py
+a9430decc75d84f108b8672e624fbe71d65936a5a6474b727b42e16eb83fb630  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/composited-history-capture.ts
+/home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/run-composited-history.sh: line 88: syntax error: unexpected end of file

@@ -1,0 +1,15 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composited-history.blflSa/A
+> tsx scripts/isolated-playwright.ts tests/browser/workbench-updates-benchmark.spec.ts --grep 'workbench production measurement at 1x CPU' --workers=1
+
+{"port":44325,"httpsPort":0,"output":"/tmp/pidone-composited-history.blflSa/A/test-results/cb153b66-1fed-420b-9e03-d6bc220ccfe3/1"}
+
+Running 1 test using 1 worker
+
+ROUND 1 A 2026-12-26T23:13:58.065Z
+workbench-updates 1x CPU round 1 recorded 2026-12-26T23:14:19.625Z
+ROUND 2 C 2026-12-26T23:14:19.626Z
+workbench-updates 1x CPU round 2 recorded 2026-12-26T23:14:41.069Z
+  ✓  1 tests/browser/workbench-updates-benchmark.spec.ts:544:3 › workbench production measurement at 1x CPU (43.3s)
+
+  1 passed (49.5s)

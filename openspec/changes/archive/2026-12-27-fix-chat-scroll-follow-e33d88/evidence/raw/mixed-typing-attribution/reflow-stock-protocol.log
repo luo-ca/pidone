@@ -1,0 +1,87 @@
+WB-CLOCK {"name":"mixed-begin","start":1798292723765,"end":1798292723765,"traceMs":1843413742.66}
+2026-12-26T13:45:23.766Z pw:api => page.evaluate started
+2026-12-26T13:45:23.766Z pw:protocol SEND ► {"id":481,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.773Z pw:protocol ◀ RECV {"id":481,"wallTime":1798292723773,"collectionTime":7}
+2026-12-26T13:45:23.775Z pw:protocol SEND ► {"id":483,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.782Z pw:protocol ◀ RECV {"id":483,"wallTime":1798292723782,"collectionTime":6.3999998569488525}
+2026-12-26T13:45:23.782Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:23.782Z pw:api => cdpSession.send started
+2026-12-26T13:45:23.783Z pw:protocol ◀ RECV {"id":484,"result":{"metrics":[{"name":"Timestamp","value":1843413.760226},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":1},{"name":"Frames","value":1},{"name":"JSEventListeners","value":653},{"name":"LayoutObjects","value":3307},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":9525},{"name":"Resources","value":4},{"name":"ContextLifecycleStateObservers","value":5},{"name":"V8PerContextDatas","value":2},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":1},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":0},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":33},{"name":"RecalcStyleCount","value":91},{"name":"LayoutDuration","value":0.127947},{"name":"RecalcStyleDuration","value":0.10887},{"name":"DevToolsCommandDuration","value":1.551255},{"name":"ScriptDuration","value":0.636406},{"name":"V8CompileDuration","value":0.000029},{"name":"TaskDuration","value":2.714143},{"name":"TaskOtherDuration","value":0.289636},{"name":"ThreadTime","value":10.068635},{"name":"ProcessTime","value":10.48},{"name":"JSHeapUsedSize","value":21637668},{"name":"JSHeapTotalSize","value":43847680},{"name":"FirstMeaningfulPaint","value":1843401.758679},{"name":"DomContentLoaded","value":1843401.445683},{"name":"NavigationStart","value":1843401.260992}]},"sessionId":"BA95F1A7A8D4CE6A1BD86BCF519FFEB6"}
+2026-12-26T13:45:23.783Z pw:api <= cdpSession.send succeeded
+2026-12-26T13:45:23.784Z pw:api => page.evaluate started
+2026-12-26T13:45:23.784Z pw:api => locator.focus started
+2026-12-26T13:45:23.785Z pw:protocol SEND ► {"id":485,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.785Z pw:protocol SEND ► {"id":486,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.792Z pw:protocol ◀ RECV {"id":485,"wallTime":1798292723792,"collectionTime":6.799999952316284}
+2026-12-26T13:45:23.799Z pw:protocol ◀ RECV {"id":486,"wallTime":1798292723799,"collectionTime":6.3999998569488525}
+2026-12-26T13:45:23.799Z pw:api waiting for locator('.workspace-chat [role="textbox"][contenteditable="true"]')
+2026-12-26T13:45:23.808Z pw:api   locator resolved to <div role="textbox" id="chat-draft" aria-label="输入消息" class="chat-editor" aria-multiline="true" aria-disabled="false" contenteditable="true" aria-autocomplete="list" data-placeholder="描述需求… 输入 /、@、$" aria-describedby="composer-shortcuts"></div>
+2026-12-26T13:45:23.816Z pw:protocol SEND ► {"id":495,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.824Z pw:protocol ◀ RECV {"id":495,"wallTime":1798292723824,"collectionTime":7.299999952316284}
+2026-12-26T13:45:23.824Z pw:api <= locator.focus succeeded
+2026-12-26T13:45:23.824Z pw:api => page.evaluate started
+2026-12-26T13:45:23.824Z pw:protocol SEND ► {"id":496,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.841Z pw:protocol ◀ RECV {"id":496,"wallTime":1798292723840,"collectionTime":9.799999952316284}
+2026-12-26T13:45:23.842Z pw:protocol SEND ► {"id":499,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.852Z pw:protocol ◀ RECV {"id":499,"wallTime":1798292723852,"collectionTime":9.299999952316284}
+2026-12-26T13:45:23.852Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:23.853Z pw:api => keyboard.type started
+2026-12-26T13:45:23.853Z pw:protocol SEND ► {"id":500,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:23.862Z pw:protocol ◀ RECV {"id":500,"wallTime":1798292723862,"collectionTime":7.199999809265137}
+2026-12-26T13:45:25.030Z pw:protocol SEND ► {"id":543,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.046Z pw:protocol ◀ RECV {"id":543,"wallTime":1798292725045,"collectionTime":14.399999856948853}
+2026-12-26T13:45:25.046Z pw:api <= keyboard.type succeeded
+2026-12-26T13:45:25.047Z pw:api => Expect "toHaveText" started
+2026-12-26T13:45:25.047Z pw:protocol SEND ► {"id":545,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.056Z pw:protocol ◀ RECV {"id":545,"wallTime":1798292725056,"collectionTime":8.400000095367432}
+2026-12-26T13:45:25.056Z pw:api Expect "toHaveText" locator('.workspace-chat [role="textbox"][contenteditable="true"]') with timeout 15000ms
+2026-12-26T13:45:25.056Z pw:api waiting for locator('.workspace-chat [role="textbox"][contenteditable="true"]')
+2026-12-26T13:45:25.061Z pw:protocol SEND ► {"id":547,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.071Z pw:protocol ◀ RECV {"id":547,"wallTime":1798292725071,"collectionTime":8.699999809265137}
+2026-12-26T13:45:25.071Z pw:api <= Expect "toHaveText" succeeded
+2026-12-26T13:45:25.071Z pw:api => page.evaluate started
+2026-12-26T13:45:25.071Z pw:protocol SEND ► {"id":548,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.080Z pw:protocol ◀ RECV {"id":548,"wallTime":1798292725080,"collectionTime":8.800000190734863}
+2026-12-26T13:45:25.082Z pw:protocol SEND ► {"id":550,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.089Z pw:protocol ◀ RECV {"id":550,"wallTime":1798292725089,"collectionTime":7.5}
+2026-12-26T13:45:25.089Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:25.090Z pw:api => page.evaluate started
+2026-12-26T13:45:25.090Z pw:protocol SEND ► {"id":551,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.098Z pw:protocol ◀ RECV {"id":551,"wallTime":1798292725098,"collectionTime":7.299999952316284}
+2026-12-26T13:45:25.099Z pw:protocol SEND ► {"id":553,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:25.107Z pw:protocol ◀ RECV {"id":553,"wallTime":1798292725107,"collectionTime":7.5}
+2026-12-26T13:45:25.107Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:26.802Z pw:protocol SEND ► {"id":558,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:26.816Z pw:protocol ◀ RECV {"id":558,"wallTime":1798292726816,"collectionTime":12.799999952316284}
+2026-12-26T13:45:26.816Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:26.816Z pw:api => page.evaluate started
+2026-12-26T13:45:26.816Z pw:protocol SEND ► {"id":559,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:26.826Z pw:protocol ◀ RECV {"id":559,"wallTime":1798292726826,"collectionTime":8.600000143051147}
+2026-12-26T13:45:26.828Z pw:protocol SEND ► {"id":561,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:26.836Z pw:protocol ◀ RECV {"id":561,"wallTime":1798292726836,"collectionTime":7.1000001430511475}
+2026-12-26T13:45:26.836Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:26.836Z pw:api => page.evaluate started
+2026-12-26T13:45:26.836Z pw:protocol SEND ► {"id":562,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:26.844Z pw:protocol ◀ RECV {"id":562,"wallTime":1798292726844,"collectionTime":7.799999952316284}
+2026-12-26T13:45:27.446Z pw:protocol SEND ► {"id":565,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:27.460Z pw:protocol ◀ RECV {"id":565,"wallTime":1798292727460,"collectionTime":13.200000047683716}
+2026-12-26T13:45:27.461Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:27.461Z pw:api => cdpSession.send started
+2026-12-26T13:45:27.463Z pw:protocol ◀ RECV {"id":566,"result":{"metrics":[{"name":"Timestamp","value":1843417.439727},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":1},{"name":"Frames","value":1},{"name":"JSEventListeners","value":673},{"name":"LayoutObjects","value":3306},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":9524},{"name":"Resources","value":5},{"name":"ContextLifecycleStateObservers","value":5},{"name":"V8PerContextDatas","value":2},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":1},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":0},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":75},{"name":"RecalcStyleCount","value":136},{"name":"LayoutDuration","value":0.152898},{"name":"RecalcStyleDuration","value":0.124563},{"name":"DevToolsCommandDuration","value":1.729178},{"name":"ScriptDuration","value":0.693209},{"name":"V8CompileDuration","value":0.000029},{"name":"TaskDuration","value":3.152066},{"name":"TaskOtherDuration","value":0.452189},{"name":"ThreadTime","value":12.950899},{"name":"ProcessTime","value":13.45},{"name":"JSHeapUsedSize","value":15875536},{"name":"JSHeapTotalSize","value":45158400},{"name":"FirstMeaningfulPaint","value":1843401.758679},{"name":"DomContentLoaded","value":1843401.445683},{"name":"NavigationStart","value":1843401.260992}]},"sessionId":"BA95F1A7A8D4CE6A1BD86BCF519FFEB6"}
+2026-12-26T13:45:27.463Z pw:api <= cdpSession.send succeeded
+2026-12-26T13:45:27.463Z pw:api => page.evaluate started
+2026-12-26T13:45:27.463Z pw:protocol SEND ► {"id":567,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:27.476Z pw:protocol ◀ RECV {"id":567,"wallTime":1798292727475,"collectionTime":11.900000095367432}
+2026-12-26T13:45:27.477Z pw:protocol SEND ► {"id":570,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:27.485Z pw:protocol ◀ RECV {"id":570,"wallTime":1798292727485,"collectionTime":7.599999904632568}
+2026-12-26T13:45:27.485Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:27.485Z pw:api => page.evaluate started
+2026-12-26T13:45:27.489Z pw:protocol SEND ► {"id":571,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(\"targets\")","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:27.499Z pw:protocol ◀ RECV {"id":571,"wallTime":1798292727499,"collectionTime":9.5}
+2026-12-26T13:45:27.501Z pw:protocol SEND ► {"id":573,"method":"Runtime.evaluate","params":{"expression":"window[\"__playwright_snapshot_streamer_48ba2bc6d714a3dec4baa29824972346\"].captureSnapshot(undefined)","contextId":3,"returnByValue":true},"sessionId":"7416D2DC3D2B1892A06A48706AAF386D"}
+2026-12-26T13:45:27.508Z pw:protocol ◀ RECV {"id":573,"wallTime":1798292727508,"collectionTime":6.799999952316284}
+2026-12-26T13:45:27.508Z pw:api <= page.evaluate succeeded
+2026-12-26T13:45:27.508Z pw:api => cdpSession.send started
+2026-12-26T13:45:27.509Z pw:protocol ◀ RECV {"id":574,"result":{"metrics":[{"name":"Timestamp","value":1843417.485897},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":1},{"name":"Frames","value":1},{"name":"JSEventListeners","value":673},{"name":"LayoutObjects","value":3306},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":9524},{"name":"Resources","value":5},{"name":"ContextLifecycleStateObservers","value":5},{"name":"V8PerContextDatas","value":2},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":1},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":0},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":75},{"name":"RecalcStyleCount","value":136},{"name":"LayoutDuration","value":0.152898},{"name":"RecalcStyleDuration","value":0.124563},{"name":"DevToolsCommandDuration","value":1.766482},{"name":"ScriptDuration","value":0.693209},{"name":"V8CompileDuration","value":0.000029},{"name":"TaskDuration","value":3.189873},{"name":"TaskOtherDuration","value":0.452692},{"name":"ThreadTime","value":12.995206},{"name":"ProcessTime","value":13.5},{"name":"JSHeapUsedSize","value":21218608},{"name":"JSHeapTotalSize","value":45158400},{"name":"FirstMeaningfulPaint","value":1843401.758679},{"name":"DomContentLoaded","value":1843401.445683},{"name":"NavigationStart","value":1843401.260992}]},"sessionId":"BA95F1A7A8D4CE6A1BD86BCF519FFEB6"}
+2026-12-26T13:45:27.509Z pw:api <= cdpSession.send succeeded
+WB-CLOCK {"name":"mixed-end","start":1798292727508,"end":1798292727509,"traceMs":1843417485.8969998}

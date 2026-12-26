@@ -1,0 +1,13 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-scroll-resolution.IDNlS9/reflow
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'complete history retains read failure feedback and retry' --workers=1 --repeat-each=3
+
+{"port":42173,"httpsPort":0,"output":"/tmp/pidone-scroll-resolution.IDNlS9/reflow/test-results/7ba5be9c-5fbb-4446-8dd5-1ec51f9d6793/1"}
+
+Running 3 tests using 1 worker
+
+  ✓  1 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.6s)
+  ✓  2 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.6s)
+  ✓  3 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.6s)
+
+  3 passed (9.1s)

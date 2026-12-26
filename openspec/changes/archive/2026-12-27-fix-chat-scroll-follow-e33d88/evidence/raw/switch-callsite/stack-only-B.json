@@ -1,0 +1,296 @@
+{
+  "assets": {
+    "index-B9KTKByx.js": "ca60ad701e045d626abad66715ad232635c27850768e1581194777376f6acbfd"
+  },
+  "click": {
+    "pid": 2852387,
+    "tid": 2852387,
+    "ts": 1849787596499,
+    "durationUs": 43493
+  },
+  "markers": [
+    {
+      "name": "frame:switch:click",
+      "clickOffsetUs": 967
+    },
+    {
+      "name": "frame:switch:check",
+      "clickOffsetUs": 46124
+    },
+    {
+      "name": "frame:switch:ready",
+      "clickOffsetUs": 46238
+    },
+    {
+      "name": "frame:switch:next",
+      "clickOffsetUs": 50989
+    }
+  ],
+  "rows": [
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 20709,
+      "durationUs": 455,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130687,
+          "function": "He",
+          "generated": "`${Math.max(he?96:24,ee.scrollHeight)}px`};He();let mt=ee.getBoundingCli",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1313,
+            "column": 73,
+            "name": null,
+            "text": "editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130706,
+          "function": "",
+          "generated": "4,ee.scrollHeight)}px`};He();let mt=ee.getBoundingClientRect().width;con",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1315,
+            "column": 5,
+            "name": "measure",
+            "text": "measure();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    },
+    {
+      "event": "Layout",
+      "clickOffsetUs": 21167,
+      "durationUs": 7743,
+      "dirtyObjects": 27,
+      "totalObjects": 198,
+      "roots": [
+        {
+          "name": "#document",
+          "depth": 1
+        }
+      ],
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130687,
+          "function": "He",
+          "generated": "`${Math.max(he?96:24,ee.scrollHeight)}px`};He();let mt=ee.getBoundingCli",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1313,
+            "column": 73,
+            "name": null,
+            "text": "editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130706,
+          "function": "",
+          "generated": "4,ee.scrollHeight)}px`};He();let mt=ee.getBoundingClientRect().width;con",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1315,
+            "column": 5,
+            "name": "measure",
+            "text": "measure();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    },
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 28970,
+      "durationUs": 627,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130721,
+          "function": "",
+          "generated": "ht)}px`};He();let mt=ee.getBoundingClientRect().width;const mn=new Resiz",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1316,
+            "column": 24,
+            "name": null,
+            "text": "let width = editor.getBoundingClientRect().width;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 106649,
+          "function": "wN",
+          "generated": "11:case 15:Pa(a,h),g&4&&Kh(5,h);break;case 1:if(Pa(a,h),g&4)if(a=h.state",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9969,
+            "column": 20,
+            "name": "commitHookEffectListMount",
+            "text": "flags & 4 && commitHookEffectListMount(5, finishedWork);"
+          }
+        }
+      ]
+    },
+    {
+      "event": "Layout",
+      "clickOffsetUs": 29599,
+      "durationUs": 81,
+      "dirtyObjects": 9,
+      "totalObjects": 631,
+      "roots": [
+        {
+          "name": "#document",
+          "depth": 1
+        }
+      ],
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130721,
+          "function": "",
+          "generated": "ht)}px`};He();let mt=ee.getBoundingClientRect().width;const mn=new Resiz",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1316,
+            "column": 24,
+            "name": null,
+            "text": "let width = editor.getBoundingClientRect().width;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 106649,
+          "function": "wN",
+          "generated": "11:case 15:Pa(a,h),g&4&&Kh(5,h);break;case 1:if(Pa(a,h),g&4)if(a=h.state",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9969,
+            "column": 20,
+            "name": "commitHookEffectListMount",
+            "text": "flags & 4 && commitHookEffectListMount(5, finishedWork);"
+          }
+        }
+      ]
+    },
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 30464,
+      "durationUs": 281,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 135,
+          "column": 5069,
+          "function": "A",
+          "generated": "tion A(E,M,T){const z=E.clientHeight,I=Math.max(0,E.scrollHeight-z),P=E.",
+          "original": {
+            "source": "src/web/components/chat-scroll.ts",
+            "line": 57,
+            "column": 25,
+            "name": null,
+            "text": "const height = list.clientHeight, end = Math.max(0, list.scrollHeight - height), top = list.scrollTop;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 135,
+          "column": 6475,
+          "function": "",
+          "generated": "y.positioned=!0,w(z,!0),A(z,\"explicit\",M)):y.positioned&&A(z,\"layout\",M)",
+          "original": {
+            "source": "src/web/components/chat-scroll.ts",
+            "line": 140,
+            "column": 7,
+            "name": "observePosition",
+            "text": "observePosition(list, \"explicit\", accepted);"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    }
+  ],
+  "invalidationsThroughMain": {
+    "InvalidateLayout": 2
+  },
+  "layoutInvalidationGroups": {}
+}

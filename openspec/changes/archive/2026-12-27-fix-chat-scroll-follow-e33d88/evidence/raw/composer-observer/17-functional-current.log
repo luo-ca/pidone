@@ -1,0 +1,26 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composer-observer.PiBYbL/current
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --workers=1
+
+{"port":46099,"httpsPort":0,"output":"/tmp/pidone-composer-observer.PiBYbL/current/test-results/34c727cf-ec12-4cb9-a862-8b8e6f24215f/1"}
+
+Running 11 tests using 1 worker
+
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓   1 tests/browser/chat-scroll-follow.spec.ts:12:5 › desktop › first target frame is at the end after cold and cached switches (6.0s)
+scroll first frames split: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓   2 tests/browser/chat-scroll-follow.spec.ts:12:5 › split › first target frame is at the end after cold and cached switches (4.1s)
+scroll first frames touch: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓   3 tests/browser/chat-scroll-follow.spec.ts:12:5 › touch › first target frame is at the end after cold and cached switches (4.7s)
+scroll send positions: {"before":{"top":4235,"end":5103},"settled":{"top":5189,"end":5189}}
+  ✓   4 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: sse-first (1.7s)
+  ✓   5 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: http-first (2.3s)
+  ✓   6 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: failure (1.4s)
+  ✓   7 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: read (1.5s)
+  ✓   8 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: switch (1.8s)
+  ✓   9 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: source (2.7s)
+scroll writes: {"stable":{"before":{"top":4928,"end":4928},"after":{"top":4928,"end":4928},"writes":0,"moved":0},"growing":{"before":{"top":4928,"end":4928},"after":{"top":5850,"end":5850},"writes":1,"moved":1},"reading":{"before":{"top":5270,"end":5850},"after":{"top":5270,"end":6548},"writes":0,"moved":0},"background":{"before":{"top":5270,"end":6548},"after":{"top":5270,"end":6548},"writes":0,"moved":0}}
+  ✓  10 tests/browser/chat-scroll-follow.spec.ts:227:1 › follow writes only on growth, stops during reading, and resumes via keyboard or hand scroll (3.3s)
+  ✓  11 tests/browser/chat-scroll-follow.spec.ts:303:1 › a late image load adjusts the message viewport without losing composer focus (4.5s)
+
+  11 passed (36.6s)

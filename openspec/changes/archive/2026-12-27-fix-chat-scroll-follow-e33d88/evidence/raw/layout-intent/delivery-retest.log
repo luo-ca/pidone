@@ -1,0 +1,11 @@
+
+> pidone@0.12.0 test:e2e /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+> tsx scripts/isolated-playwright.ts tests/browser/delivery-review.spec.ts --grep 'a real Web delivery' --workers=1
+
+{"port":39091,"httpsPort":0,"output":"/home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/test-results/5f3c6c89-858b-474d-9208-cd171926d79f/1"}
+
+Running 1 test using 1 worker
+
+  ✓  1 tests/browser/delivery-review.spec.ts:52:1 › a real Web delivery is reviewed, revised, and approved through version-bound workbench actions (1.2m)
+
+  1 passed (1.3m)

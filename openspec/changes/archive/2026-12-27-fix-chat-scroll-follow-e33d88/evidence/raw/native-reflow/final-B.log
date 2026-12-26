@@ -1,0 +1,89 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/B
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --grep 'native scrollbar' --workers=1 --repeat-each=2
+
+{"port":43757,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/B/test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1"}
+
+Running 4 tests using 1 worker
+
+native reflow draft {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow divider down {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow widen 1 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow widen 2 {"top":5772,"end":5815,"viewport":770,"following":false,"editor":{"width":432,"height":67},"arrow":true}
+  ✘  1 tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow (766ms)
+scrollbar drag paused at {"top":5872,"end":6843}; growth wrote 0 positions
+  ✓  2 tests/browser/chat-scroll-follow.spec.ts:440:1 › native scrollbar drag stops following and protects against later reply growth (742ms)
+native reflow draft {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow divider down {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow widen 1 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow widen 2 {"top":5772,"end":5815,"viewport":770,"following":false,"editor":{"width":432,"height":67},"arrow":true}
+  ✘  3 tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow (759ms)
+scrollbar drag paused at {"top":5872,"end":6843}; growth wrote 0 positions
+  ✓  4 tests/browser/chat-scroll-follow.spec.ts:440:1 › native scrollbar drag stops following and protects against later reply growth (761ms)
+
+
+  1) tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow 
+
+    Error: widen 2
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    43
+
+      387 |       };
+      388 |       console.log(`native reflow ${label} ${JSON.stringify(sample)}`);
+    > 389 |       expect(sample.end - sample.top, label).toBeLessThanOrEqual(2);
+          |                                              ^
+      390 |       expect(sample.following, label).toBe(true);
+      391 |       expect(sample.arrow, label).toBe(false);
+      392 |     };
+        at checkpoint (/tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:389:46)
+        at drag (/tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:403:20)
+        at /tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:409:5
+
+    Error Context: test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow 
+
+    Error: widen 2
+
+    expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    43
+
+      387 |       };
+      388 |       console.log(`native reflow ${label} ${JSON.stringify(sample)}`);
+    > 389 |       expect(sample.end - sample.top, label).toBeLessThanOrEqual(2);
+          |                                              ^
+      390 |       expect(sample.following, label).toBe(true);
+      391 |       expect(sample.arrow, label).toBe(false);
+      392 |     };
+        at checkpoint (/tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:389:46)
+        at drag (/tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:403:20)
+        at /tmp/pidone-native-reflow.yRmqsa/B/tests/browser/chat-scroll-follow.spec.ts:409:5
+
+    Error Context: test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow-repeat1/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow-repeat1/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/89a0ebcb-7713-40a0-85ad-9e4ea76c867c/1/results/chat-scroll-follow-native--bce83-story-across-divider-reflow-repeat1/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow 
+    tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow 
+  2 passed (5.5s)
+ ELIFECYCLE  Command failed with exit code 1.
