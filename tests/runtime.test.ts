@@ -4271,7 +4271,7 @@ async function submitCombinedResult(call: ReturnType<typeof taskTools>["call"], 
     { evidence, summary: "Verified artifact", usage: "Open the artifact", limitations: [], unverified: [] } : { evidence });
 }
 
-it.each([true, false])("offers only applicable submission references when combined browser steps are known (%s)", async known => {
+it.each([true, false])("combined delivery offers only applicable submission references when browser steps are known (%s)", async known => {
   let verified = false;
   const f = await realDeliveryFixture(async (input, text, signal) => {
     if (input.role !== "taskLead" || JSON.parse(text).event !== "task_start") return "";
@@ -4300,17 +4300,30 @@ it.each([true, false])("offers only applicable submission references when combin
     await f.runtime.resume(f.task.id);
     await f.waitStatus("pending_review");
     expect(verified).toBe(true);
-    expect(f.store.checks(f.task.id).map(c=>c.phase)).toEqual(["source","candidate","candidate"]);
+    const checks = f.store.checks(f.task.id);
+    expect(checks.map(c=>c.phase)).toEqual(["source","candidate","candidate"]);
+    expect(checks.slice(0, 2).map(c => c.command)).toEqual([artifactTest, artifactTest]);
   } finally { await f.close(); }
 });
 
 it("combined delivery waits for workbench approval and checks the synchronized version independently", async () => {
+  const active = 'test -d "openspec/changes/$1"';
+  const archived = 'test ! -d "openspec/changes/$1" && test -d openspec/changes/archive/*-"$1"';
   const f = await realDeliveryFixture(async (input, text, signal) => {
     const { call } = taskTools(input, signal);
     const context = JSON.parse(text);
     const event = context.delivery?.event ?? context.event;
     type Receipt = { checks: { id: string; phase: string }[]; submissionRefs: { kind: string; checkRef: string }[] };
-    const received = await call<Receipt>("run_delivery", deliveryArgs);
+    const checkChange = (condition: string) => `sh -c '${condition}' sh '${f.task.changeName}'`;
+    const args = {
+      ...deliveryArgs,
+      sourceCheck: { name: "Active change test", command: `${checkChange(active)} && ${artifactTest}` },
+      candidateCheck: { name: "Archived candidate test", command: `${checkChange(archived)} && ${artifactTest}` },
+      mergedCheck: { name: "Synchronized archive test", command: `${checkChange(archived)} && ${artifactTest} && echo synchronized` },
+    };
+    const received = await call<Receipt>("run_delivery", args);
+    expect(f.store.checks(f.task.id)).toMatchObject(event === "task_start" ?
+      [args.sourceCheck, args.candidateCheck] : [args.sourceCheck, args.candidateCheck, args.mergedCheck]);
     if (event === "task_start") {
       expect(received, JSON.stringify(received)).toMatchObject({ ok: true, phase: "candidate", next: "submit_delivery", mergeSha: null,
         completed: ["plan", "source", "prepare", "candidateCheck"], checks: [{ phase: "source" }, { phase: "candidate" }] });
@@ -4340,6 +4353,7 @@ it("combined delivery waits for workbench approval and checks the synchronized v
     await f.waitStatus("completed");
     const checks = f.store.checks(f.task.id);
     expect(checks.map(check => check.phase)).toEqual(["source", "candidate", "integrated"]);
+    expect(new Set(checks.map(check => check.id)).size).toBe(3);
     expect(checks[1]!.codeSha).toBe(checks[2]!.codeSha);
     expect(f.store.task(f.task.id).result?.checks).toEqual([checks[2]!.id]);
     expect(f.runs().map(run => {
@@ -4358,10 +4372,11 @@ it.each(["plan", "source", "candidateCheck", "mergedCheck"] as const)(
         await submitCandidate(input, signal);
         return "Candidate submitted";
       }
-      const command = stage === "source" ? "exit 1" : stage === "candidateCheck" ?
-        'case "$PWD" in */worktrees/T-*) exit 0;; *) exit 1;; esac' : artifactTest;
       const received = await call("run_delivery", {
-        ...deliveryArgs, candidateCheck: { name: "Candidate test", command }, mergedCheck: { name: "Integrated test", command: "exit 1" },
+        ...deliveryArgs,
+        sourceCheck: { name: "Source test", command: stage === "source" ? "exit 1" : `${artifactTest} && echo source` },
+        candidateCheck: { name: "Candidate test", command: stage === "candidateCheck" ? "echo candidate && exit 1" : artifactTest },
+        mergedCheck: { name: "Integrated test", command: "echo integrated && exit 1" },
       });
       expect(received).toMatchObject({ ok: false, stage, code: stage === "plan" ? "TODOS_UNFINISHED" : "CHECK_FAILED" });
       if (stage === "plan") {
@@ -4376,11 +4391,13 @@ it.each(["plan", "source", "candidateCheck", "mergedCheck"] as const)(
       if (stage === "plan") await writeFile(join(f.task.changeRoot!, "tasks.md"), "# Tasks\n\n- [ ] Verify the artifact\n");
       await f.runtime.resume(f.task.id);
       await f.waitStatus("failed");
-      const checks = f.store.checks(f.task.id).map(check => [check.phase, check.exitCode]);
-      expect(checks).toEqual(stage === "plan" ? [] : stage === "source" ? [["source", 1]] :
-        stage === "candidateCheck" ? [["source", 0], ["candidate", 1]] : [["source", 0], ["candidate", 0], ["integrated", 1]]);
+      const checks = f.store.checks(f.task.id).map(check => [check.phase, check.command, check.exitCode]);
+      expect(checks).toEqual(stage === "plan" ? [] : stage === "source" ? [["source", "exit 1", 1]] :
+        stage === "candidateCheck" ? [["source", `${artifactTest} && echo source`, 0], ["candidate", "echo candidate && exit 1", 1]] :
+          [["source", artifactTest, 0], ["candidate", artifactTest, 0], ["integrated", "echo integrated && exit 1", 1]]);
       expect(f.store.task(f.task.id).pauseReason).toBe("End controlled trial");
       expect(start).not.toHaveBeenCalled();
+      if (stage === "plan" || stage === "source") expect(f.store.currentDelivery(f.task.id)).toBeFalsy();
       expect(apply).toHaveBeenCalledTimes(stage === "mergedCheck" ? 1 : 0);
       expect((await gitHead(f.project)) === f.base).toBe(stage !== "mergedCheck");
     } finally { await f.close(); }
@@ -4449,7 +4466,7 @@ it("combined delivery rejects invalid late arguments and stale or foreground cal
   const f = await realDeliveryFixture(async (input, _, signal) => {
     const { call } = taskTools(input, signal);
     for (const invalid of [{ goalRevision: 2 }, { skip: true }, { message: "bad" }, { preview: { command: " " } },
-      { mergedCheck: { name: "check", command: " " } }, { browser: { name: "bad", steps: [{ action: "count", selector: "x" }] } },
+      { sourceCheck: { name: "check", command: " " } }, { mergedCheck: { name: "check", command: " " } }, { browser: { name: "bad", steps: [{ action: "count", selector: "x" }] } },
       { browser: { name: "bad", steps: [{ action: "click", selector: "x" }] } },
       { browser: { name: "bad", steps: [{ action: "text", selector: "x", value: "" }] } }])
       await expect(call("run_delivery", { ...deliveryWebArgs, ...invalid })).rejects.toThrow();
