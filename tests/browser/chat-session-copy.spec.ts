@@ -41,6 +41,11 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
     await copy(page, id).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
     await expect(copy(page, id)).toHaveClass(/copied/);
+    await search.focus();
+    await page.mouse.move(0, 0);
+    await expect(copy(page, id)).toHaveCount(0);
+    await row(page, id).hover();
+    await expect(copy(page, id)).toHaveClass(/copied/);
     await page.mouse.move(0, 0);
     await expect(copy(page, id)).toBeHidden();
     await expect(picker.locator('.session-copy-status')).toHaveText('会话 ID 已复制');
@@ -48,8 +53,11 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
     await expect(search).toHaveValue('copy main');
     await expect(row(page, main.id).locator('.session-row-open')).toHaveAttribute('aria-current', 'true');
   }
+  await row(page, main.id).hover();
   await expect(copy(page, main.id)).not.toHaveClass(/copied/);
+  await row(page, other.id).hover();
   await expect(copy(page, other.id)).not.toHaveClass(/copied/, { timeout: 5000 });
+  await page.mouse.move(0, 0);
   await expect(copy(page, main.id)).toBeHidden();
   await expect(copy(page, other.id)).toBeHidden();
   await search.focus();
@@ -167,7 +175,7 @@ test('long names stay separate in desktop, 320px split and 360px chat; touch tar
     const compactTime = (await r.locator('.session-row-time').boundingBox())!;
     expect(await r.locator('.session-row-line').evaluate(el => el.getBoundingClientRect().height)).toBe(mode === 'mobile' ? 46 : 40);
     await expect(view.locator('.session-row-actions:visible')).toHaveCount(0);
-    expect(await r.locator('.session-row-actions').evaluate(el => el.getBoundingClientRect().width)).toBe(0);
+    await expect(r.locator('.session-row-actions')).toHaveCount(0);
     const idleTitle = (await n.boundingBox())!;
     await view.screenshot({ path: info.outputPath(`${mode}-default.png`) });
     if (mode === 'mobile') await r.locator('.session-row-time').tap(); else await r.locator('.session-row-open').hover();

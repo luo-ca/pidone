@@ -89,13 +89,16 @@ test('desktop retains picker across categories and searches both; narrow returns
 
 test('same-name groups, old current row and independent scrollports', async ({ page, request }) => {
   test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 630 });
   const main = await (await request.post(`${api}/sessions`, { data: { name: 'Duplicate V3 name' } })).json();
   const fixture = await (await request.post('/__test/chat/task', { data: { status: 'paused' } })).json();
+  const newerTasks = [];
   try {
     expect((await request.put(`${api}/sessions/${fixture.session.id}/name`, { data: { name: main.name } })).ok()).toBeTruthy();
-    expect((await request.post(`${api}/sessions/${main.id}/messages`, { data: { content: Array.from({ length: 80 }, (_, i) => `History line ${i}`).join('\n\n') } })).ok()).toBeTruthy();
+    expect((await request.post(`/__test/messages/${main.id}`, { data: { type: 'normal', content: Array.from({ length: 80 }, (_, i) => `History line ${i}`).join('\n\n') } })).ok()).toBeTruthy();
     expect((await request.put(`${api}/sessions/${main.id}/name`, { data: { name: main.name } })).ok()).toBeTruthy();
     for (let i = 0; i < 24; i++) expect((await request.post(`${api}/sessions`, { data: { name: `Newer v3 ${i}` } })).ok()).toBeTruthy();
+    for (let i = 0; i < 16; i++) newerTasks.push(await (await request.post('/__test/chat/task', { data: { status: 'paused' } })).json());
     await page.addInitScript(id => localStorage.setItem('pidone-ui:P-000000000001', JSON.stringify({ state: { sessionId: id }, version: 0 })), main.id);
     await page.goto('/projects/P-000000000001');
     await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
@@ -103,6 +106,19 @@ test('same-name groups, old current row and independent scrollports', async ({ p
     const list = picker.locator('.session-picker-list');
     const current = picker.locator(`[data-session-id="${main.id}"]`);
     await expect(current).toHaveAttribute('aria-current', 'true');
+    const trigger = page.locator('.session-trigger');
+    const checkHit = async (id: string) => {
+      const title = picker.locator(`[data-session-id="${id}"]`);
+      await expect.poll(() => title.evaluate(el => {
+        const r = el.getBoundingClientRect(), list = el.closest('.session-picker-list')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + 15, r.top + r.height / 2);
+        return r.top >= list.top && r.bottom <= list.bottom && !!hit && el.contains(hit);
+      })).toBe(true);
+    };
+    await trigger.click();
+    await trigger.click();
+    await checkHit(main.id);
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await expect.poll(async () => current.evaluate(el => {
       const row = el.getBoundingClientRect(), box = el.closest('.session-picker-list')!.getBoundingClientRect();
       return row.top >= box.top - 1 && row.bottom <= box.bottom + 1;
@@ -130,11 +146,27 @@ test('same-name groups, old current row and independent scrollports', async ({ p
     await taskRow.click();
     await expect(taskRow).toHaveAttribute('aria-current', 'true');
     await expect(current).not.toHaveAttribute('aria-current', 'true');
+    await expect(trigger).toContainText(main.name);
+    await expect(page.locator('.session-trigger')).toHaveAttribute('title', main.name);
+    await search.clear();
+    await expect(picker.getByRole('tab', { name: 'Task 会话' })).toHaveAttribute('aria-selected', 'true');
+    await trigger.click();
+    await expect(picker).toHaveCount(0);
+    await trigger.click();
+    await expect(picker.getByRole('tab', { name: 'Task 会话' })).toHaveAttribute('aria-selected', 'true');
+    await checkHit(fixture.session.id);
+    const taskOrder = await list.locator('[data-session-row]').evaluateAll(rows => rows.map(row => row.getAttribute('data-session-row')));
+    expect(taskOrder.indexOf(fixture.session.id), JSON.stringify(taskOrder)).toBeGreaterThan(10);
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await search.fill('no-such-v3-xyz');
     await expect(picker).toContainText('没有匹配的会话');
     await picker.locator('.session-search').getByRole('button', { name: '清空搜索' }).click();
     await expect(picker.getByRole('tab', { name: 'Task 会话' })).toHaveAttribute('aria-selected', 'true');
   } finally {
+    for (const newer of newerTasks) {
+      await request.post(`${api}/tasks/${newer.task.id}/delete`, { data: {} });
+      await request.post(`${api}/tasks/${newer.task.id}/purge`, { data: { confirmed: true } });
+    }
     await request.post(`${api}/tasks/${fixture.task.id}/delete`, { data: {} });
     await request.post(`${api}/tasks/${fixture.task.id}/purge`, { data: { confirmed: true } });
   }

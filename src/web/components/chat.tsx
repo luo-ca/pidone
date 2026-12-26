@@ -349,12 +349,6 @@ function ThinkingMenu({
   );
 }
 
-const sessionTime = (value: string, locale: string) =>
-  new Date(value).toLocaleTimeString(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 function SessionRowAction({ label, hint = label, className, ...props }: React.ComponentProps<typeof Button> & { label: string; hint?: string }) {
   return <Button {...props} type="button" aria-label={label} data-tip={hint} className={cn("session-row-action", className)} />;
 }
@@ -393,6 +387,10 @@ const SessionPicker = memo(function SessionPicker({
   onSavingChange(saving: boolean): void;
 }) {
   const { t, locale } = useI18n();
+  const dateFormats = useMemo(() => ({
+    full: new Intl.DateTimeFormat(locale, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }),
+    short: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false }),
+  }), [locale]);
   const [category, setCategory] = useState(sessionTarget),
     [search, setSearch] = useState("");
   const queryClient = useQueryClient();
@@ -464,10 +462,10 @@ const SessionPicker = memo(function SessionPicker({
   };
   const returnToAction = (previous: Element | null, id: string, action: "rename" | "suggest" | "delete") =>
     focusIfUnchanged(previous, () => {
-      const button = document.getElementById(`${action}-${id}`);
-      if (!button) return searchRef.current;
+      const row = listRef.current?.querySelector(`[data-session-row="${CSS.escape(id)}"]`);
+      if (!row) return searchRef.current;
       flushSync(() => interaction.returnTo(id));
-      return button;
+      return document.getElementById(`${action}-${id}`);
     });
   const endEdit = (edit: NonNullable<typeof editing>, previous: Element | null) => {
     composingName.current = false;
@@ -856,7 +854,7 @@ const SessionPicker = memo(function SessionPicker({
                   <div className="session-row-line session-delete-confirm" role="group" aria-label={t(uiMessages, "uiDeleteSession", { name: row.name })} aria-busy={deleting}>
                     <SessionAvatar session={row} />
                     <div className="session-delete-target">
-                      <span className="session-row-name" title={`${row.name} · ${new Date(row.updatedAt).toLocaleString(locale)}`}>{row.name}</span>
+                      <span className="session-row-name" title={`${row.name} · ${dateFormats.full.format(new Date(row.updatedAt))}`}>{row.name}</span>
                       <p id={`delete-warning-${row.id}`} role="alert">{t(uiMessages, "uiDeleteWarning")}</p>
                     </div>
                     <div className="session-delete-actions">
@@ -889,7 +887,7 @@ const SessionPicker = memo(function SessionPicker({
                   </div>
                   {editing.source === "suggest" && !renameError && <p className="session-row-feedback suggestion-note" id={`suggest-note-${row.id}`} role="status">{t(uiMessages, "uiSuggestedNameNote")}</p>}
                   {renameError && <p className="session-row-feedback" id={`rename-error-${row.id}`} role="alert">{renameError}</p>}
-                </> : <SessionRow row={row} current={current} expanded={expanded} busy={busy} copied={copiedId === row.id}
+                </> : <SessionRow row={row} dateFormats={dateFormats} current={current} expanded={expanded} busy={busy} copied={copiedId === row.id}
                   saving={saving} editing={!!editing} deleting={deleting} generating={generating} suggestionError={localError}
                   onOpen={openRow} onReveal={revealRow} onCopy={copyRow} onRename={renameRow} onSuggest={suggestRow} onDelete={deleteRow} />}
               </div>
@@ -923,9 +921,10 @@ const SessionPicker = memo(function SessionPicker({
   );
 });
 
-const SessionRow = memo(function SessionRow({ row, current, expanded, busy, copied, saving, editing, deleting,
+const SessionRow = memo(function SessionRow({ row, dateFormats, current, expanded, busy, copied, saving, editing, deleting,
   generating, suggestionError, onOpen, onReveal, onCopy, onRename, onSuggest, onDelete }: {
   row: ChatSession;
+  dateFormats: { full: Intl.DateTimeFormat; short: Intl.DateTimeFormat };
   current: boolean;
   expanded: boolean;
   busy: boolean;
@@ -942,10 +941,12 @@ const SessionRow = memo(function SessionRow({ row, current, expanded, busy, copi
   onSuggest(id: string, trigger: HTMLButtonElement): void;
   onDelete(id: string): void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { id, name, updatedAt } = row;
-  const fullTime = useMemo(() => new Date(updatedAt).toLocaleString(locale), [updatedAt, locale]);
-  const time = useMemo(() => sessionTime(updatedAt, locale), [updatedAt, locale]);
+  const { fullTime, time } = useMemo(() => {
+    const date = new Date(updatedAt);
+    return { fullTime: dateFormats.full.format(date), time: dateFormats.short.format(date) };
+  }, [updatedAt, dateFormats]);
   const details = `${name} · ${fullTime}`;
   return <>
     <div className="session-row-line">
@@ -966,7 +967,7 @@ const SessionRow = memo(function SessionRow({ row, current, expanded, busy, copi
         onClick={() => onReveal(id)}>
         <time dateTime={updatedAt}>{time}</time>
       </button>
-      <div className="session-row-actions" hidden={!expanded}>
+      {expanded && <div className="session-row-actions">
         <SessionRowAction className={cn("session-row-copy", copied && "copied")}
           label={t(uiMessages, "uiCopySessionId", { name })} hint={t(uiMessages, copied ? "uiSessionIdCopied" : "uiCopyIdHint")}
           onClick={() => onCopy(id)}>
@@ -985,7 +986,7 @@ const SessionRow = memo(function SessionRow({ row, current, expanded, busy, copi
         </SessionRowAction>
         <SessionRowAction id={`delete-${id}`} className="session-delete-button" label={t(uiMessages, "uiDeleteSession", { name })}
           hint={t(uiMessages, "uiDeleteHint")} disabled={deleting} onClick={() => onDelete(id)}><Trash2 size={14} aria-hidden="true" /></SessionRowAction></>}
-      </div>
+      </div>}
     </div>
     {suggestionError && <p className="session-row-feedback" id={`suggest-error-${id}`} role="alert">
       {t(uiMessages, suggestionError.missingQuestion ? "uiSuggestNameUnavailable" : "uiSuggestNameFailed")}
