@@ -1,0 +1,32 @@
+
+> pidone@0.12.0 test:e2e /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'complete history|keeps composition|icon-only|placement and|auto-growing|message center|inline file and Skill|session picker restores|sent image modal|HTML preview dialog|chosen prototype|scope landing visual' --workers=1
+
+{"port":44335,"httpsPort":0,"output":"/home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/test-results/7bc55bbc-3bcc-4a6c-b7d1-f0f7a04deb63/1"}
+
+Running 22 tests using 1 worker
+
+  ✓   1 tests/browser/z-chat.spec.ts:218:34 › scope landing visual evidence 1440px (1.8s)
+  ✓   2 tests/browser/z-chat.spec.ts:218:34 › scope landing visual evidence 390px (1.5s)
+  ✓   3 tests/browser/z-chat.spec.ts:333:1 › message center returns to pending cards across sessions and retains history after reload (1.5s)
+  ✓   4 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Main context and supports keyboard and pointer dismissal (1.3s)
+  ✓   5 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Task context and supports keyboard and pointer dismissal (2.2s)
+  ✓   6 tests/browser/z-chat.spec.ts:1829:1 › sent image modal fits narrow screens and reports loading failure (1.2s)
+  ✓   7 tests/browser/z-chat.spec.ts:2288:1 › session picker restores focus and keeps drafts, attachments and background replies (863ms)
+  ✓   8 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 1440x1000 (1.1s)
+  ✓   9 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 1280x720 (1.0s)
+  ✓  10 tests/browser/z-chat.spec.ts:2514:3 › Chat keeps composition controls visible at 360x720 (882ms)
+  ✓  11 tests/browser/z-chat.spec.ts:2735:3 › icon-only chat controls retain zh labels and keyboard operation (695ms)
+  ✓  12 tests/browser/z-chat.spec.ts:2735:3 › icon-only chat controls retain en labels and keyboard operation (689ms)
+  ✓  13 tests/browser/z-chat.spec.ts:2879:1 › placement and D1 toolbar operations do not stop an in-flight Main response (647ms)
+  ✓  14 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.6s)
+  ✓  15 tests/browser/z-chat.spec.ts:3006:1 › inline file and Skill references survive reload and send together (586ms)
+  ✓  16 tests/browser/z-chat.spec.ts:3205:1 › auto-growing floating Main composer follows wrapping, paste, deletion and send (444ms)
+  ✓  17 tests/browser/z-chat.spec.ts:3236:1 › auto-growing narrow floating Main keeps scrolling and stop controls usable (541ms)
+  ✓  18 tests/browser/z-chat.spec.ts:3261:1 › auto-growing Task sidebar reflows on resize and keeps narrow toolbar usable (1.3s)
+  ✓  19 tests/browser/z-chat.spec.ts:3650:3 › HTML preview dialog preserves selection and layout in wide Chat (751ms)
+  ✓  20 tests/browser/z-chat.spec.ts:3650:3 › HTML preview dialog preserves selection and layout in split Chat (738ms)
+  ✓  21 tests/browser/z-chat.spec.ts:3650:3 › HTML preview dialog preserves selection and layout in narrow Chat (694ms)
+  ✓  22 tests/browser/z-chat.spec.ts:3717:1 › the chosen prototype is readable in its goal card, downloaded folder and task detail (20.7s)
+
+  22 passed (47.2s)

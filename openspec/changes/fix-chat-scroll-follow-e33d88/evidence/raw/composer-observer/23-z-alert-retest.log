@@ -1,0 +1,47 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composer-observer.PiBYbL/current
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'scope feedback replaces|file selection, clipboard|rejected send stays|unconfirmed network result' --workers=1
+
+{"port":39947,"httpsPort":0,"output":"/tmp/pidone-composer-observer.PiBYbL/current/test-results/2b7e5522-1274-4581-9e80-98b5cdce68d1/1"}
+
+Running 4 tests using 1 worker
+
+  ✓  1 tests/browser/z-chat.spec.ts:1158:1 › scope feedback replaces the current card; legacy text, failed submission and message location stay intact (13.4s)
+  ✓  2 tests/browser/z-chat.spec.ts:1607:1 › file selection, clipboard, drop, removal and drafts work across Main and Task (1.0s)
+  ✘  3 tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits (1.0m)
+  ✓  4 tests/browser/z-chat.spec.ts:1909:1 › an unconfirmed network result preserves the draft without automatic replay (390ms)
+
+
+  1) tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits 
+
+    Test timeout of 60000ms exceeded.
+
+    Error: locator.click: Test timeout of 60000ms exceeded.
+    Call log:
+      - waiting for getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' })
+
+
+      56 |   );
+      57 |   await page.goto("/projects/P-000000000001");
+    > 58 |   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
+         |                                                                                               ^
+      59 |   await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
+      60 |   return session;
+      61 | }
+        at openMain (/tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:58:95)
+        at /tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:1863:13
+
+    Error Context: test-results/2b7e5522-1274-4581-9e80-98b5cdce68d1/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/2b7e5522-1274-4581-9e80-98b5cdce68d1/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/2b7e5522-1274-4581-9e80-98b5cdce68d1/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits 
+  3 passed (1.4m)
+ ELIFECYCLE  Command failed with exit code 1.

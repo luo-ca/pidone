@@ -202,6 +202,21 @@ PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 pnpm test:e2e tests/browser/chat-
 
 **隔离手动验证：**构建后运行 `PIDONE_WORKBENCH_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（使用空闲端口，受管预览沿用分配的 loopback HOST/PORT）。宽屏打开 `/`（或 `/__test/workbench-updates/preview`），在独立 Chat 看到 `BENCH-PAIR Main` 及展开的会话栏。切到 `Bench background Main`，发送 `fixture:workbench:stream`；见到 `BENCH-DEMO-LIVE` 后切回 `BENCH-PAIR Main`，趁约 13 秒受控流式窗口输入草稿、搜索 `bench-pair`、切换 Main/Task，再回背景会话检查 `BENCH-STREAM-END`。点击「与任务看板并排」，打开 `BENCH-PAIR Task`，在「团队」中看 `BENCH-DEMO-TOOL`，回「任务」检查 `Bench final checklist marker` 为完成。手动预览使用较慢节奏以便操作，不是基准采样；结束后停止服务，不暴露到网络。
 
+### Chat 首帧、跟随和回看
+
+用锁定依赖构建后运行 `pnpm test:e2e tests/browser/{chat-initial-scroll,chat-scroll-follow,chat-column,message-center,reply-activity,delivery-review}.spec.ts --workers=1`（支持花括号展开的 shell；也可逐一列出文件）。`chat-scroll-follow` 在打印的 `test-results/<运行 ID>/<尝试号>/results/` 下生成桌面、窄屏截图和样本。以目标会话正文识别首个可见帧；对发送确认前后分别采样；将 `scrollTop`、滚动方法写入和实际位移分列，探针不开在计时轮中。另以 `z-chat.spec.ts` 核对旧消息定位、草稿和附件。大幅重排项使用真实剪贴板粘贴测试并排及窄屏长草稿；原生滚动条拖动项使用完整 Chromium（`pnpm exec playwright install chromium`），不以 `scrollTop` 赋值代替操作。
+
+**隔离试用：**本项验证使用 Node 24.20.0；若 Node 24.2.0 启动测试服务时报 `Unexpected module status 3`，先切换到更新的 Node 24，并确认 `node -v`。构建后运行 `PIDONE_CHAT_SCROLL_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（受管预览沿用分配的 HOST/PORT）。打开 `/__test/chat-scroll/preview`：上翻 A，通过会话名打开列表并切到 B，再切回 A。上翻后发送 `fixture:chat-scroll:stream`；确认后应到底，流式输出中再上翻，试右下向下箭头及手动滚到底，最后确认 `SCROLL-STREAM-END`。点顶栏消息铃铛的 `Scroll A 12` 检查原消息聚焦；从列表的 Task 分类选择 C，试并排和 390px 窄屏。手动夹具用受控回复、临时项目及数据，无外部模型，不用于计时；结束停止服务，不对网络公开。
+
+**同机对照：**在干净的改前检出（本次为 `4995a719b4731687f7f9a795fc17d4bdd7a630ae`）只移植 `tests/e2e-server.ts`、`tests/browser/chat-scroll*.ts` 和 `tests/browser/workbench-updates-benchmark.spec.ts`，不移植产品源码。各自安装和构建并记录实际 JS/CSS 资源名。旧构建捕获问题可用 `PIDONE_CHAT_SCROLL_BASE=1 pnpm test:e2e tests/browser/chat-scroll-follow.spec.ts --grep 'desktop|sse-first|follow writes' --workers=1`。两边串行运行下列命令；此处不用上面的 `PIDONE_WORKBENCH_BENCH_BASELINE`：
+
+```sh
+PIDONE_WORKBENCH_BENCH=1 pnpm test:e2e tests/browser/workbench-updates-benchmark.spec.ts --workers=1
+PIDONE_CHAT_SCROLL_BENCH=1 pnpm test:e2e tests/browser/workbench-updates-benchmark.spec.ts --grep 'chat foreground' --workers=1
+```
+
+后者各保留 1 倍 / 4 倍三轮：`workbench-updates-{1x,4x}.json` 给出工作台基准，`chat-foreground-{1x,4x}.json` 是当前长会话前台 90 片段 / 3 秒跟随、回看和切换的独立样本。核对完整正文、实际节奏、逐轮及中位数、输入和切换的绘制机会、主线程忙时、≥50 ms 长任务数量和最长时长；异常同条件配对复测，不跨机器比较。缓存切换可复用与实际生产构建匹配的同版和交错对照：若毫秒级差异与同版波动相当、未稳定复现明显变慢，且未见明显卡顿或其他可复现退化，记录初测、复测与采样局限即可，不要求连续合成帧归因，也不声称绝对无差异。确认本次引入的明显、可复现退化须修正后再验。候选和合入版本分别构建、启动并在实际浏览器复验首帧已到底、发送、上翻恢复、原消息定位及滚动写入与位移；版本不匹配的性能数据不得充当本版证据。
+
 ### 设置范围检查
 
 构建前端后运行 `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`。综合用例从同一个隔离服务的空项目列表开始，检查首页和项目的全局设置重读，再用两个独立 Git 项目核对项目设置的数据边界。用例使用假 Key、独立 Pi 配置和服务数据，任务及用量为受控数据，不连接上游模型或改写日常配置；双语桌面及 360px 截图写入命令打印的 Playwright 输出目录。若 Node 24.2.0 下内联加载服务模块报告 `Unexpected module status 3`，使用较新的 Node 24（本次验证用 24.20.0）重试。`settings-layout`、`global-model-settings`、`model-settings`、`model-usage`、`agent-resources`、`logs-settings` 和 `task-export` 另有键盘和焦点、失败反馈、状态保留及下载的定向回归。涉及重置共享服务夹具的用例应在一次运行内使用 `--workers=1`；可并行启动多个隔离的 `pnpm test:e2e` 命令。

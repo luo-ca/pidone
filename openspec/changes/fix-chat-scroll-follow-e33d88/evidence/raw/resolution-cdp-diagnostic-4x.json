@@ -1,0 +1,305 @@
+{
+  "method": "diagnostic only (not acceptance): one 4x Chromium context per production variant; same 45-row/90-fragment replay, CDP Tracing.start categories devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline,v8.execute; full sampled phases plus trace start/end boundary, renderer main complete events (nested durations overlap)",
+  "variants": {
+    "old": {
+      "assets": [
+        "index-BO9Le3QG.css",
+        "index-Cp4jqEGH.js"
+      ],
+      "phases": {
+        "follow": {
+          "RunTask": {
+            "ms": 1040.26,
+            "count": 1072
+          },
+          "Layout": {
+            "ms": 89.37,
+            "count": 126
+          },
+          "UpdateLayoutTree": {
+            "ms": 41.18,
+            "count": 129
+          },
+          "PrePaint": {
+            "ms": 47.32,
+            "count": 284
+          },
+          "Paint": {
+            "ms": 118.47,
+            "count": 273
+          },
+          "ScrollLayer": {
+            "ms": 2.31,
+            "count": 90
+          }
+        },
+        "reading": {
+          "RunTask": {
+            "ms": 1223.68,
+            "count": 665
+          },
+          "Layout": {
+            "ms": 62.29,
+            "count": 90
+          },
+          "UpdateLayoutTree": {
+            "ms": 19.81,
+            "count": 90
+          },
+          "PrePaint": {
+            "ms": 28.19,
+            "count": 185
+          },
+          "Paint": {
+            "ms": 81.51,
+            "count": 180
+          },
+          "ScrollLayer": {
+            "ms": 0,
+            "count": 0
+          }
+        }
+      }
+    },
+    "prev": {
+      "assets": [
+        "index-CZ3KPFsr.js",
+        "index-DmOURSGS.css"
+      ],
+      "phases": {
+        "follow": {
+          "RunTask": {
+            "ms": 1085.81,
+            "count": 1081
+          },
+          "Layout": {
+            "ms": 100.37,
+            "count": 126
+          },
+          "UpdateLayoutTree": {
+            "ms": 42.97,
+            "count": 129
+          },
+          "PrePaint": {
+            "ms": 50.85,
+            "count": 369
+          },
+          "Paint": {
+            "ms": 118.17,
+            "count": 277
+          },
+          "ScrollLayer": {
+            "ms": 2.36,
+            "count": 90
+          }
+        },
+        "reading": {
+          "RunTask": {
+            "ms": 1301.47,
+            "count": 681
+          },
+          "Layout": {
+            "ms": 79.79,
+            "count": 90
+          },
+          "UpdateLayoutTree": {
+            "ms": 22.37,
+            "count": 90
+          },
+          "PrePaint": {
+            "ms": 31.2,
+            "count": 271
+          },
+          "Paint": {
+            "ms": 89.82,
+            "count": 180
+          },
+          "ScrollLayer": {
+            "ms": 0,
+            "count": 0
+          }
+        }
+      }
+    },
+    "css": {
+      "assets": [
+        "index-BD_zwi6N.js",
+        "index-D_Odr3jK.css"
+      ],
+      "phases": {
+        "follow": {
+          "RunTask": {
+            "ms": 1081.69,
+            "count": 1064
+          },
+          "Layout": {
+            "ms": 93.16,
+            "count": 126
+          },
+          "UpdateLayoutTree": {
+            "ms": 42.55,
+            "count": 129
+          },
+          "PrePaint": {
+            "ms": 51.22,
+            "count": 366
+          },
+          "Paint": {
+            "ms": 124.03,
+            "count": 276
+          },
+          "ScrollLayer": {
+            "ms": 2.31,
+            "count": 90
+          }
+        },
+        "reading": {
+          "RunTask": {
+            "ms": 1260.2,
+            "count": 664
+          },
+          "Layout": {
+            "ms": 66.6,
+            "count": 90
+          },
+          "UpdateLayoutTree": {
+            "ms": 24.8,
+            "count": 90
+          },
+          "PrePaint": {
+            "ms": 35.67,
+            "count": 267
+          },
+          "Paint": {
+            "ms": 87.47,
+            "count": 180
+          },
+          "ScrollLayer": {
+            "ms": 0,
+            "count": 0
+          }
+        }
+      }
+    },
+    "size": {
+      "assets": [
+        "index-BYzvQ9hi.js",
+        "index-BkD6cDhi.css"
+      ],
+      "phases": {
+        "follow": {
+          "RunTask": {
+            "ms": 1100.32,
+            "count": 1085
+          },
+          "Layout": {
+            "ms": 88.98,
+            "count": 126
+          },
+          "UpdateLayoutTree": {
+            "ms": 44.48,
+            "count": 129
+          },
+          "PrePaint": {
+            "ms": 55.69,
+            "count": 371
+          },
+          "Paint": {
+            "ms": 125.87,
+            "count": 276
+          },
+          "ScrollLayer": {
+            "ms": 2.12,
+            "count": 90
+          }
+        },
+        "reading": {
+          "RunTask": {
+            "ms": 1298.38,
+            "count": 687
+          },
+          "Layout": {
+            "ms": 72.46,
+            "count": 90
+          },
+          "UpdateLayoutTree": {
+            "ms": 23.7,
+            "count": 90
+          },
+          "PrePaint": {
+            "ms": 35.83,
+            "count": 273
+          },
+          "Paint": {
+            "ms": 95.81,
+            "count": 180
+          },
+          "ScrollLayer": {
+            "ms": 0,
+            "count": 0
+          }
+        }
+      }
+    },
+    "contain": {
+      "assets": [
+        "index-BPtDosVH.css",
+        "index-DOGpSDNl.js"
+      ],
+      "phases": {
+        "follow": {
+          "RunTask": {
+            "ms": 1051.64,
+            "count": 1073
+          },
+          "Layout": {
+            "ms": 92.66,
+            "count": 126
+          },
+          "UpdateLayoutTree": {
+            "ms": 37.22,
+            "count": 129
+          },
+          "PrePaint": {
+            "ms": 41.77,
+            "count": 369
+          },
+          "Paint": {
+            "ms": 105.81,
+            "count": 201
+          },
+          "ScrollLayer": {
+            "ms": 2.65,
+            "count": 90
+          }
+        },
+        "reading": {
+          "RunTask": {
+            "ms": 1231.27,
+            "count": 678
+          },
+          "Layout": {
+            "ms": 63.82,
+            "count": 90
+          },
+          "UpdateLayoutTree": {
+            "ms": 21.55,
+            "count": 90
+          },
+          "PrePaint": {
+            "ms": 36.53,
+            "count": 266
+          },
+          "Paint": {
+            "ms": 85.53,
+            "count": 180
+          },
+          "ScrollLayer": {
+            "ms": 0,
+            "count": 0
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,281 @@
+Fixed order S1 A C C A C A A C; P1 C A A C A C C A; P2 A C C A C A A C; S2 C A A C A C C A.
+2026-12-27T06:53:56,042240709+08:00
+ 06:53:56 up 21 days, 17:12,  4 users,  load average: 0.04, 0.05, 0.12
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8264258069
+user_usec 7533351154
+system_usec 730906915
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5128783
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3886976
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+CPU(s):                                  24
+Model name:                              AMD Ryzen 9 9900X 12-Core Processor
+/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor: powersave
+/sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq: 3001551
+/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq: 5662016
+/sys/devices/system/cpu/cpu12/cpufreq/scaling_governor: powersave
+/sys/devices/system/cpu/cpu12/cpufreq/scaling_min_freq: 3001551
+/sys/devices/system/cpu/cpu12/cpufreq/scaling_max_freq: 5662016
+/sys/devices/system/cpu/cpu23/cpufreq/scaling_governor: powersave
+/sys/devices/system/cpu/cpu23/cpufreq/scaling_min_freq: 3001551
+/sys/devices/system/cpu/cpu23/cpufreq/scaling_max_freq: 5662016
+v24.20.0
+10.29.2
+2e518eea7401ee7cc5548eebd7c2e38922a864ef13d476628445b8f72b11adbf  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/phase-balanced-plan.md
+d9bbd66f771b0cef01877c9c256c56486aff791e7be28b63184aca6f55d562c0  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/run-phase-balanced.sh
+704d7dddc8dc49e56fc27237566a930b231b989b354ba6b0a96c9d15fdaf5679  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/prepare-phase-balanced.py
+6a4d8afc66a6143983c1dceef772464cee9ad3459499edad50122fe94e30f1bc  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/normal-switch-phase.patch
+A HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+9497457d8491ad4453f11a6561dda52289dc40c4c0181a2ac69d701706b5bf8d  tests/e2e-ownership.ts
+803f7aeb3b0632f6e8f4c53f1364aadd3057b0f30ab0f23efcd86918d3058dbd  tests/helpers.ts
+470a5658d8bf83268606d626bb35523f667562706c3c748cc3093c8a27546edb  tests/project-server.ts
+de750bbc5f47b098c56ac09eb669469b294156ae807dc1accb252af836f5c5b7  tests/fakes.ts
+C HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+9497457d8491ad4453f11a6561dda52289dc40c4c0181a2ac69d701706b5bf8d  tests/e2e-ownership.ts
+803f7aeb3b0632f6e8f4c53f1364aadd3057b0f30ab0f23efcd86918d3058dbd  tests/helpers.ts
+470a5658d8bf83268606d626bb35523f667562706c3c748cc3093c8a27546edb  tests/project-server.ts
+de750bbc5f47b098c56ac09eb669469b294156ae807dc1accb252af836f5c5b7  tests/fakes.ts
+5dd90a397a48fc000348b7848034f3f21169402d324f0ab6878abbd36de5d9a3  /tmp/pidone-native-reflow.yRmqsa/app/src/web/components/chat.tsx
+b2c248ad2c9a4efbb7fc9b64658c63479cdaa7ad40e9d45d92cc158cffcfaa13  /tmp/pidone-native-reflow.yRmqsa/app/src/web/components/chat-scroll.ts
+09d0c43e95694c51c611a531979a17b696d266c8fa1a13d432ac18cc5e1779d5  /tmp/pidone-native-reflow.yRmqsa/app/src/web/i18n/chat-ui.messages.ts
+ecd81e07f2ce5243596fa7b76bd928d789ae37edcca4063ba5888412de82463b  /tmp/pidone-native-reflow.yRmqsa/app/src/web/message-navigation.ts
+96468330e61a31522f19409c3a4316ddb8954d2515d0fcf8a3600ca2e5269e34  /tmp/pidone-native-reflow.yRmqsa/app/src/web/workspace.css
+Prepared SA
+95c9722a5ca897aac6a534044e8648e4c3507cece80c8a1109578942a5419356  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+Version 1.65.0
+Prepared SC
+95c9722a5ca897aac6a534044e8648e4c3507cece80c8a1109578942a5419356  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+Version 1.65.0
+Prepared PA
+a98dc39d8734a16bf44f6c9ae06d56bce835d1627bc1b6027b5041eee470b6c4  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+Version 1.65.0
+Prepared PC
+a98dc39d8734a16bf44f6c9ae06d56bce835d1627bc1b6027b5041eee470b6c4  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+Version 1.65.0
+START S1 primary=A(46257) secondary=C(45359) order=ACCACAAC
+2026-12-27T06:53:57,818684887+08:00
+ 06:53:57 up 21 days, 17:12,  4 users,  load average: 0.04, 0.05, 0.12
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8266265240
+user_usec 7534981776
+system_usec 731283464
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5129137
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3887313
+END S1 rc=0 2026-12-27T06:56:56,482947506+08:00
+RTNETLINK answers: Invalid argument
+CLOSED 46257 45359
+feb435eb8b9aca5969dcac3cddd67ff1a3372527ef50c759debfabe58982d851  /tmp/pidone-phase-balanced.74fKjQ/SA/test-results/f10ff27c-123c-41bc-a2c7-393a46c31da2/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+START P1 primary=C(44227) secondary=A(44317) order=CAACACCA
+2026-12-27T06:56:56,542622754+08:00
+ 06:56:56 up 21 days, 17:15,  4 users,  load average: 0.50, 0.29, 0.20
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8319253057
+user_usec 7580959383
+system_usec 738293674
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5164524
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3912293
+END P1 rc=0 2026-12-27T06:59:55,195107453+08:00
+RTNETLINK answers: Invalid argument
+CLOSED 44227 44317
+02c335db5111c81ded4dd01c6e86e7fd134d12dacef7c0bfdd8d62c992e55555  /tmp/pidone-phase-balanced.74fKjQ/PC/test-results/086565f7-e0c7-489a-9a04-6c23330c4458/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+START P2 primary=A(33877) secondary=C(41607) order=ACCACAAC
+2026-12-27T06:59:55,257738688+08:00
+ 06:59:55 up 21 days, 17:18,  4 users,  load average: 0.09, 0.20, 0.18
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8371129698
+user_usec 7625787264
+system_usec 745342434
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5198771
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3934062
+END P2 rc=0 2026-12-27T07:02:53,451268344+08:00
+RTNETLINK answers: Invalid argument
+CLOSED 33877 41607
+92e13ccceae695c4e21b596798fc9cba4dda7c2108dbf82d1a72d88b623c9ee8  /tmp/pidone-phase-balanced.74fKjQ/PA/test-results/c63580d9-d8aa-46e0-8c3c-35915ae68500/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+START S2 primary=C(45237) secondary=A(35211) order=CAACACCA
+2026-12-27T07:02:53,512202911+08:00
+ 07:02:53 up 21 days, 17:21,  4 users,  load average: 0.44, 0.26, 0.20
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8423494467
+user_usec 7670906849
+system_usec 752587617
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5238573
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3962874
+END S2 rc=0 2026-12-27T07:05:51,742879036+08:00
+RTNETLINK answers: Invalid argument
+CLOSED 45237 35211
+30fa110fed5ab0c7768c7eceb32dd5c9e4b103a873f733df63ec6cf4f5d4d6e9  /tmp/pidone-phase-balanced.74fKjQ/SC/test-results/d4011b8e-edfe-4e42-9e72-faa623cff592/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+2026-12-27T07:05:51,770784302+08:00
+ 07:05:51 up 21 days, 17:24,  4 users,  load average: 0.27, 0.29, 0.22
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+pid 2998171's current affinity list: 0-23
+cpu.stat:
+usage_usec 8475871151
+user_usec 7716111325
+system_usec 759759826
+nice_usec 0
+core_sched.force_idle_usec 0
+cpu.pressure:
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5277276
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3992328
+A HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+/assets/index-Cp4jqEGH.js
+/assets/index-BO9Le3QG.css
+9497457d8491ad4453f11a6561dda52289dc40c4c0181a2ac69d701706b5bf8d  tests/e2e-ownership.ts
+803f7aeb3b0632f6e8f4c53f1364aadd3057b0f30ab0f23efcd86918d3058dbd  tests/helpers.ts
+470a5658d8bf83268606d626bb35523f667562706c3c748cc3093c8a27546edb  tests/project-server.ts
+de750bbc5f47b098c56ac09eb669469b294156ae807dc1accb252af836f5c5b7  tests/fakes.ts
+C HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+/assets/index-DpnqxqkJ.js
+/assets/index-Bb1NfhtT.css
+9497457d8491ad4453f11a6561dda52289dc40c4c0181a2ac69d701706b5bf8d  tests/e2e-ownership.ts
+803f7aeb3b0632f6e8f4c53f1364aadd3057b0f30ab0f23efcd86918d3058dbd  tests/helpers.ts
+470a5658d8bf83268606d626bb35523f667562706c3c748cc3093c8a27546edb  tests/project-server.ts
+de750bbc5f47b098c56ac09eb669469b294156ae807dc1accb252af836f5c5b7  tests/fakes.ts
+5dd90a397a48fc000348b7848034f3f21169402d324f0ab6878abbd36de5d9a3  /tmp/pidone-native-reflow.yRmqsa/app/src/web/components/chat.tsx
+b2c248ad2c9a4efbb7fc9b64658c63479cdaa7ad40e9d45d92cc158cffcfaa13  /tmp/pidone-native-reflow.yRmqsa/app/src/web/components/chat-scroll.ts
+09d0c43e95694c51c611a531979a17b696d266c8fa1a13d432ac18cc5e1779d5  /tmp/pidone-native-reflow.yRmqsa/app/src/web/i18n/chat-ui.messages.ts
+ecd81e07f2ce5243596fa7b76bd928d789ae37edcca4063ba5888412de82463b  /tmp/pidone-native-reflow.yRmqsa/app/src/web/message-navigation.ts
+96468330e61a31522f19409c3a4316ddb8954d2515d0fcf8a3600ca2e5269e34  /tmp/pidone-native-reflow.yRmqsa/app/src/web/workspace.css

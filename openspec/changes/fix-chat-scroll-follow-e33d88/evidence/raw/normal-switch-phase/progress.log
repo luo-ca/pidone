@@ -1,0 +1,100 @@
+Plan: 1x diagnostic only; AC-A, AC-C; CA-C, CA-A; 3 stock rounds per command.
+2026-12-27T00:57:39,208583982+08:00
+ 00:57:39 up 21 days, 11:15,  4 users,  load average: 0.03, 0.25, 0.46
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+Model name:                              AMD Ryzen 9 9900X 12-Core Processor
+v24.20.0
+10.29.2
+6a4d8afc66a6143983c1dceef772464cee9ad3459499edad50122fe94e30f1bc  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/normal-switch-phase.patch
+Original A
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+Diagnostic A
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+2ec1c6964d9432067f1abbb61e4d9118dc3fd9f24558357beae4835f795d3683  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+Version 1.65.0
+Original C
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+Diagnostic C
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+2ec1c6964d9432067f1abbb61e4d9118dc3fd9f24558357beae4835f795d3683  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+Version 1.65.0
+START AC-A
+2026-12-27T00:57:40,111233618+08:00
+ 00:57:40 up 21 days, 11:15,  4 users,  load average: 0.03, 0.25, 0.46
+JSON /tmp/pidone-normal-switch.iEjg6q/A/test-results/0358e51f-3fd6-484a-b137-ec21f1b91160/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END AC-A rc=0 json_rc=0 2026-12-27T00:58:50,054312199+08:00
+START AC-C
+2026-12-27T00:58:50,054801190+08:00
+ 00:58:50 up 21 days, 11:17,  4 users,  load average: 1.50, 0.74, 0.62
+JSON /tmp/pidone-normal-switch.iEjg6q/C/test-results/ff063df0-d66b-4b1b-a13b-2c5f67cdd372/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END AC-C rc=0 json_rc=0 2026-12-27T01:00:01,078419360+08:00
+START CA-C
+2026-12-27T01:00:01,078832470+08:00
+ 01:00:01 up 21 days, 11:18,  4 users,  load average: 1.03, 0.78, 0.64
+JSON /tmp/pidone-normal-switch.iEjg6q/C/test-results/8abbcfdc-088d-4cf2-96ae-b0dc2a5dad1b/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END CA-C rc=0 json_rc=0 2026-12-27T01:01:10,086775009+08:00
+START CA-A
+2026-12-27T01:01:10,087219210+08:00
+ 01:01:10 up 21 days, 11:19,  4 users,  load average: 0.57, 0.71, 0.63
+JSON /tmp/pidone-normal-switch.iEjg6q/A/test-results/bb9df38f-961f-4909-aedf-2541799e63d3/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+END CA-A rc=0 json_rc=0 2026-12-27T01:02:20,464713636+08:00
+Post-run original A
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+8066f746b35af49ebbaccc2ae465d48fdb5f8c860b27b98e324914b5d20b935a  dist/web/index.html
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+Post-run original C
+4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+281a7e9de1db208d0edd9fc7376a14105ed3fab49d7790b230db7ed66906ec4d  dist/web/index.html
+964c127d766aa9bad92619fe390724d8e0d4227b16dc306d504dcc04f7b27544  tests/browser/workbench-updates-benchmark.spec.ts
+42e7bc6fafe0a956382cae97b5a2aa0d6ac80168bee06e93f17f440093eff0b9  tests/browser/workbench-updates.fixture.ts
+204b1d9f7ae7015477fa87535fe24e57c721bbe8d241628fd7c14760150ea1f4  tests/browser/chat-scroll.fixture.ts
+3166af209690940cf59d21217cb9da279d6d4932cfb7ebfd5e699a7c0ef6d458  tests/e2e-server.ts
+6250bf8e46cf68f70abbbc6d2da9a8e608133c4dab198561b272b8ed79171580  playwright.config.ts
+10f49be3de6d9dc9e80dce349ee0c42493b8221573ff9726f733c1ed9fe9bc6c  scripts/isolated-playwright.ts
+tests/browser/workbench-updates-benchmark.spec.ts: OK

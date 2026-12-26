@@ -1,0 +1,48 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/app
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --grep 'native scrollbar' --workers=1 --repeat-each=2
+
+{"port":36627,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/app/test-results/b6e880ec-365a-4289-90f6-c51f7c32d7be/1"}
+
+Running 4 tests using 1 worker
+
+native reflow draft {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow divider down {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow widen 1 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow widen 2 {"top":5815,"end":5815,"viewport":770,"following":true,"editor":{"width":432,"height":67},"arrow":false}
+native reflow widen 3 {"top":5292,"end":5292,"viewport":770,"following":true,"editor":{"width":478,"height":67},"arrow":false}
+native reflow widen 4 {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow divider up {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow divider down {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow narrow 1 {"top":5292,"end":5292,"viewport":770,"following":true,"editor":{"width":479,"height":67},"arrow":false}
+native reflow narrow 2 {"top":5815,"end":5815,"viewport":770,"following":true,"editor":{"width":433,"height":67},"arrow":false}
+native reflow narrow 3 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow narrow 4 {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":340,"height":89},"arrow":false}
+native reflow divider up {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":340,"height":89},"arrow":false}
+native reflow reading {"top":3403,"end":5268}
+native reflow return to latest {"top":5497,"end":5497,"viewport":770,"following":true,"editor":{"width":526,"height":67},"arrow":false}
+native reflow narrow standalone {"top":9052,"end":9052,"viewport":447,"following":true,"editor":{"width":265,"height":110},"arrow":false}
+  ✓  1 tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow (1.8s)
+scrollbar drag paused at {"top":5872,"end":6843}; growth wrote 0 positions
+  ✓  2 tests/browser/chat-scroll-follow.spec.ts:440:1 › native scrollbar drag stops following and protects against later reply growth (727ms)
+native reflow draft {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow divider down {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":339,"height":89},"arrow":false}
+native reflow widen 1 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow widen 2 {"top":5815,"end":5815,"viewport":770,"following":true,"editor":{"width":432,"height":67},"arrow":false}
+native reflow widen 3 {"top":5292,"end":5292,"viewport":770,"following":true,"editor":{"width":478,"height":67},"arrow":false}
+native reflow widen 4 {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow divider up {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow divider down {"top":5268,"end":5268,"viewport":770,"following":true,"editor":{"width":525,"height":67},"arrow":false}
+native reflow narrow 1 {"top":5292,"end":5292,"viewport":770,"following":true,"editor":{"width":479,"height":67},"arrow":false}
+native reflow narrow 2 {"top":5815,"end":5815,"viewport":770,"following":true,"editor":{"width":433,"height":67},"arrow":false}
+native reflow narrow 3 {"top":6339,"end":6339,"viewport":770,"following":true,"editor":{"width":386,"height":67},"arrow":false}
+native reflow narrow 4 {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":340,"height":89},"arrow":false}
+native reflow divider up {"top":6908,"end":6908,"viewport":748,"following":true,"editor":{"width":340,"height":89},"arrow":false}
+native reflow reading {"top":3403,"end":5268}
+native reflow return to latest {"top":5497,"end":5497,"viewport":770,"following":true,"editor":{"width":526,"height":67},"arrow":false}
+native reflow narrow standalone {"top":9052,"end":9052,"viewport":447,"following":true,"editor":{"width":265,"height":110},"arrow":false}
+  ✓  3 tests/browser/chat-scroll-follow.spec.ts:366:1 › native scrollbar layout preserves following and history across divider reflow (1.8s)
+scrollbar drag paused at {"top":5872,"end":6843}; growth wrote 0 positions
+  ✓  4 tests/browser/chat-scroll-follow.spec.ts:440:1 › native scrollbar drag stops following and protects against later reply growth (744ms)
+
+  4 passed (7.0s)

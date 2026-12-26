@@ -1,0 +1,552 @@
+{
+  "environment": {
+    "collectedAt": "2026-12-26T16:33:14.677Z",
+    "baseline": false,
+    "cpuRate": 4,
+    "rounds": 3,
+    "revision": "4995a719b4731687f7f9a795fc17d4bdd7a630ae",
+    "srcDirty": true,
+    "productionAssets": [
+      "index-Bb1NfhtT.css",
+      "index-DpnqxqkJ.js"
+    ],
+    "host": {
+      "platform": "linux",
+      "release": "6.18.5-100.fc42.x86_64",
+      "arch": "x64",
+      "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+      "logicalCpus": 24
+    },
+    "node": "v24.20.0",
+    "chromium": "158.0.8127.18",
+    "playwright": "1.65.0",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "locale": "zh-CN",
+    "headless": true,
+    "cache": "new browser context and QueryClient per round; HTTP cache disabled; steady phases follow initial page/SSE sync",
+    "tailMs": 600,
+    "fixture": {
+      "history": 45,
+      "frameCount": 90,
+      "pacedTargetMs": 3000
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "samples": [
+        {
+          "name": "foreground-follow-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 2999.9000000953674
+            },
+            "keyToPaintMs": [
+              26.90000009536743,
+              21.899999856948853,
+              23.199999809265137,
+              25.700000047683716,
+              26.700000047683716,
+              26,
+              26.300000190734863,
+              26.299999952316284,
+              26.59999990463257,
+              28,
+              25.899999856948853,
+              27.5
+            ],
+            "distanceFromBottom": 0
+          },
+          "wallMs": 3685.10009765625,
+          "actionMs": 3069,
+          "rendererBusyMs": 1009.2869999999999,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 12
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-reading-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 2999.899999856949
+            }
+          },
+          "wallMs": 3693.10009765625,
+          "actionMs": 3074,
+          "rendererBusyMs": 1173.4399999999998,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-switch-during-30hz",
+          "result": {
+            "delivery": {
+              "deliveryMs": 2999.899999856949
+            },
+            "switchToHistoryMs": 46.40000009536743
+          },
+          "wallMs": 3633.5,
+          "actionMs": 3020.7001953125,
+          "rendererBusyMs": 134.21900000000005,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 1
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "samples": [
+        {
+          "name": "foreground-follow-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.0999999046326
+            },
+            "keyToPaintMs": [
+              17.700000047683716,
+              26.799999952316284,
+              27.799999952316284,
+              27.200000047683716,
+              29.40000009536743,
+              26.700000047683716,
+              27.200000047683716,
+              27,
+              28.09999990463257,
+              25.90000009536743,
+              27.59999990463257,
+              26.100000143051147
+            ],
+            "distanceFromBottom": 0
+          },
+          "wallMs": 3690.699951171875,
+          "actionMs": 3075.800048828125,
+          "rendererBusyMs": 1012.8670000000001,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 12
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-reading-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.4000000953674
+            }
+          },
+          "wallMs": 3684.699951171875,
+          "actionMs": 3067.10009765625,
+          "rendererBusyMs": 1179.2519999999997,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-switch-during-30hz",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.5
+            },
+            "switchToHistoryMs": 45.10000014305115
+          },
+          "wallMs": 3637.89990234375,
+          "actionMs": 3021.5,
+          "rendererBusyMs": 133.57499999999982,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 1
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "samples": [
+        {
+          "name": "foreground-follow-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.100000143051
+            },
+            "keyToPaintMs": [
+              17.600000143051147,
+              28.100000143051147,
+              28.09999990463257,
+              27.200000047683716,
+              28.600000143051147,
+              26.299999952316284,
+              26.59999990463257,
+              26.90000009536743,
+              27.90000009536743,
+              26.40000009536743,
+              27.200000047683716,
+              25.59999990463257
+            ],
+            "distanceFromBottom": 0
+          },
+          "wallMs": 3686.300048828125,
+          "actionMs": 3071.39990234375,
+          "rendererBusyMs": 991.533,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 12
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-reading-30hz-3s",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.5
+            }
+          },
+          "wallMs": 3689.39990234375,
+          "actionMs": 3072.099853515625,
+          "rendererBusyMs": 1161.891,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 0
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        },
+        {
+          "name": "foreground-switch-during-30hz",
+          "result": {
+            "delivery": {
+              "deliveryMs": 3000.100000143051
+            },
+            "switchToHistoryMs": 43.10000014305115
+          },
+          "wallMs": 3630.199951171875,
+          "actionMs": 3018.699951171875,
+          "rendererBusyMs": 129.61499999999978,
+          "longTasks": {
+            "count": 0,
+            "longestMs": 0,
+            "entries": []
+          },
+          "storage": {
+            "same": 0,
+            "changed": 1
+          },
+          "work": {
+            "rowDates": 0,
+            "sessionFilters": 0,
+            "historyFilters": 0,
+            "logBodySplits": 0
+          },
+          "replayReceived": {
+            "delta": 90
+          },
+          "network": {
+            "groups": {
+              "detail": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              },
+              "snapshot": {
+                "started": 0,
+                "completed": 0,
+                "canceled": 0,
+                "failed": 0,
+                "pending": 0,
+                "bytes": 0
+              }
+            },
+            "requests": []
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+{
+  "before": {
+    "before": {
+      "origin": 1798326838102.7,
+      "now": 15338.900000095367,
+      "date": 1798326853441
+    },
+    "after": {
+      "origin": 1798326838102.7,
+      "now": 15345.900000095367,
+      "date": 1798326853448
+    },
+    "monotonicSeconds": 1877543.422142
+  },
+  "after": {
+    "before": {
+      "origin": 1798326838102.7,
+      "now": 19255.5,
+      "date": 1798326857358
+    },
+    "after": {
+      "origin": 1798326838102.7,
+      "now": 19261.5,
+      "date": 1798326857364
+    },
+    "monotonicSeconds": 1877547.33819
+  },
+  "receivedFirst": true,
+  "ackErrors": [],
+  "phase": {
+    "click": 15393.799999952316,
+    "firstRaf": 15382.166,
+    "firstNow": 15403.400000095367,
+    "firstFound": true,
+    "matchedRaf": 15382.166,
+    "secondRaf": 15398.8,
+    "secondNow": 15405.299999952316
+  },
+  "input": {
+    "key": 15393.799999952316,
+    "trusted": true,
+    "clickTrusted": true
+  },
+  "switchSample": {
+    "name": "keyboard-switch-during-30hz",
+    "result": {
+      "delivery": {
+        "deliveryMs": 2999.300000190735
+      },
+      "switchToHistoryMs": 11.5,
+      "replayDoneMs": 18384.5
+    },
+    "wallMs": 3866.7998046875,
+    "actionMs": 3246.7998046875,
+    "rendererBusyMs": 233.6980000000001,
+    "longTasks": {
+      "count": 0,
+      "longestMs": 0,
+      "entries": []
+    },
+    "storage": {
+      "same": 0,
+      "changed": 4
+    },
+    "work": {
+      "rowDates": 0,
+      "sessionFilters": 0,
+      "historyFilters": 0,
+      "logBodySplits": 0
+    },
+    "replayReceived": {
+      "reply_activity": 0,
+      "delta": 90,
+      "change": 0,
+      "active-workers": 0
+    },
+    "network": {
+      "groups": {
+        "detail": {
+          "started": 0,
+          "completed": 0,
+          "canceled": 0,
+          "failed": 0,
+          "pending": 0,
+          "bytes": 0
+        },
+        "snapshot": {
+          "started": 0,
+          "completed": 0,
+          "canceled": 0,
+          "failed": 0,
+          "pending": 0,
+          "bytes": 0
+        }
+      },
+      "requests": []
+    }
+  },
+  "frames": [
+    {
+      "file": "frame-001.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326853.451988,
+        "monotonicTimestamp": 1877543.429081
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326853462.7927
+    },
+    {
+      "file": "frame-002.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326853.518163,
+        "monotonicTimestamp": 1877543.495256
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326853524.0813
+    },
+    {
+      "file": "frame-003.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326853.534829,
+        "monotonicTimestamp": 1877543.511922
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326853533.9802
+    },
+    {
+      "file": "frame-004.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326856.568041,
+        "monotonicTimestamp": 1877546.545134
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326856570.0068
+    },
+    {
+      "file": "frame-005.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326856.634705,
+        "monotonicTimestamp": 1877546.611798
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326856639.6704
+    },
+    {
+      "file": "frame-006.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326856.651371,
+        "monotonicTimestamp": 1877546.628464
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326856655.575
+    },
+    {
+      "file": "frame-007.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326856.718035,
+        "monotonicTimestamp": 1877546.695128
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326856716.7266
+    }
+  ]
+}

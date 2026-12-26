@@ -1,0 +1,4 @@
+checks exit 0
+native B exit 1
+native app exit 0
+delivery retest exit 0

@@ -1,0 +1,75 @@
+--- a/src/web/components/chat.tsx
++++ b/src/web/components/chat.tsx
+@@ -1304,13 +1304,16 @@
+       readError={mcpActions.isError} connected={eventsConnected} recheck={recheckMcpActions} />)}
+   </React.Fragment>), [historyRows, displayed, skillActionsAfter, mcpActionsAfter, skillActions.isError, mcpActions.isError,
+     recheckSkillActions, recheckMcpActions, data.project, eventsConnected]);
++  const composerHeight = useRef(0);
+   useLayoutEffect(() => setInputExpanded(false), [sessionId]);
+   useLayoutEffect(() => {
+     const editor = input.current;
+     if (!editor) return;
+     const measure = () => {
+       editor.style.height = "0px";
+-      editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;
++      const height = Math.max(inputExpanded ? 96 : 24, editor.scrollHeight);
++      editor.style.height = `${height}px`;
++      composerHeight.current = height;
+     };
+     measure();
+     let width = editor.getBoundingClientRect().width;
+@@ -1325,9 +1328,9 @@
+     return () => observer.disconnect();
+   }, [draft, inputExpanded, sessionId, viewport.height]);
+   const beforePaint = useMemo(() => ({}), [history.isSuccess, history.error, transcript, showSessions, temporarySessions, viewport,
+-    draft, inputExpanded, files, error, busy, taskRunning, settings.isPending, settings.error, settings.data?.reason]);
++    inputExpanded, files, error, busy, taskRunning, settings.isPending, settings.error, settings.data?.reason]);
+   const scroll = useChatScroll({ listRef: messageList, sessionId, visible: !review && visible && !(temporarySessions && showSessions),
+-    ready: history.isSuccess, source, beforePaint, hasMessage: id => historyIndex.byId.has(id),
++    ready: history.isSuccess, source, beforePaint, composerHeight, hasMessage: id => historyIndex.byId.has(id),
+     onSource(list, targetSource) {
+       const target = list.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(targetSource.messageId)}"]`);
+       if (target) {
+--- a/src/web/components/chat-scroll.ts
++++ b/src/web/components/chat-scroll.ts
+@@ -8,13 +8,14 @@
+ const pixel = 1;
+ const bottom = (list: HTMLElement) => Math.max(0, list.scrollHeight - list.clientHeight);
+ 
+-export function useChatScroll({ listRef, sessionId, visible, ready, source, beforePaint, onSource, hasMessage }: {
++export function useChatScroll({ listRef, sessionId, visible, ready, source, beforePaint, composerHeight, onSource, hasMessage }: {
+   listRef: RefObject<HTMLDivElement | null>;
+   sessionId: string;
+   visible: boolean;
+   ready: boolean;
+   source?: ChatSource | null;
+   beforePaint: object;
++  composerHeight: RefObject<number>;
+   onSource(list: HTMLDivElement, source: ChatSource): void;
+   hasMessage(id: string): boolean;
+ }) {
+@@ -24,7 +25,7 @@
+     away: false, accepted: undefined as (SendPosition & { id: string; sessionId: string }) | undefined });
+   const [away, setAway] = useState(false);
+   const s = state.current;
+-  const positionKey = useRef<object | undefined>(undefined);
++  const geometry = useRef({ positionKey: undefined as object | undefined, composerHeight: 0 });
+ 
+   function visibleList() {
+     if (!s.visible) return null;
+@@ -113,8 +114,13 @@
+     s.visible = visible;
+     if (!source) s.source = undefined;
+     const accepted = s.accepted;
+-    const reflowed = positionKey.current !== beforePaint;
+-    positionKey.current = beforePaint;
++    // The composer already measured its final height before this effect.
++    // Same-height draft edits do not warrant another synchronous layout read.
++    const measuredHeight = composerHeight.current;
++    const lastGeometry = geometry.current;
++    const reflowed = lastGeometry.positionKey !== beforePaint || lastGeometry.composerHeight !== measuredHeight;
++    lastGeometry.positionKey = beforePaint;
++    lastGeometry.composerHeight = measuredHeight;
+     if (source ? source.sessionId !== sessionId || !ready || s.source === source
+       : !(ready && !s.positioned) && !revealed && !accepted && !(reflowed && s.positioned && s.following)) return;
+     const list = visibleList();

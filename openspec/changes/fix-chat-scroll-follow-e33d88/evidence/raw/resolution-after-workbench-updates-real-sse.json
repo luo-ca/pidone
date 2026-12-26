@@ -1,0 +1,217 @@
+{
+  "environment": {
+    "collectedAt": "2026-12-26T13:11:25.570Z",
+    "baseline": false,
+    "cpuRate": 1,
+    "rounds": 3,
+    "revision": "4995a719b4731687f7f9a795fc17d4bdd7a630ae",
+    "srcDirty": true,
+    "productionAssets": [
+      "index-BPtDosVH.css",
+      "index-DW8zE0WF.js"
+    ],
+    "host": {
+      "platform": "linux",
+      "release": "6.18.5-100.fc42.x86_64",
+      "arch": "x64",
+      "cpu": "AMD Ryzen 9 9900X 12-Core Processor",
+      "logicalCpus": 24
+    },
+    "node": "v24.20.0",
+    "chromium": "158.0.8127.18",
+    "playwright": "1.65.0",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "locale": "zh-CN",
+    "headless": true,
+    "cache": "new browser context and QueryClient per round; HTTP cache disabled; steady phases follow initial page/SSE sync",
+    "tailMs": 600,
+    "fixture": {
+      "main": 124,
+      "task": 100,
+      "history": 15,
+      "publicEvents": 500,
+      "streamChars": 2597,
+      "streamUtf8Bytes": 2597,
+      "toolEvents": 41,
+      "toolEnds": 7,
+      "extraWorkerActivity": 6,
+      "pacedTargetMs": 251
+    }
+  },
+  "transport": "Store → native EventSource",
+  "samples": [
+    {
+      "name": "real-sse-text-30hz-3s",
+      "wallMs": 3719.60009765625,
+      "actionMs": 3104.5,
+      "rendererBusyMs": 325.6929999999999,
+      "longTasks": {
+        "count": 0,
+        "longestMs": 0,
+        "entries": []
+      },
+      "storage": {
+        "same": 0,
+        "changed": 2
+      },
+      "work": {
+        "rowDates": 0,
+        "sessionFilters": 0,
+        "historyFilters": 0,
+        "logBodySplits": 0
+      },
+      "replayReceived": {},
+      "network": {
+        "groups": {
+          "detail": {
+            "started": 0,
+            "completed": 0,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 0
+          },
+          "snapshot": {
+            "started": 1,
+            "completed": 1,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 146288
+          }
+        },
+        "requests": [
+          {
+            "kind": "snapshot",
+            "status": 200,
+            "bytes": 146288,
+            "responseStartMs": 2.08,
+            "responseEndMs": 2.531,
+            "pending": false,
+            "startMs": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-sse-hidden-reconnect",
+      "wallMs": 3656.89990234375,
+      "actionMs": 3042.699951171875,
+      "rendererBusyMs": 49.95399999999984,
+      "longTasks": {
+        "count": 0,
+        "longestMs": 0,
+        "entries": []
+      },
+      "storage": {
+        "same": 0,
+        "changed": 0
+      },
+      "work": {
+        "rowDates": 0,
+        "sessionFilters": 0,
+        "historyFilters": 0,
+        "logBodySplits": 0
+      },
+      "replayReceived": {},
+      "network": {
+        "groups": {
+          "detail": {
+            "started": 0,
+            "completed": 0,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 0
+          },
+          "snapshot": {
+            "started": 1,
+            "completed": 1,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 146288
+          }
+        },
+        "requests": [
+          {
+            "kind": "snapshot",
+            "status": 200,
+            "bytes": 146288,
+            "responseStartMs": 2.585,
+            "responseEndMs": 2.978,
+            "pending": false,
+            "startMs": 0
+          }
+        ]
+      }
+    },
+    {
+      "name": "real-sse-visible-tools",
+      "wallMs": 898.800048828125,
+      "actionMs": 288.300048828125,
+      "rendererBusyMs": 249.47800000000007,
+      "longTasks": {
+        "count": 0,
+        "longestMs": 0,
+        "entries": []
+      },
+      "storage": {
+        "same": 0,
+        "changed": 0
+      },
+      "work": {
+        "rowDates": 0,
+        "sessionFilters": 0,
+        "historyFilters": 0,
+        "logBodySplits": 0
+      },
+      "replayReceived": {},
+      "network": {
+        "groups": {
+          "detail": {
+            "started": 2,
+            "completed": 2,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 3629976
+          },
+          "snapshot": {
+            "started": 0,
+            "completed": 0,
+            "canceled": 0,
+            "failed": 0,
+            "pending": 0,
+            "bytes": 0
+          }
+        },
+        "requests": [
+          {
+            "kind": "detail",
+            "task": "large",
+            "status": 200,
+            "bytes": 1846792,
+            "responseStartMs": 9.715,
+            "responseEndMs": 11.861,
+            "pending": false,
+            "startMs": 0
+          },
+          {
+            "kind": "detail",
+            "task": "large",
+            "status": 200,
+            "bytes": 1783184,
+            "responseStartMs": 9.575,
+            "responseEndMs": 11.839,
+            "pending": false,
+            "startMs": 142.964599609375
+          }
+        ]
+      }
+    }
+  ]
+}

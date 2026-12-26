@@ -1,0 +1,280 @@
+{
+  "clockBoundsEpochMinusTraceMs": [
+    1796449310022.035,
+    1796449310024.004
+  ],
+  "clocks": [
+    {
+      "name": "mixed-begin",
+      "start": 1798293182693,
+      "end": 1798293182694,
+      "traceMs": 1843872670.996
+    },
+    {
+      "name": "mixed-end",
+      "start": 1798293186309,
+      "end": 1798293186310,
+      "traceMs": 1843876286.965
+    }
+  ],
+  "renderer": [
+    2780569,
+    2780569
+  ],
+  "protocolSnapshots": [],
+  "apiCalls": [
+    {
+      "epochMs": 1798293182694.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293182695.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293182695.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293182696.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798293182697.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293182697.0,
+      "message": "=> locator.focus started"
+    },
+    {
+      "epochMs": 1798293182699.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798293182708.0,
+      "message": "  locator resolved to <div role=\"textbox\" id=\"chat-draft\" aria-label=\"输入消息\" class=\"chat-editor\" aria-multiline=\"true\" aria-disabled=\"false\" contenteditable=\"true\" aria-autocomplete=\"list\" data-placeholder=\"描述需求… 输入 /、@、$\" aria-describedby=\"composer-shortcuts\"></div>"
+    },
+    {
+      "epochMs": 1798293182716.0,
+      "message": "<= locator.focus succeeded"
+    },
+    {
+      "epochMs": 1798293182716.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293182724.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293182724.0,
+      "message": "=> keyboard.type started"
+    },
+    {
+      "epochMs": 1798293183888.0,
+      "message": "<= keyboard.type succeeded"
+    },
+    {
+      "epochMs": 1798293183889.0,
+      "message": "=> Expect \"toHaveText\" started"
+    },
+    {
+      "epochMs": 1798293183889.0,
+      "message": "Expect \"toHaveText\" locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]') with timeout 15000ms"
+    },
+    {
+      "epochMs": 1798293183889.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798293183894.0,
+      "message": "<= Expect \"toHaveText\" succeeded"
+    },
+    {
+      "epochMs": 1798293183894.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293183895.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293183895.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293183896.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293185703.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293185703.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293185704.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293185704.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293186305.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293186306.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293186307.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798293186307.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293186308.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293186308.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798293186309.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798293186309.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798293186310.0,
+      "message": "<= cdpSession.send succeeded"
+    }
+  ],
+  "costs": {
+    "Layout": {
+      "count": 42,
+      "ms": 27.762
+    },
+    "UpdateLayoutTree": {
+      "count": 45,
+      "ms": 14.18
+    },
+    "PrePaint": {
+      "count": 135,
+      "ms": 16.206
+    },
+    "Paint": {
+      "count": 30,
+      "ms": 50.071
+    },
+    "ScrollLayer": {
+      "count": 0,
+      "ms": 0
+    },
+    "MajorGC": {
+      "count": 0,
+      "ms": 0
+    },
+    "MinorGC": {
+      "count": 2,
+      "ms": 4.475
+    },
+    "V8.GC_MC_INCREMENTAL": {
+      "count": 0,
+      "ms": 0
+    },
+    "EvaluateScript": {
+      "count": 0,
+      "ms": 0
+    }
+  },
+  "gc": [
+    {
+      "name": "MinorGC",
+      "startMs": 1054.756,
+      "ms": 2.192,
+      "type": "allocation failure",
+      "usedHeapSizeAfter": 15742660,
+      "usedHeapSizeBefore": 21464404
+    },
+    {
+      "name": "MinorGC",
+      "startMs": 3579.943,
+      "ms": 2.283,
+      "type": "allocation failure",
+      "usedHeapSizeAfter": 15685676,
+      "usedHeapSizeBefore": 16524444
+    }
+  ],
+  "exclusiveTopLevelTasks": {
+    "snapshot": {
+      "count": 0,
+      "ms": 0
+    },
+    "nativeInput": {
+      "count": 14,
+      "ms": 96.276
+    },
+    "rendering": {
+      "count": 116,
+      "ms": 125.892
+    },
+    "streamTimers": {
+      "count": 92,
+      "ms": 8.635
+    },
+    "other": {
+      "count": 372,
+      "ms": 35.408
+    }
+  },
+  "metricWindow": {
+    "start": {
+      "id": 265,
+      "traceMs": 1843872673.226,
+      "busyMs": 1224.37
+    },
+    "stop": {
+      "id": 327,
+      "traceMs": 1843876284.0440001,
+      "busyMs": 1488.1390000000001
+    },
+    "rendererBusyMs": 263.769,
+    "bucketsByTaskStart": {
+      "snapshot": {
+        "count": 0,
+        "ms": 0
+      },
+      "nativeInput": {
+        "count": 14,
+        "ms": 96.276
+      },
+      "rendering": {
+        "count": 116,
+        "ms": 125.892
+      },
+      "streamTimers": {
+        "count": 92,
+        "ms": 8.635
+      },
+      "other": {
+        "count": 365,
+        "ms": 34.027
+      }
+    },
+    "snapshotEvalByStart": {
+      "count": 0,
+      "ms": 0
+    }
+  }
+}

@@ -1,0 +1,86 @@
+2026-12-27T07:13:49,314048843+08:00
+ 07:13:49 up 21 days, 17:31,  4 users,  load average: 0.11, 0.14, 0.16
+pid 3007007's current affinity list: 0-23
+    PID    PPID STAT %CPU COMMAND
+3006860    2149 Sl    1.3 codex
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5290016
+full avg10=0.00 avg60=0.00 avg300=0.00 total=3999353
+Linux 6.18.5-100.fc42.x86_64 x86_64 GNU/Linux
+CPU(s):                                  24
+Model name:                              AMD Ryzen 9 9900X 12-Core Processor
+v24.20.0
+10.29.2
+bd09bf48a5e78bf6785c98e05abb94e84b9a0277c81866455073f314d0c34fa5  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/composited-history-plan.md
+8a4df519544c97ca10350562b0a0335d3774f8c1ab4630d9bec09acc91d77444  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/run-composited-history.sh
+704d7dddc8dc49e56fc27237566a930b231b989b354ba6b0a96c9d15fdaf5679  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/prepare-phase-balanced.py
+6a4d8afc66a6143983c1dceef772464cee9ad3459499edad50122fe94e30f1bc  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/normal-switch-phase.patch
+75f13e5a809f15158425c7c1d64d7d3ae181b575584f150fef039bebec0053c8  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/prepare-composited-history.py
+a9430decc75d84f108b8672e624fbe71d65936a5a6474b727b42e16eb83fb630  /home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/openspec/changes/fix-chat-scroll-follow-e33d88/evidence/composited-history-capture.ts
+A HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+561cc2b10a67fa8506c32dd08f37388295bc5623969e9b59419ef4e623cff1cc  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+a9430decc75d84f108b8672e624fbe71d65936a5a6474b727b42e16eb83fb630  tests/browser/composited-history-capture.ts
+Version 1.65.0
+C HEAD 4995a719b4731687f7f9a795fc17d4bdd7a630ae
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+dist/web/index.html: OK
+tests/browser/workbench-updates-benchmark.spec.ts: OK
+tests/browser/workbench-updates.fixture.ts: OK
+tests/browser/chat-scroll.fixture.ts: OK
+tests/e2e-server.ts: OK
+playwright.config.ts: OK
+scripts/isolated-playwright.ts: OK
+561cc2b10a67fa8506c32dd08f37388295bc5623969e9b59419ef4e623cff1cc  tests/browser/workbench-updates-benchmark.spec.ts
+d8896b949d908d2ba640f46c43b217e50684c6f9dddda0962c540bd775c1996f  playwright.config.ts
+a9430decc75d84f108b8672e624fbe71d65936a5a6474b727b42e16eb83fb630  tests/browser/composited-history-capture.ts
+Version 1.65.0
+5dd90a397a48fc000348b7848034f3f21169402d324f0ab6878abbd36de5d9a3  /tmp/pidone-composited-history.blflSa/C/src/web/components/chat.tsx
+b2c248ad2c9a4efbb7fc9b64658c63479cdaa7ad40e9d45d92cc158cffcfaa13  /tmp/pidone-composited-history.blflSa/C/src/web/components/chat-scroll.ts
+09d0c43e95694c51c611a531979a17b696d266c8fa1a13d432ac18cc5e1779d5  /tmp/pidone-composited-history.blflSa/C/src/web/i18n/chat-ui.messages.ts
+ecd81e07f2ce5243596fa7b76bd928d789ae37edcca4063ba5888412de82463b  /tmp/pidone-composited-history.blflSa/C/src/web/message-navigation.ts
+96468330e61a31522f19409c3a4316ddb8954d2515d0fcf8a3600ca2e5269e34  /tmp/pidone-composited-history.blflSa/C/src/web/workspace.css
+START AC at 44325/46607
+END AC rc=0 2026-12-27T07:14:41,185474347+08:00
+CLOSED 44325 46607
+ccc4bbd69d0e1cb1984497959f17a50e412cfbc3d00a6ef72cf688ab2427be55  /tmp/pidone-composited-history.blflSa/A/test-results/cb153b66-1fed-420b-9e03-d6bc220ccfe3/1/results/workbench-updates-benchmar-c3d26-ction-measurement-at-1x-CPU/workbench-updates-1x.json
+dist/web/assets/index-BO9Le3QG.css: OK
+dist/web/assets/index-Cp4jqEGH.js: OK
+dist/web/assets/index-Bb1NfhtT.css: OK
+dist/web/assets/index-DpnqxqkJ.js: OK
+2026-12-27T07:14:41,215085878+08:00
+ 07:14:41 up 21 days, 17:32,  4 users,  load average: 0.48, 0.26, 0.20
+pid 3007007's current affinity list: 0-23
+    PID    PPID STAT %CPU COMMAND
+   1805       1 Ssl   0.6 dockerd
+3392685    1827 Ssl   0.4 piwork-core
+2954057 2953921 Sl+   0.3 claude
+2636984    1827 Ssl   0.3 MainThread
+   2149    1973 Sl    0.3 MainThread
+3452602    1827 Ssl   0.2 MainThread
+4079437    1827 Ssl   0.2 MainThread
+2637329    2149 Sl    0.2 MainThread
+3979993    1827 Ssl   0.2 MainThread
+4122444    1827 Ssl   0.2 MainThread
+3933981    1827 Ssl   0.2 MainThread
+some avg10=0.00 avg60=0.00 avg300=0.00 total=5301595
+full avg10=0.00 avg60=0.00 avg300=0.00 total=4008648

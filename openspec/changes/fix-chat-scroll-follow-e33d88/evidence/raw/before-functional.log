@@ -1,0 +1,16 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-fix-scroll-base.8peF7c/source
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --grep 'desktop|sse-first|follow writes' --workers=1
+
+{"port":45323,"httpsPort":0,"output":"/tmp/pidone-fix-scroll-base.8peF7c/source/test-results/ecd827f2-56e7-4d56-afbf-3075eded6caa/1"}
+
+Running 3 tests using 1 worker
+
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[508,562,562,562,562,562,562,562],"back":[526,580,580,580,580,580,580,580]}
+  ✓  1 tests/browser/chat-scroll-follow.spec.ts:12:5 › desktop › first target frame is at the end after cold and cached switches (4.3s)
+scroll send positions: {"before":{"top":4235,"end":4901},"settled":{"top":4235,"end":5189}}
+  ✓  2 tests/browser/chat-scroll-follow.spec.ts:111:3 › confirmed composer send respects operation order: sse-first (1.4s)
+scroll writes: {"stable":{"before":{"top":4928,"end":4928},"after":{"top":4928,"end":4928},"writes":14,"moved":0},"growing":{"before":{"top":4928,"end":4928},"after":{"top":5850,"end":5850},"writes":1,"moved":1},"reading":{"before":{"top":5270,"end":5850},"after":{"top":5270,"end":6548},"writes":0,"moved":0},"background":{"before":{"top":5270,"end":6548},"after":{"top":5270,"end":6548},"writes":0,"moved":0}}
+  ✓  3 tests/browser/chat-scroll-follow.spec.ts:227:1 › follow writes only on growth, stops during reading, and resumes via keyboard or hand scroll (2.1s)
+
+  3 passed (10.3s)

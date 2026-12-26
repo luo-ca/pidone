@@ -1,0 +1,320 @@
+{
+  "old": {
+    "mixed": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      }
+    ],
+    "draftReset": {
+      "heightBefore": "24px",
+      "heightAfter": "24px",
+      "endpointReads": 0
+    },
+    "draftOnly": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      }
+    ]
+  },
+  "reflow": {
+    "mixed": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      }
+    ],
+    "draftReset": {
+      "heightBefore": "24px",
+      "heightAfter": "24px",
+      "endpointReads": 3
+    },
+    "draftOnly": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 3
+      }
+    ]
+  },
+  "height": {
+    "mixed": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      }
+    ],
+    "draftReset": {
+      "heightBefore": "24px",
+      "heightAfter": "24px",
+      "endpointReads": 0
+    },
+    "draftOnly": [
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      },
+      {
+        "heightBefore": "24px",
+        "heightAfter": "24px",
+        "endpointReads": 0
+      }
+    ]
+  }
+}

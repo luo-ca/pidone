@@ -1,0 +1,39 @@
+WB-CLOCK {"name":"mixed-begin","start":1798293182693,"end":1798293182694,"traceMs":1843872670.996}
+2026-12-26T13:53:02.694Z pw:api => page.evaluate started
+2026-12-26T13:53:02.695Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:02.695Z pw:api => cdpSession.send started
+2026-12-26T13:53:02.696Z pw:protocol ◀ RECV {"id":265,"result":{"metrics":[{"name":"Timestamp","value":1843872.673226},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":4},{"name":"Frames","value":4},{"name":"JSEventListeners","value":1460},{"name":"LayoutObjects","value":9420},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":10790},{"name":"Resources","value":40},{"name":"ContextLifecycleStateObservers","value":6},{"name":"V8PerContextDatas","value":4},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":4},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":2},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":33},{"name":"RecalcStyleCount","value":81},{"name":"LayoutDuration","value":0.126733},{"name":"RecalcStyleDuration","value":0.104699},{"name":"DevToolsCommandDuration","value":0.145201},{"name":"ScriptDuration","value":0.620052},{"name":"V8CompileDuration","value":0.000048},{"name":"TaskDuration","value":1.22437},{"name":"TaskOtherDuration","value":0.227637},{"name":"ThreadTime","value":8.501925},{"name":"ProcessTime","value":8.76},{"name":"JSHeapUsedSize","value":19564336},{"name":"JSHeapTotalSize","value":33361920},{"name":"FirstMeaningfulPaint","value":1843862.19714},{"name":"DomContentLoaded","value":1843861.944897},{"name":"NavigationStart","value":1843861.762569}]},"sessionId":"CDD95AA491E40DAEE24495F63AF4656F"}
+2026-12-26T13:53:02.696Z pw:api <= cdpSession.send succeeded
+2026-12-26T13:53:02.697Z pw:api => page.evaluate started
+2026-12-26T13:53:02.697Z pw:api => locator.focus started
+2026-12-26T13:53:02.699Z pw:api waiting for locator('.workspace-chat [role="textbox"][contenteditable="true"]')
+2026-12-26T13:53:02.708Z pw:api   locator resolved to <div role="textbox" id="chat-draft" aria-label="输入消息" class="chat-editor" aria-multiline="true" aria-disabled="false" contenteditable="true" aria-autocomplete="list" data-placeholder="描述需求… 输入 /、@、$" aria-describedby="composer-shortcuts"></div>
+2026-12-26T13:53:02.716Z pw:api <= locator.focus succeeded
+2026-12-26T13:53:02.716Z pw:api => page.evaluate started
+2026-12-26T13:53:02.724Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:02.724Z pw:api => keyboard.type started
+2026-12-26T13:53:03.888Z pw:api <= keyboard.type succeeded
+2026-12-26T13:53:03.889Z pw:api => Expect "toHaveText" started
+2026-12-26T13:53:03.889Z pw:api Expect "toHaveText" locator('.workspace-chat [role="textbox"][contenteditable="true"]') with timeout 15000ms
+2026-12-26T13:53:03.889Z pw:api waiting for locator('.workspace-chat [role="textbox"][contenteditable="true"]')
+2026-12-26T13:53:03.894Z pw:api <= Expect "toHaveText" succeeded
+2026-12-26T13:53:03.894Z pw:api => page.evaluate started
+2026-12-26T13:53:03.895Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:03.895Z pw:api => page.evaluate started
+2026-12-26T13:53:03.896Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:05.703Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:05.703Z pw:api => page.evaluate started
+2026-12-26T13:53:05.704Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:05.704Z pw:api => page.evaluate started
+2026-12-26T13:53:06.305Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:06.306Z pw:api => cdpSession.send started
+2026-12-26T13:53:06.307Z pw:protocol ◀ RECV {"id":327,"result":{"metrics":[{"name":"Timestamp","value":1843876.284044},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":4},{"name":"Frames","value":4},{"name":"JSEventListeners","value":1574},{"name":"LayoutObjects","value":9421},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":10802},{"name":"Resources","value":42},{"name":"ContextLifecycleStateObservers","value":6},{"name":"V8PerContextDatas","value":4},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":4},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":2},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":75},{"name":"RecalcStyleCount","value":126},{"name":"LayoutDuration","value":0.154947},{"name":"RecalcStyleDuration","value":0.118889},{"name":"DevToolsCommandDuration","value":0.159716},{"name":"ScriptDuration","value":0.677481},{"name":"V8CompileDuration","value":0.000048},{"name":"TaskDuration","value":1.488139},{"name":"TaskOtherDuration","value":0.377058},{"name":"ThreadTime","value":11.287473},{"name":"ProcessTime","value":11.58},{"name":"JSHeapUsedSize","value":15688048},{"name":"JSHeapTotalSize","value":18681856},{"name":"FirstMeaningfulPaint","value":1843862.19714},{"name":"DomContentLoaded","value":1843861.944897},{"name":"NavigationStart","value":1843861.762569}]},"sessionId":"CDD95AA491E40DAEE24495F63AF4656F"}
+2026-12-26T13:53:06.307Z pw:api <= cdpSession.send succeeded
+2026-12-26T13:53:06.307Z pw:api => page.evaluate started
+2026-12-26T13:53:06.308Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:06.308Z pw:api => page.evaluate started
+2026-12-26T13:53:06.309Z pw:api <= page.evaluate succeeded
+2026-12-26T13:53:06.309Z pw:api => cdpSession.send started
+2026-12-26T13:53:06.310Z pw:protocol ◀ RECV {"id":330,"result":{"metrics":[{"name":"Timestamp","value":1843876.286965},{"name":"AudioHandlers","value":0},{"name":"AudioWorkletProcessors","value":0},{"name":"Documents","value":4},{"name":"Frames","value":4},{"name":"JSEventListeners","value":1574},{"name":"LayoutObjects","value":9421},{"name":"MediaKeySessions","value":0},{"name":"MediaKeys","value":0},{"name":"Nodes","value":10802},{"name":"Resources","value":42},{"name":"ContextLifecycleStateObservers","value":6},{"name":"V8PerContextDatas","value":4},{"name":"WorkerGlobalScopes","value":0},{"name":"UACSSResources","value":0},{"name":"RTCPeerConnections","value":0},{"name":"ResourceFetchers","value":4},{"name":"AdSubframes","value":0},{"name":"DetachedScriptStates","value":2},{"name":"ArrayBufferContents","value":0},{"name":"LayoutCount","value":75},{"name":"RecalcStyleCount","value":126},{"name":"LayoutDuration","value":0.154947},{"name":"RecalcStyleDuration","value":0.118889},{"name":"DevToolsCommandDuration","value":0.160414},{"name":"ScriptDuration","value":0.677481},{"name":"V8CompileDuration","value":0.000048},{"name":"TaskDuration","value":1.48885},{"name":"TaskOtherDuration","value":0.377071},{"name":"ThreadTime","value":11.29002},{"name":"ProcessTime","value":11.59},{"name":"JSHeapUsedSize","value":15708976},{"name":"JSHeapTotalSize","value":18681856},{"name":"FirstMeaningfulPaint","value":1843862.19714},{"name":"DomContentLoaded","value":1843861.944897},{"name":"NavigationStart","value":1843861.762569}]},"sessionId":"CDD95AA491E40DAEE24495F63AF4656F"}
+2026-12-26T13:53:06.310Z pw:api <= cdpSession.send succeeded
+WB-CLOCK {"name":"mixed-end","start":1798293186309,"end":1798293186310,"traceMs":1843876286.965}

@@ -1,0 +1,17 @@
+--- a/src/web/components/chat.tsx
++++ b/src/web/components/chat.tsx
+@@ -1308,9 +1308,13 @@
+   useLayoutEffect(() => {
+     const editor = input.current;
+     if (!editor) return;
++    if (!inputExpanded) {
++      if (editor.style.height) editor.style.removeProperty("height");
++      return;
++    }
+     const measure = () => {
+       editor.style.height = "0px";
+-      editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;
++      editor.style.height = `${Math.max(96, editor.scrollHeight)}px`;
+     };
+     measure();
+     let width = editor.getBoundingClientRect().width;

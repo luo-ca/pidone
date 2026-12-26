@@ -1,0 +1,41 @@
+
+> pidone@0.12.0 build /tmp/pidone-layout-intent.YetcgW/before
+> vite build && tsup src/server/cli.ts --format esm --target node24 --out-dir dist/server --clean && node scripts/copy-harness.mjs
+
+vite v7.3.8 building client environment for production...
+transforming...
+../../../home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
+
+"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
+ * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
+ * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+
+in "../../../home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+../../../home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
+
+"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
+
+in "../../../home/p/Project/pi-done/.pidone/worktrees/T-fix-chat-scroll-follow-e33d88/node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.
+✓ 2271 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/web/index.html                           0.80 kB │ gzip:   0.52 kB
+dist/web/assets/pidone-logo-Dg9pUPWD.png      3.04 kB
+dist/web/assets/index-BO9Le3QG.css          298.96 kB │ gzip:  53.12 kB
+dist/web/assets/index-Cp4jqEGH.js         1,686.75 kB │ gzip: 535.84 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.73s
+CLI Building entry: src/server/cli.ts
+CLI Using tsconfig: tsconfig.json
+CLI tsup v8.5.1
+CLI Target: node24
+CLI Cleaning output folder
+ESM Build start
+ESM dist/server/cli.js 1.25 MB
+ESM ⚡️ Build success in 63ms
+cb33cf4c2571ca3a155ef21e7d68ba219f906fad2dad0fe694e5764e77f3e1ae  dist/web/assets/index-BO9Le3QG.css
+0e269ec984763a8a0ef328669ab9972b3d5fe8c9915b2b5171f306dc8d3ea148  dist/web/assets/index-Cp4jqEGH.js

@@ -1,0 +1,61 @@
+--- a/tests/browser/z-chat.spec.ts
++++ b/tests/browser/z-chat.spec.ts
+@@ -1211,7 +1211,7 @@
+   await expect(button).toBeDisabled();
+   await expect.poll(() => posts.length).toBe(1);
+   release();
+-  await expect(page.getByRole("alert")).toContainText("发送状态未确认");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("发送状态未确认");
+   await expect(button).toBeEnabled();
+   await expect(page.getByRole("textbox", { name: input })).toHaveText("补充说明留在原输入框");
+   await expect(short.locator(".scope-status")).toHaveText(pending);
+@@ -1220,7 +1220,7 @@
+   await page.unroute(`${sessionUrl}/answers`);
+   await button.press("Enter");
+   await expect(page.getByRole("button", { name: proposal })).toBeVisible();
+-  await expect(page.getByRole("alert")).toHaveCount(0);
++  await expect(page.locator(".workspace-chat .chat-error")).toHaveCount(0);
+   expect(posts.map(url => new URL(url).pathname)).toEqual([`${sessionUrl}/answers`, `${sessionUrl}/answers`]);
+   await expect(short.getByRole("heading", { name: shortTitle })).toBeVisible();
+   await short.getByRole("button", { name: expand }).click();
+@@ -1664,8 +1664,8 @@
+     file("unsupported.pdf"),
+     { ...file("too-large.ts"), buffer: Buffer.alloc(1024 * 1024 + 1) },
+   ]);
+-  await expect(page.getByRole("alert")).toContainText("unsupported.pdf");
+-  await expect(page.getByRole("alert")).toContainText("1 MiB");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("unsupported.pdf");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("1 MiB");
+   await expect(page.locator(".draft-file")).toHaveCount(2);
+   await choose(page, [
+     file("one.md"),
+@@ -1674,7 +1674,7 @@
+     file("four.md"),
+   ]);
+   await expect(page.locator(".draft-file")).toHaveCount(5);
+-  await expect(page.getByRole("alert")).toContainText("最多 5 个附件");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("最多 5 个附件");
+   await page.getByRole("textbox", { name: "输入消息" }).fill("A 的草稿");
+   await ensureSessions(page);
+   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" }).click();
+@@ -1888,9 +1888,9 @@
+   release();
+   await expect(input).toHaveJSProperty("textContent", "B 的新草稿");
+   await expect(page.locator(".draft-files")).toContainText("b.md");
+-  await expect(page.getByRole("alert")).toHaveCount(0);
++  await expect(page.locator(".workspace-chat .chat-error")).toHaveCount(0);
+   await selectSession(page, a.id, "main");
+-  await expect(page.getByRole("alert")).toContainText("受控附件拒绝");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("受控附件拒绝");
+   await expect(input).toHaveJSProperty("textContent", "fixture:chat:origin-a");
+   await expect(page.locator(".draft-files")).toContainText("a.md");
+   reject = false;
+@@ -1920,7 +1920,7 @@
+   await choose(page, [file("unsure.md")]);
+   await page.getByRole("textbox", { name: "输入消息" }).fill("这次是否已接受");
+   await page.getByRole("button", { name: "发送消息", exact: true }).click();
+-  await expect(page.getByRole("alert")).toContainText("发送状态未确认");
++  await expect(page.locator(".workspace-chat .chat-error")).toContainText("发送状态未确认");
+   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent",
+     "这次是否已接受",
+   );

@@ -1,0 +1,16 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-chat-typing.fvanU7/height
+> tsx scripts/isolated-playwright.ts tests/browser/chat-scroll-follow.spec.ts --grep 'first target frame' --workers=1
+
+{"port":36219,"httpsPort":0,"output":"/tmp/pidone-chat-typing.fvanU7/height/test-results/0dce260c-084f-4706-b276-02ca8686793d/1"}
+
+Running 3 tests using 1 worker
+
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  1 tests/browser/chat-scroll-follow.spec.ts:12:5 › desktop › first target frame is at the end after cold and cached switches (4.3s)
+scroll first frames split: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  2 tests/browser/chat-scroll-follow.spec.ts:12:5 › split › first target frame is at the end after cold and cached switches (4.6s)
+scroll first frames touch: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+  ✓  3 tests/browser/chat-scroll-follow.spec.ts:12:5 › touch › first target frame is at the end after cold and cached switches (5.4s)
+
+  3 passed (18.8s)

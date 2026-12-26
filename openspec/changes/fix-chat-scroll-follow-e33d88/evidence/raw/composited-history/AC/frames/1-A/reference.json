@@ -1,0 +1,26 @@
+{
+  "marker": "Alternate bench history marker",
+  "text": {
+    "x": 1085.625,
+    "y": 153.59375,
+    "width": 190.875,
+    "height": 19,
+    "top": 153.59375,
+    "right": 1276.5,
+    "bottom": 172.59375,
+    "left": 1085.625
+  },
+  "clip": {
+    "x": 370,
+    "y": 100.34375,
+    "width": 1069,
+    "height": 812.65625,
+    "top": 100.34375,
+    "right": 1439,
+    "bottom": 913,
+    "left": 370
+  },
+  "width": 1440,
+  "height": 1000,
+  "dpr": 1
+}

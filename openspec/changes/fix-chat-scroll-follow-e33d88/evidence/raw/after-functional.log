@@ -1,0 +1,6 @@
+scroll first frames desktop: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+scroll first frames split: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+scroll first frames touch: {"cold":[0,0,0,0,0,0,0,0],"warm":[0,0,0,0,0,0,0,0],"back":[0,0,0,0,0,0,0,0]}
+scroll send positions: {"before":{"top":4235,"end":5103},"settled":{"top":5189,"end":5189}}
+scroll writes: {"stable":{"before":{"top":4928,"end":4928},"after":{"top":4928,"end":4928},"writes":0,"moved":0},"growing":{"before":{"top":4928,"end":4928},"after":{"top":5850,"end":5850},"writes":1,"moved":1},"reading":{"before":{"top":5270,"end":5850},"after":{"top":5270,"end":6548},"writes":0,"moved":0},"background":{"before":{"top":5270,"end":6548},"after":{"top":5270,"end":6548},"writes":0,"moved":0}}
+  11 passed (36.0s)

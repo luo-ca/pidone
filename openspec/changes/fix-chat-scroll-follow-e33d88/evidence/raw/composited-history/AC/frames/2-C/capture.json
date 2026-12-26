@@ -1,0 +1,236 @@
+{
+  "before": {
+    "before": {
+      "origin": 1798326859651.3,
+      "now": 15242.099999904633,
+      "date": 1798326874893
+    },
+    "after": {
+      "origin": 1798326859651.3,
+      "now": 15248.399999856949,
+      "date": 1798326874899
+    },
+    "monotonicSeconds": 1877564.873746
+  },
+  "after": {
+    "before": {
+      "origin": 1798326859651.3,
+      "now": 19155.299999952316,
+      "date": 1798326878806
+    },
+    "after": {
+      "origin": 1798326859651.3,
+      "now": 19162.299999952316,
+      "date": 1798326878813
+    },
+    "monotonicSeconds": 1877568.787223
+  },
+  "receivedFirst": true,
+  "ackErrors": [],
+  "phase": {
+    "click": 15292.399999856949,
+    "firstRaf": 15282.736,
+    "firstNow": 15301.899999856949,
+    "firstFound": true,
+    "matchedRaf": 15282.736,
+    "secondRaf": 15299.4,
+    "secondNow": 15304.199999809265
+  },
+  "input": {
+    "key": 15292.399999856949,
+    "trusted": true,
+    "clickTrusted": true
+  },
+  "switchSample": {
+    "name": "keyboard-switch-during-30hz",
+    "result": {
+      "delivery": {
+        "deliveryMs": 2999.9000000953674
+      },
+      "switchToHistoryMs": 11.799999952316284,
+      "replayDoneMs": 18284.799999952316
+    },
+    "wallMs": 3862.199951171875,
+    "actionMs": 3244.5,
+    "rendererBusyMs": 230.28099999999995,
+    "longTasks": {
+      "count": 0,
+      "longestMs": 0,
+      "entries": []
+    },
+    "storage": {
+      "same": 0,
+      "changed": 4
+    },
+    "work": {
+      "rowDates": 0,
+      "sessionFilters": 0,
+      "historyFilters": 0,
+      "logBodySplits": 0
+    },
+    "replayReceived": {
+      "reply_activity": 0,
+      "delta": 90,
+      "change": 0,
+      "active-workers": 0
+    },
+    "network": {
+      "groups": {
+        "detail": {
+          "started": 0,
+          "completed": 0,
+          "canceled": 0,
+          "failed": 0,
+          "pending": 0,
+          "bytes": 0
+        },
+        "snapshot": {
+          "started": 0,
+          "completed": 0,
+          "canceled": 0,
+          "failed": 0,
+          "pending": 0,
+          "bytes": 0
+        }
+      },
+      "requests": []
+    }
+  },
+  "frames": [
+    {
+      "file": "frame-001.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326874.903252,
+        "monotonicTimestamp": 1877564.880346
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326874913.965
+    },
+    {
+      "file": "frame-002.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326874.967305,
+        "monotonicTimestamp": 1877564.944398
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326874970.2734
+    },
+    {
+      "file": "frame-003.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326874.983971,
+        "monotonicTimestamp": 1877564.961064
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326874981.315
+    },
+    {
+      "file": "frame-004.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.017183,
+        "monotonicTimestamp": 1877567.994276
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878017.4656
+    },
+    {
+      "file": "frame-005.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.033849,
+        "monotonicTimestamp": 1877568.010942
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878035.0671
+    },
+    {
+      "file": "frame-006.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.083847,
+        "monotonicTimestamp": 1877568.06094
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878089.5422
+    },
+    {
+      "file": "frame-007.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.100513,
+        "monotonicTimestamp": 1877568.077606
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878102.6575
+    },
+    {
+      "file": "frame-008.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.167177,
+        "monotonicTimestamp": 1877568.14427
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878164.861
+    },
+    {
+      "file": "frame-009.png",
+      "metadata": {
+        "offsetTop": 0,
+        "pageScaleFactor": 1,
+        "deviceWidth": 1440,
+        "deviceHeight": 1000,
+        "scrollOffsetX": 0,
+        "scrollOffsetY": 0,
+        "timestamp": 1798326878.183843,
+        "monotonicTimestamp": 1877568.160936
+      },
+      "sessionId": 1,
+      "receivedEpochMs": 1798326878184.283
+    }
+  ]
+}

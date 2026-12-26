@@ -1,0 +1,14 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-native-reflow.yRmqsa/A
+> tsx scripts/isolated-playwright.ts tests/browser/workbench-updates-benchmark.spec.ts --grep 'chat foreground scroll measurement at 4x CPU' --workers=1
+
+{"port":46653,"httpsPort":0,"output":"/tmp/pidone-native-reflow.yRmqsa/A/test-results/099c07fd-2ec8-4d1d-9554-39924bf70f25/1"}
+
+Running 1 test using 1 worker
+
+chat foreground 4x CPU round 1 recorded
+chat foreground 4x CPU round 2 recorded
+chat foreground 4x CPU round 3 recorded
+  ✓  1 tests/browser/workbench-updates-benchmark.spec.ts:599:3 › chat foreground scroll measurement at 4x CPU (38.1s)
+
+  1 passed (40.9s)

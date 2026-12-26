@@ -1,0 +1,181 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-composer-observer.PiBYbL/current
+> tsx scripts/isolated-playwright.ts tests/browser/z-chat.spec.ts --grep 'message center returns|message navigation preserves|superseded slow navigation|scope feedback replaces|file selection, clipboard|attachment-only messages|sent image modal|rejected send stays|unconfirmed network result|session picker restores focus|closing the session list|minimum-width Task sidebar|placement and D1 toolbar|complete history retains|inline file and Skill|reference drafts stay|multiline typing|auto-growing|narrow running Task|pasting multiline|draft ending' --workers=1
+
+{"port":46721,"httpsPort":0,"output":"/tmp/pidone-composer-observer.PiBYbL/current/test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1"}
+
+Running 25 tests using 1 worker
+
+  ✓   1 tests/browser/z-chat.spec.ts:333:1 › message center returns to pending cards across sessions and retains history after reload (1.5s)
+  ✓   2 tests/browser/z-chat.spec.ts:469:1 › message navigation preserves the visible split and its width (563ms)
+  ✓   3 tests/browser/z-chat.spec.ts:532:1 › superseded slow navigation cannot steal focus and live messages do not scroll away (733ms)
+  ✘   4 tests/browser/z-chat.spec.ts:1158:1 › scope feedback replaces the current card; legacy text, failed submission and message location stay intact (842ms)
+  ✘   5 tests/browser/z-chat.spec.ts:1607:1 › file selection, clipboard, drop, removal and drafts work across Main and Task (495ms)
+  ✓   6 tests/browser/z-chat.spec.ts:1704:1 › attachment-only messages retain history, original bytes and goal material names (12.4s)
+  ✓   7 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Main context and supports keyboard and pointer dismissal (1.3s)
+  ✓   8 tests/browser/z-chat.spec.ts:1759:3 › sent image modal preserves Task context and supports keyboard and pointer dismissal (2.2s)
+  ✓   9 tests/browser/z-chat.spec.ts:1829:1 › sent image modal fits narrow screens and reports loading failure (1.2s)
+  ✘  10 tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits (15.5s)
+  ✘  11 tests/browser/z-chat.spec.ts:1909:1 › an unconfirmed network result preserves the draft without automatic replay (399ms)
+  ✓  12 tests/browser/z-chat.spec.ts:2288:1 › session picker restores focus and keeps drafts, attachments and background replies (925ms)
+  ✓  13 tests/browser/z-chat.spec.ts:2353:1 › closing the session list returns to the latest messages (396ms)
+  ✓  14 tests/browser/z-chat.spec.ts:2798:1 › minimum-width Task sidebar keeps reply status separate from its full identity (1.4s)
+  ✓  15 tests/browser/z-chat.spec.ts:2879:1 › placement and D1 toolbar operations do not stop an in-flight Main response (628ms)
+  ✓  16 tests/browser/z-chat.spec.ts:2904:1 › complete history retains read failure feedback and retry (1.5s)
+  ✓  17 tests/browser/z-chat.spec.ts:3006:1 › inline file and Skill references survive reload and send together (637ms)
+  ✓  18 tests/browser/z-chat.spec.ts:3074:1 › reference drafts stay with their session through rejection and delayed acceptance (461ms)
+  ✓  19 tests/browser/z-chat.spec.ts:3190:1 › multiline typing preserves the caret and supports a reference on the next line (334ms)
+  ✓  20 tests/browser/z-chat.spec.ts:3205:1 › auto-growing floating Main composer follows wrapping, paste, deletion and send (438ms)
+  ✓  21 tests/browser/z-chat.spec.ts:3236:1 › auto-growing narrow floating Main keeps scrolling and stop controls usable (590ms)
+  ✓  22 tests/browser/z-chat.spec.ts:3261:1 › auto-growing Task sidebar reflows on resize and keeps narrow toolbar usable (3.2s)
+  ✓  23 tests/browser/z-chat.spec.ts:3300:1 › narrow running Task sidebar keeps pause usable with a long draft (334ms)
+  ✓  24 tests/browser/z-chat.spec.ts:3323:1 › pasting multiline text leaves the caret after its final newline (275ms)
+  ✓  25 tests/browser/z-chat.spec.ts:3386:1 › a draft ending with a newline can continue after reload (364ms)
+
+
+  1) tests/browser/z-chat.spec.ts:1158:1 › scope feedback replaces the current card; legacy text, failed submission and message location stay intact 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "发送状态未确认"
+    Error: strict mode violation: getByRole('alert') resolved to 2 elements:
+        1) <div role="alert" class="chat-notice main-mcp-read-error">…</div> aka getByLabel('聊天消息').getByRole('alert')
+        2) <div role="alert" class="chat-error">…</div> aka getByRole('alert').filter({ hasText: '发送状态未确认，请先核对会话记录，再决定是否重发。' })
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 15000ms
+      - waiting for getByRole('alert')
+
+
+      1212 |   await expect.poll(() => posts.length).toBe(1);
+      1213 |   release();
+    > 1214 |   await expect(page.getByRole("alert")).toContainText("发送状态未确认");
+           |                                         ^
+      1215 |   await expect(button).toBeEnabled();
+      1216 |   await expect(page.getByRole("textbox", { name: input })).toHaveText("补充说明留在原输入框");
+      1217 |   await expect(short.locator(".scope-status")).toHaveText(pending);
+        at /tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:1214:41
+
+    Error Context: test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-scope-feedback-repl-94b1b-essage-location-stay-intact/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-scope-feedback-repl-94b1b-essage-location-stay-intact/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-scope-feedback-repl-94b1b-essage-location-stay-intact/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) tests/browser/z-chat.spec.ts:1607:1 › file selection, clipboard, drop, removal and drafts work across Main and Task 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "unsupported.pdf"
+    Error: strict mode violation: getByRole('alert') resolved to 2 elements:
+        1) <div role="alert" class="chat-notice main-mcp-read-error">…</div> aka getByLabel('聊天消息').getByRole('alert')
+        2) <div role="alert" class="chat-error">…</div> aka getByRole('alert').filter({ hasText: 'unsupported.pdf：仅支持图片、UTF-8' })
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 15000ms
+      - waiting for getByRole('alert')
+
+
+      1665 |     { ...file("too-large.ts"), buffer: Buffer.alloc(1024 * 1024 + 1) },
+      1666 |   ]);
+    > 1667 |   await expect(page.getByRole("alert")).toContainText("unsupported.pdf");
+           |                                         ^
+      1668 |   await expect(page.getByRole("alert")).toContainText("1 MiB");
+      1669 |   await expect(page.locator(".draft-file")).toHaveCount(2);
+      1670 |   await choose(page, [
+        at /tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:1667:41
+
+    Error Context: test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-file-selection-clip-8b377-s-work-across-Main-and-Task/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-file-selection-clip-8b377-s-work-across-Main-and-Task/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-file-selection-clip-8b377-s-work-across-Main-and-Task/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3) tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('alert')
+    Expected: 0
+    Received: 1
+    Timeout:  15000ms
+
+    Call log:
+      - Expect "toHaveCount" getByRole('alert') with timeout 15000ms
+      - waiting for getByRole('alert')
+        34 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      1889 |   await expect(input).toHaveJSProperty("textContent", "B 的新草稿");
+      1890 |   await expect(page.locator(".draft-files")).toContainText("b.md");
+    > 1891 |   await expect(page.getByRole("alert")).toHaveCount(0);
+           |                                         ^
+      1892 |   await selectSession(page, a.id, "main");
+      1893 |   await expect(page.getByRole("alert")).toContainText("受控附件拒绝");
+      1894 |   await expect(input).toHaveJSProperty("textContent", "fixture:chat:origin-a");
+        at /tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:1891:41
+
+    Error Context: test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-a-rejected-send-sta-7e460-ccess-preserves-later-edits/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  4) tests/browser/z-chat.spec.ts:1909:1 › an unconfirmed network result preserves the draft without automatic replay 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: getByRole('alert')
+    Expected substring: "发送状态未确认"
+    Error: strict mode violation: getByRole('alert') resolved to 2 elements:
+        1) <div role="alert" class="chat-notice main-mcp-read-error">…</div> aka getByLabel('聊天消息').getByRole('alert')
+        2) <div role="alert" class="chat-error">…</div> aka getByRole('alert').filter({ hasText: '发送状态未确认，请先核对会话记录，再决定是否重发。' })
+
+    Call log:
+      - Expect "toContainText" getByRole('alert') with timeout 15000ms
+      - waiting for getByRole('alert')
+        - locator resolved to <div role="alert" class="chat-notice main-mcp-read-error">…</div>
+        - unexpected value "无法读取 MCP 操作。"
+
+
+      1921 |   await page.getByRole("textbox", { name: "输入消息" }).fill("这次是否已接受");
+      1922 |   await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    > 1923 |   await expect(page.getByRole("alert")).toContainText("发送状态未确认");
+           |                                         ^
+      1924 |   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent",
+      1925 |     "这次是否已接受",
+      1926 |   );
+        at /tmp/pidone-composer-observer.PiBYbL/current/tests/browser/z-chat.spec.ts:1923:41
+
+    Error Context: test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-an-unconfirmed-netw-012cf-ft-without-automatic-replay/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-an-unconfirmed-netw-012cf-ft-without-automatic-replay/trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results/1ee20fc4-c4d0-4e13-855b-36550f78018a/1/results/z-chat-an-unconfirmed-netw-012cf-ft-without-automatic-replay/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  4 failed
+    tests/browser/z-chat.spec.ts:1158:1 › scope feedback replaces the current card; legacy text, failed submission and message location stay intact 
+    tests/browser/z-chat.spec.ts:1607:1 › file selection, clipboard, drop, removal and drafts work across Main and Task 
+    tests/browser/z-chat.spec.ts:1859:1 › a rejected send stays with its origin and a delayed success preserves later edits 
+    tests/browser/z-chat.spec.ts:1909:1 › an unconfirmed network result preserves the draft without automatic replay 
+  21 passed (53.6s)
+ ELIFECYCLE  Command failed with exit code 1.

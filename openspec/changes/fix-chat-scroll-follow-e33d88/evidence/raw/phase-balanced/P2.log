@@ -1,0 +1,27 @@
+
+> pidone@0.12.0 test:e2e /tmp/pidone-phase-balanced.74fKjQ/PA
+> tsx scripts/isolated-playwright.ts tests/browser/workbench-updates-benchmark.spec.ts --grep 'workbench production measurement at 1x CPU' --workers=1
+
+{"port":33877,"httpsPort":0,"output":"/tmp/pidone-phase-balanced.74fKjQ/PA/test-results/c63580d9-d8aa-46e0-8c3c-35915ae68500/1"}
+
+Running 1 test using 1 worker
+
+ROUND 1 A 2026-12-26T23:00:02.143Z
+workbench-updates 1x CPU round 1 recorded 2026-12-26T23:00:23.605Z
+ROUND 2 C 2026-12-26T23:00:23.605Z
+workbench-updates 1x CPU round 2 recorded 2026-12-26T23:00:44.976Z
+ROUND 3 C 2026-12-26T23:00:44.976Z
+workbench-updates 1x CPU round 3 recorded 2026-12-26T23:01:06.407Z
+ROUND 4 A 2026-12-26T23:01:06.407Z
+workbench-updates 1x CPU round 4 recorded 2026-12-26T23:01:27.773Z
+ROUND 5 C 2026-12-26T23:01:27.773Z
+workbench-updates 1x CPU round 5 recorded 2026-12-26T23:01:49.203Z
+ROUND 6 A 2026-12-26T23:01:49.203Z
+workbench-updates 1x CPU round 6 recorded 2026-12-26T23:02:10.558Z
+ROUND 7 A 2026-12-26T23:02:10.559Z
+workbench-updates 1x CPU round 7 recorded 2026-12-26T23:02:31.951Z
+ROUND 8 C 2026-12-26T23:02:31.951Z
+workbench-updates 1x CPU round 8 recorded 2026-12-26T23:02:53.322Z
+  ✓  1 tests/browser/workbench-updates-benchmark.spec.ts:532:3 › workbench production measurement at 1x CPU (2.9m)
+
+  1 passed (2.9m)

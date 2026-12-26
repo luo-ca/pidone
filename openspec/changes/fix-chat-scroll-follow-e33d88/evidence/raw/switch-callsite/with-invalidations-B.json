@@ -1,0 +1,379 @@
+{
+  "assets": {
+    "index-B9KTKByx.js": "ca60ad701e045d626abad66715ad232635c27850768e1581194777376f6acbfd"
+  },
+  "click": {
+    "pid": 2851506,
+    "tid": 2851506,
+    "ts": 1849706275789,
+    "durationUs": 256662
+  },
+  "markers": [
+    {
+      "name": "frame:switch:click",
+      "clickOffsetUs": 962
+    },
+    {
+      "name": "frame:switch:check",
+      "clickOffsetUs": 259601
+    },
+    {
+      "name": "frame:switch:ready",
+      "clickOffsetUs": 260221
+    },
+    {
+      "name": "frame:switch:next",
+      "clickOffsetUs": 264431
+    }
+  ],
+  "rows": [
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 165962,
+      "durationUs": 5847,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130687,
+          "function": "He",
+          "generated": "`${Math.max(he?96:24,ee.scrollHeight)}px`};He();let mt=ee.getBoundingCli",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1313,
+            "column": 73,
+            "name": null,
+            "text": "editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130706,
+          "function": "",
+          "generated": "4,ee.scrollHeight)}px`};He();let mt=ee.getBoundingClientRect().width;con",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1315,
+            "column": 5,
+            "name": "measure",
+            "text": "measure();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    },
+    {
+      "event": "Layout",
+      "clickOffsetUs": 171812,
+      "durationUs": 69300,
+      "dirtyObjects": 27,
+      "totalObjects": 198,
+      "roots": [
+        {
+          "name": "#document",
+          "depth": 1
+        }
+      ],
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130687,
+          "function": "He",
+          "generated": "`${Math.max(he?96:24,ee.scrollHeight)}px`};He();let mt=ee.getBoundingCli",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1313,
+            "column": 73,
+            "name": null,
+            "text": "editor.style.height = `${Math.max(inputExpanded ? 96 : 24, editor.scrollHeight)}px`;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130706,
+          "function": "",
+          "generated": "4,ee.scrollHeight)}px`};He();let mt=ee.getBoundingClientRect().width;con",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1315,
+            "column": 5,
+            "name": "measure",
+            "text": "measure();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    },
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 241938,
+      "durationUs": 474,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130721,
+          "function": "",
+          "generated": "ht)}px`};He();let mt=ee.getBoundingClientRect().width;const mn=new Resiz",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1316,
+            "column": 24,
+            "name": null,
+            "text": "let width = editor.getBoundingClientRect().width;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 106649,
+          "function": "wN",
+          "generated": "11:case 15:Pa(a,h),g&4&&Kh(5,h);break;case 1:if(Pa(a,h),g&4)if(a=h.state",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9969,
+            "column": 20,
+            "name": "commitHookEffectListMount",
+            "text": "flags & 4 && commitHookEffectListMount(5, finishedWork);"
+          }
+        }
+      ]
+    },
+    {
+      "event": "Layout",
+      "clickOffsetUs": 242414,
+      "durationUs": 668,
+      "dirtyObjects": 9,
+      "totalObjects": 631,
+      "roots": [
+        {
+          "name": "#document",
+          "depth": 1
+        }
+      ],
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 145,
+          "column": 130721,
+          "function": "",
+          "generated": "ht)}px`};He();let mt=ee.getBoundingClientRect().width;const mn=new Resiz",
+          "original": {
+            "source": "src/web/components/chat.tsx",
+            "line": 1316,
+            "column": 24,
+            "name": null,
+            "text": "let width = editor.getBoundingClientRect().width;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 106649,
+          "function": "wN",
+          "generated": "11:case 15:Pa(a,h),g&4&&Kh(5,h);break;case 1:if(Pa(a,h),g&4)if(a=h.state",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9969,
+            "column": 20,
+            "name": "commitHookEffectListMount",
+            "text": "flags & 4 && commitHookEffectListMount(5, finishedWork);"
+          }
+        }
+      ]
+    },
+    {
+      "event": "UpdateLayoutTree",
+      "clickOffsetUs": 243853,
+      "durationUs": 82,
+      "stack": [
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 135,
+          "column": 5069,
+          "function": "A",
+          "generated": "tion A(E,M,T){const z=E.clientHeight,I=Math.max(0,E.scrollHeight-z),P=E.",
+          "original": {
+            "source": "src/web/components/chat-scroll.ts",
+            "line": 57,
+            "column": 25,
+            "name": null,
+            "text": "const height = list.clientHeight, end = Math.max(0, list.scrollHeight - height), top = list.scrollTop;"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 135,
+          "column": 6475,
+          "function": "",
+          "generated": "y.positioned=!0,w(z,!0),A(z,\"explicit\",M)):y.positioned&&A(z,\"layout\",M)",
+          "original": {
+            "source": "src/web/components/chat-scroll.ts",
+            "line": 140,
+            "column": 7,
+            "name": "observePosition",
+            "text": "observePosition(list, \"explicit\", accepted);"
+          }
+        },
+        {
+          "asset": "index-B9KTKByx.js",
+          "line": 81,
+          "column": 97005,
+          "function": "Kh",
+          "generated": "r S=h.create,O=h.inst;g=S(),O.destroy=g}h=h.next}while(h!==b)}}catch(W){",
+          "original": {
+            "source": "node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.production.js",
+            "line": 9023,
+            "column": 24,
+            "name": "create",
+            "text": "lastEffect = create();"
+          }
+        }
+      ]
+    }
+  ],
+  "invalidationsThroughMain": {
+    "InvalidateLayout": 2,
+    "LayoutInvalidationTracking": 948,
+    "ScheduleStyleInvalidationTracking": 22,
+    "StyleInvalidatorInvalidationTracking": 58,
+    "StyleRecalcInvalidationTracking": 206,
+    "StyleResolver::ResolveStyle": 308
+  },
+  "layoutInvalidationGroups": {
+    "Added to layout | #text": 138,
+    "Added to layout | BUTTON class='btn btn-ghost btn-icon session-memory-button'": 1,
+    "Added to layout | BUTTON class='session-row-time'": 1,
+    "Added to layout | BUTTON class='thinking-control'": 1,
+    "Added to layout | DIV class='markdown'": 45,
+    "Added to layout | DIV class='message assistant ordinary-assistant'": 23,
+    "Added to layout | DIV class='message user ordinary-user'": 22,
+    "Added to layout | DIV class='message-by'": 90,
+    "Added to layout | DIV id='chat-draft' class='chat-editor'": 3,
+    "Added to layout | P": 45,
+    "Added to layout | path": 11,
+    "Added to layout | SPAN class='session-current'": 1,
+    "Added to layout | SPAN class='session-row-meta'": 1,
+    "Added to layout | SPAN class='thinking-value'": 1,
+    "Added to layout | SPAN id='main-thinking-description' class='sr-only'": 1,
+    "Added to layout | svg class='lucide lucide-book-open-text'": 1,
+    "Added to layout | svg class='lucide lucide-chart-no-axes-column-increasing'": 1,
+    "Added to layout | svg class='lucide lucide-check'": 1,
+    "Added to layout | svg class='lucide lucide-chevron-down thinking-chevron'": 1,
+    "Added to layout | TIME": 46,
+    "Removed from layout | #text": 150,
+    "Removed from layout | BUTTON class='btn btn-ghost btn-icon mcp-icon'": 1,
+    "Removed from layout | BUTTON class='btn btn-ghost btn-icon session-memory-button'": 1,
+    "Removed from layout | BUTTON class='btn btn-ghost btn-icon session-row-action session-row-copy'": 1,
+    "Removed from layout | BUTTON class='reply-activity-toggle'": 1,
+    "Removed from layout | BUTTON class='thinking-control'": 1,
+    "Removed from layout | BUTTON id='delete-S-<fixture>' class='btn btn-ghost btn-icon session-row-action session-delete-button'": 1,
+    "Removed from layout | BUTTON id='rename-S-<fixture>' class='btn btn-ghost btn-icon session-row-action session-row-rename'": 1,
+    "Removed from layout | BUTTON id='suggest-S-<fixture>' class='btn btn-ghost btn-icon session-row-action session-row-suggest'": 1,
+    "Removed from layout | circle": 1,
+    "Removed from layout | DIV class='chat-notice main-mcp-read-error'": 1,
+    "Removed from layout | DIV class='markdown'": 46,
+    "Removed from layout | DIV class='message assistant ordinary-assistant streaming'": 1,
+    "Removed from layout | DIV class='message assistant ordinary-assistant'": 22,
+    "Removed from layout | DIV class='message assistant'": 1,
+    "Removed from layout | DIV class='message user ordinary-user'": 22,
+    "Removed from layout | DIV class='message-by'": 92,
+    "Removed from layout | DIV class='reply-activity'": 1,
+    "Removed from layout | DIV class='session-details-tip'": 1,
+    "Removed from layout | DIV class='session-row-actions'": 1,
+    "Removed from layout | DIV id='chat-draft' class='chat-editor'": 1,
+    "Removed from layout | P": 50,
+    "Removed from layout | path": 25,
+    "Removed from layout | rect": 1,
+    "Removed from layout | SPAN": 2,
+    "Removed from layout | SPAN class='message-type attention'": 1,
+    "Removed from layout | SPAN class='reply-activity-dot'": 1,
+    "Removed from layout | SPAN class='reply-activity-level'": 1,
+    "Removed from layout | SPAN class='reply-activity-separator'": 1,
+    "Removed from layout | SPAN class='reply-activity-slot'": 1,
+    "Removed from layout | SPAN class='session-current'": 1,
+    "Removed from layout | SPAN class='session-row-meta'": 1,
+    "Removed from layout | SPAN class='thinking-value'": 1,
+    "Removed from layout | SPAN id='main-thinking-description' class='sr-only'": 1,
+    "Removed from layout | svg class='lucide lucide-book-open-text'": 1,
+    "Removed from layout | svg class='lucide lucide-chart-no-axes-column-increasing'": 1,
+    "Removed from layout | svg class='lucide lucide-check'": 1,
+    "Removed from layout | svg class='lucide lucide-chevron-down thinking-chevron'": 1,
+    "Removed from layout | svg class='lucide lucide-chevron-right reply-activity-chevron'": 1,
+    "Removed from layout | svg class='lucide lucide-copy'": 1,
+    "Removed from layout | svg class='lucide lucide-pencil'": 1,
+    "Removed from layout | svg class='lucide lucide-rotate-ccw'": 1,
+    "Removed from layout | svg class='lucide lucide-sparkles'": 1,
+    "Removed from layout | svg class='lucide lucide-trash2 lucide-trash-2'": 1,
+    "Removed from layout | TIME": 45,
+    "Style changed | #text": 2,
+    "Style changed | BUTTON class='btn btn-primary btn-icon'": 1,
+    "Style changed | BUTTON class='session-row-open'": 2,
+    "Style changed | DIV class='session-row selected'": 1,
+    "Style changed | DIV class='session-row-line'": 2,
+    "Style changed | DIV class='session-row'": 1,
+    "Style changed | path": 6,
+    "Style changed | SPAN class='pixel-avatar pixel-small'": 2,
+    "Style changed | SPAN class='session-avatar'": 2,
+    "Style changed | SPAN class='session-row-name'": 2,
+    "Style changed | svg": 2,
+    "Text changed | #text": 1
+  }
+}

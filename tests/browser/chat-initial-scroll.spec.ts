@@ -93,4 +93,5 @@ test("empty and short history render, failed history can be retried", async ({ p
   await fixture(page, session.id, 1);
   await page.reload();
   await expect(page.locator(".messages")).toContainText(`${marker} 0`);
+  await expect(page.getByRole("button", { name: "回到最新", exact: true })).toHaveCount(0);
 });

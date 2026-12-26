@@ -1,0 +1,553 @@
+{
+  "clockBoundsEpochMinusTraceMs": [
+    1796449310022.34,
+    1796449310023.34
+  ],
+  "clocks": [
+    {
+      "name": "mixed-begin",
+      "start": 1798292723765,
+      "end": 1798292723765,
+      "traceMs": 1843413742.66
+    },
+    {
+      "name": "mixed-end",
+      "start": 1798292727508,
+      "end": 1798292727509,
+      "traceMs": 1843417485.8969998
+    }
+  ],
+  "renderer": [
+    2775065,
+    2775065
+  ],
+  "protocolSnapshots": [
+    {
+      "id": 481,
+      "sentEpochMs": 1798292723766.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292723773,
+      "collectionMs": 7.0,
+      "receivedEpochMs": 1798292723773.0,
+      "traceStartMs": 1.115,
+      "traceDurationMs": 7.011,
+      "finishMinusSnapshotMs": 0.626
+    },
+    {
+      "id": 483,
+      "sentEpochMs": 1798292723775.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292723782,
+      "collectionMs": 6.3999998569488525,
+      "receivedEpochMs": 1798292723782.0,
+      "traceStartMs": 10.25,
+      "traceDurationMs": 6.47,
+      "finishMinusSnapshotMs": 0.22
+    },
+    {
+      "id": 485,
+      "sentEpochMs": 1798292723785.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292723792,
+      "collectionMs": 6.799999952316284,
+      "receivedEpochMs": 1798292723792.0,
+      "traceStartMs": 20.302,
+      "traceDurationMs": 6.7,
+      "finishMinusSnapshotMs": 0.502
+    },
+    {
+      "id": 486,
+      "sentEpochMs": 1798292723785.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292723799,
+      "collectionMs": 6.3999998569488525,
+      "receivedEpochMs": 1798292723799.0,
+      "traceStartMs": 27.007,
+      "traceDurationMs": 6.519,
+      "finishMinusSnapshotMs": 0.026
+    },
+    {
+      "id": 495,
+      "sentEpochMs": 1798292723816.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292723824,
+      "collectionMs": 7.299999952316284,
+      "receivedEpochMs": 1798292723824.0,
+      "traceStartMs": 51.25,
+      "traceDurationMs": 7.334,
+      "finishMinusSnapshotMs": 0.084
+    },
+    {
+      "id": 496,
+      "sentEpochMs": 1798292723824.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292723840,
+      "collectionMs": 9.799999952316284,
+      "receivedEpochMs": 1798292723841.0,
+      "traceStartMs": 65.583,
+      "traceDurationMs": 10.189,
+      "finishMinusSnapshotMs": 1.272
+    },
+    {
+      "id": 499,
+      "sentEpochMs": 1798292723842.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292723852,
+      "collectionMs": 9.299999952316284,
+      "receivedEpochMs": 1798292723852.0,
+      "traceStartMs": 77.768,
+      "traceDurationMs": 9.324,
+      "finishMinusSnapshotMs": 0.592
+    },
+    {
+      "id": 500,
+      "sentEpochMs": 1798292723853.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292723862,
+      "collectionMs": 7.199999809265137,
+      "receivedEpochMs": 1798292723862.0,
+      "traceStartMs": 89.15,
+      "traceDurationMs": 7.322,
+      "finishMinusSnapshotMs": -0.028
+    },
+    {
+      "id": 543,
+      "sentEpochMs": 1798292725030.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292725045,
+      "collectionMs": 14.399999856948853,
+      "receivedEpochMs": 1798292725046.0,
+      "traceStartMs": 1265.673,
+      "traceDurationMs": 15.387,
+      "finishMinusSnapshotMs": 1.56
+    },
+    {
+      "id": 545,
+      "sentEpochMs": 1798292725047.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292725056,
+      "collectionMs": 8.400000095367432,
+      "receivedEpochMs": 1798292725056.0,
+      "traceStartMs": 1282.622,
+      "traceDurationMs": 8.447,
+      "finishMinusSnapshotMs": 0.569
+    },
+    {
+      "id": 547,
+      "sentEpochMs": 1798292725061.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292725071,
+      "collectionMs": 8.699999809265137,
+      "receivedEpochMs": 1798292725071.0,
+      "traceStartMs": 1296.783,
+      "traceDurationMs": 8.756,
+      "finishMinusSnapshotMs": 0.039
+    },
+    {
+      "id": 548,
+      "sentEpochMs": 1798292725071.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292725080,
+      "collectionMs": 8.800000190734863,
+      "receivedEpochMs": 1798292725080.0,
+      "traceStartMs": 1306.381,
+      "traceDurationMs": 8.906,
+      "finishMinusSnapshotMs": 0.787
+    },
+    {
+      "id": 550,
+      "sentEpochMs": 1798292725082.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292725089,
+      "collectionMs": 7.5,
+      "receivedEpochMs": 1798292725089.0,
+      "traceStartMs": 1316.699,
+      "traceDurationMs": 7.498,
+      "finishMinusSnapshotMs": 0.697
+    },
+    {
+      "id": 551,
+      "sentEpochMs": 1798292725090.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292725098,
+      "collectionMs": 7.299999952316284,
+      "receivedEpochMs": 1798292725098.0,
+      "traceStartMs": 1325.088,
+      "traceDurationMs": 7.361,
+      "finishMinusSnapshotMs": -0.051
+    },
+    {
+      "id": 553,
+      "sentEpochMs": 1798292725099.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292725107,
+      "collectionMs": 7.5,
+      "receivedEpochMs": 1798292725107.0,
+      "traceStartMs": 1334.583,
+      "traceDurationMs": 7.5,
+      "finishMinusSnapshotMs": 0.583
+    },
+    {
+      "id": 558,
+      "sentEpochMs": 1798292726802.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292726816,
+      "collectionMs": 12.799999952316284,
+      "receivedEpochMs": 1798292726816.0,
+      "traceStartMs": 3037.673,
+      "traceDurationMs": 13.173,
+      "finishMinusSnapshotMs": 0.346
+    },
+    {
+      "id": 559,
+      "sentEpochMs": 1798292726816.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292726826,
+      "collectionMs": 8.600000143051147,
+      "receivedEpochMs": 1798292726826.0,
+      "traceStartMs": 3051.87,
+      "traceDurationMs": 8.675,
+      "finishMinusSnapshotMs": 0.045
+    },
+    {
+      "id": 561,
+      "sentEpochMs": 1798292726828.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292726836,
+      "collectionMs": 7.1000001430511475,
+      "receivedEpochMs": 1798292726836.0,
+      "traceStartMs": 3063.414,
+      "traceDurationMs": 7.913,
+      "finishMinusSnapshotMs": 0.827
+    },
+    {
+      "id": 562,
+      "sentEpochMs": 1798292726836.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292726844,
+      "collectionMs": 7.799999952316284,
+      "receivedEpochMs": 1798292726844.0,
+      "traceStartMs": 3071.335,
+      "traceDurationMs": 7.757,
+      "finishMinusSnapshotMs": 0.592
+    },
+    {
+      "id": 565,
+      "sentEpochMs": 1798292727446.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292727460,
+      "collectionMs": 13.200000047683716,
+      "receivedEpochMs": 1798292727460.0,
+      "traceStartMs": 3681.994,
+      "traceDurationMs": 13.258,
+      "finishMinusSnapshotMs": 0.752
+    },
+    {
+      "id": 567,
+      "sentEpochMs": 1798292727463.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292727475,
+      "collectionMs": 11.900000095367432,
+      "receivedEpochMs": 1798292727476.0,
+      "traceStartMs": 3698.454,
+      "traceDurationMs": 12.165,
+      "finishMinusSnapshotMs": 1.119
+    },
+    {
+      "id": 570,
+      "sentEpochMs": 1798292727477.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292727485,
+      "collectionMs": 7.599999904632568,
+      "receivedEpochMs": 1798292727485.0,
+      "traceStartMs": 3712.306,
+      "traceDurationMs": 7.629,
+      "finishMinusSnapshotMs": 0.435
+    },
+    {
+      "id": 571,
+      "sentEpochMs": 1798292727489.0,
+      "call": "captureSnapshot(\"targets\")",
+      "snapshotEpochMs": 1798292727499,
+      "collectionMs": 9.5,
+      "receivedEpochMs": 1798292727499.0,
+      "traceStartMs": 3724.786,
+      "traceDurationMs": 9.487,
+      "finishMinusSnapshotMs": 0.773
+    },
+    {
+      "id": 573,
+      "sentEpochMs": 1798292727501.0,
+      "call": "captureSnapshot(undefined)",
+      "snapshotEpochMs": 1798292727508,
+      "collectionMs": 6.799999952316284,
+      "receivedEpochMs": 1798292727508.0,
+      "traceStartMs": 3735.829,
+      "traceDurationMs": 6.762,
+      "finishMinusSnapshotMs": 0.091
+    }
+  ],
+  "apiCalls": [
+    {
+      "epochMs": 1798292723766.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292723782.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292723782.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798292723783.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798292723784.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292723784.0,
+      "message": "=> locator.focus started"
+    },
+    {
+      "epochMs": 1798292723799.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798292723808.0,
+      "message": "  locator resolved to <div role=\"textbox\" id=\"chat-draft\" aria-label=\"输入消息\" class=\"chat-editor\" aria-multiline=\"true\" aria-disabled=\"false\" contenteditable=\"true\" aria-autocomplete=\"list\" data-placeholder=\"描述需求… 输入 /、@、$\" aria-describedby=\"composer-shortcuts\"></div>"
+    },
+    {
+      "epochMs": 1798292723824.0,
+      "message": "<= locator.focus succeeded"
+    },
+    {
+      "epochMs": 1798292723824.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292723852.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292723853.0,
+      "message": "=> keyboard.type started"
+    },
+    {
+      "epochMs": 1798292725046.0,
+      "message": "<= keyboard.type succeeded"
+    },
+    {
+      "epochMs": 1798292725047.0,
+      "message": "=> Expect \"toHaveText\" started"
+    },
+    {
+      "epochMs": 1798292725056.0,
+      "message": "Expect \"toHaveText\" locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]') with timeout 15000ms"
+    },
+    {
+      "epochMs": 1798292725056.0,
+      "message": "waiting for locator('.workspace-chat [role=\"textbox\"][contenteditable=\"true\"]')"
+    },
+    {
+      "epochMs": 1798292725071.0,
+      "message": "<= Expect \"toHaveText\" succeeded"
+    },
+    {
+      "epochMs": 1798292725071.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292725089.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292725090.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292725107.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292726816.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292726816.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292726836.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292726836.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292727461.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292727461.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798292727463.0,
+      "message": "<= cdpSession.send succeeded"
+    },
+    {
+      "epochMs": 1798292727463.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292727485.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292727485.0,
+      "message": "=> page.evaluate started"
+    },
+    {
+      "epochMs": 1798292727508.0,
+      "message": "<= page.evaluate succeeded"
+    },
+    {
+      "epochMs": 1798292727508.0,
+      "message": "=> cdpSession.send started"
+    },
+    {
+      "epochMs": 1798292727509.0,
+      "message": "<= cdpSession.send succeeded"
+    }
+  ],
+  "costs": {
+    "Layout": {
+      "count": 42,
+      "ms": 24.796
+    },
+    "UpdateLayoutTree": {
+      "count": 45,
+      "ms": 15.698
+    },
+    "PrePaint": {
+      "count": 141,
+      "ms": 14.347
+    },
+    "Paint": {
+      "count": 30,
+      "ms": 44.93
+    },
+    "ScrollLayer": {
+      "count": 0,
+      "ms": 0
+    },
+    "MajorGC": {
+      "count": 1,
+      "ms": 5.266
+    },
+    "MinorGC": {
+      "count": 2,
+      "ms": 3.649
+    },
+    "V8.GC_MC_INCREMENTAL": {
+      "count": 7,
+      "ms": 2.953
+    },
+    "EvaluateScript": {
+      "count": 24,
+      "ms": 211.543
+    }
+  },
+  "gc": [
+    {
+      "name": "MinorGC",
+      "startMs": 87.682,
+      "ms": 1.454,
+      "type": "allocation failure",
+      "usedHeapSizeAfter": 12406764,
+      "usedHeapSizeBefore": 28741916
+    },
+    {
+      "name": "MajorGC",
+      "startMs": 951.363,
+      "ms": 5.266,
+      "type": "finalize incremental marking via task",
+      "usedHeapSizeAfter": 11087252,
+      "usedHeapSizeBefore": 15173740
+    },
+    {
+      "name": "MinorGC",
+      "startMs": 3060.555,
+      "ms": 2.195,
+      "type": "allocation failure",
+      "usedHeapSizeAfter": 11468056,
+      "usedHeapSizeBefore": 25993796
+    }
+  ],
+  "exclusiveTopLevelTasks": {
+    "snapshot": {
+      "count": 24,
+      "ms": 213.563
+    },
+    "nativeInput": {
+      "count": 14,
+      "ms": 99.065
+    },
+    "rendering": {
+      "count": 120,
+      "ms": 122.542
+    },
+    "streamTimers": {
+      "count": 92,
+      "ms": 12.515
+    },
+    "other": {
+      "count": 404,
+      "ms": 43.666
+    }
+  },
+  "metricWindow": {
+    "start": {
+      "id": 484,
+      "traceMs": 1843413760.226,
+      "busyMs": 2714.143
+    },
+    "stop": {
+      "id": 566,
+      "traceMs": 1843417439.727,
+      "busyMs": 3152.0660000000003
+    },
+    "rendererBusyMs": 437.923,
+    "bucketsByTaskStart": {
+      "snapshot": {
+        "count": 18,
+        "ms": 163.429
+      },
+      "nativeInput": {
+        "count": 14,
+        "ms": 99.065
+      },
+      "rendering": {
+        "count": 120,
+        "ms": 122.542
+      },
+      "streamTimers": {
+        "count": 92,
+        "ms": 12.515
+      },
+      "other": {
+        "count": 395,
+        "ms": 41.604
+      }
+    },
+    "snapshotEvalByStart": {
+      "count": 18,
+      "ms": 162.019
+    }
+  }
+}
