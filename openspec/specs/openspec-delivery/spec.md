@@ -193,11 +193,13 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 系统在准备及应用候选时 SHALL 记录每次未确认成功的交付尝试，包括预览停止失败、未知工程异常及单次工具中断。系统 SHALL 保留已确认的应用状态和诊断。Task 的暂停、删除和服务关闭遵循各自的生命周期。TaskLead SHALL 说明原因、拟采取的做法及预期结果，并在确认范围内处理。需要用户取舍时，AI SHALL 用产品语言给出选项和推荐，接手用户选定后的工程操作。对状态未变的整合阻塞，系统 MUST 停止重复自动调用及同一整合尝试。既有用户回答、按策略修复和交付验证规则 SHALL 继续生效。
 
+交付或复验受阻时，系统 SHALL 在可继续执行的安全边界，先交给 TaskLead 复核已释放占用且尚未处理的分工结果，再判定是否仍须停止。一次结果至多触发一次复核，不是验证通过、重试或写入授权。真实未决决定和用户控制优先。
+
 #### Scenario: A confirmed blocker remains at the end of a lead turn
 
-- **WHEN** 整合工具确认无法安全应用，当前 TaskLead 回合结束，且没有正在处理该问题的分工或待处理的用户回答
+- **WHEN** 整合工具确认无法安全应用，当前 TaskLead 回合结束，且没有正在处理该问题的分工、未复核的结算、待处理的用户回答或其他可推进的工作
 - **THEN** 同一阻塞下重复调用返回已有结果，系统保留原因、下一步及交付记录，通知发起该 Task 的 Main 一次并停止该 Task 的自动续跑。其他 Task 仍可执行和交付
-- **AND** 普通输出和重复汇报不会启动同一阻塞的下一次尝试
+- **AND** 普通输出和重复汇报不会启动同一阻塞的下一次尝试，不轮询、重复派发相同工作或反复汇报等待
 
 #### Scenario: A product decision is needed to continue delivery
 
@@ -207,11 +209,11 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 
 #### Scenario: A Task waits for a decision from Main before integration
 
-- **WHEN** 受调度的 TaskLead 在调用 `prepare_delivery` 前通过 `ask_main` 将阻碍当前工作的决定交给发起 Main
+- **WHEN** 受调度的 TaskLead 在调用 `prepare_delivery` 前通过 `ask_main` 将阻碍当前工作的决定交给发起 Main，尚无匹配答复且没有其他可推进的工作
 - **THEN** Runtime SHALL 允许已派 Worker 收尾，在回合结束时记录等待事项，只通知 Main 一次，停止该 Task 的自动续跑。其他 Task 可以同时推进
-- **AND** 用户作出对应决定或明确要求继续后，Main 可续接同一 Task 一次。仅重读状态或汇报相同等待时，该 Task 再次进入等待
+- **AND** 用户作出对应决定或明确要求继续后，Main 可按现有控制条件续接同一 Task 一次。仅重读状态或汇报相同等待时，该 Task 再次进入等待
 - **AND** 同一目标和提交上重复已有的成功检查，不能凭新的记录编号或时间开启自动续跑。确实补齐验证后可以再推进一轮，若随后只汇报原等待则再次停下
-- **AND** TaskLead 显式标记为仅转告时，当前已授权工作继续按既有规则推进
+- **AND** TaskLead 显式标记为仅转告时，当前已授权工作继续按既有规则推进；若具体事项已有有效答复则处理该答复，不再因同一事项停止索要答复
 
 #### Scenario: Engineering work can resolve the problem within scope
 
@@ -226,6 +228,21 @@ PiDone 正式交付在目标分支新建的双父合并提交 MUST 使用 `type(
 - **THEN** TaskLead 说明项目已更新及同步受阻的原因，Runtime 停止自动续跑。无关的测试通过或进度汇报均不解除该阻塞
 - **AND** 用户明确继续后，系统核对目标引用与已有候选，锁已解除时只续办该版本的同步和验证，仍受阻时再次记录原因并停止自动推进
 - **AND** 明确继续后若只读取状态并汇报等待，全程没有再次整合，也应保留原阻塞原因并结束本轮
+
+#### Scenario: Conflict repair settles as the lead enters the wait
+- **WHEN** 主线存在可兼容改动，分工在任务工作区完成处理并释放占用，结算先于或晚于 TaskLead 进入等待
+- **THEN** 原 TaskLead 取得未处理结果一次，复核实际差异及定向复测，验证修复后的来源再准备候选；不会因先前阻塞直接判失败，也不重复应用旧候选
+- **AND** 多项结算可合并复核，接收期间到达的新结算不丢失；尚有分工占用时不能启动正式操作
+
+#### Scenario: A failed repair may leave useful changes
+- **WHEN** 修复分工失败或仅写入了部分改动并停止写入，原交付仍受阻
+- **THEN** TaskLead 取得实际终态和可查成果，核对尚缺工作，范围内能继续则只补缺口；失败不解锁依赖，不能视作全部完成或直接放行同一合并
+- **AND** 迟到、重复或失效的结果不触发第二次复核，不越过暂停、待审、目标更换、故障收尾或未确认写入
+
+#### Scenario: A synchronized delivery needs a code repair
+- **WHEN** 实际合入并同步后，正式测试或浏览器复验暴露缺陷，原团队完成定位并在同一目标内修复
+- **THEN** 保留原版应用、同步与失败证据。仅定位问题不重复合入；成果改变后重新验证来源、准备和验证新候选、提交并按原策略取得本版授权，应用并同步后独立复验，全部通过才交付
+- **AND** 不把旧授权候选、旧版通过记录或 Worker 自述移作新版证明；只有同版缺证据或复测时不制造新候选
 
 ### Requirement: Formal checks and previews expose actionable Worker blockers
 
@@ -325,7 +342,6 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 - **WHEN** 系统已提交交付终态，随后收到该次后台调用的模型错误或清理异常
 - **THEN** 保留原结果、交付依据和通知归属，不改为失败，不因该异常重复应用或再发完成消息
 
-
 ### Requirement: Verify the actual isolated candidate before submission
 
 交付 SHALL 在保护已登记实施工作区的前提下，核实实际仓库、目标、计划、完成的非空 TODO 和当前任务来源提交的最新正式测试，按需同步规格及归档，在隔离工作区构造将被应用的真实候选。候选目录是交付使用的受管隔离资源，不是另一份 Task 实施工作区或新的 change。准备、检查、运行和提交本身 MUST NOT 更新目标分支、覆盖原任务工作区、发布正式整合结果或宣称已交付。候选在待审核期间须可核实、运行及复验。
@@ -416,6 +432,8 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 
 组合交付回执 SHALL 保留已执行的各步事实，并明确标识本次检查中可供当前提交选取的受管引用及其用途。来源测试不得列为候选提交的测试引用。该提示仅反映回执当时的事实，提交时仍须校验目标、阶段、版本、最新结果、适用的运行实例与授权。
 
+组合交付 SHALL 允许单独指定 `sourceCheck`，省略时沿用 `candidateCheck` 验证来源。`candidateCheck` 与 `mergedCheck` 仍分别负责实际候选和正式合入版本。
+
 #### Scenario: All inputs for the delivery are known
 - **WHEN** 当前目标、计划和工作区符合条件，TaskLead 提供各阶段的正式测试和合并消息，Web 同时提供启动命令及已知断言
 - **THEN** 系统在一次调用中依次执行当前阶段的步骤并返回真实结果和证据引用，保留原有证据提交及审批规则
@@ -445,6 +463,15 @@ Web 应用交付 MUST 在候选及实际合入后分别启动成果、确认入�
 - **WHEN** 当前回执只到预览、出现阻塞、检查未通过，或实际应用和同步后取得新的正式验证结果
 - **THEN** 没有成功浏览器断言时不产生可用运行证据。回执不得把未执行步骤标为通过，受阻时保留原失败位置和后续操作
 - **AND** 整合后只提示本次正式复验适用的引用，不能把候选引用当作正式复验，已有提交的追加规则和人工授权入口不变
+
+#### Scenario: The change is active only in the source
+- **WHEN** `sourceCheck` 验证实现及活跃 change，而 `candidateCheck` 验证归档后的实际交付内容
+- **THEN** 来源命令仅在来源执行，候选命令在隔离候选执行，正式合入并同步后单独执行 `mergedCheck`；不把已归档 change 当作活跃 change 检查
+- **AND** 非法来源参数在工程副作用前被拒绝，来源命令失败则保留来源诊断，不准备候选，也不回退到其他命令冒充通过
+
+#### Scenario: An existing caller provides no separate source command
+- **WHEN** 合法旧调用只给出 `candidateCheck` 和 `mergedCheck` 作为测试参数
+- **THEN** 仍按原先顺序和阶段执行并分别留证，未省略来源检查或合入后复验
 
 ### Requirement: Combined delivery stops at the first unresolved step
 
