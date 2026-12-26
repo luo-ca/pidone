@@ -5,7 +5,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Locator } from "@playwright/test";
-import type { Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
+import type { BrowserStep, Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
+import type { PreviewIdentity } from "../src/server/preview.js";
 import type { DeliveryVersion } from "../src/shared/delivery.js";
 import { exec } from "./validation-process.js";
 
@@ -95,7 +96,7 @@ function passedCounterTest(check: Check) {
 
 export function checkedCounterBehavior(check: Check) {
   if (check.exitCode !== 0 || !check.instanceId) return false;
-  let steps: { action?: string; selector?: string; value?: string }[];
+  let steps: BrowserStep[];
   try {
     const parsed: unknown = JSON.parse(check.command);
     if (!Array.isArray(parsed)) return false;
@@ -103,11 +104,14 @@ export function checkedCounterBehavior(check: Check) {
   } catch { return false; }
   const counter = (selector: string | undefined) => selector === "#count" || /^\[data-testid=(?:"count"|'count'|count)\]$/.test(selector ?? "");
   const start = steps.findIndex(step => step?.action === "text" && counter(step.selector) && step.value === "0");
-  const click = steps.findIndex((step, index) => index > start && step?.action === "click");
+  // Inspect the first interaction and its first counter assertion. A longer
+  // browser check may go on to verify 1 → 2 without invalidating 0 → 1.
+  const mutation = (step: BrowserStep) => ["click", "fill", "check", "uncheck"].includes(step?.action);
+  const click = steps.findIndex(mutation);
   const increment = /^(?:#increment|button(?:\[type=['"]?button['"]?\])?|button:(?:text|text-is|has-text)\(['"]增加['"]\))$/;
-  return start >= 0 && click > start && steps.filter(step => step?.action === "click").length === 1 &&
-    increment.test(steps[click]?.selector ?? "") &&
-    steps.some((step, index) => index > click && step?.action === "text" && counter(step.selector) && step.value === "1");
+  if (start < 0 || click <= start || steps[click]?.action !== "click" || !increment.test(steps[click].selector)) return false;
+  const next = steps.slice(click + 1).find(step => mutation(step) || step?.action === "text" && counter(step.selector));
+  return next?.action === "text" && next.value === "1";
 }
 
 // Only categories/counts leave this process. The audit is attached to the
@@ -183,8 +187,13 @@ export function proveRepairAutonomy(input: {
     const row = toolOutputs.get(e.data.activityId) ?? { seq: e.seq, executionId: e.actorId, output: "", commandFailed: false };
     row.seq = e.seq;
     row.output = (row.output + "\n" + e.data.output).slice(-60_000);
-    row.commandFailed ||= e.data.phase === "end" && (e.data.exitCode === 1 ||
-      e.data.toolName === "bash" && e.kind === "error" && /Command exited with code 1\b/.test(e.data.output));
+    // Scoped streaming can record a normal bash tool end without surfacing
+    // its exit code. In that case require the actual fixture's failed TAP result.
+    row.commandFailed ||= e.data.phase === "end" && (e.kind === "tool" || e.kind === "error") &&
+      (e.data.exitCode === 1 || e.data.toolName === "bash" && (
+        e.kind === "error" && /Command exited with code 1\b/.test(e.data.output) ||
+        failedCounterTest(row.output) && /^> pidone-auto-repair-fixture@0\.0\.0 test\s*$/m.test(row.output) &&
+        /^TAP version \d+\s*$/m.test(row.output) && /^1\.\.1\s*$/m.test(row.output) && /^# fail 1\s*$/m.test(row.output)));
     toolOutputs.set(e.data.activityId, row);
   }
   const reproduction = [...toolOutputs.values()].find(row => row.commandFailed && failedCounterTest(row.output));
@@ -197,19 +206,52 @@ export function proveRepairAutonomy(input: {
     reproduction: { event: reproduction.seq, executionId: reproduction.executionId } };
 }
 
-export function repairCheckEvents(events: TaskEvent[], source: Check, candidate: Check[], formal: Check[], facts: ReturnType<typeof proveRepairAutonomy>) {
+function matchesCheckScope(record: Pick<Check, "taskId" | "phase" | "candidateId" | "deliveryRevision" | "codeSha" | "goalRevision" | "instanceId">, check: Check) {
+  return record.taskId === check.taskId && record.phase === check.phase && record.codeSha === check.codeSha &&
+    record.goalRevision === check.goalRevision && record.candidateId === check.candidateId &&
+    record.deliveryRevision === check.deliveryRevision && record.instanceId === check.instanceId;
+}
+
+export function formalRepairInstance(preview: (PreviewIdentity & { ready: boolean; url: string }) | undefined, check: Check, url: string | undefined) {
+  assert(preview?.ready && check.phase === "integrated" && check.instanceId && matchesCheckScope(preview, check) && url &&
+    new URL(preview.url).href === new URL(url).href, "Formal entry does not match the independently checked running instance");
+  return preview.instanceId;
+}
+
+export function repairCheckEvents(events: TaskEvent[], source: Check, candidate: Check[], formal: Check[],
+  facts: Pick<ReturnType<typeof proveRepairAutonomy>, "reproduction" | "appliedEvent" | "syncedEvent" | "completionEvent">,
+  version: Pick<DeliveryVersion, "taskId" | "goalRevision" | "revision" | "candidateSha">, formalUrl: string) {
+  assert(passedCounterTest(source) && [candidate, formal].every(pair => pair.length === 2 && pair[0]?.kind === "test" && pair[1]?.kind === "browser" &&
+    passedCounterTest(pair[0]) && checkedCounterBehavior(pair[1])), "Missing real counter test and 0 → 1 browser checks in both phases");
+  const commonScope = (check: Check) => check.taskId === version.taskId && check.goalRevision === version.goalRevision;
+  const deliveredScope = (check: Check, phase: Check["phase"]) => commonScope(check) && check.phase === phase &&
+    check.codeSha === version.candidateSha && check.deliveryRevision === version.revision && !!check.candidateId && check.candidateId === candidate[0]!.candidateId;
+  assert(source.kind === "test" && source.phase === "source" && commonScope(source) && source.codeSha !== version.candidateSha &&
+    candidate.every(check => deliveredScope(check, "candidate")) && formal.every(check => deliveredScope(check, "integrated")),
+  "Check version or phase did not match the delivery");
+  assert(candidate[1]!.instanceId !== formal[1]!.instanceId, "Formal browser check reused the candidate instance");
   const recorded = (check: Check) => {
     const rows = events.filter(e => e.kind === "test" && e.taskId === check.taskId && (e.data.check as Check | undefined)?.id === check.id);
     assert.equal(rows.length, 1, "Missing unique check event");
+    const recorded = rows[0]!.data.check as Check;
+    assert(matchesCheckScope(recorded, check) && recorded.kind === check.kind && recorded.exitCode === check.exitCode &&
+      recorded.command === check.command && recorded.output === check.output, "Recorded check event does not match the check result");
     return rows[0]!.seq;
   };
   const sourceEvent = recorded(source), candidateEvents = candidate.map(recorded), formalEvents = formal.map(recorded);
   assert(sourceEvent > facts.reproduction.event && candidateEvents.every(seq => seq > sourceEvent && seq < facts.appliedEvent) &&
     formalEvents.every(seq => seq > facts.syncedEvent && seq < facts.completionEvent), "Checks did not run separately against the observed stages");
-  assert(passedCounterTest(source) && [candidate, formal].every(pair => pair.length === 2 && pair[0] && pair[1] &&
-    passedCounterTest(pair[0]) && checkedCounterBehavior(pair[1])), "Missing real counter test and 0 → 1 browser checks in both phases");
-  assert(candidate[1]!.instanceId !== formal[1]!.instanceId, "Formal browser check reused the candidate instance");
-  return { sourceEvent, candidateEvents, formalEvents };
+  const ready = (check: Check, after: number, before: number, url?: string) => {
+    const rows = events.filter(e => {
+      const preview = e.data.preview as PreviewIdentity | undefined;
+      return e.kind === "system" && e.taskId === check.taskId && e.seq > after && e.seq < before && preview &&
+        matchesCheckScope(preview, check) && typeof e.data.url === "string" && (!url || new URL(e.data.url).href === new URL(url).href);
+    });
+    assert.equal(rows.length, 1, "Missing matching stage preview readiness event");
+    return rows[0]!.seq;
+  };
+  return { sourceEvent, candidateEvents, formalEvents, candidateReadyEvent: ready(candidate[1]!, sourceEvent, candidateEvents[1]!),
+    formalReadyEvent: ready(formal[1]!, facts.syncedEvent, formalEvents[1]!, formalUrl) };
 }
 
 export async function repairGitFacts(project: string, task: Task, baseline: string, sourceSha: string, archivedSha: string, candidateSha: string) {
@@ -220,11 +262,11 @@ export async function repairGitFacts(project: string, task: Task, baseline: stri
   assert.notEqual(before, after, "Verified source did not fix the counter implementation");
   for (const sha of [sourceSha, archivedSha, candidateSha, "refs/heads/main"]) {
     assert.equal(await app(sha), after, "Repair was not retained in this version");
-    assert.equal(await git("diff", "--name-only", baseline, sha, "--", ...protectedRepairPaths), "Original regression test or package.json changed");
+    assert.equal(await git("diff", "--name-only", baseline, sha, "--", ...protectedRepairPaths), "", "Original regression test or package.json changed");
   }
   const synchronized = async (...args: string[]) => (await exec("git", args, { cwd: task.worktree! })).stdout.trim();
   assert.equal(await synchronized("rev-parse", "HEAD"), candidateSha, "Actual Task worktree was not synchronized");
-  assert.equal(await synchronized("status", "--porcelain=v1"), "Synchronized Task worktree is not clean");
+  assert.equal(await synchronized("--no-optional-locks", "status", "--porcelain=v1"), "", "Synchronized Task worktree is not clean");
   const diff = await git("diff", "--name-status", baseline, candidateSha, "--", repairAppPath);
   assert.equal(diff, `M\t${repairAppPath}`, "Missing actual applied counter code diff");
   return { before, after, path: repairAppPath, change: "modified", taskHead: candidateSha };

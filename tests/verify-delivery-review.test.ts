@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chromium } from "@playwright/test";
-import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -13,7 +13,7 @@ import { CommandRunner } from "../src/server/engineering.js";
 import { Previews } from "../src/server/preview.js";
 import { repositoryGit, verifyProjectRepository } from "../src/server/repository.js";
 import { Store } from "../src/server/store.js";
-import { checkedCounterBehavior, newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairRequestAudit } from "../scripts/verify-delivery-auto-repair.js";
+import { checkedCounterBehavior, formalRepairInstance, newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairRequestAudit, seedRepair } from "../scripts/verify-delivery-auto-repair.js";
 import type { Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
 import type { DeliveryVersion } from "../src/shared/delivery.js";
 import { taskFixture } from "./helpers.js";
@@ -143,15 +143,22 @@ function auditFacts() {
   const model = "test-provider/test-model";
   const task = { id: taskId, goalRevision: 1, commitSha: candidateSha, mergeSha: candidateSha,
     result: { kind: "web", deliveryRevision: 1, mergeSha: candidateSha, url: "http://127.0.0.1:10000/" } } as Task;
-  const version = { revision: 1, candidateSha } as DeliveryVersion;
+  const version = { taskId, goalRevision: 1, revision: 1, candidateSha,
+    unverified: ["正式合入同步后的版本尚未执行测试、受管浏览器检查及正式入口验证。"] } as DeliveryVersion;
   const start = { id: "goal", role: "user", sessionId: mainId } as Message;
   const confirmation = { id: "confirmation", role: "user", sessionId: mainId, proposal: { id: proposalId } } as Message;
   const completion = (role: "system" | "assistant") => ({ id: role, role, sessionId: mainId, taskId, delivery: task.result }) as Message;
   const check = (id: string, phase: Check["phase"], kind: Check["kind"], instanceId?: string) => ({ id, taskId, phase, kind, instanceId,
+    goalRevision: 1, ...(phase === "source" ? { codeSha: "source-sha" } : { codeSha: candidateSha, deliveryRevision: 1, candidateId: "candidate" }),
     exitCode: 0, command: kind === "test" ? "npm test" : JSON.stringify(browserCommands), output: kind === "test" ? "> pidone-auto-repair-fixture@0.0.0 test\nok 1 - counter click increments exactly once" : "" }) as Check;
   const source = check("source", "source", "test");
   const candidate = [check("candidate-test", "candidate", "test"), check("candidate-browser", "candidate", "browser", "candidate-instance")];
-  const formal = [check("formal-test", "integrated", "test"), check("formal-browser", "integrated", "browser", "formal-instance")];
+  const longerBrowserCommands = [...browserCommands, browserCommands[1], { ...browserCommands[2], value: "2" }];
+  const formal = [check("formal-test", "integrated", "test"),
+    { ...check("formal-browser", "integrated", "browser", "formal-instance"), command: JSON.stringify(longerBrowserCommands) }];
+  const formalUrl = "http://127.0.0.1:10000/";
+  const candidateReady = { kind: "system" as const, taskId, data: { preview: candidate[1]!, url: "http://127.0.0.1:10001/" } };
+  const formalReady = { kind: "system" as const, taskId, data: { preview: formal[1]!, url: formalUrl } };
   const state = (status: Task["status"], commitSha: string | null, mergeSha: string | null) => ({ task: { ...task, status, commitSha, mergeSha } });
   const eventData: (Pick<TaskEvent, "kind" | "data"> & Partial<TaskEvent>)[] = [
     { kind: "message", sessionId: mainId, data: { message: confirmation } },
@@ -160,9 +167,11 @@ function auditFacts() {
     { kind: "error", taskId, actorId: "L-run", data: { toolName: "bash", phase: "end", activityId: "bash-1",
       output: "not ok 1 - counter click increments exactly once\n2 !== 1\nCommand exited with code 1" } },
     { kind: "test", taskId, data: { check: source } },
+    candidateReady,
     ...candidate.map(check => ({ kind: "test" as const, taskId, data: { check } })),
     { kind: "task", data: state("running", "source", candidateSha) },
     { kind: "task", data: state("running", candidateSha, candidateSha) },
+    formalReady,
     ...formal.map(check => ({ kind: "test" as const, taskId, data: { check } })),
     { kind: "task", data: state("completed", candidateSha, candidateSha) },
     { kind: "message", sessionId: mainId, data: { message: completion("system") } },
@@ -180,22 +189,76 @@ function auditFacts() {
       { id: "L-run", role: "taskLead", sessionId: leadId, model, status: "completed", taskId }] as Execution[],
     messages: [start, confirmation, completion("system"), completion("assistant")], beforeMain: [start.id],
     counts: audit.counts, task, version, mainId, leadId, proposalId, model };
-  return { input, audit, source, candidate, formal };
+  return { input, audit, source, candidate, formal, formalUrl };
 }
 
 test("repair gate requires continuous history, both conversations, settled team and actual separate stage evidence", () => {
-  const { input, source, candidate, formal } = auditFacts();
+  const { input, source, candidate, formal, formalUrl } = auditFacts();
   const facts = proveRepairAutonomy(input);
+  const bind = (src = source, integrated = formal, events = input.events, url = formalUrl) =>
+    repairCheckEvents(events, src, candidate, integrated, facts, input.version, url);
   expect(facts.interventions).toEqual({ userNudges: 0, manualResumes: 0, delegatedAcceptance: 0, reportTransfers: 0, otherWrites: 0 });
-  expect(repairCheckEvents(input.events, source, candidate, formal, facts)).toMatchObject({ sourceEvent: 15, candidateEvents: [16, 17], formalEvents: [20, 21] });
+  expect(bind()).toEqual({ sourceEvent: 15, candidateEvents: [17, 18], formalEvents: [22, 23], candidateReadyEvent: 16, formalReadyEvent: 21 });
+  expect(input.version.unverified).toHaveLength(1);
   expect(() => proveRepairAutonomy({ ...input, events: input.events.slice(1) })).toThrow("Incomplete post-confirmation event coverage");
   expect(() => proveRepairAutonomy({ ...input, messages: input.messages.slice(0, -1) })).toThrow("Main's real publication");
   expect(() => proveRepairAutonomy({ ...input, executions: input.executions.slice(0, 1) })).toThrow("dedicated-model Main or team executions");
   expect(() => proveRepairAutonomy({ ...input, events: input.events.map(e => e.kind === "error" ? { ...e, data: {} } : e) })).toThrow("original failing counter test");
-  expect(() => repairCheckEvents(input.events, source, candidate, [], facts)).toThrow("Missing real counter test");
-  expect(() => repairCheckEvents(input.events, { ...source, command: "echo test" }, candidate, formal, facts)).toThrow("Missing real counter test");
-  expect(() => repairCheckEvents(input.events, source, candidate, [formal[0]!, { ...formal[1]!, instanceId: candidate[1]!.instanceId }], facts)).toThrow("reused the candidate instance");
+  expect(() => bind(source, [])).toThrow("Missing real counter test");
+  expect(() => bind({ ...source, command: "echo test" })).toThrow("Missing real counter test");
+  expect(() => bind(source, [formal[0]!, { ...formal[1]!, instanceId: candidate[1]!.instanceId }])).toThrow("reused the candidate instance");
+  for (const wrong of [{ phase: "candidate" as const }, { goalRevision: 2 }, { deliveryRevision: 2 }, { codeSha: "old-source" }]) {
+    expect(() => bind(source, [formal[0]!, { ...formal[1]!, ...wrong }])).toThrow("Check version or phase");
+  }
+  expect(() => bind(source, formal, input.events.filter(e => e.seq !== 23))).toThrow("Missing unique check event");
+  expect(() => bind(source, formal, input.events.map(e => e.seq === 23 ? { ...e, seq: facts.syncedEvent - 1 } : e))).toThrow("observed stages");
+  expect(() => bind(source, formal, input.events.map(e => e.seq === 23 ? { ...e, data: { check: { ...formal[1], exitCode: 1 } } } : e))).toThrow("Recorded check event");
+  expect(() => bind(source, formal, input.events, "http://127.0.0.1:10001/")).toThrow("Missing matching stage preview");
   expect(checkedCounterBehavior({ ...formal[1]!, command: JSON.stringify(browserCommands.slice(1)) })).toBe(false);
+  expect(checkedCounterBehavior({ ...formal[1]!, command: JSON.stringify([browserCommands[0], browserCommands[1], browserCommands[1], browserCommands[2]]) })).toBe(false);
+});
+
+test("accepts the actual failed counter TAP in a normal streamed bash tool end", () => {
+  const { input } = auditFacts();
+  const output = "> pidone-auto-repair-fixture@0.0.0 test\nTAP version 13\nnot ok 1 - counter click increments exactly once\n2 !== 1\n1..1\n# fail 1";
+  const replay = (kind: "tool" | "message", phase: "update" | "end", text: string) => ({ ...input,
+    events: input.events.map(e => e.kind === "error" ? { ...e, kind, data: { ...e.data, phase, output: text } } : e) });
+  expect(proveRepairAutonomy(replay("tool", "end", output)).reproduction.event).toBe(14);
+  expect(() => proveRepairAutonomy(replay("tool", "update", output))).toThrow("original failing counter test");
+  expect(() => proveRepairAutonomy(replay("message", "end", output))).toThrow("original failing counter test");
+  expect(() => proveRepairAutonomy(replay("tool", "end", output.replace("# fail 1", "# fail 0")))).toThrow("original failing counter test");
+});
+
+test("formal link must open the same live instance that passed the integrated browser check", () => {
+  const { formal, formalUrl } = auditFacts();
+  const check = formal[1]!;
+  const preview = { ...check, instanceId: check.instanceId!, phase: "integrated" as const, ready: true, url: formalUrl };
+  expect(formalRepairInstance(preview, check, formalUrl)).toBe(check.instanceId);
+  for (const wrong of [{ ready: false }, { phase: "candidate" as const }, { instanceId: "new-instance" }, { url: "http://127.0.0.1:10001/" }]) {
+    expect(() => formalRepairInstance({ ...preview, ...wrong }, check, formalUrl)).toThrow("independently checked running instance");
+  }
+});
+
+test("repair Git audit accepts unchanged protected files and a clean synchronized checkout, not a modified regression test", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pidone-repair-git-audit-"));
+  const git = async (...args: string[]) => (await run("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", ...args], { cwd: dir })).stdout.trim();
+  try {
+    await git("init", "--initial-branch=main");
+    await git("config", "user.name", "Test");
+    await git("config", "user.email", "test@localhost");
+    await seedRepair(dir);
+    const baseline = await git("rev-parse", "HEAD");
+    const path = join(dir, "server.mjs");
+    await writeFile(path, (await readFile(path, "utf8")).replace("+ 2", "+ 1"));
+    await git("commit", "-am", "Fix counter");
+    const fixed = await git("rev-parse", "HEAD");
+    const task = { worktree: dir } as Task;
+    await expect(repairGitFacts(dir, task, baseline, fixed, fixed, fixed)).resolves.toMatchObject({ change: "modified", taskHead: fixed });
+    await writeFile(join(dir, "tests/counter.test.mjs"), "// omitted\n");
+    await git("commit", "-am", "Change protected test");
+    const altered = await git("rev-parse", "HEAD");
+    await expect(repairGitFacts(dir, task, baseline, fixed, fixed, altered)).rejects.toThrow("Original regression test or package.json changed");
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
 test("post-confirmation writes disqualify the zero-intervention claim regardless of their payload", () => {

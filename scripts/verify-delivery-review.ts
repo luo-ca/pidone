@@ -33,7 +33,7 @@ import type { ProjectSummary } from "../src/shared/projects.js";
 import { ccProfile } from "./cc-profile.js";
 import { prepareDemo } from "./prepare-demo.js";
 import { exec } from "./validation-process.js";
-import { newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairGoal, repairRequestAudit, seedRepair } from "./verify-delivery-auto-repair.js";
+import { formalRepairInstance, newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairGoal, repairRequestAudit, seedRepair } from "./verify-delivery-auto-repair.js";
 
 const { values } = parseArgs({ options: {
   scenario: { type: "string", default: "both" }, model: { type: "string", default: "saved" },
@@ -667,24 +667,34 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
         const source = task.checks.find(check => check.id === phases.sourceCheck)!;
         const candidate = phases.candidateChecks.map(id => task.checks.find(check => check.id === id)!);
         const integrated = phases.integratedChecks.map(id => task.checks.find(check => check.id === id)!);
-        assert(version.evidence.some(e => e.phase === "candidate" && (e.kind === "run" || e.kind === "screenshot") &&
-          (e.kind === "run" ? e.check.checkRef === candidate[1]!.id && e.instanceId === candidate[1]!.instanceId : e.checkRef === candidate[1]!.id)),
-        "No submitted browser evidence for the actual candidate check");
-        assert(version.unverified.length === 0, "Team reported unverified delivery evidence");
+        await step("bind-frozen-candidate-browser-evidence", async () => {
+          const submitted = version.evidence.find(e => e.phase === "candidate" && (e.kind === "run" || e.kind === "screenshot") &&
+            (e.kind === "run" ? e.check.checkRef === candidate[1]!.id && e.instanceId === candidate[1]!.instanceId : e.checkRef === candidate[1]!.id));
+          assert(submitted, "No submitted browser evidence for the actual candidate check");
+          // A submission can truthfully report that post-sync verification has
+          // not happened yet. Preserve the frozen record and its reported count;
+          // only the later phase events and live entry can discharge these checks.
+          return { evidenceId: submitted.id, reportedUnverifiedCount: evidence.reportedUnverifiedCount,
+            requiredPostSyncProof: ["test", "managed-browser", "live-formal-entry"] };
+        });
         const code = await step("actual-repair-in-source-candidate-and-target", () => repairGitFacts(project, task, baseline, phases.verifiedSourceSha, phases.archivedOrSourceSha, version.candidateSha));
         assert(runtime && audit && repairBoundary);
-        const leadId = await wait("settled TaskLead and Main publication", async () => {
-          const s = await snapshot();
-          const leadId = s.sessions.find(session => session.taskId === taskId && session.target === "task")?.id;
-          const published = (await messages(mainId)).some(m => m.role === "assistant" && m.taskId === taskId && m.delivery?.deliveryRevision === revision);
-          return published && leadId && !s.busySessionIds.some(id => id === mainId || id === leadId) ? leadId : undefined;
-        });
+        const repairRuntime = runtime;
         const result = task.result;
         const formal = await step("open-formal-entry-and-verify-counter", async () => {
           assert.equal(result.previewStatus, "running", "Formal app is not running");
           await openReview(ui.completed, revision);
-          return appBehavior(review.getByRole("link", { name: ui.official, exact: true }).first(), null, "formal-app.png", result.url);
+          const instanceId = formalRepairInstance(repairRuntime.previews.get(taskId), integrated[1]!, result.url);
+          const observed = await appBehavior(review.getByRole("link", { name: ui.official, exact: true }).first(), null, "formal-app.png", result.url);
+          assert.equal(formalRepairInstance(repairRuntime.previews.get(taskId), integrated[1]!, result.url), instanceId);
+          return { ...observed, instanceId };
         });
+        const leadId = await step("wait-for-settled-team-and-main-publication", () => wait("settled TaskLead and Main publication", async () => {
+          const s = await snapshot();
+          const leadId = s.sessions.find(session => session.taskId === taskId && session.target === "task")?.id;
+          const published = (await messages(mainId)).some(m => m.role === "assistant" && m.taskId === taskId && m.delivery?.deliveryRevision === revision);
+          return published && leadId && !s.busySessionIds.some(id => id === mainId || id === leadId) ? leadId : undefined;
+        }));
         const finalSnapshot = await snapshot();
         assert.equal(finalSnapshot.tasks.length, 1, "Unexpected task was created during observation");
         const through = finalSnapshot.lastSeq;
@@ -699,7 +709,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
         const autonomyInput = { ...repairBoundary, through, events, executions: runtime.store.executions(),
           messages: [...await messages(mainId), ...await messages(leadId)], counts: audit.counts, task, version, mainId, leadId, proposalId, model: `${profile!.provider}/${profile!.model}` };
         const autonomy = await step("prove-no-post-confirmation-intervention", async () => proveRepairAutonomy(autonomyInput));
-        const checkEvents = await step("bind-passing-checks-to-stage-events", async () => repairCheckEvents(events, source, candidate, integrated, autonomy));
+        const checkEvents = await step("bind-passing-checks-to-stage-events", async () => repairCheckEvents(events, source, candidate, integrated, autonomy, version, result.url));
         assert.equal(await target(), version.candidateSha);
         assert.deepEqual(await targetLog(), reflog);
         assert.equal(await pinCheckout(), report.pidoneCheckoutSha, "Tested PiDone checkout changed during this run");
