@@ -292,6 +292,29 @@ PIDONE_TEST_MODEL_ID=<saved-connection-id> pnpm exec tsx scripts/verify-delivery
 
 `--scenario=auto` or `--scenario=human` selects one path. Default timeout is 35 minutes per scenario; live runs consume tokens and require Chromium and a fresh build. From normal proposal confirmation record Lead's evidence selection, stop for review, trial and supplementary evidence as needed, revision in the original session and resubmission of a new version; approve manually only from the current acceptance page. Sanitized results, stage checks, Git before/after and artifact indexes are under `.pidone/delivery-review-acceptance/run-*/{auto,human}/`. `--dry-run` only checks disposable Git, SQLite and loopback isolation; it is not model or UI acceptance. Preserve blocked evidence if dependencies or upstream are unavailable; do not substitute controlled SDK results. See the [detailed delivery checklist](validation.md#交付证据与人工验收).
 
+### Dedicated real-model check: autonomous repair and delivery
+
+The [acceptance script](../scripts/verify-delivery-review.ts) runs `auto-repair` separately from `auto`, `human`, and the default `both`. Start with a credential-free preflight (no build, Chromium, or model required):
+
+```sh
+pnpm exec tsx scripts/verify-delivery-review.ts --help
+pnpm exec tsx scripts/verify-delivery-review.ts --scenario=auto-repair --dry-run
+```
+
+The preflight must reproduce the original defect: the existing regression test exits 1 because one click yields 2 instead of 1. It then checks disposable Git, SQLite, and loopback service isolation. The report is `dry-run`, with no live model, browser delivery, or zero-intervention verdict. A live run without explicit `--model=cc` exits 2; it never reads the daily model library and has no fallback.
+
+**Run only with explicit authorization for this task.** `cc_opdsf` must be the approved dedicated, non-production, non-daily test connection for this use. Only [cc-profile.ts](../scripts/cc-profile.ts) reads its literal configuration from the launch HOME's `.bashrc` and supplies it to the in-process SDK. It does not execute the function, accept a key argument, or inherit permissions from earlier tasks. The isolated sample makes real model requests and consumes tokens; it does not use a real user project. Prepare Node 24, pnpm 10, system Git, matching Chromium, locked dependencies and a fresh build of the actual committed version. From the clean isolated candidate checkout:
+
+```sh
+pnpm build && pnpm exec tsx scripts/verify-delivery-review.ts --scenario=auto-repair --model=cc
+```
+
+For TaskLead's managed candidate `run_check`, prepare the locked dependencies and browser as appropriate, then use `phase: "candidate"`, the command above, and `outputs: ["auto-repair-evidence.json"]`. `run_check` supplies `PIDONE_DELIVERY_OUTPUT_DIR`. Keep the command in the foreground, await its exit and allow for the default 35-minute scenario budget plus build and cleanup (`--minutes-per-scenario` can lower the budget; a timeout does not pass). The launch HOME must have the authorized entry; do not copy credentials into the command, report, or project. Browser lookup uses the launch environment: if needed, set the same absolute `PLAYWRIGHT_BROWSERS_PATH` used for installation and ensure both Chromium and its headless shell are installed. The script handles SIGINT/SIGTERM and closes its own browser, service and managed previews. Allow cleanup; do not detach the run or automatically retry an unknown outcome.
+
+The driver records the broken baseline before confirmation and submits only the scope answer and proposal confirmation through the workbench. It observes after confirmation, only opening and trying the official result (`0 → 1`); it does not run the team's acceptance or write a repair. A pass requires the original Main and TaskLead messages, continuous events and execution records, team reproduction of the failure, an actual application code diff with the existing test and package entry unchanged, source/candidate/target Git identity, one target update, synchronization, independent candidate and integrated tests and managed browser checks, and Main's publication of the official result. User nudges, manual resumes, acceptance run on the team's behalf, and report transfers must each be 0. Missing evidence does not pass.
+
+The script isolates HOME, Pi and SQLite data, Git, and loopback ports. Standalone reports and the official-page capture go to `.pidone/delivery-review-acceptance/run-*/auto-repair/`. A managed check keeps the original report under its output directory's `run-*` and writes the fixed `auto-repair-evidence.json` receipt for registration on success. Failures or missing verification keep a report and a nonzero exit; do not publish raw databases, model output or the temporary project. The report distinguishes the tested PiDone checkout SHA from the counter baseline, source, candidate and target SHAs. The sample closes its temporary app after acceptance; it is not the PiDone workbench delivery entry. A new candidate needs fresh evidence under still-valid permission; the actual integrated PiDone workbench separately needs formal tests, a managed run and browser operation. This sample does not replace controlled conflict, settlement, decision, recovery and protection tests. Older scenarios and historical results retain their original conditions.
+
 ### Context budget and recovery
 
 **Controlled regression.** Use pinned Pi SDK 1.0.2, isolated temporary directories, synthetic messages and HTTP/SSE loopback, not incident data or daily sessions. Count requests received by the upstream separately from generation steps, SDK attempts and completed compactions.

@@ -330,6 +330,29 @@ PIDONE_TEST_HARNESS_ROOT="$PWD/dist/harness" pnpm exec vitest run tests/harness.
 - **实装浏览器**：先 `pnpm build`，共享重置夹具用 `--workers=1`。在简中／英文、宽屏／停靠 Chat 和 360px／390px 核对四列内横滚、验收材料、同版原会话、键盘往返回焦和审核提醒；断网或确认响应丢失时只重读原版。存截图时注明 viewport、语言、Task 和交付版，批准和完成各用独立断言；材料取件和在线入口从实际服务读取。
 - **真实模型**：`verify-delivery-review.ts` 的提案按钮选择器已为当前「创建并执行」（非旧 `test:live` 路径）；按[本机接入与隔离](#本机接入与隔离)准备并构建，运行 `PIDONE_TEST_MODEL_ID=<已保存连接ID> pnpm exec tsx scripts/verify-delivery-review.ts --scenario=both`。自动和人工可分别用 `--scenario=auto`、`--scenario=human` 执行；默认每条路径最多 35 分钟，会消耗真实模型 Token。自正常提案确认起记录 Lead 的证据选择、待审停止、按需试用与补证、原会话退改和新版重送；人工只从当前验收页批准。脱敏结果、阶段检查、Git 前后与成品索引保存在 `.pidone/delivery-review-acceptance/run-*/{auto,human}/`。`--dry-run` 只核对 Git、SQLite 和回环服务的环境隔离，不算真实模型或界面验收。上游或本地依赖不可用时保留阻塞证据，不用受控 SDK 替代。
 
+### 专用真实模型：自动修复并交付
+
+[验收脚本](../scripts/verify-delivery-review.ts) 的 `auto-repair` 独立于既有 `auto`、`human` 和默认 `both`。先做无凭据预检（无需构建、Chromium 或模型）：
+
+```sh
+pnpm exec tsx scripts/verify-delivery-review.ts --help
+pnpm exec tsx scripts/verify-delivery-review.ts --scenario=auto-repair --dry-run
+```
+
+预检必须实际重现初始计数器错误：原回归测试退出 1，点击一次计算出 2 而非 1；再核对独立 Git、SQLite 和回环服务。报告为 `dry-run`，没有真实模型、浏览器或零干预验收结论。正式运行未显式指定 `--model=cc` 时退出 2，不读取日常模型库，也无回退。
+
+**只在本任务明确准许后执行。** `cc_opdsf` 必须是获准用于当前任务、当前用途的专用非生产、非日常连接；只由 [cc-profile.ts](../scripts/cc-profile.ts) 从启动时 HOME 的 `.bashrc` 读取字面量，在进程内接入，不执行函数、不传 Key、不沿用历史任务授权。会发送隔离样例请求并消耗真实 Token，不用于真实用户项目。需要 Node 24、pnpm 10、系统 Git、匹配的 Chromium，以及当前实际提交版本的锁定依赖和新构建。在干净的隔离候选检出运行：
+
+```sh
+pnpm build && pnpm exec tsx scripts/verify-delivery-review.ts --scenario=auto-repair --model=cc
+```
+
+如在 TaskLead 的候选 `run_check` 中运行，先依环境准备锁定依赖与浏览器。该检查可使用 `phase: "candidate"`、上述命令及 `outputs: ["auto-repair-evidence.json"]`。`run_check` 自动分配 `PIDONE_DELIVERY_OUTPUT_DIR`；命令必须保持前台，等待退出，并给默认 35 分钟的场景预算、构建和清理留足时间（`--minutes-per-scenario` 可降低预算，不把超时当通过）。启动 HOME 须能读取获准入口；不要在命令、报告或项目里复制凭据。Chromium 按启动环境解析：必要时设置与安装时相同的绝对 `PLAYWRIGHT_BROWSERS_PATH`，保证测试可执行文件和无头浏览器均已安装。脚本处理 SIGINT/SIGTERM 并关闭本次 Chromium、服务和受管预览，外层应允许收尾，不后台化或遇到结果不明后自动重发。
+
+驱动在确认前记录失败基线，只通过工作台进行范围答复和提案确认。之后仅观察，直到打开正式入口并断言 `0 → 1`，不代替团队执行检查或写修复。通过需同时核实：原 Main 与 TaskLead 对话、连续事件和执行记录；团队重现失败；原测试和项目入口未变且实际应用代码有差异；来源、候选和目标 Git 版本、唯一目标写入、同步、候选与合入后的独立测试和受管浏览器检查；以及原 Main 发布的正式成果。用户催办、手动恢复、代跑验收、传报告各须为 0，无法核实不算通过。
+
+脚本用独立 HOME、Pi 与 SQLite 数据、临时 Git 及回环端口。独立运行将报告和正式页面截图写到 `.pidone/delivery-review-acceptance/run-*/auto-repair/`。受管检查将原报告放在输出目录下的对应 `run-*`，另以固定文件名 `auto-repair-evidence.json` 供成功后登记；失败或未验保留报告和非零退出，不把原始数据库、模型内容或临时项目当可发布材料。报告区分 PiDone 检出 SHA 与计数器基线、来源、候选、目标 SHA。临时应用在验收结束关闭，不是 PiDone 工作台交付入口。候选换版按同一仍有效许可重新取证；实际合入后的 PiDone 工作台另做正式测试、受管运行和浏览器操作。单个真实样例不替代受控冲突、结算、决定、恢复和保护回归，旧场景及下文历史记录仍只证明原有条件。
+
 ## 上下文预算与恢复
 
 **受控回归。** 在锁定 Pi SDK 1.0.2、独立临时目录和 HTTP/SSE 回环上游用合成消息复验，不读取事故任务或日常会话。按上游实际收到的请求计数，不把生成步骤、SDK 尝试、HTTP 请求和成功压缩混为一谈。

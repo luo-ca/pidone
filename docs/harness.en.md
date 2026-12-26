@@ -103,7 +103,7 @@ Runtime supplies facts, not another role prompt. The fields and tool contracts f
 
 When TaskLead uses `ask_main` to pass on information or request a decision, `lead_request` goes to the Task’s originating conversation. If the recipient uses the default Main package, the notification keeps the original message and a snapshot of the Task, goal revision, status, goal update controls and delivery blockers at notification time. It omits `scope.results` and `scope.checks`. Main can use `get_task` with the Task ID to read current public details. A custom Main still receives the original notification with both sets of details.
 
-If the originating conversation has an unanswered question, Runtime only records the request in Task events. It does not wake Main or replace the question. The notification is neither a user decision nor authorization to resume.
+The background TaskLead registers a decision with `ask_main` and `requiresDecision: true`; the originating Main binds the original `decisionRequest` (`taskId`, `goalRevision`, `requestId`) in `ask_user`. If that conversation already has an unanswered question, Runtime records `lead_request` in Task events without waking Main or replacing the question. The originating Main can find active requests not yet asked under `get_task`’s `decisionRequests`. Once a matching answer is saved, Runtime delivers `main_decision` once to the original running TaskLead at a safe turn. Informational requests do not register decisions, and returning a decision does not call `resume_task`. See [Tasks and communication](usage.en.md#tasks-and-communication).
 
 ### Strategy and start
 
@@ -119,7 +119,7 @@ Collaboration and evidence methods live in [TaskLead instructions](../src/harnes
 
 ### Source, candidate and submission
 
-`prepare_delivery` prepares an isolated candidate and `submit_delivery` submits managed evidence; `run_delivery` can run applicable steps consecutively. Parameters and prerequisites are defined by implementation and specification.
+`prepare_delivery` prepares an isolated candidate and `submit_delivery` submits managed evidence. `run_delivery` uses `sourceCheck` for the Task source (falling back to `candidateCheck` when omitted), then `candidateCheck` for the archived candidate. After authorized integration and sync, `mergedCheck` independently verifies the integrated version. `checks` records the steps; `submissionRefs` lists evidence eligible for submission at the current stage. Use individual tools to fill gaps when evidence is still valid, without using it across stages. Implementation and specification define the prerequisites. The team runs isolated acceptance and records its evidence; see PiDone’s [autonomous repair and delivery check](validation.en.md#dedicated-real-model-check-autonomous-repair-and-delivery).
 
 ### Original session during review
 

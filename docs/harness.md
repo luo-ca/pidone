@@ -103,7 +103,7 @@ Runtime 提供事实而非另一份角色 Prompt。`task_created`、`task_start`
 
 TaskLead 通过 `ask_main` 转告事项或请求决定时，`lead_request` 发往任务的发起会话。若接收方使用默认 Main 包，通知保留原文和通知时的任务、目标版本、状态、目标更新控制及交付阻塞信息，不附带 `scope.results` 和 `scope.checks`。Main 可用 `get_task` 按任务 ID 查阅当前公开明细。自定义 Main 仍收到包含这两组明细的原通知。
 
-发起会话如有待答问题，Runtime 只把转交内容记入 Task 事件，不唤起 Main，也不覆盖问题。通知不是用户决定或恢复授权。
+后台 TaskLead 用 `ask_main` 的 `requiresDecision: true` 登记具体事项；发起 Main 用 `ask_user` 绑定原 `decisionRequest`（`taskId`、`goalRevision`、`requestId`）。发起会话已有待答问题时，`lead_request` 记入 Task 事件，不唤起 Main 或覆盖问题；原 Main 可在 `get_task` 的 `decisionRequests` 中查阅有效且未提问的事项。匹配的真实答复保存后，在安全回合以 `main_decision` 向原运行中的 TaskLead 交回一次。仅转告不登记事项，决定也不调用 `resume_task`。参见[使用指南](usage.md#任务执行与后续沟通)。
 
 ### 实施策略与开工
 
@@ -119,7 +119,7 @@ TaskLead 通过 `ask_main` 转告事项或请求决定时，`lead_request` 发�
 
 ### 来源、候选与提交
 
-`prepare_delivery` 准备隔离候选，`submit_delivery` 提交受管证据；`run_delivery` 可连续执行适用步骤。具体参数与前置条件以实现和规格为准。
+`prepare_delivery` 准备隔离候选，`submit_delivery` 提交受管证据。`run_delivery` 用 `sourceCheck` 检查任务来源（省略则用 `candidateCheck`），再用 `candidateCheck` 检查归档候选；授权合入并同步后用 `mergedCheck` 独立复验。`checks` 是过程记录，`submissionRefs` 是当前阶段可选提交引用；已有有效证据可用单步工具只补缺项，不跨阶段使用。具体前置条件以实现和规格为准。团队负责隔离验收和登记证据；PiDone 专项入口见[自动修复并交付验证](validation.md#专用真实模型自动修复并交付)。
 
 ### 审核中的原会话
 

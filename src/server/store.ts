@@ -665,6 +665,17 @@ export class Store {
         AND json_type(data, '$.workItemId') = 'text'
     `).pluck().all(taskId, after, goalRevision) as string[];
   }
+  workerSettlementsSince(taskId: string, goalRevision: number, after: number) {
+    return this.raw.prepare(`
+      SELECT json_extract(data, '$.workItemId') AS workItemId, actorId AS workerId,
+        json_extract(data, '$.workItemStatus') AS status, seq AS eventSeq
+      FROM events WHERE taskId = ? AND kind = 'task' AND seq > ?
+        AND json_extract(data, '$.goalRevision') = ?
+        AND json_type(data, '$.workItemId') = 'text'
+        AND json_extract(data, '$.workItemStatus') IN ('completed', 'failed', 'blocked', 'cancelled')
+      ORDER BY seq
+    `).all(taskId, after, goalRevision) as { workItemId: string; workerId: string | null; status: string; eventSeq: number }[];
+  }
   workItemsByWorker(taskId: string) {
     const rows = this.raw.prepare(`
       SELECT actorId, json_extract(data, '$.workItemId') AS id,

@@ -48,12 +48,13 @@ function stubTaskPreparation(runtime: Runtime) {
 }
 
 // Lightweight fixture for scheduling and gates, not for successful delivery.
-async function completionFixture(behavior: Behavior = async () => "没有后续工作") {
+async function completionFixture(behavior: Behavior = async () => "没有后续工作", mainBehavior?: Behavior) {
   const root = await tempDir(), data = await tempDir(), store = new Store(":memory:"),
     config = testConfig(root, data, 4310);
   await loadSettings(config);
   const controlled = controlledFactory(config, store, async (input, text, signal, images) => {
     if (input.role !== "main") return behavior(input, text, signal, images);
+    if (mainBehavior) return mainBehavior(input, text, signal, images);
     const event = JSON.parse(text);
     if (event.event === "task_delivered")
       await invoke(input, "publish_delivery", { taskId: event.scope.task.id });
@@ -343,6 +344,320 @@ it("settles a rejected Task source check even when the lead never prepares deliv
     expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "交付受阻" });
     expect(f.controlled.runs.filter(run => run.input.role === "taskLead")).toHaveLength(1);
   } finally { await f.close(); }
+});
+
+it("returns a scoped Main answer before Lead waits, without a restart", async () => {
+  const requested = gate(), proceed = gate(), reviewed = gate();
+  let request: unknown, questionId = "", answerId = "";
+  const behavior: Behavior = async (input, text, signal) => {
+    const event = JSON.parse(text);
+    const { call } = taskTools(input, signal);
+    if (input.role === "main") {
+      if (event.event === "lead_request") {
+        ({ questionId } = await call("ask_user", { kind: "text", question: "External acceptance?", decisionRequest: event.decisionRequest }));
+        requested.resolve();
+      }
+    } else if (event.event === "task_start") {
+      ({ decisionRequest: request } = await call("ask_main", { message: "Permit an external check?", requiresDecision: true, waitForDecision: false }));
+      await proceed.promise;
+      expect(await call("ask_main", { decisionRequest: request })).toMatchObject({ awaitingMain: false });
+    } else if (event.event === "main_decision") {
+      expect(event).toMatchObject({ decisionRequest: request, request: "Permit an external check?",
+        question: { id: questionId, content: "External acceptance?" }, answer: { id: answerId, content: "No; local checks only" } });
+      expect(await call("ask_main", { decisionRequest: request })).toMatchObject({ awaitingMain: false, delivered: true });
+      reviewed.resolve();
+      await waitFor(() => signal.aborted);
+    }
+    return "ok";
+  };
+  const f = await completionFixture(behavior, behavior);
+  try {
+    await f.runtime.resume(f.task.id);
+    await requested.promise;
+    f.store.patchTask(f.task.id, { phase: "Other work" });
+    const origin = f.task.originMainSessionId;
+    const input = { questionId, optionIds: [], text: "No; local checks only" };
+    await expect(f.runtime.answer(f.store.createSession("Other").id, input)).rejects.toMatchObject({ code: "QUESTION_NOT_FOUND" });
+    const result = await f.runtime.answer(origin, input);
+    await expect(f.runtime.answer(origin, input)).rejects.toMatchObject({ code: "QUESTION_ANSWERED" });
+    answerId = result.message.id;
+    expect(result.message.replyToQuestionId).toBe(questionId);
+    proceed.resolve();
+    await reviewed.promise;
+    expect(f.controlled.runs.filter(run => run.input.role === "taskLead").map(run => JSON.parse(run.text).event))
+      .toEqual(["task_start", "main_decision"]);
+    expect(f.store.task(f.task.id)).toMatchObject({ status: "running", result: null });
+    const events = f.store.eventList(f.task.id).filter(event => event.data.decisionRequest);
+    expect(events.map(event => event.data.event)).toEqual(["lead_request", "main_decision_recorded", "main_decision_delivered"]);
+    expect(events[1]?.data).toMatchObject({ mainSessionId: origin, questionId, answerId });
+    expect(events[2]?.data).toMatchObject({ answerId });
+  } finally { proceed.resolve(); await f.close(); }
+});
+
+it.each(["save", "reject", "store failure", "pause", "delete", "goal", "finish", "failed"])(
+  "keeps a scoped Main answer in flight across the Lead idle boundary (%s)", async outcome => {
+    const requested = gate(), proceed = gate(), leadIdle = gate(), acquiring = gate(), release = gate(), reviewed = gate();
+    let questionId = "", leadTurns = 0;
+    const f = await completionFixture(async (input, text, signal) => {
+      if (++leadTurns === 1) {
+        await invoke(input, "ask_main", { message: "May the test use the network?", requiresDecision: true }, signal);
+        await proceed.promise;
+        leadIdle.resolve();
+      } else {
+        expect(JSON.parse(text)).toMatchObject({ event: "main_decision", answer: { content: "Only via the test endpoint", optionIds: ["limited"] } });
+        reviewed.resolve();
+        await waitFor(() => signal.aborted);
+      }
+      return "ready";
+    }, async (input, text, signal) => {
+      const event = JSON.parse(text);
+      if (event.event === "lead_request") {
+        ({ questionId } = await taskTools(input, signal).call("ask_user", { kind: "single", question: "May the test use the network?",
+          options: [{ id: "limited", label: "Only via the test endpoint" }, { id: "deny", label: "No" }], decisionRequest: event.decisionRequest }));
+        requested.resolve();
+      }
+      return "received";
+    });
+    try {
+      await f.runtime.resume(f.task.id);
+      await requested.promise;
+      const origin = f.task.originMainSessionId;
+      const runtime = f.runtime as unknown as { acquireMain: Runtime["acquireMain"] };
+      const original = runtime.acquireMain;
+      const acquire = vi.spyOn(runtime, "acquireMain");
+      acquire.mockImplementationOnce(async (...args) => {
+        acquiring.resolve();
+        await release.promise;
+        if (outcome === "reject") throw new Error("Model unavailable");
+        return original.apply(f.runtime, args);
+      });
+      if (outcome === "store failure") vi.spyOn(f.store, "answerQuestion").mockImplementationOnce(() => { throw new Error("Cannot save answer"); });
+      const answer = f.runtime.answer(origin, { questionId, optionIds: ["limited"], text: "" });
+      const result = answer.catch(error => error);
+      await acquiring.promise;
+      proceed.resolve();
+      await leadIdle.promise;
+      await waitFor(() => !!f.runtime.scope(f.task.id).wake);
+      expect(f.store.task(f.task.id).status).toBe("running");
+      if (outcome === "pause") await f.runtime.pause(f.task.id);
+      if (outcome === "delete") await f.runtime.deleteTask(f.task.id);
+      const status = { goal: "failed", finish: "completed", failed: "failed" }[outcome] as Task["status"] | undefined;
+      if (status) {
+        f.store.patchTask(f.task.id, { status, ...(outcome === "goal" ? { goalRevision: 2 } : {}) });
+        f.runtime.scope(f.task.id).wake?.();
+      }
+      release.resolve();
+      const error = outcome === "reject" ? "Model unavailable" : outcome === "store failure" ? "Cannot save answer" : undefined;
+      if (error) expect(await result).toMatchObject({ message: error });
+      else expect(await result).toMatchObject({ accepted: true });
+      if (outcome === "save") await reviewed.promise;
+      else await f.runtime.scope(f.task.id).job;
+      expect(leadTurns).toBe(outcome === "save" ? 2 : 1);
+      expect(f.store.task(f.task.id)).toMatchObject({ status: status ?? (outcome === "pause" || outcome === "delete" ? "paused" : error ? "failed" : "running"), result: null });
+      if (outcome === "delete") expect(f.store.task(f.task.id).deletedAt).not.toBeNull();
+      expect(f.store.eventList(f.task.id).filter(event => event.data.event === "main_decision_delivered")).toHaveLength(outcome === "save" ? 1 : 0);
+      if (error) {
+        expect(f.store.session(origin).pendingQuestionId).toBe(questionId);
+        expect(f.store.answerForQuestion(questionId)).toBeUndefined();
+      }
+      else expect(f.store.answerForQuestion(questionId)?.content).toBe("Only via the test endpoint");
+    } finally { proceed.resolve(); release.resolve(); await f.close(); }
+  },
+);
+
+it("rejects unrelated and stale bindings for a scoped Main answer", async () => {
+  const detected = gate(), proceed = gate(), queried = gate();
+  let ref!: { taskId: string; goalRevision: number; requestId: string };
+  const f = await completionFixture(async (input, text, signal) => {
+    if (JSON.parse(text).event === "task_start") {
+      const { call } = taskTools(input, signal);
+      expect(await call("ask_main", { message: "FYI only", waitForDecision: false })).toEqual({ forwarded: true });
+      ({ decisionRequest: ref } = await call("ask_main", { message: "Ask specifically about validation", requiresDecision: true, waitForDecision: false }));
+      detected.resolve();
+      await proceed.promise;
+      await expect(call("ask_main", { decisionRequest: { ...ref, taskId: "T-other" } })).rejects.toMatchObject({ code: "MAIN_REQUEST_NOT_ACTIVE" });
+      expect(await call("ask_main", { decisionRequest: ref, waitForDecision: false })).toEqual({ decisionRequest: ref, delivered: false, awaitingMain: false });
+      await call("ask_main", { decisionRequest: ref });
+      queried.resolve();
+    }
+    return "done";
+  }, async (input, text, signal) => {
+    if (text === "ordinary question" || text === "other Main") {
+      if (text === "ordinary question") await invoke(input, "ask_user", { kind: "text", question: "Unrelated" }, signal);
+    }
+    return "received";
+  });
+  try {
+    const origin = f.task.originMainSessionId, other = f.store.createSession("Other Main").id;
+    await f.runtime.send(origin, "ordinary question");
+    await f.runtime.send(other, "other Main");
+    await waitFor(() => !!f.store.session(origin).pendingQuestionId && f.controlled.runs.some(run => run.input.sessionId === other));
+    const ordinary = f.store.session(origin).pendingQuestionId!;
+    await f.runtime.resume(f.task.id);
+    await detected.promise;
+    const mainInput = (id: string) => f.controlled.runs.find(run => run.input.sessionId === id)!.input;
+    const ask = (id: string, decisionRequest: typeof ref) => invoke(mainInput(id), "ask_user", { kind: "text", question: "Bound", decisionRequest });
+    await expect(ask(origin, ref)).rejects.toMatchObject({ code: "MAIN_REQUEST_NOT_BINDABLE" });
+    expect(f.store.session(origin).pendingQuestionId).toBe(ordinary);
+    expect(f.controlled.runs.filter(run => run.input.sessionId === origin)).toHaveLength(1);
+    await f.runtime.answer(origin, { questionId: ordinary, optionIds: [], text: "Yes to this unrelated question" });
+    await expect(ask(other, ref)).rejects.toMatchObject({ code: "MAIN_REQUEST_NOT_BINDABLE" });
+    for (const bad of [{ ...ref, taskId: "T-other" }, { ...ref, goalRevision: ref.goalRevision + 1 }, { ...ref, requestId: "DR-deadbeef" }])
+      await expect(ask(origin, bad)).rejects.toMatchObject({ code: "MAIN_REQUEST_NOT_BINDABLE" });
+    expect(toolData(await invoke(mainInput(origin), "get_task", { taskId: f.task.id }))).toMatchObject({ decisionRequests: [{ decisionRequest: ref }] });
+    expect(toolData(await invoke(mainInput(other), "get_task", { taskId: f.task.id }))).not.toHaveProperty("decisionRequests");
+    proceed.resolve();
+    await queried.promise;
+    await f.runtime.scope(f.task.id).job;
+    await expect(ask(origin, ref)).rejects.toMatchObject({ code: "MAIN_REQUEST_NOT_BINDABLE" });
+    expect(f.store.task(f.task.id)).toMatchObject({ status: "failed", phase: "等待 Main 事项答复" });
+    expect(f.store.eventList(f.task.id).filter(event => event.data.event === "main_decision_recorded")).toEqual([]);
+  } finally { proceed.resolve(); await f.close(); }
+});
+
+it("consumes a scoped Main answer and a concurrently released Worker result once each", async () => {
+  const requested = gate(), letLeadIdle = gate(), settleWorker = gate();
+  let questionId = "", answerEvents = 0, workerEvents = 0;
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    const event = JSON.parse(text);
+    const { call } = taskTools(input, signal);
+    if (input.role === "main") {
+      if (event.event === "lead_request") {
+        ({ questionId } = await call("ask_user", { kind: "text", question: "Network permission?", decisionRequest: event.decisionRequest }));
+        requested.resolve();
+      }
+    } else if (input.role === "worker") {
+      await settleWorker.promise;
+      await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — Worker\n");
+      return '{"status":"completed","summary":"Repaired artifact"}';
+    } else if (event.event === "task_start") {
+      await call("delegate_worker", { workItems: [workItem("repair", [deliveryArtifact])] });
+      await call("ask_main", { message: "May we use an external network?", requiresDecision: true });
+      await letLeadIdle.promise;
+    } else if (event.event === "main_decision") {
+      ++answerEvents;
+      expect(event.answer.content).toBe("No network");
+    } else if (event.event === "task_continue") {
+      ++workerEvents;
+      expect(event.workerSettlements).toEqual([expect.objectContaining({ workItemId: "repair", status: "completed" })]);
+      await submitCandidate(input, signal);
+    } else if (event.event === "delivery_synchronized") await finishIntegrated(input, signal);
+    return "done";
+  }, "non_application", "auto");
+  try {
+    await f.runtime.resume(f.task.id);
+    await requested.promise;
+    await waitFor(() => f.store.currentActiveWorkers().length === 1);
+    await f.runtime.answer(f.task.originMainSessionId, { questionId, optionIds: [], text: "No network" });
+    settleWorker.resolve();
+    await f.runtime.scope(f.task.id).workerJobs.drain();
+    letLeadIdle.resolve();
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "main_decision", "task_continue", "delivery_synchronized"]);
+    expect([answerEvents, workerEvents]).toEqual([1, 1]);
+    expect(f.store.currentDelivery(f.task.id)?.version?.decision).toMatchObject({ source: "policy", kind: "approved" });
+    expect(await readFile(join(f.project, deliveryArtifact), "utf8")).toBe("Verified artifact — Worker\n");
+  } finally { letLeadIdle.resolve(); settleWorker.resolve(); await f.close(); }
+});
+
+it("delivers one scoped test permission while requiring fresh evidence for a replacement candidate", async () => {
+  const requested = gate(), answered = gate();
+  const purpose = "Use the dedicated fixture endpoint only for isolated acceptance and replacement-candidate rechecks on this Task";
+  const permission = `Allow: ${purpose}`;
+  let questionId = "", previousCheck = "";
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    const event = JSON.parse(text);
+    const { call, check } = taskTools(input, signal);
+    if (input.role === "main") {
+      expect(event.event).toBe("lead_request");
+      expect(event.message).toBe(purpose);
+      ({ questionId } = await call("ask_user", { kind: "text", question: purpose, decisionRequest: event.decisionRequest }));
+      requested.resolve();
+    } else if (input.role === "worker") {
+      await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — repaired\n");
+      return '{"status":"completed","summary":"Repaired the acceptance artifact"}';
+    } else if (event.event === "task_start") {
+      await call("ask_main", { message: purpose, requiresDecision: true, waitForDecision: false });
+      await answered.promise;
+    } else if (event.event === "main_decision") {
+      expect(event).toMatchObject({ request: purpose, question: { id: questionId }, answer: { content: permission } });
+      await submitCandidate(input, signal);
+      previousCheck = f.store.checks(f.task.id).find(item => item.phase === "candidate")!.id;
+    } else if (event.event === "delivery_synchronized" && event.revision === 1) {
+      expect(await check("integrated", "exit 7")).toMatchObject({ exitCode: 7 });
+      await call("delegate_worker", { workItems: [workItem("repair", [deliveryArtifact])] });
+    } else if (event.event === "task_continue") {
+      expect(await check("source")).toMatchObject({ exitCode: 0 });
+      expect(await call("prepare_delivery", integrationInput)).toMatchObject({ phase: "candidate", revision: 2 });
+      const submit = (checkRef: string) => call("submit_delivery", { summary: "Replacement artifact", usage: `Open ${deliveryArtifact}`,
+        limitations: [], unverified: [], evidence: [{ kind: "test", checkRef, title: "Acceptance", description: "Offline fixture check" }] });
+      // There is no endpoint request here. Run the same local fixture command
+      // for both candidates so that only the new version changes the evidence.
+      await expect(submit(previousCheck)).rejects.toMatchObject({ code: "DELIVERY_EVIDENCE_REFERENCE" });
+      expect(f.store.currentDelivery(f.task.id)?.version).toBeNull();
+      const current = await check("candidate");
+      expect(current).toMatchObject({ phase: "candidate", exitCode: 0 });
+      expect(await submit(current.id)).toMatchObject({ revision: 2, evidenceCount: 1 });
+    } else if (event.event === "delivery_synchronized" && event.revision === 2) await finishIntegrated(input, signal);
+    else throw new Error(`Unexpected Task event: ${event.event}`);
+    return "Reviewed";
+  }, "non_application", "auto");
+  try {
+    await f.runtime.resume(f.task.id);
+    await requested.promise;
+    const origin = f.task.originMainSessionId;
+    const input = { questionId, optionIds: [], text: permission };
+    const reply = await f.runtime.answer(origin, input);
+    await expect(f.runtime.answer(origin, input)).rejects.toMatchObject({ code: "QUESTION_ANSWERED" });
+    answered.resolve();
+    await f.waitStatus("completed");
+    expect(f.events()).toEqual(["task_start", "main_decision", "delivery_synchronized", "task_continue", "delivery_synchronized"]);
+    const decisions = f.store.eventList(f.task.id).filter(event => event.data.decisionRequest);
+    expect(decisions.map(event => event.data.event)).toEqual(["lead_request", "main_decision_recorded", "main_decision_delivered"]);
+    expect(decisions.slice(1).map(event => event.data.answerId)).toEqual([reply.message.id, reply.message.id]);
+    const candidates = f.store.checks(f.task.id).filter(item => item.phase === "candidate");
+    expect(candidates.map(item => item.deliveryRevision)).toEqual([1, 2]);
+    expect(candidates.map(item => item.command)).toEqual([artifactTest, artifactTest]);
+    expect(candidates[1]!.codeSha).not.toBe(candidates[0]!.codeSha);
+    expect(f.store.deliveryVersion(f.task.id, 1)).toMatchObject({ phase: "blocked", decision: { kind: "approved", source: "policy" },
+      evidence: [{ phase: "candidate", check: { checkRef: previousCheck } }] });
+    const formal = f.store.checks(f.task.id).find(item => item.phase === "integrated" && item.deliveryRevision === 2)!;
+    expect(f.store.deliveryVersion(f.task.id, 2)).toMatchObject({ phase: "completed", decision: { kind: "approved", source: "policy" },
+      evidence: [{ phase: "candidate", check: { checkRef: candidates[1]!.id } }, { phase: "integrated", check: { checkRef: formal.id } }] });
+  } finally { answered.resolve(); await f.close(); }
+});
+
+it("does not treat a scoped Main answer during manual review as approval", async () => {
+  const requested = gate(), submit = gate();
+  let questionId = "";
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    const event = JSON.parse(text);
+    if (input.role === "main") {
+      if (event.event === "lead_request") {
+        ({ questionId } = await taskTools(input, signal).call("ask_user", { kind: "text", question: "Optional external review?", decisionRequest: event.decisionRequest }));
+        requested.resolve();
+      }
+    } else if (event.event === "task_start") {
+      await invoke(input, "ask_main", { message: "Optional external review", requiresDecision: true, waitForDecision: false }, signal);
+      await submit.promise;
+      await submitCandidate(input, signal);
+    }
+    return "done";
+  }, "non_application", "human");
+  const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+  try {
+    await f.runtime.resume(f.task.id);
+    await requested.promise;
+    submit.resolve();
+    await f.waitStatus("pending_review");
+    await f.runtime.answer(f.task.originMainSessionId, { questionId, optionIds: [], text: "Yes, optional review only" });
+    expect(f.store.task(f.task.id)).toMatchObject({ status: "pending_review", mergeSha: null, result: null });
+    expect(f.store.currentDelivery(f.task.id)?.version).toMatchObject({ phase: "pending_review", decision: null });
+    expect(f.store.eventList(f.task.id).filter(event => event.data.event === "main_decision_recorded")).toEqual([]);
+    expect(f.events()).toEqual(["task_start"]);
+    expect(apply).not.toHaveBeenCalled();
+    expect(await gitHead(f.project)).toBe(f.base);
+  } finally { submit.resolve(); await f.close(); }
 });
 
 it.each([
@@ -1024,6 +1339,227 @@ it.each(["conflict", "workspace-conflict", "lock"])("hands a product decision to
     expect(f.runs().every(run => run.input.sessionId === session.id)).toBe(true);
   } finally { await f.close(); }
 });
+
+it.each(["before wait", "after wait", "partial failure"] as const)(
+  "reviews a released compatible repair %s before stopping at the old block", async timing => {
+    const writing = gate(), leadWait = gate(), leaveLead = gate();
+    const upstream = "# Independent change on main\n";
+    let reviewCount = 0;
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role === "worker") {
+        expect(input.name).toBe("repair");
+        await writing.promise;
+        await writeFile(join(input.cwd, "README.md"), upstream);
+        return timing === "partial failure" ? '{"status":"failed","summary":"Aligned README; artifact still needs work"}' :
+          '{"status":"completed","summary":"Aligned README with main"}';
+      }
+      if (input.role !== "taskLead") return "Notified";
+      const event = JSON.parse(text).event;
+      const { call, check } = taskTools(input, signal);
+      if (event === "task_start") {
+        await writeFile(join(input.cwd, "README.md"), "# Conflicting source\n");
+        expect(await check("source")).toMatchObject({ exitCode: 0 });
+        expect(await call("prepare_delivery", integrationInput)).toMatchObject({ blocked: true, code: "INTEGRATION_CONFLICT" });
+        await call("delegate_worker", { workItems: [workItem("repair", ["README.md"]),
+          ...(timing === "partial failure" ? [workItem("dependent", [deliveryArtifact], ["repair"])] : [])] });
+        await leaveLead.promise;
+      } else if (event === "task_continue") {
+        ++reviewCount;
+        const scope = f.runtime.scope(f.task.id);
+        expect(scope.workerJobs.size).toBe(0);
+        const outcomes = scope.workerJobs.outcomes(f.store.task(f.task.id), f.store);
+        expect(outcomes).toHaveLength(timing === "partial failure" ? 2 : 1);
+        expect(outcomes.find(item => item.id === "repair")).toMatchObject(timing === "partial failure"
+          ? { status: "failed", reason: "Aligned README; artifact still needs work", workerId: expect.any(String) }
+          : { status: "completed", result: "Aligned README with main", workerId: expect.any(String) });
+        if (timing === "partial failure") {
+          expect(outcomes.find(item => item.id === "dependent")).toMatchObject({ status: "blocked", reason: expect.stringContaining("repair") });
+        }
+        expect(await readFile(join(input.cwd, "README.md"), "utf8")).toBe(upstream);
+        expect(await call("prepare_delivery", integrationInput)).toMatchObject({ blocked: true, code: "INTEGRATION_CONFLICT" });
+        if (timing === "partial failure") await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — repaired\n");
+        await submitCandidate(input, signal);
+      } else if (event === "delivery_synchronized") await finishIntegrated(input, signal);
+      else throw new Error(`Unexpected Task event: ${event}`);
+      return "Reviewed";
+    }, "non_application", "auto");
+    const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+    const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
+    const hooks = f.runtime as unknown as { waitForTaskChange(...args: unknown[]): Promise<void> };
+    const waitForChange = hooks.waitForTaskChange.bind(f.runtime);
+    vi.spyOn(hooks, "waitForTaskChange").mockImplementation((...args) => {
+      const waiting = waitForChange(...args);
+      leadWait.resolve();
+      return waiting;
+    });
+    try {
+      await writeFile(join(f.project, "README.md"), upstream);
+      await exec("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-am", "Advance main"], { cwd: f.project });
+      const target = await gitHead(f.project);
+      await f.runtime.resume(f.task.id);
+      await waitFor(() => f.store.currentActiveWorkers().length === 1);
+      if (timing === "before wait") {
+        writing.resolve();
+        await f.runtime.scope(f.task.id).workerJobs.drain();
+        leaveLead.resolve();
+      } else {
+        leaveLead.resolve();
+        await leadWait.promise;
+        expect(f.store.task(f.task.id).status).toBe("running");
+        writing.resolve();
+      }
+      await f.waitStatus("completed");
+      expect(reviewCount).toBe(1);
+      expect(f.events()).toEqual(["task_start", "task_continue", "delivery_synchronized"]);
+      expect(apply).toHaveBeenCalledTimes(1);
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect((await exec("git", ["rev-parse", "HEAD^1"], { cwd: f.project })).stdout.trim()).toBe(target);
+      expect(await readFile(join(f.project, "README.md"), "utf8")).toBe(upstream);
+      const checks = f.store.checks(f.task.id);
+      expect(checks.map(c => c.phase)).toEqual(["source", "source", "candidate", "integrated"]);
+      expect(checks[1]!.codeSha).not.toBe(checks[0]!.codeSha);
+      expect(f.store.currentDelivery(f.task.id)?.prepared.integration.verifiedSha).toBe(checks[1]!.codeSha);
+    } finally { writing.resolve(); leaveLead.resolve(); await f.close(); }
+  });
+
+it("keeps a new settlement across review admission and lets a real question take priority", async () => {
+  const writeFirst = gate(), acceptingFirst = gate(), releaseFirst = gate(), waitingForAnswer = gate();
+  const upstream = "# Independent change on main\n";
+  let questionId = "";
+  const batches: string[][] = [];
+  const f = await realDeliveryFixture(async (input, text, signal) => {
+    if (input.role === "worker") {
+      if (input.name === "diagnose") {
+        await writeFirst.promise;
+        await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — diagnosis complete\n");
+      } else await writeFile(join(input.cwd, "README.md"), upstream);
+      return '{"status":"completed","summary":"Work item settled"}';
+    }
+    if (input.role !== "taskLead") return "Notified";
+    const event = JSON.parse(text);
+    const { call, check } = taskTools(input, signal);
+    if (event.event === "task_start") {
+      await writeFile(join(input.cwd, "README.md"), "# Conflicting source\n");
+      expect(await check("source")).toMatchObject({ exitCode: 0 });
+      expect(await call("prepare_delivery", integrationInput)).toMatchObject({ blocked: true, code: "INTEGRATION_CONFLICT" });
+      await call("delegate_worker", { workItems: [workItem("diagnose", [deliveryArtifact])] });
+    } else if (event.event === "task_continue") {
+      expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(0);
+      batches.push(event.workerSettlements.map((item: { workItemId: string }) => item.workItemId));
+      if (batches.length === 1) {
+        ({ questionId } = await call("ask_user", { kind: "text", question: "Which local acceptance criterion applies?" }));
+      } else await submitCandidate(input, signal);
+    } else if (event.event === "question_answer") {
+      expect(event).toMatchObject({ question: { id: questionId }, answer: { content: "Use the verified text" } });
+    } else if (event.event === "delivery_synchronized") await finishIntegrated(input, signal);
+    else throw new Error(`Unexpected Task event: ${event.event}`);
+    return "Reviewed";
+  }, "non_application", "auto");
+  const prepare = vi.spyOn(f.runtime.engineering, "prepareDelivery");
+  const createActor = f.controlled.factory.createActor.bind(f.controlled.factory);
+  vi.spyOn(f.controlled.factory, "createActor").mockImplementation(async input => {
+    const actor = await createActor(input);
+    if (input.role !== "taskLead") return actor;
+    const run = actor.run.bind(actor);
+    actor.run = async (...args) => {
+      if (JSON.parse(args[0]).event === "task_continue" && !batches.length) {
+        // The first prompt was serialized, but its SDK start callback has not
+        // accepted the snapshot. Settle real, separately admitted work here.
+        await invoke(input, "delegate_worker", { workItems: [workItem("repair", ["README.md"])] });
+        await f.runtime.scope(f.task.id).workerJobs.drain();
+        acceptingFirst.resolve();
+        await releaseFirst.promise;
+      }
+      return run(...args);
+    };
+    return actor;
+  });
+  const hooks = f.runtime as unknown as { waitForQuestion(...args: unknown[]): Promise<unknown> };
+  const waitForQuestion = hooks.waitForQuestion.bind(f.runtime);
+  vi.spyOn(hooks, "waitForQuestion").mockImplementation((...args) => {
+    const waiting = waitForQuestion(...args);
+    waitingForAnswer.resolve();
+    return waiting;
+  });
+  try {
+    await writeFile(join(f.project, "README.md"), upstream);
+    await exec("git", ["-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "-am", "Advance main"], { cwd: f.project });
+    await f.runtime.resume(f.task.id);
+    const stopped = f.runtime.scope(f.task.id).job!.then(() => { throw new Error(f.store.task(f.task.id).pauseReason ?? "Lead stopped before review"); });
+    await Promise.race([waitFor(() => f.store.currentActiveWorkers().some(worker => worker.name === "diagnose")), stopped]);
+    writeFirst.resolve();
+    await Promise.race([acceptingFirst.promise, stopped]);
+    expect(f.events()).toEqual(["task_start"]);
+    expect(f.store.workItemOutcomes(f.task.id, 1).map(item => [item.id, item.status]))
+      .toEqual([["diagnose", "completed"], ["repair", "completed"]]);
+    releaseFirst.resolve();
+    await Promise.race([waitingForAnswer.promise, stopped]);
+    expect(f.store.task(f.task.id).status).toBe("running");
+    expect(f.events()).toEqual(["task_start", "task_continue"]);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    await f.runtime.answer(f.runs()[0]!.input.sessionId, { questionId, optionIds: [], text: "Use the verified text" });
+    await f.waitStatus("completed");
+    expect(batches).toEqual([["diagnose"], ["repair"]]);
+    expect(f.events()).toEqual(["task_start", "task_continue", "question_answer", "task_continue", "delivery_synchronized"]);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await waitFor(() => f.store.messages(f.task.originMainSessionId).some(message => message.type === "completion"));
+    expect(f.controlled.runs.filter(run => run.input.role === "main").map(run => JSON.parse(run.text).event)).toEqual(["task_delivered"]);
+    expect(f.store.checks(f.task.id).map(check => check.phase)).toEqual(["source", "source", "candidate", "integrated"]);
+    expect(await readFile(join(f.project, deliveryArtifact), "utf8")).toBe("Verified artifact — diagnosis complete\n");
+  } finally { writeFirst.resolve(); releaseFirst.resolve(); await f.close(); }
+});
+
+it.each(["same version", "new source"] as const)(
+  "reviews post-merge diagnosis and verifies the %s without replaying the old application", async repair => {
+    let firstMerge = "";
+    const f = await realDeliveryFixture(async (input, text, signal) => {
+      if (input.role === "worker") {
+        if (repair === "new source") await writeFile(join(input.cwd, deliveryArtifact), "Verified artifact — repaired\n");
+        return '{"status":"completed","summary":"Diagnosed the formal failure"}';
+      }
+      if (input.role !== "taskLead") return "Notified";
+      const event = JSON.parse(text);
+      const { call, check } = taskTools(input, signal);
+      if (event.event === "task_start") await submitCandidate(input, signal);
+      else if (event.event === "delivery_synchronized" && event.revision === 1) {
+        firstMerge = await gitHead(f.project);
+        expect(await check("integrated", "exit 7")).toMatchObject({ phase: "integrated", exitCode: 7 });
+        await call("delegate_worker", { workItems: [workItem("diagnose", [deliveryArtifact])] });
+      } else if (event.event === "task_continue") {
+        expect(await gitHead(f.project)).toBe(firstMerge);
+        expect(f.runtime.scope(f.task.id).workerJobs.size).toBe(0);
+        if (repair === "same version") {
+          await expect(call("prepare_delivery", integrationInput)).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+          await finishIntegrated(input, signal);
+        } else {
+          await expect(check("integrated")).rejects.toMatchObject({ code: "DELIVERY_CHANGED" });
+          await expect(call("prepare_delivery", integrationInput)).rejects.toMatchObject({ code: "DELIVERY_NOT_READY" });
+          await submitCandidate(input, signal);
+        }
+      } else if (event.event === "delivery_synchronized" && event.revision === 2) await finishIntegrated(input, signal);
+      else throw new Error(`Unexpected Task event: ${event.event}`);
+      return "Reviewed";
+    }, "non_application", "auto");
+    const apply = vi.spyOn(f.runtime.engineering, "applyPreparedDelivery");
+    try {
+      await f.runtime.resume(f.task.id);
+      await f.waitStatus("completed");
+      const versions = f.store.deliveryList(f.task.id).versions;
+      expect(f.events()).toEqual(["task_start", "delivery_synchronized", "task_continue", ...(repair === "new source" ? ["delivery_synchronized"] : [])]);
+      expect(f.store.deliveryVersion(f.task.id, 1)).toMatchObject({
+        application: { status: "applied", mergeSha: firstMerge }, synchronization: expect.any(Object),
+      });
+      expect(f.store.checks(f.task.id).filter(c => c.phase === "integrated").map(c => [c.deliveryRevision, c.exitCode]))
+        .toEqual([[1, 7], [repair === "new source" ? 2 : 1, 0]]);
+      expect(apply).toHaveBeenCalledTimes(repair === "new source" ? 2 : 1);
+      if (repair === "new source") {
+        expect(versions.map(v => v.revision)).toEqual([2, 1]);
+        expect(f.store.deliveryVersion(f.task.id, 1)).toMatchObject({ phase: "blocked", blockedReason: "已合并，正式测试未通过" });
+        expect(f.store.deliveryVersion(f.task.id, 2)).toMatchObject({ decision: { kind: "approved", source: "policy" }, phase: "completed" });
+        expect((await exec("git", ["rev-parse", "HEAD^1"], { cwd: f.project })).stdout.trim()).toBe(firstMerge);
+      } else expect(await gitHead(f.project)).toBe(firstMerge);
+    } finally { await f.close(); }
+  });
 
 it.each(["empty plan", "unfinished plan", "candidate checks only", "stopped preview", "dirty workspace", "changed code"] as const)(
   "does not complete a synchronized delivery with %s", async missing => {

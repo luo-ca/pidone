@@ -106,9 +106,16 @@ export const questionOptionSchema = z.object({
   recommended: z.boolean().optional(),
 });
 export type QuestionOption = z.infer<typeof questionOptionSchema>;
+export const mainDecisionRequestSchema = z.strictObject({
+  taskId: z.string().min(1),
+  goalRevision: z.number().int().positive(),
+  requestId: z.string().regex(/^DR-[a-f0-9]+$/),
+});
+export type MainDecisionRequest = z.infer<typeof mainDecisionRequestSchema>;
 export interface Question {
   purpose?: "task-scope";
   previewMessageId?: string;
+  decisionRequest?: MainDecisionRequest;
   kind: QuestionKind;
   description?: string;
   options?: QuestionOption[];
@@ -150,6 +157,7 @@ export const questionInputSchema = z
   });
 export const mainQuestionInputSchema = questionInputSchema.safeExtend({
   previewMessageId: z.string().regex(/^msg-[a-f0-9]+$/).optional(),
+  decisionRequest: mainDecisionRequestSchema.optional(),
 });
 export type QuestionInput = z.infer<typeof mainQuestionInputSchema>;
 export const goalSchema = z.strictObject({

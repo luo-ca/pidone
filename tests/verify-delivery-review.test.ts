@@ -1,0 +1,185 @@
+import { execFile } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { expect, test } from "vitest";
+import { DeliveryEvidenceFiles, type DeliveryEvidenceTarget } from "../src/server/delivery-evidence.js";
+import { DeliveryVerifier } from "../src/server/delivery-verification.js";
+import { DeliveryWorkspace } from "../src/server/delivery-workspace.js";
+import { CommandRunner } from "../src/server/engineering.js";
+import { Previews } from "../src/server/preview.js";
+import { repositoryGit, verifyProjectRepository } from "../src/server/repository.js";
+import { Store } from "../src/server/store.js";
+import { checkedCounterBehavior, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairRequestAudit } from "../scripts/verify-delivery-auto-repair.js";
+import type { Check, Execution, Message, Task, TaskEvent } from "../src/shared/contracts.js";
+import type { DeliveryVersion } from "../src/shared/delivery.js";
+import { taskFixture } from "./helpers.js";
+
+const repo = resolve(import.meta.dirname, "..");
+const run = promisify(execFile);
+test("auto-repair requires explicit dedicated selection; its credential-free baseline is never a live pass", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pidone-auto-repair-test-"));
+  let isolated: string | undefined;
+  try {
+    const home = join(dir, "home"), output = join(dir, "output");
+    await mkdir(home);
+    await mkdir(output);
+    const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: home, USERPROFILE: home,
+      PIDONE_DELIVERY_OUTPUT_DIR: output, PIDONE_TEST_MODEL_ID: "should-not-be-read" };
+    const cli = (...options: string[]) => run(process.execPath, ["--import", "tsx", "scripts/verify-delivery-review.ts", ...options], { cwd: repo, env, timeout: 25_000 });
+    expect((await cli("--help")).stdout).toMatch(/auto-repair.*--model=saved\|cc/);
+    for (const model of [[], ["--model=saved"], ["--model=unknown"]])
+      await expect(cli("--scenario=auto-repair", ...model)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("--model=cc") });
+    expect(await readdir(output)).toEqual([]);
+    await cli("--scenario=auto-repair", "--model=cc", "--dry-run");
+    const report = JSON.parse(await readFile(join(output, "auto-repair-evidence.json"), "utf8"));
+    isolated = report.isolated;
+    expect(report.status).toBe("dry-run");
+    expect(report.stages).toContainEqual(expect.objectContaining({ name: "reproduce-broken-baseline-before-confirmation", observed: {
+      baselineSha: expect.stringMatching(/^[a-f0-9]{40}$/), exitCode: 1, expected: 1, actual: 2, test: "counter click increments exactly once",
+    } }));
+    expect(report.stages.map((stage: { name: string }) => stage.name)).not.toContain("load-dedicated-upstream-in-memory");
+    expect(report.unverified.join(" ")).toContain("no real model, browser delivery, or zero-intervention evidence");
+    expect(await readdir(home)).toEqual([]);
+    await expect(observeBrokenTest(dir, AbortSignal.timeout(5000))).rejects.toThrow("Missing reproducible 2 !== 1 failure");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    if (isolated?.startsWith(join(tmpdir(), "pidone-delivery-review-")) || isolated?.startsWith("/tmp/pidone-delivery-review-"))
+      await rm(isolated, { recursive: true, force: true });
+  }
+}, 45_000);
+
+// Run the same entry via the production formal check/registration path, on a
+// detached disposable candidate. Its accepted command output is still dry-run.
+test("managed candidate check writes a registerable dry-run receipt outside the checkout", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "pidone-repair-managed-check-"));
+  const root = join(dir, "git"), data = join(dir, "data"), home = join(dir, "home");
+  const signal = AbortSignal.timeout(25_000);
+  const store = new Store(":memory:");
+  const runner = new CommandRunner(store);
+  const previews = new Previews(store, data);
+  const previousHome = process.env.HOME, previousProfile = process.env.USERPROFILE;
+  let isolated: string | undefined;
+  try {
+    await Promise.all([mkdir(root), mkdir(data), mkdir(home)]);
+    // Commit only under the fixture root, with an independent Git identity.
+    const git = (cwd: string, ...args: string[]) => repositoryGit(cwd, args, signal);
+    await git(root, "init", "--initial-branch=main");
+    await git(root, "-c", "user.name=Test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Fixture");
+    const sha = await git(root, "rev-parse", "HEAD");
+    const repository = await verifyProjectRepository(root, repositoryGit, signal);
+    const managed = new DeliveryWorkspace(data, repository);
+    const { locator, worktree } = await managed.create(sha, signal);
+    // Load the tracked script from the test checkout while exercising the real
+    // formal command cwd and output registration in a clean detached candidate.
+    const task = store.insertTask(taskFixture(store, { worktree: root, baseBranch: "main", status: "running" }));
+    const control = store.deliveryControlRevision(task.id);
+    const record = store.savePreparedDelivery({ taskId: task.id, baseBranch: "main", sourceWorktree: root,
+      sourceFingerprint: "preflight", repository: { root, gitDir: join(root, ".git"), commonDir: join(root, ".git"), fingerprint: "preflight" },
+      integration: { goalRevision: task.goalRevision, verifiedSha: sha, sourceSha: sha,
+        candidate: { targetSha: sha, mergeSha: sha } }, locator }, control);
+    const scope: DeliveryEvidenceTarget = { taskId: task.id, goalRevision: task.goalRevision, codeSha: sha,
+      phase: "candidate", candidateId: record.candidateId, deliveryRevision: record.revision };
+    const files = new DeliveryEvidenceFiles(data, { check: (id, ref) => store.deliveryCheck(id, ref),
+      material: (scope, ref) => store.deliveryMaterial(scope, ref), reachable: (...args) => previews.reachable(...args) });
+    const verifier = new DeliveryVerifier(runner, previews, files);
+    process.env.HOME = process.env.USERPROFILE = home;
+    const expectedReport = "auto-repair-evidence.json";
+    const checked = await verifier.runCheck({ scope, signal, cwd: worktree, async guard() {
+      expect(await managed.open(locator, sha, signal)).toBe(worktree);
+    } }, { name: "Candidate auto-repair isolation preflight", command: `"${process.execPath}" --import "${join(repo, "node_modules/tsx/dist/loader.mjs")}" "${join(repo, "scripts/verify-delivery-review.ts")}" --scenario=auto-repair --dry-run`,
+      outputs: [expectedReport] }, { writeCheck: check => store.check(check, control), writeMaterial: material => store.registerDeliveryMaterial(material, control) });
+    expect(checked.check.exitCode, checked.check.output).toBe(0);
+    expect(checked.materials).toMatchObject([{ scope, source: { kind: "command", checkRef: checked.check.id } }]);
+    const report = JSON.parse(await readFile(join(data, "delivery-outputs", task.id, checked.check.id, expectedReport), "utf8"));
+    isolated = report.isolated;
+    expect(report.status).toBe("dry-run");
+    expect(report.stages).toContainEqual(expect.objectContaining({ name: "reproduce-broken-baseline-before-confirmation" }));
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME; else process.env.HOME = previousHome;
+    if (previousProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = previousProfile;
+    await runner.close();
+    await previews.close();
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+    if (isolated?.startsWith(join(tmpdir(), "pidone-delivery-review-")) || isolated?.startsWith("/tmp/pidone-delivery-review-"))
+      await rm(isolated, { recursive: true, force: true });
+  }
+});
+
+const browserCommands = [
+  { action: "text", selector: "[data-testid='count']", value: "0" },
+  { action: "click", selector: "#increment" },
+  { action: "text", selector: "[data-testid='count']", value: "1" },
+];
+
+function auditFacts() {
+  const mainId = "S-main", leadId = "S-lead", taskId = "T-counter", proposalId = "P-counter", candidateSha = "applied-sha";
+  const model = "test-provider/test-model";
+  const task = { id: taskId, goalRevision: 1, commitSha: candidateSha, mergeSha: candidateSha,
+    result: { kind: "web", deliveryRevision: 1, mergeSha: candidateSha, url: "http://127.0.0.1:10000/" } } as Task;
+  const version = { revision: 1, candidateSha } as DeliveryVersion;
+  const start = { id: "goal", role: "user", sessionId: mainId } as Message;
+  const confirmation = { id: "confirmation", role: "user", sessionId: mainId, proposal: { id: proposalId } } as Message;
+  const completion = (role: "system" | "assistant") => ({ id: role, role, sessionId: mainId, taskId, delivery: task.result }) as Message;
+  const check = (id: string, phase: Check["phase"], kind: Check["kind"], instanceId?: string) => ({ id, taskId, phase, kind, instanceId,
+    exitCode: 0, command: kind === "test" ? "npm test" : JSON.stringify(browserCommands), output: kind === "test" ? "> pidone-auto-repair-fixture@0.0.0 test\nok 1 - counter click increments exactly once" : "" }) as Check;
+  const source = check("source", "source", "test");
+  const candidate = [check("candidate-test", "candidate", "test"), check("candidate-browser", "candidate", "browser", "candidate-instance")];
+  const formal = [check("formal-test", "integrated", "test"), check("formal-browser", "integrated", "browser", "formal-instance")];
+  const state = (status: Task["status"], commitSha: string | null, mergeSha: string | null) => ({ task: { ...task, status, commitSha, mergeSha } });
+  const eventData: (Pick<TaskEvent, "kind" | "data"> & Partial<TaskEvent>)[] = [
+    { kind: "message", sessionId: mainId, data: { message: confirmation } },
+    { kind: "task", data: state("queued", null, null) },
+    { kind: "task", data: state("running", null, null) },
+    { kind: "error", taskId, actorId: "L-run", data: { toolName: "bash", phase: "end", activityId: "bash-1",
+      output: "not ok 1 - counter click increments exactly once\n2 !== 1\nCommand exited with code 1" } },
+    { kind: "test", taskId, data: { check: source } },
+    ...candidate.map(check => ({ kind: "test" as const, taskId, data: { check } })),
+    { kind: "task", data: state("running", "source", candidateSha) },
+    { kind: "task", data: state("running", candidateSha, candidateSha) },
+    ...formal.map(check => ({ kind: "test" as const, taskId, data: { check } })),
+    { kind: "task", data: state("completed", candidateSha, candidateSha) },
+    { kind: "message", sessionId: mainId, data: { message: completion("system") } },
+    { kind: "delivery", taskId, sessionId: mainId, data: { deliveryRevision: 1, result: task.result } },
+    { kind: "message", sessionId: mainId, data: { message: completion("assistant") } },
+  ];
+  const events: TaskEvent[] = eventData.map((event, index) => ({
+    taskId: null, sessionId: null, actorId: null, role: null, model: null, summary: "", createdAt: "", ...event, seq: index + 11,
+  }));
+  const audit = repairRequestAudit(`/api/projects/P-project/sessions/${mainId}/confirm`);
+  audit.receive({ method: "POST", url: `/api/projects/P-project/sessions/${mainId}/confirm` });
+  audit.receive({ method: "GET", url: `/api/projects/P-project/tasks/${taskId}` });
+  const input = { after: 10, through: events.at(-1)!.seq, events,
+    executions: [{ id: "M-run", role: "main", sessionId: mainId, model, status: "completed", taskId: null },
+      { id: "L-run", role: "taskLead", sessionId: leadId, model, status: "completed", taskId }] as Execution[],
+    messages: [start, confirmation, completion("system"), completion("assistant")], beforeMain: [start.id],
+    counts: audit.counts, task, version, mainId, leadId, proposalId, model };
+  return { input, audit, source, candidate, formal };
+}
+
+test("repair gate requires continuous history, both conversations, settled team and actual separate stage evidence", () => {
+  const { input, source, candidate, formal } = auditFacts();
+  const facts = proveRepairAutonomy(input);
+  expect(facts.interventions).toEqual({ userNudges: 0, manualResumes: 0, delegatedAcceptance: 0, reportTransfers: 0, otherWrites: 0 });
+  expect(repairCheckEvents(input.events, source, candidate, formal, facts)).toMatchObject({ sourceEvent: 15, candidateEvents: [16, 17], formalEvents: [20, 21] });
+  expect(() => proveRepairAutonomy({ ...input, events: input.events.slice(1) })).toThrow("Incomplete post-confirmation event coverage");
+  expect(() => proveRepairAutonomy({ ...input, messages: input.messages.slice(0, -1) })).toThrow("Main's real publication");
+  expect(() => proveRepairAutonomy({ ...input, executions: input.executions.slice(0, 1) })).toThrow("dedicated-model Main or team executions");
+  expect(() => proveRepairAutonomy({ ...input, events: input.events.map(e => e.kind === "error" ? { ...e, data: {} } : e) })).toThrow("original failing counter test");
+  expect(() => repairCheckEvents(input.events, source, candidate, [], facts)).toThrow("Missing real counter test");
+  expect(() => repairCheckEvents(input.events, { ...source, command: "echo test" }, candidate, formal, facts)).toThrow("Missing real counter test");
+  expect(() => repairCheckEvents(input.events, source, candidate, [formal[0]!, { ...formal[1]!, instanceId: candidate[1]!.instanceId }], facts)).toThrow("reused the candidate instance");
+  expect(checkedCounterBehavior({ ...formal[1]!, command: JSON.stringify(browserCommands.slice(1)) })).toBe(false);
+});
+
+test("post-confirmation writes disqualify the zero-intervention claim regardless of their payload", () => {
+  const { input, audit } = auditFacts();
+  audit.receive({ method: "POST", url: `/api/projects/P-project/sessions/S-main/messages?query=opaque` });
+  audit.receive({ method: "POST", url: `/api/projects/P-project/tasks/T-counter/resume` });
+  audit.receive({ method: "POST", url: `/api/projects/P-project/tasks/T-counter/deliveries/1/request` });
+  audit.receive({ method: "POST", url: `/api/projects/P-project/tasks/T-counter/deliveries/1/decision` });
+  expect(audit.counts).toEqual({ confirmations: 1, userNudges: 1, manualResumes: 1, delegatedAcceptance: 1, reportTransfers: 1, otherWrites: 1 });
+  expect(() => proveRepairAutonomy(input)).toThrow("Post-confirmation intervention was observed");
+});
