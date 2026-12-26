@@ -1,12 +1,13 @@
 // Real-model acceptance. Run `pnpm build` first, then:
 //   PIDONE_TEST_MODEL_ID=<saved-id> pnpm exec tsx scripts/verify-delivery-review.ts --scenario=both
 // Omit the ID to use the saved Main/default connection, or explicitly use --model=cc.
+// --scenario=auto-repair is an opt-in dedicated-connection acceptance (see docs/validation.md).
 // --dry-run exercises disposable Git/SQLite/loopback setup without a model or build.
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { constants, copyFile, mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import Database from "better-sqlite3";
@@ -25,13 +26,14 @@ import { freePort } from "../src/server/preview.js";
 import { acquireServiceOwnership, prepareServiceRoot, ProjectRegistry } from "../src/server/project-registry.js";
 import { ProjectRuntimeManager } from "../src/server/project-runtime.js";
 import { Runtime } from "../src/server/runtime.js";
-import type { Message, MessageCenterPage, Snapshot, Task, TaskMonitorView, TaskView } from "../src/shared/contracts.js";
+import type { Message, MessageCenterPage, Snapshot, Task, TaskEvent, TaskMonitorView, TaskView } from "../src/shared/contracts.js";
 import type { DeliveryDetail, DeliveryList, DeliveryVersion } from "../src/shared/delivery.js";
 import type { ProjectModelUsage } from "../src/shared/model-usage.js";
 import type { ProjectSummary } from "../src/shared/projects.js";
 import { ccProfile } from "./cc-profile.js";
 import { prepareDemo } from "./prepare-demo.js";
 import { exec } from "./validation-process.js";
+import { formalRepairInstance, newMainConversationControl, observeBrokenTest, proveRepairAutonomy, repairCheckEvents, repairGitFacts, repairGoal, repairRequestAudit, seedRepair } from "./verify-delivery-auto-repair.js";
 
 const { values } = parseArgs({ options: {
   scenario: { type: "string", default: "both" }, model: { type: "string", default: "saved" },
@@ -39,7 +41,7 @@ const { values } = parseArgs({ options: {
   "dry-run": { type: "boolean" }, help: { type: "boolean" },
 } });
 
-type Mode = "auto" | "human";
+type Mode = "auto" | "human" | "auto-repair";
 type ModelProfile = Awaited<ReturnType<typeof ccProfile>>;
 const ui = {
   nav: "工作区导航", board: "任务看板", pending: "待审核", completed: "已完成", input: "输入消息", send: "发送消息",
@@ -71,13 +73,21 @@ async function selectModel(home: string, source: string): Promise<ModelProfile> 
 }
 
 async function main() {
-  assert(["both", "auto", "human"].includes(values.scenario), "Unknown --scenario");
+  assert(["both", "auto", "human", "auto-repair"].includes(values.scenario), "Unknown --scenario");
+  const repair = values.scenario === "auto-repair";
+  if (repair && !values["dry-run"] && values.model !== "cc") {
+    console.error("Live auto-repair requires explicit --model=cc and permission for this isolated run (no saved connection fallback).");
+    process.exitCode = 2;
+    return;
+  }
   assert(["saved", "cc"].includes(values.model), "Unknown --model");
   const minutes = Number(values["minutes-per-scenario"]), idleSeconds = Number(values["idle-seconds"]);
   assert(Number.isInteger(minutes) && minutes > 0 && minutes <= 180, "Expected --minutes-per-scenario in [1,180]");
   assert(Number.isInteger(idleSeconds) && idleSeconds >= 10 && idleSeconds <= 300, "Expected --idle-seconds in [10,300]");
   const repo = resolve(import.meta.dirname, "..");
-  const output = join(repo, ".pidone", "delivery-review-acceptance");
+  const managed = repair ? process.env.PIDONE_DELIVERY_OUTPUT_DIR : undefined;
+  assert(!managed || isAbsolute(managed), "Expected absolute PIDONE_DELIVERY_OUTPUT_DIR");
+  const output = managed ?? join(repo, ".pidone", "delivery-review-acceptance");
   await mkdir(output, { recursive: true, mode: 0o700 });
   const folder = await mkdtemp(join(output, "run-"));
   const hostHome = homedir();
@@ -85,22 +95,34 @@ async function main() {
   const interrupt = () => stop.abort(new Error("Interrupted by operator"));
   process.on("SIGINT", interrupt);
   process.on("SIGTERM", interrupt);
+  let prerequisite = "Build the current workbench with pnpm build and install Playwright Chromium for live runs.";
   try {
     if (!values["dry-run"]) {
-      assert(await stat(join(repo, "dist/web/index.html")).then(s => s.isFile(), () => false), "Build the current workbench with pnpm build first");
-      assert(await stat(chromium.executablePath()).then(s => s.isFile(), () => false), "Install Playwright Chromium for this build");
+      const built = await stat(join(repo, "dist/web/index.html")).then(s => s.isFile(), () => false);
+      if (repair && !built) prerequisite = "Build the current PiDone candidate with pnpm build first.";
+      assert(built, "Build the current workbench with pnpm build first");
+      const installed = await stat(chromium.executablePath()).then(s => s.isFile(), () => false);
+      if (repair && !installed) prerequisite = "Matching Playwright Chromium is missing from the launch environment.";
+      assert(installed, "Install Playwright Chromium for this build");
     }
     const modes: Mode[] = values.scenario === "both" ? ["auto", "human"] : [values.scenario as Mode];
     for (const mode of modes) {
       if (stop.signal.aborted) break;
       const passed = await scenario(join(folder, mode), mode, hostHome, minutes, idleSeconds, stop.signal);
       if (!passed) process.exitCode = 1;
+      if (managed) {
+        // Publish only the sanitized report to the fixed output path registered by run_check.
+        stop.signal.throwIfAborted();
+        await copyFile(join(folder, mode, "evidence.json"), join(output, "auto-repair-evidence.json"), constants.COPYFILE_EXCL);
+      }
     }
     if (stop.signal.aborted) process.exitCode = 1;
   } catch (error) {
     process.exitCode = 1;
-    await writeFile(join(folder, "evidence.json"), JSON.stringify({ status: "blocked", stage: "driver", error: error instanceof Error ? error.name : "Unknown error", unverified: ["Driver did not finish; inspect any scenario reports."],
-      prerequisite: "Build the current workbench with pnpm build and install Playwright Chromium for live runs." }, null, 2) + "\n", { mode: 0o600 });
+    const blocked = JSON.stringify({ status: "blocked", stage: "driver", error: repair ? "Driver prerequisite or report publication unavailable" : error instanceof Error ? error.name : "Unknown error",
+      unverified: ["Driver did not finish; inspect any scenario reports."], prerequisite }, null, 2) + "\n";
+    await writeFile(join(folder, "evidence.json"), blocked, { mode: 0o600 });
+    if (managed) await writeFile(join(output, "auto-repair-evidence.json"), blocked, { flag: "wx", mode: 0o600 }).catch(() => {});
   } finally {
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", interrupt);
@@ -109,6 +131,7 @@ async function main() {
 }
 
 async function scenario(folder: string, mode: Mode, hostHome: string, minutes: number, idleSeconds: number, cancel: AbortSignal) {
+  const repair = mode === "auto-repair";
   const start = Date.now();
   const signal = AbortSignal.any([cancel, AbortSignal.timeout(minutes * 60_000)]);
   const uiTimeout = Math.min(45_000, minutes * 60_000);
@@ -122,7 +145,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
   const redact = (text: string) => profile?.redact(modelDiagnostic(text)) ?? text;
   const save = () => writeFile(reportPath, JSON.stringify(report, (_, x) => typeof x === "string" ? redact(x) : x, 2) + "\n", { mode: 0o600 });
   let stage = "setup";
-  async function step<T>(name: string, perform: () => Promise<T>): Promise<T> {
+  async function step<T>(name: string, perform: () => Promise<T>, recordObservation = true): Promise<T> {
     signal.throwIfAborted();
     stage = name;
     const entry: typeof stages[number] = { name, at: new Date().toISOString() };
@@ -130,7 +153,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     await save();
     console.log(`[${mode}] ${stage}`);
     const observed = await perform();
-    entry.observed = observed;
+    if (recordObservation) entry.observed = observed;
     await save();
     return observed;
   }
@@ -146,21 +169,40 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
   }
   await mkdir(folder, { mode: 0o700 });
   // Product rejects registering anything nested under a managed .pidone/worktrees path.
-  const isolated = await mkdtemp(join(tmpdir(), "pidone-delivery-review-"));
+  const isolated = await mkdtemp(join(repair && process.platform !== "win32" ? "/tmp" : tmpdir(), "pidone-delivery-review-"));
   report.isolated = isolated;
   const home = join(isolated, "home"), pi = join(isolated, "pi"), root = join(isolated, "app");
   const savedEnv = { ...process.env };
   let release: (() => void) | undefined;
   let registry: ProjectRegistry | undefined;
   let projects: ProjectRuntimeManager | undefined;
+  let runtime: Runtime | undefined;
+  let audit: ReturnType<typeof repairRequestAudit> | undefined;
+  const originalConsole = { error: console.error, warn: console.warn };
   let app: Awaited<ReturnType<typeof buildServer>> | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const stopBrowser = () => { void browser?.close().catch(() => {}); };
   signal.addEventListener("abort", stopBrowser, { once: true });
   try {
+    const checkout = resolve(import.meta.dirname, "..");
+    const checkoutGit = async (...args: string[]) => (await exec("git", args, { cwd: checkout })).stdout.trim();
+    const pinCheckout = async () => {
+      const sha = await checkoutGit("rev-parse", "HEAD");
+      await checkoutGit("ls-files", "--error-unmatch", "scripts/verify-delivery-review.ts", "scripts/verify-delivery-auto-repair.ts");
+      assert.equal(await checkoutGit("status", "--porcelain=v1", "--untracked-files=no"), "", "Build the exact committed candidate without tracked edits");
+      return sha;
+    };
     await step("isolated-process-environment", async () => {
       await mkdir(home, { mode: 0o700 });
       await mkdir(pi, { mode: 0o700 });
+      if (repair) {
+        // Keep executable/platform discovery but not ambient Pi, proxy, npm or model credentials.
+        for (const key of Object.keys(process.env)) if (!/^(?:PATH|SYSTEMROOT|WINDIR|COMSPEC|PATHEXT|LANG|LC_ALL|PLAYWRIGHT_BROWSERS_PATH)$/i.test(key)) delete process.env[key];
+        Object.assign(process.env, { TMPDIR: isolated, TEMP: isolated, TMP: isolated, XDG_RUNTIME_DIR: home,
+          APPDATA: join(home, "roaming"), LOCALAPPDATA: join(home, "local"), NO_PROXY: "localhost,127.0.0.1" });
+        // Unexpected SDK/service diagnostics may include upstream material; the receipt uses fixed status/phase fields instead.
+        console.error = console.warn = () => {};
+      }
       Object.assign(process.env, {
         HOME: home, USERPROFILE: home, PI_CODING_AGENT_DIR: pi, PI_CODING_AGENT_SESSION_DIR: join(pi, "sessions"),
         XDG_CONFIG_HOME: join(home, ".config"), XDG_CACHE_HOME: join(home, ".cache"), XDG_DATA_HOME: join(home, ".local", "share"),
@@ -171,29 +213,46 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       await mkdir(process.env.GIT_TEMPLATE_DIR!, { mode: 0o700 });
       initializeAgentProcessEnvironment();
     });
-    if (!values["dry-run"]) await step("load-upstream-in-memory", async () => {
-      try { profile = await selectModel(hostHome, values.model); }
+    if (repair && !values["dry-run"]) report.pidoneCheckoutSha = await step("pin-tested-PiDone-checkout", pinCheckout);
+    const loadProfile = async () => {
+      try { profile = repair ? await ccProfile(join(hostHome, ".bashrc")) : await selectModel(hostHome, values.model); }
       catch { throw new Error("Could not initialize the indicated upstream; check saved connection ID or ccProfile locally"); }
-      report.model = profile.model;
-    });
-    const { project, baseline, initialRefLog, base, projectId, pidone } = await step("isolated-project-and-production-server", async () => {
+      report.model = repair ? "cc" : profile.model;
+    };
+    if (!repair && !values["dry-run"]) await step("load-upstream-in-memory", loadProfile);
+    let fixture: { project: string; git: (...args: string[]) => Promise<string> } | undefined;
+    const prepareFixture = async () => {
+      if (fixture) return fixture;
       const project = await prepareDemo(join(isolated, "project"));
       const git = async (...args: string[]) => (await exec("git", args, { cwd: project })).stdout.trim();
       await git("config", "--local", "user.name", "PiDone Delivery Acceptance");
       await git("config", "--local", "user.email", "validation@localhost");
       await git("config", "--local", "commit.gpgsign", "false");
+      return fixture = { project, git };
+    };
+    const broken = repair ? await step("reproduce-broken-baseline-before-confirmation", async () => {
+      const { project, git } = await prepareFixture();
+      await seedRepair(project);
+      const facts = await observeBrokenTest(project, signal);
+      return { baselineSha: await git("rev-parse", "HEAD"), ...facts };
+    }) : undefined;
+    if (repair && !values["dry-run"]) await step("load-dedicated-upstream-in-memory", loadProfile);
+    const { project, baseline, initialRefLog, base, projectId, pidone } = await step("isolated-project-and-production-server", async () => {
+      const { project, git } = await prepareFixture();
       assert.equal(await git("remote"), "", "Validation repo must not have a remote");
       const baseline = await git("rev-parse", "refs/heads/main");
       const initialRefLog = (await git("reflog", "show", "--format=%H", "refs/heads/main")).split(/\r?\n/);
-      assert.deepEqual(initialRefLog, [baseline], "Disposable target branch must have one initial reflog record");
+      assert.deepEqual(initialRefLog, broken ? [broken.baselineSha, await git("rev-parse", "HEAD^")] : [baseline], "Unexpected initial target reflog");
       const port = await freePort();
       const config = prepareServiceRoot({ ...serviceConfig(port, root, pi),
         globalSkillCache: new ExternalSkillCache(new ExternalSkillsDiscovery("global", externalRoots({ scope: "global", home }))),
       });
       release = acquireServiceOwnership(config);
       registry = new ProjectRegistry(config);
-      projects = new ProjectRuntimeManager(config, registry, (config, store) => new Runtime(config, store,
-        profile ? new AgentFactory(config, store, createAgentSession, profile) : undefined));
+      projects = new ProjectRuntimeManager(config, registry, (config, store) => {
+        runtime = new Runtime(config, store, profile ? new AgentFactory(config, store, createAgentSession, profile) : undefined);
+        return runtime;
+      });
       app = await buildServer(config, projects, { logger: false });
       await app.listen({ host: "127.0.0.1", port });
       const base = `http://127.0.0.1:${port}`;
@@ -224,15 +283,18 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     report.projectId = projectId;
     if (!profile) {
       report.status = "dry-run";
-      report.unverified = ["All live model and browser behavior"];
+      report.unverified = repair ? ["The pre-confirmation regression test failed as expected; no real model, browser delivery, or zero-intervention evidence was collected."] : ["All live model and browser behavior"];
       return true;
     }
-    browser = await chromium.launch({ headless: true, timeout: uiTimeout });
-    signal.throwIfAborted();
-    const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1536, height: 960 } });
-    context.setDefaultTimeout(uiTimeout);
-    const page = await context.newPage();
-    await page.goto(`${base}/projects/${projectId}?lang=zh-CN`);
+    const { context, page } = await step("open-project-workbench-in-Chromium", async () => {
+      browser = await chromium.launch({ headless: true, timeout: uiTimeout });
+      signal.throwIfAborted();
+      const context = await browser.newContext({ locale: "zh-CN", viewport: { width: 1536, height: 960 } });
+      context.setDefaultTimeout(uiTimeout);
+      const page = await context.newPage();
+      await page.goto(`${base}/projects/${projectId}?lang=zh-CN`);
+      return { context, page };
+    }, false); // Browser handles are not report evidence.
     const nav = page.getByRole("navigation", { name: ui.nav });
     const button = (box: Page | Locator, name: string | RegExp) => box.getByRole("button", { name, exact: true });
     const clickPost = async (control: Locator, path: string | RegExp) => {
@@ -250,16 +312,18 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     }
     const mainChat = page.locator('[data-session-target="main"]:visible');
     const leadChat = page.locator('[data-session-target="task"]:visible');
-    const { mainId, proposalId } = await step("Main-scope-and-reviewed-proposal", async () => {
-      await button(nav, "Chat").click();
-      await button(mainChat, "新建 Main 会话").click();
-      const mainId = await wait("fresh Main conversation", async () => (await snapshot()).sessions.find(s => s.target === "main" && s.id !== initialMain[0]!.id)?.id, 45_000);
-      await say(mainChat, launchGoal, `/sessions/${mainId}/messages`);
-      const scopeId = await wait("real Scope card", async () => {
-        const scope = (await snapshot()).sessions.find(s => s.id === mainId)?.pendingQuestionId;
-        return scope && (await messages(mainId)).some(m => m.id === scope && m.question?.purpose === "task-scope") ? scope : undefined;
-      });
-      await clickPost(button(mainChat, ui.scope), `/sessions/${mainId}/answers`);
+    await step("open-Main-chat-from-workspace-nav", () => button(nav, "Chat").click());
+    const mainId = await step("create-fresh-Main-from-chat-header", async () => {
+      await clickPost(newMainConversationControl(mainChat), "/sessions");
+      return wait("fresh Main conversation", async () => (await snapshot()).sessions.find(s => s.target === "main" && s.id !== initialMain[0]!.id)?.id, 45_000);
+    });
+    await step("send-goal-in-fresh-Main", () => say(mainChat, repair ? repairGoal : launchGoal, `/sessions/${mainId}/messages`));
+    const scopeId = await step("wait-for-Main-scope-card", () => wait("real Scope card", async () => {
+      const scope = (await snapshot()).sessions.find(s => s.id === mainId)?.pendingQuestionId;
+      return scope && (await messages(mainId)).some(m => m.id === scope && m.question?.purpose === "task-scope") ? scope : undefined;
+    }));
+    await step("confirm-Main-scope-card", () => clickPost(button(mainChat, ui.scope), `/sessions/${mainId}/answers`));
+    const { proposalId } = await step("Main-scope-and-reviewed-proposal", async () => {
       const proposal = await wait("real proposal", async () => (await snapshot()).sessions.find(s => s.id === mainId)?.pendingProposal ?? undefined);
       assert.equal(proposal.review?.scopeId, scopeId);
       assert(proposal.review.files.length > 0);
@@ -269,15 +333,24 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       await button(mainChat.locator(`[data-proposal-id="${proposal.id}"]`), ui.proposal).click();
       return { mainId, scopeId, proposalId: proposal.id, reviewedFiles: proposal.review.files.map(file => file.path) };
     });
+    let repairBoundary: { after: number; beforeMain: string[] } | undefined;
     const taskId = await step("create-with-user-selected-delivery-policy", async () => {
       const dialog = page.getByRole("dialog");
       const policy = dialog.getByRole("checkbox", { name: ui.policy, exact: true });
       await expect(policy).not.toBeChecked({ timeout: uiTimeout });
       if (mode === "human") await policy.check();
+      if (repair) {
+        await assertNotMerged();
+        assert.equal(await git("status", "--porcelain=v1"), "", "Fixture changed before task confirmation");
+        repairBoundary = { beforeMain: (await messages(mainId)).map(m => m.id), after: (await snapshot()).lastSeq };
+        audit = repairRequestAudit(pidone + `/sessions/${mainId}/confirm`);
+        app!.server.prependListener("request", audit.receive);
+      }
       await clickPost(button(dialog, ui.create), `/sessions/${mainId}/confirm`);
       const task = await wait("proposed Task on the board", async () => (await snapshot()).tasks.find(item => item.originMainSessionId === mainId), 60_000);
-      assert.deepEqual(task.deliveryPolicy, { evidenceRequired: true, approval: mode });
+      assert.deepEqual(task.deliveryPolicy, { evidenceRequired: true, approval: mode === "human" ? "human" : "auto" });
       assert.equal(task.verification, "web");
+      if (repair) assert.equal(task.baseSha, baseline, "Task did not start from the observed broken baseline");
       const proposals = await messages(mainId);
       assert(proposals.some(m => m.proposal?.id === proposalId), "Reviewed proposal disappeared");
       return task.id;
@@ -300,20 +373,22 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       return wait(`Task reaches ${status}`, async () => {
         const task = await readTask(taskId);
         report.latestTaskState = { status: task.status, revision: task.deliverySummary?.revision, phase: task.deliverySummary?.phase,
-          checks: checkFacts(task), executions: executionFacts(task), targetSha: await target() };
+          checks: checkFacts(task), executions: executionFacts(task).map(({ model, ...execution }) => ({ ...execution, model: repair ? "cc" : model })), targetSha: await target() };
         if (task.status === "paused" || task.status === "failed") throw new Error(`Task did not finish its current operation: ${task.status}`);
         if (mode === "human" && status !== "completed") await assertNotMerged();
-        if (mode === "auto") assert.notEqual(task.status, "pending_review", "Auto Task waited for human review");
+        if (mode !== "human") assert.notEqual(task.status, "pending_review", "Auto Task waited for human review");
         return task.status === status && task.deliverySummary && task.deliverySummary.revision > (olderThan ?? 0) ? task : undefined;
       }, minutes * 60_000);
     }
     async function sessionIdle(session: string) {
       return wait("original TaskLead settles", async () => !(await snapshot()).busySessionIds.includes(session) || undefined);
     }
-    async function appBehavior(link: Locator, label: "Count" | "Clicks", artifact: string) {
+    async function appBehavior(link: Locator, label: "Count" | "Clicks" | null, artifact: string, resultUrl?: string) {
       const expected = await link.getAttribute("href");
       assert(expected, "No visible Workbench app entry");
+      const display = (value: number) => label ? `${label}: ${value}` : String(value);
       const url = new URL(expected);
+      if (resultUrl !== undefined) assert.equal(url.href, new URL(resultUrl).href, "Workbench link differs from the published result");
       assert.equal(url.protocol, "http:");
       assert(["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) && !url.username && !url.password && url.origin !== base);
       const [appPage] = await Promise.all([context.waitForEvent("page"), link.click()]);
@@ -321,12 +396,13 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
         await appPage.waitForURL(url.href, { waitUntil: "domcontentloaded" });
         await expect(appPage).toHaveTitle("Delivery Review Counter", { timeout: uiTimeout });
         const count = appPage.getByTestId("count");
-        await expect(count).toHaveText(`${label}: 0`, { timeout: uiTimeout });
+        await expect(count).toHaveText(display(0), { timeout: uiTimeout });
         await button(appPage, "增加").click();
-        await expect(count).toHaveText(`${label}: 1`, { timeout: uiTimeout });
+        await expect(count).toHaveText(display(1), { timeout: uiTimeout });
         await appPage.screenshot({ path: join(folder, artifact), timeout: uiTimeout });
+        if (repair) return { port: url.port, values: [0, 1], artifact };
         await appPage.reload();
-        await expect(count).toHaveText(`${label}: 0`, { timeout: uiTimeout });
+        await expect(count).toHaveText(display(0), { timeout: uiTimeout });
         return { port: url.port, label, values: [0, 1, 0], artifact };
       } finally { await appPage.close(); }
     }
@@ -360,14 +436,14 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       const parents = (await git("show", "-s", "--format=%P", version.candidateSha)).split(" ");
       assert.equal(parents.length, 2);
       assert.equal(parents[0], baseline);
-      const source = task.checks.findLast(check => check.phase === "source" && check.kind === "test" && check.goalRevision === task.goalRevision && check.exitCode === 0 && !!check.codeSha &&
+      const source = task.checks.findLast(check => check.phase === "source" && check.kind === "test" && check.goalRevision === task.goalRevision && (repair || check.exitCode === 0) && !!check.codeSha &&
         check.codeSha !== version.candidateSha && check.codeSha !== baseline &&
         check.codeSha === parents[1]);
       // The second merge parent may be an OpenSpec archive commit; its own
       // parent is the verified implementation, not a second candidate.
       const preArchive = await git("rev-parse", `${parents[1]}^`);
-      const verified = source ?? task.checks.findLast(check => check.phase === "source" && check.kind === "test" && check.goalRevision === task.goalRevision && check.exitCode === 0 && check.codeSha === preArchive && preArchive !== baseline);
-      assert(verified, "No successful source check matches the candidate's source/archived lineage");
+      const verified = source ?? task.checks.findLast(check => check.phase === "source" && check.kind === "test" && check.goalRevision === task.goalRevision && (repair || check.exitCode === 0) && check.codeSha === preArchive && preArchive !== baseline);
+      assert(verified?.exitCode === 0, "No successful source check matches the candidate's source/archived lineage");
       const checkPhase = (phase: "candidate" | "integrated") => {
         const checks = task.checks.filter(check => check.phase === phase && check.deliveryRevision === version.revision && check.codeSha === version.candidateSha && check.goalRevision === version.goalRevision);
         const test = checks.findLast(check => check.kind === "test"), behavior = checks.findLast(check => check.kind === "browser");
@@ -377,7 +453,7 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       const candidate = checkPhase("candidate");
       const formal = integrated ? checkPhase("integrated") : [];
       assert(formal.every(id => !candidate.includes(id) && task.result?.checks.includes(id)), "Reported result reused candidate checks or omitted formal checks");
-      return { targetBefore: parents[0], archivedOrSourceSha: parents[1], verifiedSourceSha: verified.codeSha,
+      return { targetBefore: parents[0]!, archivedOrSourceSha: parents[1]!, verifiedSourceSha: verified.codeSha,
         sourceCheck: verified.id, candidateChecks: candidate, integratedChecks: formal };
     }
     async function attention(revision: number, expectedPending: boolean) {
@@ -547,15 +623,21 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
         return { post, revision: revised.revision, preview };
       });
     }
+    const completedRepair = repair ? await step("wait-for-autonomous-completion", () => taskAt("completed").then(task => ({ taskId: task.id, revision: task.deliverySummary!.revision }))) : undefined;
     await step("protected-merge-and-distinct-formal-verification", async () => {
-      const task = await taskAt("completed");
+      const task = completedRepair ? await readTask(completedRepair.taskId) : await taskAt("completed");
       const revision = task.deliverySummary!.revision;
       const { version } = await detail(revision);
       assert.equal(version.phase, "completed");
       assert.equal(version.decision?.kind, "approved");
-      assert.equal(version.decision.source, mode === "auto" ? "policy" : "workbench");
+      assert.equal(version.decision.source, mode === "human" ? "workbench" : "policy");
       assert.equal(version.application?.status, "applied");
       assert(version.synchronization && version.completedAt);
+      if (repair) {
+        assert.equal(version.goalRevision, 1);
+        assert((await detail(revision)).current);
+        assert(version.application.appliedAt && version.application.appliedAt <= version.synchronization.syncedAt && version.synchronization.syncedAt <= version.completedAt);
+      }
       assert.equal(version.application.mergeSha, version.candidateSha);
       assert.equal(task.result?.kind, "web");
       assert.equal(task.result.deliveryRevision, revision);
@@ -567,13 +649,72 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       assert.equal(await git("status", "--porcelain=v1"), "");
       assert.equal(task.elapsed?.state, "recorded");
       assert.equal(task.elapsed.runningSince, null);
-      if (mode === "auto") {
+      if (mode !== "human") {
         assert(!task.events.some(e => (e.data.task as Task | undefined)?.status === "pending_review"));
         assert(!(await messages(mainId)).some(m => m.reviewAttention?.taskId === taskId));
       } else {
         assert(firstRevision !== undefined && revision > firstRevision);
         await attention(revision, false);
         await button(page, ui.close).click();
+      }
+      if (repair) {
+        const phases = await step("verify-source-candidate-integrated-lineage", () => phaseFacts(task, version, true));
+        const evidence = await step("verify-frozen-delivery-evidence", () => evidenceFacts(version));
+        const tokens = await usage();
+        assert(tokens > 0, "No real model usage observed on this run");
+        assert.equal(task.commitSha, version.candidateSha);
+        assert.equal(task.result.commitSha, version.candidateSha);
+        const source = task.checks.find(check => check.id === phases.sourceCheck)!;
+        const candidate = phases.candidateChecks.map(id => task.checks.find(check => check.id === id)!);
+        const integrated = phases.integratedChecks.map(id => task.checks.find(check => check.id === id)!);
+        await step("bind-frozen-candidate-browser-evidence", async () => {
+          const submitted = version.evidence.find(e => e.phase === "candidate" && (e.kind === "run" || e.kind === "screenshot") &&
+            (e.kind === "run" ? e.check.checkRef === candidate[1]!.id && e.instanceId === candidate[1]!.instanceId : e.checkRef === candidate[1]!.id));
+          assert(submitted, "No submitted browser evidence for the actual candidate check");
+          // A submission can truthfully report that post-sync verification has
+          // not happened yet. Preserve the frozen record and its reported count;
+          // only the later phase events and live entry can discharge these checks.
+          return { evidenceId: submitted.id, reportedUnverifiedCount: evidence.reportedUnverifiedCount,
+            requiredPostSyncProof: ["test", "managed-browser", "live-formal-entry"] };
+        });
+        const code = await step("actual-repair-in-source-candidate-and-target", () => repairGitFacts(project, task, baseline, phases.verifiedSourceSha, phases.archivedOrSourceSha, version.candidateSha));
+        assert(runtime && audit && repairBoundary);
+        const repairRuntime = runtime;
+        const result = task.result;
+        const formal = await step("open-formal-entry-and-verify-counter", async () => {
+          assert.equal(result.previewStatus, "running", "Formal app is not running");
+          await openReview(ui.completed, revision);
+          const instanceId = formalRepairInstance(repairRuntime.previews.get(taskId), integrated[1]!, result.url);
+          const observed = await appBehavior(review.getByRole("link", { name: ui.official, exact: true }).first(), null, "formal-app.png", result.url);
+          assert.equal(formalRepairInstance(repairRuntime.previews.get(taskId), integrated[1]!, result.url), instanceId);
+          return { ...observed, instanceId };
+        });
+        const leadId = await step("wait-for-settled-team-and-main-publication", () => wait("settled TaskLead and Main publication", async () => {
+          const s = await snapshot();
+          const leadId = s.sessions.find(session => session.taskId === taskId && session.target === "task")?.id;
+          const published = (await messages(mainId)).some(m => m.role === "assistant" && m.taskId === taskId && m.delivery?.deliveryRevision === revision);
+          return published && leadId && !s.busySessionIds.some(id => id === mainId || id === leadId) ? leadId : undefined;
+        }));
+        const finalSnapshot = await snapshot();
+        assert.equal(finalSnapshot.tasks.length, 1, "Unexpected task was created during observation");
+        const through = finalSnapshot.lastSeq;
+        const events: TaskEvent[] = [];
+        let cursor = repairBoundary.after;
+        while (cursor < through) {
+          const rows = runtime.store.eventList(undefined, cursor).filter(event => event.seq <= through);
+          assert(rows[0] && rows[0].seq > cursor, "Missing post-confirmation event range");
+          events.push(...rows);
+          cursor = rows.at(-1)!.seq;
+        }
+        const autonomyInput = { ...repairBoundary, through, events, executions: runtime.store.executions(),
+          messages: [...await messages(mainId), ...await messages(leadId)], counts: audit.counts, task, version, mainId, leadId, proposalId, model: `${profile!.provider}/${profile!.model}` };
+        const autonomy = await step("prove-no-post-confirmation-intervention", async () => proveRepairAutonomy(autonomyInput));
+        const checkEvents = await step("bind-passing-checks-to-stage-events", async () => repairCheckEvents(events, source, candidate, integrated, autonomy, version, result.url));
+        assert.equal(await target(), version.candidateSha);
+        assert.deepEqual(await targetLog(), reflog);
+        assert.equal(await pinCheckout(), report.pidoneCheckoutSha, "Tested PiDone checkout changed during this run");
+        return { formal, code, ...autonomy, ...checkEvents, ...phases, ...evidence, targetSha: version.candidateSha, targetReflog: reflog,
+          application: version.application, synchronization: version.synchronization, executionCount: runtime.store.executions(taskId).length, modelTokensReported: tokens };
       }
       const completion = (await messages(mainId)).filter(m => m.taskId === taskId && m.delivery?.deliveryRevision === revision);
       assert.equal(completion.length, 1);
@@ -584,16 +725,21 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
       return { formal, mainCompletionMessageId: completion[0]!.id, targetSha: await target(), targetReflog: reflog, ...(await evidenceFacts(version)),
         ...(await phaseFacts(task, version, true)), executions: executionFacts(task), modelTokensReported: tokens };
     });
+    signal.throwIfAborted();
     report.status = "passed";
     report.unverified = ["This scenario does not replace concurrency/fault-injection, OS notifications, English/narrow layout or full-process restart coverage."];
     return true;
   } catch (error) {
-    report.status = signal.aborted && !cancel.aborted ? "timeout" : "failed";
+    const unavailable = repair && stage === "load-dedicated-upstream-in-memory";
+    report.status = signal.aborted && !cancel.aborted ? "timeout" : unavailable ? "blocked" : "failed";
     report.failedStage = stage;
     // No raw model output, HTTP bodies, Playwright traces or upstream headers.
     report.error = signal.aborted ? (cancel.aborted ? "Operator interruption" : "Scenario budget exceeded")
-      : redact(error instanceof Error ? error.message.split("\n")[0]! : "Acceptance assertion failed");
+      : unavailable ? "Dedicated cc profile unavailable; verify the authorized local entry (no fallback)"
+        : repair ? "Acceptance checkpoint failed; inspect the isolated local records"
+          : redact(error instanceof Error ? error.message.split("\n")[0]! : "Acceptance assertion failed");
     report.unverified = [`${stage} and all later checkpoints did not pass in this scenario.`];
+    if (repair && audit) report.observedMutationRequests = audit.counts;
     return false;
   } finally {
     signal.removeEventListener("abort", stopBrowser);
@@ -602,6 +748,8 @@ async function scenario(folder: string, mode: Mode, hostHome: string, minutes: n
     try { if (app) await app.close(); else await projects?.close(); } catch { cleanup.push("Runtime/preview closure did not confirm success"); }
     try { registry?.close(); } catch { cleanup.push("Registry closure failed"); }
     try { release?.(); } catch { cleanup.push("Service ownership lock closure failed"); }
+    if (audit) app?.server.off("request", audit.receive);
+    if (repair) Object.assign(console, originalConsole);
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(savedEnv, key)) delete process.env[key];
     Object.assign(process.env, savedEnv);
     report.cleanup = cleanup.length ? cleanup : "Closed only this scenario's browser, app and project runtime.";
@@ -635,7 +783,7 @@ const checkFacts = (task: TaskView) => task.checks.map(({ id, goalRevision, kind
 const executionFacts = (task: TaskView) => task.executions.map(({ id, sessionId, role, model, status }) => ({ id, sessionId, role, model, status }));
 
 if (values.help) {
-  console.log("Usage: pnpm exec tsx scripts/verify-delivery-review.ts [--scenario=both|auto|human] [--model=saved|cc] [--minutes-per-scenario=35] [--idle-seconds=20] [--dry-run]\nRequires fresh pnpm build and Playwright Chromium for live runs. Uses real upstream tokens. Reports: .pidone/delivery-review-acceptance/run-*/{auto,human}/; Git and data retained in the report's private temporary directory for inspection.");
+  console.log("Usage: pnpm exec tsx scripts/verify-delivery-review.ts [--scenario=both|auto|human|auto-repair] [--model=saved|cc] [--minutes-per-scenario=35] [--idle-seconds=20] [--dry-run]\nLive auto-repair requires explicit --model=cc, task-specific permission, a clean committed PiDone checkout freshly built with pnpm build, and matching Playwright Chromium. Uses real upstream tokens. Auto-repair --dry-run observes the broken baseline without reading credentials or running model/browser delivery.\nReports: .pidone/delivery-review-acceptance/run-*/{auto,human,auto-repair}/. For auto-repair with PIDONE_DELIVERY_OUTPUT_DIR, the sanitized registerable receipt is auto-repair-evidence.json in that directory. Git and data are retained privately for inspection.");
 } else {
   await main();
 }

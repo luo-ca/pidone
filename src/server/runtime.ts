@@ -81,6 +81,8 @@ import {
   tagListSchema,
   questionInputSchema,
   mainQuestionInputSchema,
+  mainDecisionRequestSchema,
+  type MainDecisionRequest,
   type AnswerInput,
   type AttachmentInput,
   type Attachment,
@@ -138,6 +140,16 @@ interface MainWait {
   advanced?: boolean;
   decision?: string;
 }
+interface ScopedMainRequest {
+  ref: MainDecisionRequest;
+  mainSessionId: string;
+  message: string;
+  question?: Message;
+  answering?: number;
+  decision?: { answer: Message; optionIds: string[] };
+  waiting?: boolean;
+  delivered?: boolean;
+}
 interface Scope {
   taskId: string;
   controller: AbortController;
@@ -154,6 +166,7 @@ interface Scope {
   explicitResume?: true;
   endDeliveryTurn?: boolean;
   mainWait?: MainWait;
+  mainRequests?: Map<string, ScopedMainRequest>;
   preparedPreview?: { workspace: PreviewWorkspace; target: Readonly<DeliveryEvidenceTarget> };
   integrationBlock?: {
     error: IntegrationBlocked;
@@ -224,6 +237,13 @@ export class TaskLayer {
   readonly scopes = new Map<string, Scope>();
 }
 const taskRef = z.object({ taskId: z.string().min(1) });
+const mainRequestInput = z.strictObject({
+  message: z.string().min(1).optional(),
+  requiresDecision: z.boolean().optional(),
+  decisionRequest: mainDecisionRequestSchema.optional(),
+  waitForDecision: z.boolean().optional(),
+}).refine(args => args.decisionRequest ? args.message === undefined && args.requiresDecision === undefined : !!args.message,
+  "提供新请求 message，或只引用已登记的 decisionRequest");
 const messageSendInput = z.object({
   type: z.enum(["normal", "attention"]).default("normal"),
   content: z.string().trim().min(1).max(50_000),
@@ -248,7 +268,8 @@ const deliveryCheck = z.strictObject({
 });
 const deliveryInput = z.strictObject({
   goalRevision: z.number().int().positive(),
-  candidateCheck: deliveryCheck,
+  sourceCheck: deliveryCheck.optional().describe("仅在首次来源验证使用；不传时沿用 candidateCheck"),
+  candidateCheck: deliveryCheck.describe("在隔离候选中执行的验证命令"),
   message: integrationMessage,
   mergedCheck: deliveryCheck.describe("在正式合入并同步后使用的验证命令，可构建后续预览产物"),
   preview: previewInput.optional(),
@@ -1467,7 +1488,7 @@ export class Runtime {
       ),
       tool(
         "ask_user",
-        "在当前 Main 会话发布一个结构化问题并结束本轮；用户回答后会收到 question_answer 事实",
+        "在当前 Main 会话发布一个结构化问题并结束本轮；用户回答后会收到 question_answer。可传原 lead_request 的 decisionRequest，将真实答复同时交回对应的运行中 Task。",
         mainQuestionInputSchema,
         (args) => this.publishQuestion(sessionId, null, undefined, args),
       ),
@@ -1492,9 +1513,15 @@ export class Runtime {
       ),
       tool(
         "get_task",
-        "按需读取 Task 目标、计划、公开结果和证据；回收站任务可按原 ID 读取",
+        "按需读取 Task 目标、计划、公开结果和证据；原 Main 也可查阅尚未提问的 decisionRequests；回收站任务可按原 ID 读取",
         taskRef,
-        (args, signal) => this.scopeWithTodos(args.taskId, signal),
+        async (args, signal) => {
+          const facts = await this.scopeWithTodos(args.taskId, signal);
+          const requests = this.taskLayer.scopes.get(args.taskId)?.mainRequests?.values() ?? [];
+          const decisionRequests = [...requests].filter(request => !request.question && this.activeMainRequest(request.ref, sessionId))
+            .map(request => ({ decisionRequest: request.ref, message: request.message }));
+          return decisionRequests.length ? { ...facts, decisionRequests } : facts;
+        },
       ),
       tool(
         "set_task_tags",
@@ -2256,7 +2283,7 @@ export class Runtime {
   }
   private tellMain(
     sessionId: string,
-    input: string | ((profile: ModelResolution["profile"]) => string),
+    input: string | ((profile: ModelResolution["profile"]) => string | undefined),
     images: ImageContent[] = [],
     preparedLease?: ActorLease,
     userMessageId?: string,
@@ -2276,6 +2303,7 @@ export class Runtime {
           if (call.cancelled && !supplement) { await actor.abort(); return; }
           if (this.closed) return;
           const content = typeof input === "string" ? input : input(lease.slot.prepared.profile);
+          if (content === undefined) return;
           if (!actor.sdk.isIdle && !userMessageId) {
             await actor.sdk.followUp(content, images);
             return;
@@ -2338,12 +2366,19 @@ export class Runtime {
     const session = this.store.session(sessionId);
     const lead = taskId ? this.taskLayer.scopes.get(taskId) : undefined;
     const mcp = lead?.leadSlot?.taskMcp ?? lead?.controlMcp;
+    const bound = input.decisionRequest && session.target === "main" ? this.activeMainRequest(input.decisionRequest, sessionId)?.request : undefined;
+    if (input.decisionRequest && (!bound || bound.question || session.pendingQuestionId || input.previewMessageId))
+      throw new AppError(409, "MAIN_REQUEST_NOT_BINDABLE", "事项已失效或已提问，或当前 Main 仍有待答问题");
+    if (session.target === "main" && session.pendingQuestionId && !input.decisionRequest &&
+        this.store.messages(sessionId).find(message => message.id === session.pendingQuestionId)?.question?.decisionRequest)
+      throw new AppError(409, "MAIN_REQUEST_QUESTION_PENDING", "请先等待当前事项的问题得到用户答复");
     const message = this.store.askQuestion(
       sessionId,
       input.question,
       {
         kind: input.kind,
         ...(input.previewMessageId ? { previewMessageId: input.previewMessageId } : {}),
+        ...(bound ? { decisionRequest: bound.ref } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.options?.length ? { options: input.options } : {}),
       },
@@ -2353,6 +2388,7 @@ export class Runtime {
       },
       { role: session.target === "main" ? "main" : "taskLead" },
     );
+    if (bound) bound.question = message;
     if (session.target === "main") this.mainQuestionCeilings.set(sessionId, {
       questionId: message.id, ceiling: this.mainLayer.agents.get(sessionId)?.mcpCeiling ?? [],
     });
@@ -2498,6 +2534,7 @@ export class Runtime {
             kind: question.question?.kind,
             purpose: question.question?.purpose,
             previewMessageId: question.question?.previewMessageId,
+            decisionRequest: question.question?.decisionRequest,
           }
         : { id: answer.replyToQuestionId },
       answer: { content: answer.content },
@@ -2574,6 +2611,12 @@ export class Runtime {
       ? this.store.currentDelivery(session.taskId) : undefined;
     const reviewControl = reviewing && this.store.deliveryControlRevision(session.taskId!);
     const release = session.target === "main" ? this.reserveMainOperation(sessionId) : undefined;
+    const ref = question.question.decisionRequest;
+    const active = ref && session.target === "main" ? this.activeMainRequest(ref, sessionId) : undefined;
+    const binding = active?.request.question?.id === input.questionId ? active : undefined;
+    // Register before any async admission. The stored user message, not this
+    // reservation or Main's next turn, is the only source of a decision.
+    if (binding) binding.request.answering = (binding.request.answering ?? 0) + 1;
     let lease: ActorLease | undefined;
     try {
       if (session.target === "main") {
@@ -2599,6 +2642,13 @@ export class Runtime {
         }
       }
       const message = this.store.answerQuestion(sessionId, input.questionId, content);
+      if (binding && this.activeMainRequest(binding.request.ref, sessionId)?.request === binding.request) {
+        binding.request.decision = { answer: message, optionIds: [...input.optionIds] };
+        this.store.event({ taskId: binding.request.ref.taskId, kind: "task", summary: "已记录原 Main 用户答复",
+          data: { event: "main_decision_recorded", decisionRequest: binding.request.ref, mainSessionId: sessionId,
+            questionId: question.id, answerId: message.id } });
+        binding.scope.wake?.();
+      }
       if (session.taskId) this.clearTaskMcpQuestion(session.taskId, input.questionId);
       if (session.target === "main" && this.mainQuestionCeilings.get(sessionId)?.questionId === input.questionId)
         this.mainQuestionCeilings.delete(sessionId);
@@ -2623,7 +2673,14 @@ export class Runtime {
         lease = undefined;
       }
       return { accepted: true, message };
-    } finally { release?.(); lease?.release(); }
+    } finally {
+      if (binding) {
+        binding.request.answering!--;
+        binding.scope.wake?.();
+      }
+      release?.();
+      lease?.release();
+    }
   }
   private deliverAnswer(
     sessionId: string,
@@ -2769,28 +2826,67 @@ export class Runtime {
       });
     } finally { release?.(); }
   }
+  private activeMainRequest(ref: MainDecisionRequest, mainSessionId?: string) {
+    const scope = this.taskLayer.scopes.get(ref.taskId);
+    const request = scope?.mainRequests?.get(ref.requestId);
+    if (!scope?.job || !request || request.ref.goalRevision !== ref.goalRevision || scope.stopping || scope.workerJobs.closing ||
+        scope.controller.signal.aborted || scope.endDeliveryTurn || scope.control || this.closed || this.mutations.has(ref.taskId) ||
+        this.removals.has(ref.taskId) || (mainSessionId !== undefined && request.mainSessionId !== mainSessionId)) return;
+    const task = this.store.task(ref.taskId);
+    if (task.status === "running" && !task.deletedAt && task.goalRevision === ref.goalRevision &&
+        task.originMainSessionId === request.mainSessionId) return { scope, request };
+  }
+  private askScopedMain(taskId: string, scope: Scope, args: z.infer<typeof mainRequestInput>) {
+    let request: ScopedMainRequest;
+    if (args.decisionRequest) {
+      const active = args.decisionRequest.taskId === taskId && this.activeMainRequest(args.decisionRequest);
+      if (!active) throw new AppError(409, "MAIN_REQUEST_NOT_ACTIVE", "事项不属于当前运行目标");
+      request = active.request;
+    } else {
+      const task = this.store.task(taskId);
+      const ref = { taskId, goalRevision: task.goalRevision, requestId: newId("DR") };
+      request = { ref, mainSessionId: task.originMainSessionId, message: args.message! };
+      (scope.mainRequests ??= new Map()).set(ref.requestId, request);
+      this.notify(taskId, "lead_request", { message: request.message, decisionRequest: ref });
+    }
+    if (!request.decision && args.waitForDecision !== false) request.waiting = true;
+    return { decisionRequest: request.ref, awaitingMain: !request.decision && !!request.waiting,
+      delivered: !!request.delivered, ...(request.delivered ? { decision: this.mainDecisionFact(request) } : {}) };
+  }
+  private mainDecisionFact(request: ScopedMainRequest) {
+    const question = request.question!, { answer, optionIds } = request.decision!;
+    return { decisionRequest: request.ref, request: request.message, mainSessionId: request.mainSessionId,
+      question: { id: question.id, content: question.content, kind: question.question?.kind, description: question.question?.description },
+      answer: { id: answer.id, replyToQuestionId: answer.replyToQuestionId, content: answer.content, optionIds } };
+  }
+  private readyMainRequest(scope: Scope) {
+    return [...(scope.mainRequests?.values() ?? [])].find(request => request.decision && !request.delivered && this.activeMainRequest(request.ref));
+  }
+  private waitingMainRequests(scope: Scope) {
+    return [...(scope.mainRequests?.values() ?? [])].filter(request => request.waiting && !request.decision && this.activeMainRequest(request.ref));
+  }
   private notify(taskId: string, event: string, details: Record<string, unknown> = {}) {
     const task = this.store.task(taskId);
     if (!this.store.hasSession(task.originMainSessionId)) return;
     const origin = this.store.session(task.originMainSessionId);
-    // Background facts stay durable in Task records; they do not start a Main
-    // that is waiting for the user's answer in that conversation. lead_request
-    // has no other record, so persist it for later review.
-    if (origin.pendingQuestionId) {
-      if (event === "lead_request")
-        this.store.event({
-          taskId,
-          kind: "system",
-          summary: "TaskLead 请求已记录，等待 Main 回答当前问题后查阅",
-          data: { event, ...details },
-        });
-      return;
-    }
+    // Keep scoped requests traceable, and never start a Main while it is waiting
+    // for the user's answer in that conversation.
+    if (event === "lead_request" && (origin.pendingQuestionId || details.decisionRequest))
+      this.store.event({
+        taskId,
+        kind: "system",
+        summary: origin.pendingQuestionId ? "TaskLead 请求已记录，等待 Main 回答当前问题后查阅" : "TaskLead 事项已登记",
+        data: { event, ...details },
+      });
+    if (origin.pendingQuestionId) return;
     const scope = this.readScope(taskId);
     if (event === "lead_request") {
       // Snapshot now; the receiving Main may still be using an earlier Harness.
       const { results, checks, ...facts } = scope;
-      this.tellMain(origin.id, profile => JSON.stringify({ event, scope: profile.harness ? scope : facts, ...details }));
+      this.tellMain(origin.id, profile => {
+        if (details.decisionRequest && this.store.session(origin.id).pendingQuestionId) return;
+        return JSON.stringify({ event, scope: profile.harness ? scope : facts, ...details });
+      });
     } else {
       this.tellMain(origin.id, JSON.stringify({ event, scope, ...details }));
     }
@@ -2856,6 +2952,7 @@ export class Runtime {
   private requireDeliveryIdle(taskId: string, scope: Scope) {
     const session = this.store.sessions().find(item => item.target === "task" && item.taskId === taskId);
     if (scope.mainWait && !scope.mainWait.rechecking) throw notReady("任务正在等待 Main 决定");
+    if (this.waitingMainRequests(scope).length) throw notReady("任务正在等待 Main 事项答复");
     if (session && (session.pendingQuestionId || this.questionWaiterFor(session.id))) throw notReady("当前会话的问题或答案尚未处理");
     if (this.leadInputs.has(taskId) || scope.lead?.sdk.pendingMessageCount || scope.lead?.hasHeldInputs ||
         session && (this.conversations.get(session.id)?.size ?? 0) > (this.scheduledLead.getStore()?.taskId === taskId ? 0 : 1))
@@ -3075,15 +3172,20 @@ export class Runtime {
       this.scopeTool(taskId, "taskLead"),
       tool(
         "ask_main",
-        "把待决定事项交给发起 Main，回合结束后等待。仅转告且可继续当前工作时将 waitForDecision 设为 false",
-        z.object({ message: z.string().min(1), waitForDecision: z.boolean().optional() }),
+        "把事项交给原 Main。requiresDecision: true 登记事项并返回 decisionRequest；waitForDecision: false 可继续工作。仅传 decisionRequest 等待同一事项，加 waitForDecision: false 则只查询。未标记的新请求沿用原有等待或转告。",
+        mainRequestInput,
         (args) => {
           const scope = this.scope(taskId);
           const review = this.reviewTurn.getStore();
           if (review) this.requireReviewCall(review);
           else this.requireWork(taskId, control);
+          if (args.requiresDecision || args.decisionRequest) {
+            if (control || review || this.scheduledLead.getStore()?.taskId !== taskId || !this.isScheduledLead(taskId, sessionId))
+              throw new AppError(409, "TASK_NOT_RUNNING", "仅当前后台 TaskLead 可以登记或读取事项");
+            return this.askScopedMain(taskId, scope, args);
+          }
           if (!control && !review && args.waitForDecision !== false && this.isScheduledLead(taskId, sessionId)) {
-            const request = args.message;
+            const request = args.message!;
             const wait = scope.mainWait;
             if (!wait || (wait.notified && !wait.requests.has(request))) {
               scope.mainWait = { requests: new Set([request]), notified: false, goalRevision: this.store.task(taskId).goalRevision };
@@ -3189,7 +3291,7 @@ export class Runtime {
         },
       ),
       {
-        ...tool("run_delivery", "后台交付按当前阶段执行。首次核对计划、验证来源和隔离候选。checks 是过程记录，submissionRefs 提供当前阶段可选的提交引用。获授权且同步后再次调用可独立复验正式版本。Web 提供预览命令和可选的浏览器断言。遇到阻塞后查看回执，用单步工具续办。",
+        ...tool("run_delivery", "后台交付按当前阶段执行。首次核对计划，用 sourceCheck（省略则用 candidateCheck）验证来源，再用 candidateCheck 验证隔离候选。checks 是过程记录，submissionRefs 提供当前阶段可选的提交引用。获授权且同步后再次调用可独立复验正式版本。Web 提供预览命令和可选的浏览器断言。遇到阻塞后查看回执，用单步工具续办。",
           deliveryInput, (args, signal) => this.runDelivery(taskId, sessionId, args, signal).catch(gateResult)),
         prepareArguments: (params: unknown) => deliveryInput.parse(params),
       },
@@ -3401,12 +3503,14 @@ export class Runtime {
       if (scope.workerJobs.closing) scope.workerJobs = new WorkerPool(this.workerSlots);
       scope.stopping = false;
       scope.workerContinuation = 0;
+      scope.mainRequests = undefined;
       scope.endDeliveryTurn = false;
       // Install the job before runTask publishes any state or accepts a stop.
       scope.job = Promise.resolve().then(() => {
         if (!controller.signal.aborted) return this.runTask(task.id);
       }).finally(() => {
         scope.job = undefined;
+        scope.mainRequests = undefined;
         this.schedule();
       });
     }
@@ -3547,7 +3651,9 @@ export class Runtime {
       const answer = await this.consumeQuestion(sessionId, signal);
       if (answer) return answer;
       if (scope.leadTurn || this.conversations.has(sessionId)) continue;
-      if (this.canReviewWorkers(scope)) break;
+      if (this.readyMainRequest(scope) || (this.canReviewWorkers(scope) &&
+          (scope.workerContinuation || scope.workerJobs.pendingWriteReviews().length ||
+            !this.waitingMainRequests(scope).some(request => request.answering)))) break;
       await this.waitForTaskChange(scope, signal);
     }
     signal.throwIfAborted();
@@ -3632,19 +3738,37 @@ export class Runtime {
             } else prompt = () => {
               // The last idle wait can admit another foreground turn. Do not
               // spend the worker continuation before reserving the model turn.
-              if (!isCurrentRun() || this.questionWaiterFor(sessionId) || !this.canReviewWorkers(scope)) return;
+              if (!isCurrentRun() || this.questionWaiterFor(sessionId)) return;
+              const request = this.readyMainRequest(scope);
+              if (request) {
+                // The SDK may still reject admission. Do not acknowledge the
+                // decision (or spend the separate Worker cursor) before start.
+                accepted = () => {
+                  request.delivered = true;
+                  this.store.event({ taskId, kind: "task", summary: "原 Main 用户答复已交回 TaskLead",
+                    data: { event: "main_decision_delivered", decisionRequest: request.ref, answerId: request.decision!.answer.id } });
+                };
+                return JSON.stringify({ event: "main_decision", ...this.mainDecisionFact(request) });
+              }
+              if (!this.canReviewWorkers(scope)) return;
               const seq = this.store.lastSeq;
               const workerReviews = scope.workerJobs.pendingWriteReviews();
-              const changes = compact && cursor?.actor === lead && cursor.seq <= seq
-                ? this.store.changedWorkItems(taskId, task.goalRevision, cursor.seq) : undefined;
+              const after = cursor?.seq ?? seq;
+              const changes = compact && cursor?.actor === lead
+                ? this.store.changedWorkItems(taskId, task.goalRevision, after) : undefined;
+              const workerSettlements = scope.workerContinuation
+                ? this.store.workerSettlementsSince(taskId, task.goalRevision, after) : [];
+              const wait = scope.mainWait;
               accepted = () => {
                 cursor = { actor: lead, seq };
                 if (scope.workerContinuation <= seq) scope.workerContinuation = 0;
+                if (wait?.rechecking && scope.mainWait === wait) wait.advanced = false;
                 scope.workerJobs.acknowledgeReviews(workerReviews);
               };
               return JSON.stringify({ event: "task_continue",
                 scope: compact ? this.compactScope(taskId, true, changes) : this.readScope(taskId),
-                changedWorkItemIds: changes, ...(workerReviews.length ? { workerReviews } : {}) });
+                changedWorkItemIds: changes, ...(workerReviews.length ? { workerReviews } : {}),
+                ...(workerSettlements.length ? { workerSettlements } : {}) });
             };
           }
           if (!isCurrentRun()) break;
@@ -3668,7 +3792,29 @@ export class Runtime {
         const answer = await this.waitForTaskAdvance(scope, lead.record.sessionId, signal);
         answerLease = answer?.lease;
         if (!isCurrentRun()) break;
+        if (!answer && this.readyMainRequest(scope)) {
+          continuation = true;
+          continue;
+        }
         if (!answer && !scope.workerJobs.size) {
+          const unanswered = this.waitingMainRequests(scope);
+          if (unanswered.length) {
+            if ((!scope.mainWait || scope.mainWait.rechecking) &&
+                (scope.workerContinuation || scope.workerJobs.pendingWriteReviews().length)) {
+              continuation = true;
+              if (scope.integrationBlock?.retry === "after-repair") scope.integrationBlock.retry = "once";
+              continue;
+            }
+            if (unanswered.some(request => request.answering)) {
+              continuation = true;
+              continue;
+            }
+            const requests = unanswered.map(request => request.message).join("\n");
+            const block = scope.integrationBlock?.error;
+            this.store.patchTask(taskId, { status: "failed", phase: "等待 Main 事项答复",
+              pauseReason: block ? `${block.message}\n下一步：${requests}` : requests });
+            break;
+          }
           const cursor = this.deliveryCheckCursor(taskId);
           if (cursor !== undefined && cursor !== attemptedEvidence && !this.leadInputs.has(taskId) && (!scope.mainWait || scope.mainWait.rechecking)) {
             const event = await this.advanceDelivery(taskId, signal).catch(error => {
@@ -3693,6 +3839,14 @@ export class Runtime {
                 () => !scope.leadTurn && !this.conversations.has(lead.record.sessionId));
               break;
             } catch (error) {
+              // A released result can explain a failed check or the now dirty
+              // synchronized worktree. It is not permission to verify it as-is.
+              const repairPending = scope.workerContinuation && !legacyRecovery &&
+                error instanceof AppError && ["DELIVERY_NOT_READY", "DELIVERY_CHANGED"].includes(error.code);
+              if (repairPending) {
+                continuation = true;
+                continue;
+              }
               if (!(error instanceof AppError) ||
                 !["DELIVERY_NOT_READY", "WORKERS_ACTIVE", "WORKTREE_BUSY"].includes(error.code)) throw error;
               const recorded = this.store.currentVerification(taskId)?.version;
@@ -3703,9 +3857,18 @@ export class Runtime {
             }
           }
           const wait = scope.mainWait;
-          if (wait?.rechecking && ((wait.advanced && !block) || block?.retry === "after-repair")) {
-            wait.advanced = false;
-          } else if (wait) {
+          if (!isCurrentRun()) break;
+          if (this.readyMainRequest(scope) || this.waitingMainRequests(scope).length) {
+            continuation = true;
+            continue;
+          }
+          if (scope.workerContinuation && (!wait || wait.rechecking)) {
+            continuation = true;
+            // A verified repair, not settlement itself, permits preparation.
+            if (block?.retry === "after-repair") block.retry = "once";
+            continue;
+          }
+          if (wait && !(wait.rechecking && ((wait.advanced && !block) || block?.retry === "after-repair"))) {
             const request = [...wait.requests].join("\n");
             this.store.patchTask(taskId, {
               status: "failed",
@@ -3917,7 +4080,6 @@ export class Runtime {
       throw new AppError(409, "STRATEGY_CONFLICT", "Single 不允许实施委派");
     if (!task.worktree) throw new Error("Missing workspace");
     const taskSignal = scope.controller.signal;
-    const wait = scope.mainWait;
     const checkCurrent = () => {
       taskSignal.throwIfAborted();
       if (scope.controller.signal !== taskSignal || this.requireActiveExecution(taskId).task.goalRevision !== task.goalRevision)
@@ -3956,10 +4118,9 @@ export class Runtime {
           workerSignal, bind, model, resources, mcp, materials, work);
       },
       onSettled: () => { if (--remaining === 0) release(); },
-      onChange: (continues, outcome) => {
+      onChange: (continues) => {
         if (this.closed || taskSignal.aborted || scope.workerJobs.closing || scope.controller.signal !== taskSignal ||
           this.store.task(taskId).goalRevision !== task.goalRevision) return;
-        if (outcome?.status === "completed" && wait?.rechecking && scope.mainWait === wait) wait.advanced = true;
         if (continues) scope.workerContinuation = this.store.lastSeq;
         scope.wake?.();
       },
@@ -4178,7 +4339,8 @@ export class Runtime {
           current();
           completed.push(stage);
           stage = "source";
-          const source = await this.runSourceCheckLocked(taskId, args.candidateCheck.name, args.candidateCheck.command, combined);
+          const sourceCommand = args.sourceCheck ?? args.candidateCheck;
+          const source = await this.runSourceCheckLocked(taskId, sourceCommand.name, sourceCommand.command, combined);
           if (!checked(source)) return stop("CHECK_FAILED", "来源检查未通过");
           stage = "prepare";
           const prepared = await this.prepareDeliveryLocked(taskId, args.message, combined, source.codeSha);
@@ -4377,7 +4539,7 @@ export class Runtime {
       const assertFinish = () => {
         ctx.signal.throwIfAborted();
         this.requireDeliveryIdle(taskId, scope);
-        if (!canComplete()) throw notReady("当前会话还有在途输入");
+        if (!canComplete() || this.readyMainRequest(scope)) throw notReady("当前会话还有在途输入");
       };
       assertFinish();
       const todos = await this.engineering.todos(task, ctx.signal);
