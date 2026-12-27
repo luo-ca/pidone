@@ -84,7 +84,7 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
   const [writeIssue, setWriteIssue] = useState<{ message: "saveRejected" | "deleteRejected" | "saveUnconfirmed" | "deleteUnconfirmed"; title: string; needsRefresh?: boolean } | null>(null);
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
   const removedNotice = useRemovalNotice();
-  const [confirming, setConfirming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<MemoryEntry | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const loading = useRef<{ id: string; controller: AbortController } | null>(null), writing = useRef(false);
   const retryListFocused = useRef(false);
@@ -198,13 +198,19 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
       setWriteIssue({ message: rejected ? "saveRejected" : "saveUnconfirmed", title: draft.title.trim(), needsRefresh: !rejected });
     } finally { writing.current = false; setBusy(null); }
   };
+  const requestDelete = () => {
+    if (!original || writing.current || writeIssue?.needsRefresh) return;
+    // A pending selection must never retarget an open deletion dialog.
+    cancelRead();
+    setDeleteTarget(original);
+  };
   const remove = async (source: HTMLButtonElement) => {
-    if (!original || writing.current || writeIssue?.needsRefresh || !confirming) return;
+    if (!deleteTarget || original !== deleteTarget || writing.current || writeIssue?.needsRefresh) return;
     cancelRead();
     writing.current = true;
     setBusy("deleting"); setWriteIssue(null);
     try {
-      await write(`/api/memory/${original.id}`, "DELETE", { expectedVersion: original.version });
+      await write(`/api/memory/${deleteTarget.id}`, "DELETE", { expectedVersion: deleteTarget.version });
       // Prevent an earlier list response from restoring the deleted entry.
       await client.cancelQueries({ queryKey: ["memory"] });
       removedNotice(original.title);
@@ -220,7 +226,7 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
     } catch (error) {
       const rejected = error instanceof MemoryWriteRejected;
       setWriteIssue({ message: rejected ? "deleteRejected" : "deleteUnconfirmed", title: original.title, needsRefresh: !rejected });
-    } finally { writing.current = false; setBusy(null); setConfirming(false); }
+    } finally { writing.current = false; setBusy(null); setDeleteTarget(null); }
   };
   const checkList = async () => {
     if (!writeIssue || list.isFetching || writing.current) return;
@@ -253,16 +259,16 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
           {busy === "saving" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
         </MemoryTool>
         <MemoryTool ref={deleteTool} label={t(memoryMessages, busy === "deleting" ? "deleting" : "delete")} disabled={!original}
-          aria-disabled={!!busy || !!writeIssue?.needsRefresh} onClick={() => { if (!writing.current && !writeIssue?.needsRefresh) setConfirming(true); }}>
+          aria-disabled={!!busy || !!writeIssue?.needsRefresh} onClick={requestDelete}>
           {busy === "deleting" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
         </MemoryTool>
       </div>
       {read && read.status !== "failed" && <span className={read.title || read.status === "retrying" ? "sr-only" : "memory-read-progress"} role="status">{t(memoryMessages, "reading")}</span>}
     </header>
-    {confirming && original && <ConfirmDialog kind="memory" title={t(memoryMessages, "delete")}
+    {deleteTarget && deleteTarget === original && <ConfirmDialog kind="memory" title={t(memoryMessages, "delete")}
       cancel={t(memoryMessages, "cancel")} action={t(memoryMessages, "delete")} busy={busy === "deleting"}
-      pendingText={t(memoryMessages, "deleting")} onCancel={() => setConfirming(false)} onConfirm={button => void remove(button)}>
-      {t(memoryMessages, "confirmDelete", { title: original.title })}
+      pendingText={t(memoryMessages, "deleting")} onCancel={() => setDeleteTarget(null)} onConfirm={button => void remove(button)}>
+      {t(memoryMessages, "confirmDelete", { title: deleteTarget.title })}
     </ConfirmDialog>}
     {read && read.status !== "loading" && <div className="memory-feedback"><span role="alert">{t(memoryMessages, "readFailure")}{read.title && ` ${read.title}`}</span>
       <MemoryTool label={retry} aria-disabled={read.status === "retrying"} onClick={event => {
