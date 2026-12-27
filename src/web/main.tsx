@@ -38,7 +38,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Avatar, Button, Sheet, cn, restoreDialogFocus, useNativeSelectEscape } from "./components/ui";
+import { ConfirmDialog, Avatar, Button, Sheet, cn, restoreDialogFocus, useNativeSelectEscape } from "./components/ui";
 import { api, isDeletedSession, serviceApi, cacheSession, readTaskForNavigation, readTaskDeliveries, useEvents, useSnapshot, useTask } from "./api";
 import { taskDetailKey } from "./task-detail-query";
 import { currentProjectId, isProjectPreview, isProjectHome, projectPage, projectStatusKey, projectsKey, serviceClient } from "./project-context";
@@ -557,9 +557,6 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   const chatIntent = useRef(0);
   const gone = useRef(false);
   const toChat = useRef(false);
-  const confirmButton = useRef<HTMLButtonElement>(null);
-  const purgeButton = useRef<HTMLButtonElement>(null);
-  const restorePurgeFocus = useRef(false);
   useEffect(() => () => { chatIntent.current++; }, []);
   const [tab, setTab] = useState<TaskDetailTab>(reviewEntry ? "review" : "task");
   const [teamVisited, setTeamVisited] = useState(false);
@@ -755,16 +752,6 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
       release();
     }
   };
-  const togglePurge = (open: boolean) => {
-    if (selectedTask && useUI.getState().taskRequests[selectedTask]) return;
-    restorePurgeFocus.current = true;
-    setConfirmPurge(open);
-  };
-  useLayoutEffect(() => {
-    if (!restorePurgeFocus.current) return;
-    restorePurgeFocus.current = false;
-    restoreDialogFocus(confirmPurge ? confirmButton.current : purgeButton.current);
-  }, [confirmPurge]);
   const chatPending = pending === "chat" && tab !== "review";
   const chatLabel = tab === "review" && chatVisible ? t(reviewMessages, "hideConversation") : t(boardMessages, "talkLead");
   const readerActive = (tab === "task" && !!reading) || (tab === "team" && logReading);
@@ -799,10 +786,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
       </>}
       className={cn("task-details-sheet", (readerActive || sideChat) && "task-details-expanded")}
       onEscapeKeyDown={event => {
-        if (confirmPurge && !readerActive && !chatVisible) {
-          event.preventDefault();
-          togglePurge(false);
-        } else if (tab === "review") {
+        if (tab === "review") {
           if (reviewBody.current?.closeFeedback()) event.preventDefault();
           else if (chatVisible) { event.preventDefault(); backToEvidence(); }
         } else if (tab === "team" && (teamReader.current?.closeExecutionTeam() || teamReader.current?.closeReader())) {
@@ -855,45 +839,33 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
             <span className="sr-only" role="status">
               {pending ? t(boardMessages, pending === "chat" ? "openingChat" : pending === "delete" ? "deleting" : pending === "restore" ? "restoring" : "purging") : ""}
             </span>
-            {writeFailure && <p className="detail-action-error" role="alert">
+            {writeFailure && !confirmPurge && <p className="detail-action-error" role="alert">
               {taskOutcomeUncertain(writeFailure.cause) && `${t(trashMessages, "unknown")} `}{presentError(locale, writeFailure.cause)}
             </p>}
             {chatFailure && tab !== "review" && <p className="detail-action-error" role="alert">{t(boardMessages, "chatRetry")} {presentError(locale, chatFailure.cause)}</p>}
-            {task.deletedAt &&
-              (confirmPurge ? (
-                <div
-                  className="trash-confirm"
-                  role="group"
-                  aria-label={t(boardMessages, "purgeConfirm")}
-                >
-                  <p>
-                    <strong>{task.title}</strong>{" "}
-                    {t(boardMessages, "purgeWarning")}
-                  </p>
-                  <div>
-                    <Button type="button" ref={confirmButton} size="small" disabled={!!pending}
-                      onClick={() => togglePurge(false)}>{t(boardMessages, "cancel")}</Button>
-                    <Button type="button" variant="primary" size="small" aria-disabled={!!pending} aria-busy={pending === "purge"}
-                      onClick={() => void writeTask("purge")}>
-                      <span className="trash-confirm-indicator" aria-hidden="true">{pending === "purge" && <LoaderCircle className="task-request-spinner" size={14} />}</span>
-                      {t(boardMessages, "purge")}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
+            {task.deletedAt && (
+              <>
+                {confirmPurge && <ConfirmDialog kind="task" title={t(boardMessages, "purgeConfirm")}
+                  action={t(boardMessages, "purge")} cancel={t(boardMessages, "cancel")} busy={!!pending}
+                  pendingText={t(boardMessages, "purging")} onCancel={() => setConfirmPurge(false)}
+                  error={writeFailure?.action === "purge" && <>{taskOutcomeUncertain(writeFailure.cause) && t(trashMessages, "unknown")} {presentError(locale, writeFailure.cause)}</>}
+                  onConfirm={() => void writeTask("purge")}>
+                  <strong>{task.title}</strong> {t(boardMessages, "purgeWarning")}
+                </ConfirmDialog>}
                 <div className="detail-actions tool-hint-scope">
                   <Button type="button" variant="outline" aria-disabled={!!pending} aria-busy={pending === "restore"}
                     aria-label={t(boardMessages, "restore")} onClick={() => void writeTask("restore")}>
                     {pending === "restore" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
                     <span className="tool-hint" aria-hidden="true">{t(boardMessages, pending === "restore" ? "restoring" : "restore")}</span>
                   </Button>
-                  <Button type="button" variant="outline" ref={purgeButton} aria-disabled={!!pending} aria-busy={pending === "purge"}
-                    aria-label={t(boardMessages, "deleteForever")} onClick={() => togglePurge(true)}>
+                  <Button type="button" variant="outline" aria-disabled={!!pending} aria-busy={pending === "purge"}
+                    aria-label={t(boardMessages, "deleteForever")} onClick={() => { if (!useUI.getState().taskRequests[task.id]) setConfirmPurge(true); }}>
                     {pending === "purge" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
                     <span className="tool-hint" aria-hidden="true">{t(boardMessages, pending === "purge" ? "purging" : "deleteForever")}</span>
                   </Button>
                 </div>
-              ))}
+              </>
+            )}
           </div>
           <div className="task-detail-tabs" role="tablist" aria-label={t(boardMessages, "detailSections")} onKeyDown={(event) => {
             const index = taskDetailTabs.indexOf(tab), count = taskDetailTabs.length;
