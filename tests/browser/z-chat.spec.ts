@@ -3400,6 +3400,7 @@ test("candidate menu stays visible at the top of the viewport and scrolls its ke
   await input.fill("@");
   const menu = page.getByRole("listbox", { name: "输入候选" });
   await expect(menu.getByRole("option")).toHaveCount(15);
+  await expect(menu.getByRole("option").first()).toHaveCSS("border-radius", "7px");
   const bounds = (await menu.boundingBox())!;
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(720);
@@ -3801,6 +3802,8 @@ test("English 390px preview keeps draft and opens a clean new window", async ({ 
   await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
   await page.goto(`/projects/P-000000000001?chat=${session.id}`);
   const card = page.locator(".vp-html-card");
+  await expect(card.getByRole("button", { name: "Enlarge preview" })).toHaveCSS("border-radius", "7px");
+  await expect(card.locator(".vp-preview-bar .vp-choices button").first()).toHaveCSS("border-radius", "7px");
   await card.frameLocator("iframe").locator("#reader-input").fill("private input");
   const composer = page.getByRole("textbox", { name: "Message" });
   await composer.fill("draft retained");

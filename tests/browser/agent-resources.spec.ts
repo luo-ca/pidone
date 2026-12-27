@@ -963,3 +963,45 @@ for (const width of [1280, 360]) {
     await expect(trigger).toBeFocused();
   });
 }
+
+
+test("resource menu pointer and keyboard timing", async ({ page, request }) => {
+  await createSkill(request, "timing-kit");
+  await page.route("**/api/projects/P-000000000001/tasklead/settings", route => route.fulfill({ json: { thinkingLevel: "high", effectiveThinkingLevel: "high", availableThinkingLevels: ["off", "high"], model: {}, reason: null } }));
+  const dialog = await openSettings(page);
+  await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
+  await dialog.locator('[data-action="open-thinking"]').click();
+  const thinking = page.locator('.ar-thinking-menu');
+  const check = async (menu: typeof thinking, itemSelector: string) => {
+    const item = menu.locator(itemSelector).first();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(220);
+    await page.keyboard.press("Tab");
+    const before = await item.evaluate(el => getComputedStyle(el).backgroundColor);
+    const box = (await item.boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + box.height / 2);
+    await page.waitForTimeout(65);
+    const sample = await item.evaluate(el => ({ focus: el.matches(":focus-visible"), duration: getComputedStyle(el).transitionDuration, color: getComputedStyle(el).backgroundColor }));
+    await page.waitForTimeout(200);
+    const after = await item.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(sample.focus).toBe(true);
+    expect(sample.duration).toContain("0.18s");
+    expect(sample.color).not.toBe(before);
+    expect(sample.color).not.toBe(after);
+    await page.mouse.move(5, 5);
+    expect(await item.evaluate(el => getComputedStyle(el).transitionDuration)).toContain("0.14s");
+    await item.hover();
+    await page.keyboard.press("ArrowDown");
+    const focused = menu.locator(':focus-visible');
+    await expect(focused).toHaveCount(1);
+    expect(await focused.evaluate(el => ({ duration: getComputedStyle(el).transitionDuration, mode: el.closest('[role=menu]')?.getAttribute('data-input-mode') }))).toEqual({ duration: "0s", mode: "keyboard" });
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+  };
+  await check(thinking, '[data-level="off"]');
+  await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+  await dialog.getByRole("button", { name: /^查看 timing-kit/ }).click();
+  await dialog.getByRole("button", { name: "操作 Skill timing-kit", exact: true }).click();
+  await check(page.locator('.ar-context-menu'), '[role="menuitem"]');
+});

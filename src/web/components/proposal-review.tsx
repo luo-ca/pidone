@@ -201,7 +201,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
                 aria-describedby={policyHintId} onChange={event => setHumanReview(event.currentTarget.checked)} />
               <span>{t(chatUiMessages, "proposalHumanReview")}</span>
             </label>
-            <Button ref={detailsButton} type="button" className="proposal-policy-info"
+            <Button ref={detailsButton} type="button" className="proposal-policy-info" data-hover-tip
               aria-label={detailsLabel} aria-expanded={detailsOpen} aria-controls={detailsId}
               onClick={() => setDetailsOpen(value => !value)}>
               <Info size={14} aria-hidden="true" />

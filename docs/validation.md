@@ -130,6 +130,15 @@ git diff --check
 - 按[使用路径](usage.md#操作反馈与-id-复制)真实读取剪贴板并与完整原值比对；等待、拒绝和切换对象时不冒充已复制。设置应能从确认值读出普通成功；实际导入数、任务回收去向及团队应用组只通知一次。拒绝、首读失败、部分清理或丢回执留在原区域；核对只重读不重发。区分真实浏览器操作和受控故障（例如真实删除后替换回执不是制造磁盘故障），DOM 状态播报点不等于真实读屏验证。
 - 用相同项目样本、语言、窗口和布局分别采集改前、候选与整合正式版；每版单独构建，记录提交或补丁、浏览器版本和命令。覆盖双语长文本、桌面、360／390px、实际并排、键鼠和触控模拟。比较提示出现前／中／后的控件位置、遮挡、焦点和滚动，检查逐层 Escape 和组字键，无关草稿与附件不丢。保存隔离输出目录的截图和测量，手动合成的组字事件不等同于实测操作系统输入法。
 
+悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
+
+```sh
+SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-team.spec.ts --workers=1
+```
+
+在隔离试用入口依次快速划过导航、会话行和工具图标，停留、换目标、Tab、点击和触屏点按；再对照设置和团队筛选。检查减少动态效果、长按详情、单行展开和滚动位置。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
+
 构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
 
 ```sh

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, ChevronUp, FilePenLine } from "lucide-react";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { useI18n } from "../i18n";
 import { chatMessages as m } from "../i18n/chat.messages";
 import { ScopeMarkdown } from "./chat-markdown";
@@ -16,10 +17,10 @@ function ScopeIconButton({ label, children, ref, ...props }: ComponentProps<type
     ref?.(node);
     trigger.current = node;
   }, [ref]);
-  const hovered = useRef(false);
-  const [show, setShow] = useState(false);
+  const [mode, setMode] = useState<HoverIntentMode | null>(null);
+  useEffect(() => trigger.current ? subscribeHoverIntent(trigger.current, setMode) : undefined, []);
   const [position, setPosition] = useState<{ right: number; edge: number; above: boolean } | null>(null);
-  const visible = show && props["aria-disabled"] !== true;
+  const visible = mode && props["aria-disabled"] !== true;
   useLayoutEffect(() => {
     if (!visible) return;
     const reposition = () => {
@@ -45,19 +46,16 @@ function ScopeIconButton({ label, children, ref, ...props }: ComponentProps<type
   }, [visible, label]);
   useEffect(() => {
     if (!visible) return;
-    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setShow(false); };
+    const dismiss = (event: KeyboardEvent) => { if (event.key === "Escape") setMode(null); };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
   }, [visible]);
   return <>
     <Button {...props} ref={setTrigger} type="button" size="icon" className="scope-action" aria-label={label}
-      onPointerEnter={event => { if (event.pointerType !== "touch") { hovered.current = true; setShow(true); } }}
-      onPointerLeave={event => { hovered.current = false; if (!event.currentTarget.matches(":focus-visible")) setShow(false); }}
-      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setShow(true); }}
-      onBlur={() => setShow(hovered.current)}>
+>
       {children}
     </Button>
-    {visible && position && createPortal(<span className="scope-action-tip" aria-hidden="true" style={{
+    {visible && position && createPortal(<span className="scope-action-tip" data-hover-tip-mode={mode} aria-hidden="true" style={{
       right: position.right,
       [position.above ? "bottom" : "top"]: position.edge + 4,
     }}>{label}</span>, document.body)}

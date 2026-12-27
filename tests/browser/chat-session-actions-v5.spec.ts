@@ -33,7 +33,15 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(picker.locator('.session-row-actions')).toHaveCount(1);
     const firstCopy = row(page, first).locator('.session-row-copy');
     await firstCopy.hover();
+    await expect(row(page, first)).toHaveAttribute('data-action-modality', 'mouse');
+    await page.waitForTimeout(200);
+    await expect(page.locator('.session-details-tip')).toHaveCount(0);
+    await open(page, first).hover();
+    await page.waitForTimeout(300);
+    await expect(page.locator('.session-details-tip')).toHaveCount(0);
+    await firstCopy.hover();
     await expect(page.locator('.session-details-tip')).toHaveText('复制会话 ID');
+    await expect(page.locator('.session-details-tip')).toHaveAttribute('data-hover-tip-mode', 'pointer');
     expect((await page.locator('.session-details-tip').boundingBox())!.x).toBeGreaterThanOrEqual(6);
     // Move directly to the next timestamp with the mouse. The click must not
     // land on the trash icon that will subsequently occupy this point.

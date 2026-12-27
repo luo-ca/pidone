@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 
 function rowControl(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>("[data-session-row]") : null;
@@ -12,7 +13,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
   const [owner, setOwner] = useState<Owner | null>(null);
   const current = useRef<Owner | null>(null);
   const input = useRef<Modality | null>(null);
-  const [tip, setTip] = useState<{ text: string; top: number; left: number | null; right: number | null; above: boolean } | null>(null);
+  const [tip, setTip] = useState<{ text: string; top: number; left: number | null; right: number | null; above: boolean; mode: HoverIntentMode | "touch" } | null>(null);
   const touchTip = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const suppressClick = useRef<HTMLElement | null>(null);
   const cancelHoverTip = useRef<(() => void) | null>(null);
@@ -27,7 +28,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
     touchTip.current = null;
     setTip(null);
   };
-  const showTip = (target: HTMLElement) => {
+  const showTip = (target: HTMLElement, mode: HoverIntentMode | "touch" = "keyboard") => {
     const detail = target.dataset.sessionDetails;
     const text = detail ?? target.dataset.tip;
     if (!text) return;
@@ -35,7 +36,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
     const above = box.bottom > window.innerHeight - 110;
     const right = detail ? null : Math.max(6, window.innerWidth - box.right);
     const left = right === null ? Math.max(6, Math.min(box.left, window.innerWidth - 326)) : null;
-    setTip({ text, above, top: above ? box.top - 4 : box.bottom + 4, left, right });
+    setTip({ text, above, top: above ? box.top - 4 : box.bottom + 4, left, right, mode });
   };
   const scroll = () => {
     cancelHoverTip.current?.();
@@ -54,10 +55,11 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       return active instanceof HTMLElement && active.matches(":focus-visible") ? getId(active) : undefined;
     };
     let hoveredAction: HTMLElement | null = null;
-    let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+    let unsubscribeHover: (() => void) | undefined;
     const clearHover = () => {
       hoveredAction = null;
-      clearTimeout(hoverTimer);
+      unsubscribeHover?.();
+      unsubscribeHover = undefined;
     };
     cancelHoverTip.current = clearHover;
     const hoverTip = (action: HTMLElement | null) => {
@@ -66,9 +68,10 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       cancelTip();
       if (!action) return;
       hoveredAction = action;
-      hoverTimer = setTimeout(() => {
-        if (action.isConnected && action.matches(":hover")) showTip(action);
-      }, 280);
+      unsubscribeHover = subscribeHoverIntent(action, mode => {
+        if (mode === "pointer") showTip(action, mode);
+        else if (!mode) setTip(null);
+      });
     };
     const down = (event: PointerEvent) => {
       input.current = event.pointerType as Modality;
@@ -83,7 +86,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
         if (target) touchTip.current = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
           if (!target.isConnected) return;
           suppressClick.current = target;
-          showTip(target);
+          showTip(target, "touch");
         }, 400) };
       }
     };
@@ -181,7 +184,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
   }, [enabled, locked, list]);
   return {
     owner: enabled && !locked ? owner : null,
-    close: () => { cancelTip(); set(); },
+    close: () => { cancelHoverTip.current?.(); cancelTip(); set(); },
     scroll,
     tip: enabled ? tip : null,
     skipOpen: (target: HTMLElement, detail: number) => {

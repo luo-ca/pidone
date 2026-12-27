@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Clock3 } from "lucide-react";
 import type { TaskElapsed as TaskElapsedData } from "../../shared/contracts";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { useI18n } from "../i18n";
 import { elapsedMessages as m } from "../i18n/elapsed.messages";
 import {
@@ -33,6 +34,12 @@ function TimingExplanation({ duration, historical, ...props }: {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const pinned = useRef(false);
+  const [mode, setMode] = useState<HoverIntentMode | null>(null);
+  useEffect(() => trigger.current ? subscribeHoverIntent(trigger.current, next => {
+    setMode(next);
+    if (next && trigger.current) show(trigger.current);
+    else if (!pinned.current) setAnchor(null);
+  }) : undefined, []);
   const [anchor, setAnchor] = useState<{ center: number; edge: number; above: boolean } | null>(null);
   const show = (button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect();
@@ -62,13 +69,8 @@ function TimingExplanation({ duration, historical, ...props }: {
       context?.removeEventListener("scroll", hide);
     };
   }, [anchor]);
-  return <span className="task-timing-help"
-    onPointerLeave={() => {
-      if (!pinned.current && !trigger.current?.matches(":focus-visible")) setAnchor(null);
-    }}>
+  return <span className="task-timing-help">
     <button {...props} ref={trigger} type="button" aria-label={`${t(m, "label")}: ${duration}`} aria-describedby={id}
-      onPointerEnter={event => { if (event.pointerType !== "touch") show(event.currentTarget); }}
-      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) show(event.currentTarget); }}
       onBlur={() => { pinned.current = false; setAnchor(null); }}
       onClick={event => {
         if (pinned.current) { pinned.current = false; setAnchor(null); }
@@ -77,7 +79,7 @@ function TimingExplanation({ duration, historical, ...props }: {
       <Clock3 aria-hidden="true" />
       <span data-elapsed-value>{duration}</span>
     </button>
-    <span id={id} className="task-timing-tooltip" role="tooltip" hidden={!anchor} style={anchor ? {
+    <span id={id} className="task-timing-tooltip" data-hover-tip-mode={pinned.current ? undefined : mode} role="tooltip" hidden={!anchor} style={anchor ? {
       left: `clamp(8px, ${anchor.center}px - var(--timing-tip-width) / 2, 100vw - var(--timing-tip-width) - 8px)`,
       [anchor.above ? "bottom" : "top"]: anchor.edge,
     } : undefined}>

@@ -4,10 +4,14 @@
 .reader-icon:hover:not(:disabled), .reader-zoom-trigger:hover { background: var(--aw-hover); color: var(--aw-accent); }
 .reader-icon:focus-visible, .reader-zoom-trigger:focus-visible, .reader-popover :focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
 .reader-icon:disabled { opacity: .5; cursor: default; }
-.reader-icon::after { content: attr(data-tooltip); position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; padding: 4px 7px; border-radius: 5px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 12px; white-space: nowrap; pointer-events: none; visibility: hidden; }
-.reader-icon:is(:hover, :focus-visible)::after { visibility: visible; }
+.reader-icon::after { content: attr(data-tooltip); position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; padding: 4px 7px; border-radius: 5px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .reader-popover:popover-open { position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--aw-canvas); color: var(--aw-ink); border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md); box-shadow: var(--aw-float); overflow-wrap: anywhere; font-size: 12px; }
 .reader-popover button { min-height: 36px; text-align: left; }
 .reader-zoom-panel:popover-open { width: 150px; gap: 0; padding: 4px; }
-.reader-zoom-panel button { padding: 5px 9px; border-radius: 4px; }
+.reader-zoom-panel button { padding: 5px 9px; border-radius: var(--aw-radius-md); }
+.reader-zoom-panel button:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--aw-hover); }
+:is(.reader-icon,.reader-zoom-trigger,.reader-zoom-panel button) { transition: background-color var(--aw-hover-out) var(--aw-hover-ease), color var(--aw-hover-out) var(--aw-hover-ease); }
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) { :is(.reader-icon,.reader-zoom-trigger,.reader-zoom-panel button):hover:not(:disabled) { transition-duration: var(--aw-hover-in); } }
+:is(.reader-icon,.reader-zoom-trigger,.reader-zoom-panel button):is(:focus-visible,:active) { transition:none; }
+@media (prefers-reduced-motion:reduce) { :is(.reader-icon,.reader-zoom-trigger,.reader-zoom-panel button) { transition:none; } }
 .reader-zoom-panel button[aria-pressed="true"] { background: var(--aw-selected); color: var(--aw-accent); }

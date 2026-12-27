@@ -171,8 +171,8 @@ function PreviewDisplay({
             {choices}
             <div className="vp-dialog-actions">
               {dialogOpen && !variant.prototype && <ReaderZoom menu={legacyMenu} zoom={legacyZoom.zoom} onChange={legacyZoom.setZoom}/>}
-              {dialogOpen && <a className="vp-icon" href={url.href} target="_blank" rel="noopener noreferrer" aria-label={t(m, "openPreviewWindow")}><ExternalLink size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "openPreviewWindow")}</span></a>}
-              <button ref={expandTrigger} type="button" className="vp-icon" aria-label={t(m, dialogOpen ? "closePreview" : "expandPreview")} onClick={() => dialogOpen ? closeExpanded() : setDialogOpen(true)}>
+              {dialogOpen && <a className="vp-icon" data-hover-tip href={url.href} target="_blank" rel="noopener noreferrer" aria-label={t(m, "openPreviewWindow")}><ExternalLink size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "openPreviewWindow")}</span></a>}
+              <button ref={expandTrigger} type="button" className="vp-icon" data-hover-tip aria-label={t(m, dialogOpen ? "closePreview" : "expandPreview")} onClick={() => dialogOpen ? closeExpanded() : setDialogOpen(true)}>
                 {dialogOpen ? <X size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}<span className="vp-tooltip">{t(m, dialogOpen ? "closePreview" : "expandPreview")}</span>
               </button>
             </div>

@@ -6,7 +6,7 @@ import { Button, cn } from "./ui";
 import "./skills-settings-controls.css";
 
 export function SkillIcon({ label, className, variant, ...props }: ComponentPropsWithRef<"button"> & { label: string; variant?: "primary" }) {
-  return <Button type="button" variant={variant} className={cn("ar-skill-icon", className)} aria-label={label} data-tip={label} {...props} />;
+  return <Button type="button" variant={variant} className={cn("ar-skill-icon", className)} aria-label={label} data-tip={label} data-hover-tip {...props} />;
 }
 
 export function SkillsSearch({ label, placeholder = label, value, onChange, inputRef, autoFocus }: {

@@ -112,7 +112,6 @@
   text-align: start;
   white-space: normal;
 }
-:is(.dr-icon, .dr-image-button):is(:hover, :focus-visible) .dr-tooltip { visibility: visible; }
 .dr-image-button .dr-tooltip { inset-block: auto 42px; inset-inline-end: 8px; }
 .dr-recording { display: block; width: 100%; max-height: min(45dvh, 390px); background: var(--aw-well); border-radius: var(--aw-radius-md); }
 .dr-comparison-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; margin-block-start: 6px; }
