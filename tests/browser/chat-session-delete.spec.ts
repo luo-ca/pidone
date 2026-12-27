@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { test, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 import type { ChatSession, MessageCenterPage, Snapshot } from '../../src/shared/contracts.js';
+import { more, openMainToolbar } from './session-toolbar.fixture.js';
 
 const project = '/projects/P-000000000001';
 const api = `/api${project}`;
@@ -11,6 +12,7 @@ const chat = (page: Page) => page.locator('.session-trigger');
 const search = (page: Page) => page.getByRole('searchbox', { name: '搜索会话' });
 const picker = (page: Page) => page.locator('#chat-sessions');
 const list = (page: Page) => picker(page).locator('.session-picker-list');
+const clearSearch = (page: Page) => picker(page).locator('.session-search').getByRole('button', { name: '清空搜索', exact: true });
 const composer = (page: Page) => page.locator('#chat-draft');
 const del = (id: string) => `${api}/sessions/${id}/delete`;
 const confirm = (page: Page) => page.getByRole('button', { name: /^确认删除 / });
@@ -22,8 +24,9 @@ const add = async (request: APIRequestContext, name: string): Promise<ChatSessio
 };
 const snapshot = async (request: APIRequestContext): Promise<Snapshot> => (await request.get(`${api}/snapshot`)).json();
 async function openDelete(page: Page, id: string) {
-  await title(page, id).hover();
-  await row(page, id).locator('.session-delete-button').click();
+  const bar = await openMainToolbar(row(page, id));
+  await bar.locator('.session-delete-button').click();
+  await expect(bar).toHaveCount(0);
   await expect(row(page, id).getByRole('alert')).toContainText('无法恢复');
   await expect(cancel(page)).toBeFocused();
 }
@@ -52,12 +55,13 @@ const setEventsBlocked = async (request: APIRequestContext, blocked: boolean) =>
 };
 const saveFocusEvidence = (info: TestInfo, scenario: string, state: { transitions: string[]; query: string; current: string; scrollTop?: { before: number; after: number } }) =>
   writeFile(info.outputPath(`${scenario}-focus.json`), JSON.stringify(state, null, 2) + '\n');
-async function tabToCopy(page: Page, id: string) {
+async function tabToMore(page: Page, id: string) {
   await page.keyboard.press('Tab');
-  const copy = row(page, id).locator('.session-row-copy');
-  await expect(copy).toBeFocused();
-  await expect(copy).toBeInViewport();
-  await expect(copy).toHaveCSS('outline-style', 'solid');
+  const trigger = more(row(page, id));
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await expect(trigger).toHaveCSS('outline-style', 'solid');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
 test('bound inline confirmation cancels and handles busy; only one real request deletes the selected chat', async ({ page, request }, info) => {
@@ -75,10 +79,24 @@ test('bound inline confirmation cancels and handles busy; only one real request 
   await openDelete(page, current.id);
   await page.screenshot({ path: info.outputPath('delete-inline-cancel-focused.png') });
   await page.keyboard.press('Escape');
-  await expect(row(page, current.id).locator('.session-delete-button')).toBeFocused();
+  await expect(more(row(page, current.id))).toBeFocused();
+  await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
   await openDelete(page, current.id);
   await cancel(page).click();
-  await expect(row(page, current.id).locator('.session-delete-button')).toBeFocused();
+  await expect(more(row(page, current.id))).toBeFocused();
+  await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
+  await openDelete(page, current.id);
+  await search(page).click();
+  await expect(search(page)).toBeFocused();
+  await expect(cancel(page)).toBeVisible();
+  const cancelFocus = await watchFocus(page);
+  await page.keyboard.press('Escape');
+  await expect(cancel(page)).toHaveCount(0);
+  await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(search(page)).toBeFocused();
+  expect(await cancelFocus.jsonValue()).toEqual([]);
+  await expect(search(page)).toHaveValue(current.name);
   expect(requests).toBe(0);
 
   await openDelete(page, current.id);
@@ -125,9 +143,16 @@ test('bound inline confirmation cancels and handles busy; only one real request 
   await page.keyboard.type('stray');
   await expect(search(page)).toHaveValue(current.name);
   await page.keyboard.press('Tab');
-  const clear = list(page).getByRole('button', { name: '清空搜索' });
+  const clear = clearSearch(page);
   await expect(clear).toBeFocused();
   await expect(clear).toBeInViewport();
+  await expect(clear.locator('.lucide-x')).toBeVisible();
+  await expect(clear.locator('.tool-hint')).toBeVisible();
+  await expect(picker(page).getByRole('button', { name: '清空搜索', exact: true })).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(chat(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(clear).toBeFocused();
   const transitions = await focus.jsonValue();
   expect(transitions).not.toContain('search');
   expect(transitions.filter(value => value === 'list')).toHaveLength(1);
@@ -229,7 +254,7 @@ test('an unanswered prototype survives feedback, refusal and cancellation, then 
   await openDelete(page, target.id);
   await page.screenshot({ path: info.outputPath('prototype-idle-inline-confirmation.png') });
   await page.keyboard.press('Escape');
-  await expect(row(page, target.id).locator('.session-delete-button')).toBeFocused();
+  await expect(more(row(page, target.id))).toBeFocused();
   await checkUnanswered();
   await expect(composer(page)).toHaveText(draft);
   const before = await pending();
@@ -313,11 +338,14 @@ test('SSE first: deleting a middle row in a scrolled list focuses the next title
     expect(Math.abs(after - before)).toBeLessThan(100);
     await page.keyboard.type('stray');
     await expect(search(page)).toHaveValue('');
-    await tabToCopy(page, nextId);
-    await expect(row(page, nextId).locator('.session-delete-button')).toBeDisabled();
-    await page.screenshot({ path: info.outputPath('delete-middle-scrolled-copy-focused.png') });
+    await tabToMore(page, nextId);
+    await more(row(page, nextId)).press('Enter');
+    await expect(page.getByRole('toolbar').locator('.session-delete-button')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(more(row(page, nextId))).toBeFocused();
+    await page.screenshot({ path: info.outputPath('delete-middle-scrolled-more-focused.png') });
     // Returning to body after the handoff must not allow the HTTP success to refocus.
-    await row(page, nextId).locator('.session-row-copy').blur();
+    await more(row(page, nextId)).blur();
     await expect(page.locator('body')).toBeFocused();
     const finished = deletionResponse(page, target.id);
     response.open();
@@ -365,16 +393,16 @@ test('HTTP first: a filtered last row focuses the previous result without select
     await expect(title(page, continuation.id)).toHaveCount(0);
     await page.keyboard.type('stray');
     await expect(search(page)).toHaveValue(query);
-    await tabToCopy(page, preceding.id);
+    await tabToMore(page, preceding.id);
     const replay = events();
     await setEventsBlocked(request, false);
     await replay;
-    await expect(row(page, preceding.id).locator('.session-row-copy')).toBeFocused();
+    await expect(more(row(page, preceding.id))).toBeFocused();
     const transitions = await focus.jsonValue();
     expect(transitions).not.toContain('search');
     expect(transitions.filter(value => value.startsWith('title:') || value === 'list')).toEqual([`title:${preceding.id}`]);
     await saveFocusEvidence(info, 'filtered', { transitions, query, current: continuation.name });
-    await page.screenshot({ path: info.outputPath('delete-filtered-previous-copy-focused.png') });
+    await page.screenshot({ path: info.outputPath('delete-filtered-previous-more-focused.png') });
   } finally { await setEventsBlocked(request, false); }
 });
 
@@ -418,7 +446,7 @@ for (const move of ['other control', 'then blur', 'close list'] as const) {
         expect(await focus.jsonValue()).toEqual([]);
         await chat(page).click();
         await search(page).fill(target.name);
-        await expect(list(page).getByRole('button', { name: '清空搜索' })).toBeVisible();
+        await expect(clearSearch(page)).toBeVisible();
       } else {
         await expect(row(page, target.id)).toHaveCount(0);
         await expect(picker(page).getByText('会话已删除。', { exact: true })).toHaveText('会话已删除。');
@@ -441,8 +469,8 @@ test('narrow touch: timestamp, trash and check keep the list open on the next ti
     await page.goto(`${project}?chat=${current.id}`);
     await chat(page).tap();
     await search(page).fill('Touch focus fixture');
-    await row(page, target.id).locator('.session-row-time').tap();
-    await row(page, target.id).locator('.session-delete-button').tap();
+    const bar = await openMainToolbar(row(page, target.id), true);
+    await bar.locator('.session-delete-button').tap();
     await expect(cancel(page)).toBeFocused();
     await expect(row(page, target.id).getByRole('alert')).toContainText('无法恢复');
     const focus = await watchFocus(page);
@@ -452,11 +480,11 @@ test('narrow touch: timestamp, trash and check keep the list open on the next ti
     await expect(title(page, next.id)).toBeInViewport();
     await expect(search(page)).toHaveValue('Touch focus fixture');
     await expect(chat(page)).toContainText(current.name);
-    await tabToCopy(page, next.id);
+    await tabToMore(page, next.id);
     const transitions = await focus.jsonValue();
     expect(transitions).not.toContain('search');
     await saveFocusEvidence(info, 'touch', { transitions, query: 'Touch focus fixture', current: current.name });
-    await page.screenshot({ path: info.outputPath('delete-touch-360-copy-focused.png') });
+    await page.screenshot({ path: info.outputPath('delete-touch-360-more-focused.png') });
   } finally { await context.close(); }
 });
 

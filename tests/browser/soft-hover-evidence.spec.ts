@@ -113,9 +113,19 @@ for (const [name, width, split, locale] of [['desktop-zh',1440,false,'zh'], ['sp
     report.push(await sample(page, row, 'session-row'));
     await page.screenshot({ path: `${out}/${name}-sessions.png` });
     await row.hover();
-    const action = row.locator('.session-row-actions button').first();
+    const more = row.locator('.session-row-more');
+    let action = row.locator('.session-row-actions button').first(); // baseline: the same Copy control was inline
+    if (await more.count()) {
+      await expect(more.locator('svg')).toBeVisible();
+      report.push(await sample(page, more, 'session-action-entry', false, `${name}-session-entry`));
+      await row.hover();
+      await more.click();
+      const toolbar = page.getByRole('toolbar', { name: /会话操作|Session actions/i });
+      await expect(toolbar.getByRole('button')).toHaveCount(4);
+      action = toolbar.locator('.session-row-copy');
+    }
     await expect(action).toBeVisible();
-    report.push(await sample(page, action, 'session-action', false));
+    report.push(await sample(page, action, 'session-action', false, `${name}-session-action`));
     await page.keyboard.press('Escape');
     const settings = page.locator('[data-model-settings-trigger]');
     await settings.click();

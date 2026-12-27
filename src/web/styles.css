@@ -1371,8 +1371,38 @@ svg.lucide {
 }
 .session-row-actions[hidden], .session-row-time[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .session-row[data-action-modality="mouse"] .session-row-actions:not([hidden]) { animation: session-actions-in 160ms var(--aw-hover-ease); }
+  .session-row[data-action-modality="mouse"] :is(.session-row-actions:not([hidden]), .session-more-icon) {
+    animation: session-actions-in var(--aw-tip-in) var(--aw-hover-ease);
+  }
   @keyframes session-actions-in { from { opacity: 0; } to { opacity: 1; } }
+}
+.session-main-toolbar {
+  --session-action-hit: 32px;
+  position: fixed;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--aw-line);
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-canvas);
+  color: var(--aw-secondary);
+  box-shadow: var(--aw-float);
+  max-height: calc(100dvh - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.session-main-toolbar .session-row-action { flex: none; touch-action: manipulation; }
+.session-main-toolbar .session-delete-button { position: relative; margin-top: 6px; }
+.session-main-toolbar .session-delete-button::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  inset-inline: 3px;
+  border-top: 1px solid var(--aw-line);
+  pointer-events: none;
 }
 .session-row-time {
   min-width: 45px;
@@ -1386,16 +1416,38 @@ svg.lucide {
   touch-action: manipulation;
 }
 .session-row-time:active { background: var(--aw-well); }
+.session-row-more {
+  position: relative;
+  border-radius: var(--aw-radius-md);
+  transition: background-color var(--aw-hover-out) var(--aw-hover-ease);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .session-row-more:hover { transition-duration: var(--aw-hover-in); }
+}
+.session-row-more:is(:focus-visible, :active, [aria-expanded="true"]) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .session-row-more { transition: none; } }
+.session-row-more > time[aria-hidden="true"] { visibility: hidden; }
+.session-more-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--aw-accent);
+  pointer-events: none;
+}
+.session-row-more:is(:hover, :focus-visible, [aria-expanded="true"]):has(.session-more-icon) { background: var(--aw-selected); }
 .session-delete-confirm { grid-template-columns: var(--session-avatar-size) minmax(0, 1fr) auto; gap: var(--session-row-gap); }
 .session-delete-target { min-width: 0; }
 .session-delete-target .session-row-name { display: block; }
 .session-delete-target p { color: var(--aw-danger); font-size: 11px; font-weight: 400; }
 .session-delete-confirm .session-delete-button,
-.session-row .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled) { color: var(--aw-danger); }
-.session-row .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled) { background: var(--aw-danger-bg); }
+:is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
+  color: var(--aw-danger);
+  background: var(--aw-danger-bg);
+}
 .session-details-tip {
   position: fixed;
-  z-index: 20;
+  z-index: 43;
   max-width: min(320px, calc(100vw - 12px));
   padding: 4px 7px;
   border-radius: 4px;
@@ -1405,13 +1457,12 @@ svg.lucide {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-.session-details-tip[data-above="true"] { transform: translateY(-100%); }
 .session-row-action.btn {
   width: var(--session-action-hit);
   height: var(--session-action-hit);
   border-radius: var(--aw-radius-md);
 }
-.session-row-action.btn-ghost:hover:not(:disabled) {
+.session-row-action.btn-ghost:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--aw-selected);
   color: var(--aw-accent);
 }
@@ -1453,7 +1504,7 @@ svg.lucide {
 .session-row-feedback { padding: 0 6px 5px calc(6px + var(--session-avatar-size) + var(--session-row-gap)); color: var(--aw-danger); font-weight: 400; overflow-wrap: anywhere; }
 .session-row-feedback.suggestion-note { color: var(--aw-secondary); }
 @media (hover: none), (any-pointer: coarse) {
-  .session-row { --session-action-hit: 36px; }
+  .session-row, .session-main-toolbar { --session-action-hit: 36px; }
   .session-row-time { min-width: 48px; }
 }
 @media (hover: none), (pointer: coarse) {

@@ -258,14 +258,17 @@ done
 - **报告：**在隔离入口打印的 `test-results/<运行 ID>/<尝试号>/results/` 下找 `workbench-updates-{1x,4x,probes,real-sse}.json`（也作为附件）。按阶段保留各轮，比较三轮中位数：`rendererBusyMs` 是 Chromium CDP `TaskDuration` 的差值（主线程忙时，跨文档冷导航不报该差值），含 600 ms 尾部及必要的网络等待，不扣静默对照；对照 `deliveryMs` 的实际节奏。`longTasks` 记录 ≥50 ms 的数量、最长时长和原始条目。普通 CPU 的稳态无关后台突发目标为零长任务，超标逐轮列出并定位；冷启动、诊断探针和 4 倍降速压力结果分开，不设跨机硬门槛。`keyToPaintMs`/`switchToHistoryMs` 记录键入/切换到内容可见的绘制机会，不是物理屏幕呈现时间。
 - **请求与边界：**分别计详情与快照 GET 的 `started`、`completed`、`canceled`、`failed`、`pending`；已发出即计数，包括已取消的请求。`bytes` 仅累计已完成响应的 Playwright `responseBodySize`（无头部），取消/未完整读取的字节不计，采集不到大小另标识。集中回放调用已连接原生 EventSource 上的页面监听器，不测传输吞吐；`real-sse` 与浏览器专项另走 Store → 原生 SSE，包括真实断线，均非上游模型验收或用户设备 CPU 归因。`reply-activity`、`chat-initial-scroll`、`z-chat`、`workbench` 回归顺序、首屏/跟随/主动上翻、草稿引用、页内附件与提醒去重；`z-chat` 的输入法用浏览器合成事件验证确认键，不代替操作系统输入法实测。另用 `team-sse-reconnect`、`task-elapsed`、`completed-board`、`split-persistence` 及 `chat-session-{delete,copy,rename}`、`chat-sessions-v3` 核对状态、筛选、恢复、会话操作与回焦。
 
-**会话列表重开计时：**在基线 `fa419510a5ee16cafb02efdd419f4e316e470bb2` 独立 worktree 中，从候选复制 `tests/e2e-server.ts`、`tests/browser/workbench-updates.fixture.ts`、`tests/browser/chat-session-reopen-benchmark.spec.ts`，不复制产品源码；两边分别 `pnpm install --frozen-lockfile && pnpm build`。同机串行、相同 Node/Chromium、空闲负载，在每个检出分别运行：
+**会话列表重开计时：**对照工具条改动时，改前版本用 `77b22ea98a0730adeb10ef8a27d0b8147558c65e`，两版分别使用各自的测量脚本。改前与当前版本在独立 worktree 中分别运行 `pnpm install --frozen-lockfile && pnpm build`，不移植产品源码。使用同一台空闲机器及相同 Node/Chromium，先完成构建，再串行运行短、长列表：
 
 ```sh
 PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 PIDONE_REOPEN_SHORT=1 pnpm test:e2e tests/browser/chat-session-reopen-benchmark.spec.ts --workers=1
 PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 pnpm test:e2e tests/browser/chat-session-reopen-benchmark.spec.ts --workers=1
 ```
 
-结果路径由命令打印；保存逐轮 JSON 和版本证据（报告含 HEAD、工作树状态、脚本及构建资源 SHA-256；未提交实现还须另存补丁并确认构建来自该补丁）。按 10/124 Main、1x/4x 分组报告中位数及最小至最大范围；断言 100 Task 和当前 15 条消息。独立临时项目、受控数据，无模型请求；每档丢弃一轮暖机，随后五轮各用新上下文、禁 HTTP 缓存，1440×1000、zh-CN、headless。真实标题 click 的 `syncMs` 从可信事件时间戳到冒泡后的微任务，只有在此时能观察到 React 提交的列表状态才记入，包含输入排队，并非纯处理器耗时。`paintOpportunityMs` 是首次 rAF 检查到当前行完整位于实际滚动区域且中心命中，或列表退出且编辑器中心命中的时间；这是绘制机会而非物理显示时间。逐条保留与 click 到 click+600ms 窗口有时间重叠的 ≥50ms 长任务（含点击开始前已启动但覆盖点击者），并非仅窗口内起始的任务。首次悬停从行接收可信 pointerover、触屏从时间按钮接收可信 touch click 起，到同一行的可命中可用图标的首次 rAF 检查；不点击图标，不含 Playwright 往返，但包含事件排队与帧量化。两次操作间移开指针并重开以重置状态；切行不计入开合。先完成两边生产构建再串行取样，避免并发构建干扰。该结果不同于上方历史后台更新基线；重算诊断 `rowDates` 必须单独正对照真实时间格式化，不能用 `sessionFilters` 代替，也不参与计时。
+结果路径由命令打印；保存逐轮 JSON 和版本证据（报告含 HEAD、工作树状态、脚本及构建资源 SHA-256；未提交实现还须另存补丁并确认构建来自该补丁）。按 10/124 Main、1x/4x 分组报告中位数及最小至最大范围；断言 100 Task 和当前 15 条消息。独立临时项目、受控数据，无模型请求；每档丢弃一轮暖机，随后五轮各用新上下文、禁 HTTP 缓存，1440×1000、zh-CN、headless。真实标题 click 的 `syncMs` 从可信事件时间戳到冒泡后的微任务，只有在此时能观察到 React 提交的列表状态才记入，包含输入排队，并非纯处理器耗时。`paintOpportunityMs` 是首次 rAF 检查到当前行完整位于实际滚动区域且中心命中，或列表退出且编辑器中心命中的时间；这是绘制机会而非物理显示时间。逐条保留与 click 到 click+600ms 窗口有时间重叠的 ≥50ms 长任务（含点击开始前已启动但覆盖点击者），并非仅窗口内起始的任务。两次操作间移开指针并重开以重置状态；切行不计入开合。重算诊断 `rowDates` 必须单独正对照真实时间格式化，不能用 `sessionFilters` 代替，也不参与计时。
+
+- **当前 Main 操作就绪：**首次悬停从可信 `pointerover` 起，只计到该行 `⋯` 首次可命中，不算四项展开。首次触屏从时间按钮的可信触屏 `click` 起，计到同一行的 Main 工具条内四个可用按钮的中心均可命中，不把 `⋯` 出现或仅一项可命中当作就绪。计时用首次满足条件的 rAF 检查，不点击具体操作，不含 Playwright 往返，但包含事件排队与帧量化。不同布局下的逐项命中另见[会话操作回归](#会话列表与永久删除)。
+- **历史对照：**旧版重开优化的基线为 `fa419510a5ee16cafb02efdd419f4e316e470bb2`，不同于上方后台更新基线。如需重跑旧口径，用工具条改动前的 `77b22ea98a0730adeb10ef8a27d0b8147558c65e` 中的 `tests/e2e-server.ts`、`tests/browser/workbench-updates.fixture.ts` 和 `tests/browser/chat-session-reopen-benchmark.spec.ts` 覆盖该历史基线的对应测试文件，按上面的命令取样。旧版悬停和触屏都以行内操作图标可命中为终点；比较重开时可沿用相同的列表就绪指标，操作就绪则按版本、手势和终点分列，不能用旧版行内图标与新版 `⋯` 的差值宣称工具条提速。
 
 **隔离手动验证：**构建后运行 `PIDONE_WORKBENCH_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（使用空闲端口，受管预览沿用分配的 loopback HOST/PORT）。宽屏打开 `/`（或 `/__test/workbench-updates/preview`），在独立 Chat 看到 `BENCH-PAIR Main` 及展开的会话栏。切到 `Bench background Main`，发送 `fixture:workbench:stream`；见到 `BENCH-DEMO-LIVE` 后切回 `BENCH-PAIR Main`，趁约 13 秒受控流式窗口输入草稿、搜索 `bench-pair`、切换 Main/Task，再回背景会话检查 `BENCH-STREAM-END`。点击「与任务看板并排」，打开 `BENCH-PAIR Task`，在「团队」中看 `BENCH-DEMO-TOOL`，回「任务」检查 `Bench final checklist marker` 为完成。手动预览使用较慢节奏以便操作，不是基准采样；结束后停止服务，不暴露到网络。
 
@@ -540,11 +543,11 @@ PIDONE_NAME_SUGGESTION_PREVIEW=1 pnpm test:e2e tests/browser/chat-session-sugges
 
 候选用例使用生产前端构建、真实候选路由与回环 HTTP 模型夹具，不模拟候选 API 的成功。验证历史手动名称、确认前不落库、取消、请求次数及用量、失败重试、丢弃迟到结果，并检查保存不会影响查询、排序、当前会话、草稿、附件或在途回复。命令输出给出本次隔离结果目录；候选桌面截图为 `candidate-desktop-zh.png`，原位编辑截图为 `rename-desktop-*.png`、`rename-split-320-*.png`、`rename-mobile-360-*.png`。复制用例另有三种尺寸下的浏览态截图。
 
-候选的本地预览：构建后用 `PIDONE_NAME_SUGGESTION_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（端口占用时换可用端口；受管预览沿用分配的 `PORT` 和回环 `HOST`）。打开 `/projects/P-000000000001`，进入 **Chat → 会话列表**，选中名称以「受控演示 · 已手动命名的历史会话」开头的 Main 行。点 ✨，看到候选「窄栏会话名与键盘编辑」后先点叉，核对原名不变；再生成，修改并点勾，检查顶栏、搜索和刷新后的列表。也可点铅笔检查完整原名预填。用「与任务看板并排」后在分隔线上按左箭头调到最小 320px，或用浏览器的 360px 触屏模式复验。预览只使用独立的临时仓库、数据和合成上游，不消耗付费模型用量；验证后停止服务，不向网络开放。
+候选的本地预览：构建后用 `PIDONE_NAME_SUGGESTION_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（端口占用时换可用端口；受管预览沿用分配的 `PORT` 和回环 `HOST`）。打开 `/projects/P-000000000001`，进入 **Chat → 会话列表**，找到名称以「受控演示 · 已手动命名的历史会话」开头的 Main 行。悬停后点 `⋯`（触屏直接点时间），再点第三项 ✨。看到候选「窄栏会话名与键盘编辑」后先点叉，核对原名不变、焦点回到 `⋯` 且未重开工具条；再打开工具条生成，修改并点勾，检查顶栏、搜索和刷新后的列表。也可在工具条点铅笔检查完整原名预填。用「与任务看板并排」后在分隔线上按左箭头调到最小 320px，或用浏览器的 360px 触屏模式复验。预览只使用独立的临时仓库、数据和合成上游，不消耗付费模型用量；验证后停止服务，不向网络开放。
 
 时序用例从 Web 新建 Main 并发送首问，实际 Pi SDK 连接隔离的回环上游。上游固定延迟后刷出 HTTP 200 成功响应头，再分别等到既定时点发送首段正文、结束 Main 流；标题独立返回，不解锁 Main。用例核对响应头前无命名请求、首段正文前名称可见、忙时列表/顶栏/搜索一致、编辑内容与焦点保留、排序不变、刷新保留及归属 Main 的用量。普通回归命令补测手动改名、复制 ID、双语、窄栏和模型配置；其中直接测试 SSE 名称更新的用例只验证渲染，不作为自动命名触发证据。
 
-改前对照：用 `git worktree add --detach <临时目录> 08b45326c7cbf6a2e695ded2460d613b0e2b47a6` 单独检出；只从新版本复制 `tests/e2e-server.ts`、`tests/model-http.ts` 和 `tests/browser/chat-session-naming-timing.spec.ts` 到该副本，不覆盖产品源码。使用相同依赖、Node 与 Playwright Chromium，分别构建；在改前副本将同一个时序用例命令加上 `PIDONE_NAMING_CAPTURE=1`，允许旧的 User/Assistant 载荷和晚标题。比较两次独立输出的 `session-naming-timing.json`：同一次浏览器点击「发送消息」作为零点，记录上游实际刷出成功响应头、首段正文在浏览器可见、自动标题在顶栏可见、忙态消失，并另记上游结束写流时刻。使用相同输入、延迟计划和浏览器环境，不把上游与浏览器两个时点混为一谈，不将单次测量当作固定速度承诺。
+首问命名的历史改前对照：用 `git worktree add --detach <临时目录> 08b45326c7cbf6a2e695ded2460d613b0e2b47a6` 单独检出；只从工具条改动前的 `77b22ea98a0730adeb10ef8a27d0b8147558c65e` 复制 `tests/e2e-server.ts`、`tests/model-http.ts` 和 `tests/browser/chat-session-naming-timing.spec.ts` 到该副本，不覆盖产品源码。当前时序用例兼容旧版行内改名入口；复跑历史对照仍建议使用上述固定版本的测试文件，以保持原测量口径。使用相同依赖、Node 与 Playwright Chromium，分别构建；在改前副本将同一个时序用例命令加上 `PIDONE_NAMING_CAPTURE=1`，允许旧的 User/Assistant 载荷和晚标题。比较两次独立输出的 `session-naming-timing.json`：同一次浏览器点击「发送消息」作为零点，记录上游实际刷出成功响应头、首段正文在浏览器可见、自动标题在顶栏可见、忙态消失，并另记上游结束写流时刻。使用相同输入、延迟计划和浏览器环境，不把上游与浏览器两个时点混为一谈，不将单次测量当作固定速度承诺。
 
 交互预览可在构建后用 `PIDONE_NAMING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts` 启动（遵循 `PORT`、回环 `HOST`；独立试跑可设 `HOST=127.0.0.1 PORT=4410` 或使用其他可用端口）。打开 `/projects/P-000000000001`，点「Chat」和「新建 Main 会话」，发送「请讨论如何让工作台在 Main 仍运行时就显示首问的自动标题。只讨论方案，不创建任务。」点顶栏打开会话列表。名称将从临时名变为「首问标题提前显示」，此时 Main 仍然忙碌。夹具不用付费模型、不注入名称，只适用于本地或受管回环预览，勿暴露到网络。
 
@@ -555,13 +558,15 @@ PIDONE_NAME_SUGGESTION_PREVIEW=1 pnpm test:e2e tests/browser/chat-session-sugges
 ```sh
 pnpm exec vitest run tests/main-session-delete.test.ts tests/i18n.test.ts
 pnpm build
-pnpm test:e2e tests/browser/chat-sessions-v3.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/chat-session-copy.spec.ts tests/browser/chat-session-delete.spec.ts
+pnpm test:e2e tests/browser/chat-sessions-v3.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/chat-session-copy.spec.ts tests/browser/chat-session-delete.spec.ts --workers=1
 pnpm exec tsx scripts/verify-main-session-restart.ts test-results/main-session-restart.json
 ```
 
-浏览器回归使用隔离项目和实际工作台，检查默认零行展开、桌面与 320px 并排及窄屏、键盘和触屏切换，以及原行确认、草稿隔离和实时更新。复制用例在本次 Playwright 输出目录保存各尺寸的默认与展开截图。重启检查使用生产 CLI 和 Chromium：真实提交删除后停止服务，再用同一隔离项目和数据库启动新进程。JSON 记录旧链接、列表、搜索、消息中心及旧 ID 的读写结果。若只运行重启命令，请先构建；输出文件的父目录须存在，省略路径则输出到终端。这些检查不使用日常项目或付费模型。
+浏览器回归使用隔离项目和实际工作台。除[会话命名](#会话命名)专项外，核对普通列表和跨类搜索、当前及非当前行、Task 的两个直达操作，以及 Main 的打开、关闭、键鼠触控切换和焦点恢复。用同一长标题行记录默认、只露出 `⋯`、工具条展开三态，比较标题宽度、行高（桌面 40px）、侧栏宽度和邻行位置，并检查没有横向溢出。独立桌面、实测 320px 并排 Chat、360/390px 触控及矮视口分别核对首尾定位，确认可从入口移入工具条并逐一命中四项，提示不挡相邻操作。保留实际剪贴板、原行确认、拒删、草稿隔离及实时更新等结果。候选和合入版本分别构建，合入后在实际运行入口独立复验；记录构建版本、截图或尺寸与实际结果，原型不能替代实装检查。
 
-手动试用：构建后以 `PIDONE_SESSION_PICKER_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 在可用端口启动，打开 `/__test/session-picker/preview`。只用「可永久删除的空闲 Main 会话」等夹具数据；测试服务只供本机或受管回环预览。日常使用见[永久删除 Main 会话](usage.md#永久删除-main-会话)。
+重启检查使用生产 CLI 和 Chromium：打开 Main 工具条、选垃圾桶并在原行用 ✓ 真实提交删除后停止服务，再用同一隔离项目和数据库启动新进程。JSON 记录旧链接、列表、搜索、消息中心及旧 ID 的读写结果。若只运行重启命令，请先构建；输出文件的父目录须存在，省略路径则输出到终端。这些检查不使用日常项目或付费模型。
+
+手动试用：构建后以 `PIDONE_SESSION_PICKER_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 在可用端口启动，打开 `/__test/session-picker/preview`。打开 Chat 的会话列表，在长标题行悬停后点 `⋯`，或在触屏只点时间，确认工具条不挤动行；用 Tab、Enter／空格、上下键及 Esc 试键盘路径。删除只用「可永久删除的空闲 Main 会话」夹具：先点垃圾桶再取消，随后重开并点 ✓ 核对结果。自动命名候选另用上方[会话命名](#会话命名)的受控预览。测试服务只供本机或受管回环预览，用完停止。日常使用见 [Chat 会话操作](usage.md#chat-输入与参考材料)及[永久删除 Main 会话](usage.md#永久删除-main-会话)。
 
 ### Worker 命名与结果对应
 

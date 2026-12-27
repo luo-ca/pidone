@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { more, openMainToolbar } from './session-toolbar.fixture.js';
 
 const api = '/api/projects/P-000000000001';
 test('desktop retains picker across categories and searches both; narrow returns focus', async ({ page, request }, info) => {
@@ -145,8 +146,18 @@ test('same-name groups, old current row and independent scrollports', async ({ p
     await search.fill('DUPLICATE V3');
     await expect(picker.locator('.session-result-heading')).toHaveText(['Main 讨论', 'Task 会话']);
     await expect(current).toHaveAttribute('aria-current', 'true');
+    const mainResult = picker.locator(`[data-session-row="${main.id}"]`);
+    await expect(mainResult.locator('time')).toBeVisible();
+    await openMainToolbar(mainResult);
+    await expect(page.getByRole('toolbar')).toHaveAccessibleName(`${main.name} 的会话操作`);
+    await expect(search).toHaveValue('DUPLICATE V3');
+    await expect(current).toHaveAttribute('aria-current', 'true');
+    await more(mainResult).click();
     const taskRow = picker.locator(`[data-session-id="${fixture.session.id}"]`);
     await expect(taskRow).not.toHaveAttribute('aria-current', 'true');
+    await taskRow.hover();
+    await expect(taskRow.locator('..').locator('.session-row-actions button')).toHaveCount(2);
+    await expect(taskRow.locator('..').locator('.session-row-more')).toHaveCount(0);
     await taskRow.click();
     await expect(taskRow).toHaveAttribute('aria-current', 'true');
     await expect(current).not.toHaveAttribute('aria-current', 'true');
