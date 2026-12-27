@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import type { ChatSession, Message, Snapshot } from '../../src/shared/contracts.js';
 import { sessionSuggestionFixture as fixture } from '../model-http.js';
+import { mainToolbar, more, openMainToolbar } from './session-toolbar.fixture.js';
 
 const project = '/projects/P-000000000001';
 const api = `/api${project}`;
@@ -11,7 +12,7 @@ const editor = (page: Page) => page.getByRole('textbox', { name: '会话名称',
 const search = (page: Page) => page.getByRole('searchbox', { name: '搜索会话', exact: true });
 const header = (page: Page) => page.locator('.deck-context b');
 const stop = (page: Page) => page.getByRole('button', { name: '停止生成', exact: true });
-const suggest = (page: Page, id: string) => row(page, id).locator('.session-row-suggest');
+const suggest = (page: Page, id: string) => mainToolbar(page, id).locator('.session-row-suggest');
 
 async function json<T>(request: APIRequestContext, path: string, data?: object): Promise<T> {
   const response = data ? await request.post(path, { data }) : await request.get(path);
@@ -65,7 +66,7 @@ test.describe('on-demand Main name', () => {
       await openSessions(page);
       const rows = page.locator('.session-picker [data-session-row]');
       await expect(rows.first()).toHaveAttribute('data-session-row', newer.id);
-      await row(page, main.id).locator('.session-row-open').hover();
+      await openMainToolbar(row(page, main.id));
       await expect(suggest(page, main.id)).toHaveAccessibleName(`为 ${fixture.name} 自动命名`);
       await expect(suggest(page, main.id)).toHaveAttribute('data-tip', '自动命名');
       expect(await stats(request)).toHaveLength(calls); // Opening doesn't prefetch.
@@ -78,12 +79,13 @@ test.describe('on-demand Main name', () => {
       await search(page).focus();
       await page.mouse.move(0, 0);
       await expect(button).toHaveCount(0);
-      await row(page, main.id).locator('.session-row-open').hover();
+      await openMainToolbar(row(page, main.id));
       await expect(button).toHaveAttribute('aria-busy', 'true');
       await expect(button).toHaveAttribute('aria-disabled', 'true');
       // Trigger the handler even though Playwright correctly treats aria-disabled as disabled.
       await button.dispatchEvent('click');
       await expect.poll(() => stats(request)).toHaveLength(calls + 1);
+      await search(page).focus();
       await setMode(request, 'release');
       await expect(editor(page)).toHaveValue(fixture.title);
       await expect(search(page)).toBeFocused(); // Completion must not steal focus after the user moved it.
@@ -95,12 +97,13 @@ test.describe('on-demand Main name', () => {
       expect((await snapshot(request)).sessions.find(item => item.id === main.id)?.name).toBe(fixture.name);
       await page.screenshot({ path: info.outputPath('candidate-desktop-zh.png') });
       await row(page, main.id).getByRole('button', { name: '取消改名' }).click();
-      await expect(button).toBeFocused();
+      await expect(more(row(page, main.id))).toBeFocused();
+      await expect(mainToolbar(page, main.id)).toHaveCount(0);
       await expect(row(page, main.id).locator('.session-row-name')).toHaveText(fixture.name);
       expect(writes).toBe(0);
 
       await search(page).fill(lookup);
-      await row(page, main.id).locator('.session-row-open').hover();
+      await openMainToolbar(row(page, main.id));
       await button.click();
       await expect(editor(page)).toHaveValue(fixture.title);
       await editor(page).fill(` ${fixture.title} · 自选 `);
@@ -141,7 +144,7 @@ test.describe('on-demand Main name', () => {
     await open(page, main.id);
     await openSessions(page);
     const calls = (await stats(request)).length;
-    await row(page, other.id).hover();
+    await openMainToolbar(row(page, other.id));
     await suggest(page, other.id).click();
     await expect(row(page, other.id).getByRole('alert')).toContainText('首条普通消息没有可用正文');
     expect(await stats(request)).toHaveLength(calls);
@@ -149,7 +152,7 @@ test.describe('on-demand Main name', () => {
     await expect(row(page, task.id).locator('.session-row-suggest')).toHaveCount(0);
     await page.getByRole('tab', { name: 'Main 讨论' }).click();
     await setMode(request, 'fail');
-    await row(page, main.id).locator('.session-row-open').hover();
+    await openMainToolbar(row(page, main.id));
     await suggest(page, main.id).click();
     await expect(row(page, main.id).getByRole('alert')).toContainText('请再次点自动命名重试');
     await expect(row(page, main.id).getByRole('alert')).not.toContainText('PRIVATE_FIXTURE_DIAGNOSTIC');
@@ -159,7 +162,8 @@ test.describe('on-demand Main name', () => {
     await suggest(page, main.id).click();
     await expect(editor(page)).toHaveValue(fixture.title);
     await editor(page).press('Escape');
-    await expect(suggest(page, main.id)).toBeFocused();
+    await expect(more(row(page, main.id))).toBeFocused();
+    await expect(mainToolbar(page, main.id)).toHaveCount(0);
     await expect(row(page, main.id).locator('.session-row-name')).toHaveText(fixture.name);
     expect(await stats(request)).toHaveLength(calls + 2);
   });
@@ -170,14 +174,19 @@ test.describe('on-demand Main name', () => {
     await openSessions(page);
     // Moving focus alone keeps the preview, but the result must not take it back.
     await setMode(request, 'hold');
-    await row(page, main.id).locator('.session-row-open').hover();
+    await openMainToolbar(row(page, main.id));
     await suggest(page, main.id).click();
     await expect.poll(async () => (await stats(request)).at(-1)?.state).toBe('waiting');
     await search(page).focus();
     await setMode(request, 'release');
     await expect(editor(page)).toHaveValue(fixture.title);
     await expect(search(page)).toBeFocused();
-    await row(page, main.id).getByRole('button', { name: '取消改名' }).click();
+    await page.keyboard.press('Escape');
+    await expect(editor(page)).toHaveCount(0);
+    await expect(row(page, main.id).locator('.session-row-name')).toHaveText(fixture.name);
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(search(page)).toBeFocused();
+    await expect(mainToolbar(page, main.id)).toHaveCount(0);
     // Forward the production request; delay delivery to the browser after the real model has returned.
     const pattern = `**/sessions/${main.id}/name/suggestion`;
     const withLateResponse = async (navigate: () => Promise<void>, check: () => Promise<void>) => {
@@ -196,7 +205,7 @@ test.describe('on-demand Main name', () => {
         } finally { delivered(); }
       });
       try {
-        await row(page, main.id).locator('.session-row-open').hover();
+        await openMainToolbar(row(page, main.id));
         await suggest(page, main.id).click();
         expect(await upstreamResponse).toBe(200);
         await expect(suggest(page, main.id)).toHaveAttribute('aria-busy', 'true');
@@ -211,8 +220,15 @@ test.describe('on-demand Main name', () => {
     };
 
     await withLateResponse(async () => {
-      await row(page, other.id).hover();
-      await row(page, other.id).locator('.session-row-rename').click();
+      await openMainToolbar(row(page, other.id));
+      await more(row(page, other.id)).focus();
+    }, async () => {
+      await expect(editor(page)).toHaveCount(0);
+      await expect(more(row(page, other.id))).toBeFocused();
+      await expect(mainToolbar(page, other.id)).toBeVisible();
+    });
+    await withLateResponse(async () => {
+      await (await openMainToolbar(row(page, other.id))).locator('.session-row-rename').click();
       await editor(page).fill('independent edit');
     }, async () => {
       await expect(row(page, other.id).getByRole('textbox')).toHaveValue('independent edit');
@@ -223,7 +239,7 @@ test.describe('on-demand Main name', () => {
     await withLateResponse(async () => { await search(page).fill(lookup); }, async () => {
       await expect(editor(page)).toHaveCount(0);
       await expect(search(page)).toBeFocused();
-      await row(page, main.id).locator('.session-row-open').hover();
+      await openMainToolbar(row(page, main.id));
       await expect(suggest(page, main.id)).toHaveAttribute('aria-busy', 'false');
     });
     await search(page).clear();

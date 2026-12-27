@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { more, openMainToolbar } from './session-toolbar.fixture.js';
 
 
 async function ensureSessions(page: import("@playwright/test").Page) {
@@ -16,7 +17,7 @@ test('rename retains search and draft, validates and restores focus', async ({ p
   await ensureSessions(page);
   const search = page.getByLabel('搜索会话');
   await search.fill('rename original');
-  await page.locator('.session-row').filter({ hasText: 'rename original' }).hover();
+  await openMainToolbar(page.locator('.session-row').filter({ hasText: 'rename original' }));
   await page.getByRole('button', { name: '重命名 rename original' }).click();
   const input = page.getByLabel('会话名称');
   await input.fill('   ');
@@ -41,16 +42,21 @@ test('cancel does not steal focus after moving away or closing', async ({ page, 
   await page.goto(`/projects/P-000000000001?chat=${session.id}`);
   const row = page.locator(`[data-session-row="${session.id}"]`);
   const search = page.getByLabel('搜索会话');
-  await row.locator('.session-row-open').hover();
-  await row.locator('.session-row-rename').click();
-  await row.getByRole('button', { name: '取消改名' }).evaluate(button => {
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    document.querySelector<HTMLInputElement>('[aria-label="搜索会话"]')!.focus();
-  });
+  await search.fill('cancel focus boundary');
+  await (await openMainToolbar(row)).locator('.session-row-rename').click();
+  const input = row.getByRole('textbox', { name: '会话名称' });
+  await input.fill('discard this title');
+  await search.click();
+  await expect(search).toBeFocused();
+  await expect(input).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+  await expect(row.locator('.session-row-name')).toHaveText(session.name);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(search).toBeFocused();
-  await row.locator('.session-row-open').hover();
-  await row.locator('.session-row-rename').click();
+  await expect(search).toHaveValue(session.name);
+  await expect(more(row)).toHaveAttribute('aria-expanded', 'false');
+  await (await openMainToolbar(row)).locator('.session-row-rename').click();
   await row.getByRole('button', { name: '取消改名' }).evaluate(button => {
     button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     const trigger = document.querySelector<HTMLElement>('.session-trigger')!;
@@ -67,7 +73,7 @@ test('IME and Escape do not close the list; failed save keeps the edit', async (
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
   await ensureSessions(page);
   await page.getByLabel('搜索会话').fill('ime rename');
-  await page.locator('.session-row').hover();
+  await openMainToolbar(page.locator('.session-row'));
   await page.getByRole('button', { name: '重命名 ime rename' }).click();
   const input = page.getByLabel('会话名称');
   await input.fill('pending');
@@ -85,7 +91,8 @@ test('IME and Escape do not close the list; failed save keeps the edit', async (
   await expect(input).toHaveValue('pending');
   expect(writes).toBe(1);
   await input.press('Escape');
-  await expect(page.getByRole('button', { name: '重命名 ime rename' })).toBeFocused();
+  await expect(more(page.locator('.session-row'))).toBeFocused();
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
   await expect(page.locator('.session-picker')).toBeVisible();
 });
 
@@ -96,7 +103,7 @@ test('name length counts Unicode code points', async ({ page, request }) => {
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
   await ensureSessions(page);
   await page.getByLabel('搜索会话').fill('unicode case');
-  await page.locator('.session-row').hover();
+  await openMainToolbar(page.locator('.session-row'));
   await page.getByRole('button', { name: '重命名 unicode case' }).click();
   const input = page.getByLabel('会话名称');
   await input.fill('😀'.repeat(101));
@@ -115,7 +122,7 @@ test('real SSE automatic update keeps filtered editing intact', async ({ page, r
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
   await ensureSessions(page);
   await page.getByLabel('搜索会话').fill('sse original');
-  await page.locator('.session-row').hover();
+  await openMainToolbar(page.locator('.session-row'));
   await page.getByRole('button', { name: '重命名 sse original' }).click();
   const input = page.getByLabel('会话名称');
   await input.fill('manual in progress');
@@ -157,8 +164,12 @@ test('Task rename preserves Main draft attachment and running response', async (
     await page.getByLabel('搜索会话').fill(setup.task.id);
     const row = page.locator(`.session-row:has(.session-row-open[data-session-id="${task.id}"])`);
     await row.hover();
-    await expect(row.locator('.session-row-suggest')).toHaveCount(0);
-    await row.locator('.session-row-rename').click();
+    await expect(row.locator('.session-row-suggest, .session-row-more')).toHaveCount(0);
+    const pencil = row.locator('.session-row-rename');
+    await pencil.click();
+    await page.getByLabel('会话名称').press('Escape');
+    await expect(pencil).toBeFocused();
+    await pencil.press('Enter');
     await page.getByLabel('会话名称').fill('task renamed');
     await page.getByLabel('会话名称').press('Enter');
     await expect(row.locator('.session-row-name')).toHaveText('task renamed');
@@ -186,7 +197,7 @@ test('pending save locks edit and restores focus on failure', async ({ page, req
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
   await ensureSessions(page);
   await page.getByLabel('搜索会话').fill('pending save');
-  await page.locator('.session-row').hover();
+  await openMainToolbar(page.locator('.session-row'));
   await page.getByRole('button', { name: '重命名 pending save' }).click();
   const input = page.getByLabel('会话名称');
   await input.fill('retain pending');
@@ -224,9 +235,8 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
     const geometry = () => Promise.all([line, avatar, adjacent].map(el => el.boundingBox()));
     const before = await geometry();
     expect(before.every(Boolean)).toBe(true);
-    const rename = row.locator('.session-row-rename');
-    await expect(rename).toBeHidden();
-    if (touch) await row.locator('.session-row-time').tap(); else await row.locator('.session-row-open').hover();
+    await expect(view.getByRole('toolbar')).toHaveCount(0);
+    const rename = (await openMainToolbar(row, touch)).locator('.session-row-rename');
     await expect(rename).toBeVisible();
     if (touch) await rename.tap(); else await rename.click();
     const input = row.locator('.session-rename-field input');
@@ -247,7 +257,8 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
     await view.screenshot({ path: info.outputPath(image) });
     await input.fill('discard this change');
     if (touch) await controls.last().tap(); else await input.press('Escape');
-    await expect(rename).toBeFocused();
+    await expect(more(row)).toBeFocused();
+    await expect(view.getByRole('toolbar')).toHaveCount(0);
     await expect(row.locator('.session-row-name')).toHaveText(name);
     expect(await geometry()).toEqual(before);
   };
@@ -275,7 +286,8 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
   try {
     const en = await desktop.newPage(); await initialize(en, 'en');
     await checkEditor(en, 'rename-desktop-en.png');
-    await expect(en.locator(`[data-session-row="${session.id}"] .session-row-rename`)).toHaveAttribute('data-tip', 'Rename');
+    const bar = await openMainToolbar(en.locator(`[data-session-row="${session.id}"]`));
+    await expect(bar.locator('.session-row-rename')).toHaveAttribute('data-tip', 'Rename');
     await en.getByRole('button', { name: 'Close session list' }).click();
     await en.locator('.split-toggle').click();
     await en.locator('[role=separator]').focus();

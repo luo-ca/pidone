@@ -6,6 +6,7 @@ import {
 } from "@playwright/test";
 import { test, expectBrowserZoom } from "./task-detail-zoom.fixture";
 import { oldScopeFirstLine, oldScopeNestedHeading, scopeSamples, type ScopeLanguage } from "./scope-review.fixture";
+import { more, openMainToolbar } from "./session-toolbar.fixture.js";
 import type {
   ChatSession,
   MainSettings,
@@ -2308,10 +2309,14 @@ test("session picker restores focus and keeps drafts, attachments and background
     await request.post("/api/projects/P-000000000001/sessions", { data: { taskId: task.id } })
   ).json()) as ChatSession;
   const input = page.getByRole("textbox", { name: "输入消息" });
-  await input.fill("Main 的待用草稿 @READ");
+  await input.fill("Main 的待用草稿 ");
+  await input.pressSequentially("@READ");
   await expect(page.getByRole("option", { name: /README.md/ })).toBeVisible();
   await input.press("Enter");
-  await expect(input.locator(".chat-reference")).toHaveCount(1);
+  const reference = input.locator(".chat-reference");
+  await expect(reference).toHaveText("@README.md");
+  const referenceData = (await reference.getAttribute("data-reference"))!;
+  expect(JSON.parse(referenceData)).toMatchObject({ kind: "file", path: "README.md" });
   await choose(page, [file("return-draft.md")]);
   await request.post(`/api/projects/P-000000000001/sessions/${main.id}/messages`, {
     data: { content: "fixture:chat:slow" },
@@ -2325,9 +2330,28 @@ test("session picker restores focus and keeps drafts, attachments and background
   await expect(input.locator('.chat-reference')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '移除附件 return-draft.md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '停止生成', exact: true })).toBeVisible();
-  await expect(
-    page.locator(`button[data-session-id="${main.id}"] [aria-label="回复中"]`),
-  ).toBeVisible();
+  const currentRow = page.locator(`[data-session-row="${main.id}"]`);
+  const currentTitle = currentRow.locator(".session-row-open");
+  const search = page.getByRole("searchbox", { name: "搜索会话" });
+  // The first user message can automatically name the live session.
+  const query = "fixture:chat:slow";
+  await expect(currentTitle).toContainText(query);
+  await search.fill(query);
+  await expect(currentTitle).toBeVisible();
+  const toolbar = await openMainToolbar(currentRow);
+  await expect(toolbar.getByRole("button")).toHaveCount(4);
+  await expect(reference).toHaveAttribute("data-reference", referenceData);
+  await more(currentRow).click();
+  await expect(toolbar).toHaveCount(0);
+  await expect(search).toHaveValue(query);
+  await expect(currentTitle).toHaveAttribute("aria-current", "true");
+  await expect(currentTitle.locator('[aria-label="回复中"]')).toBeVisible();
+  await expect(input).toContainText("Main 的待用草稿");
+  await expect(reference).toHaveText("@README.md");
+  await expect(reference).toHaveAttribute("data-reference", referenceData);
+  await expect(page.getByRole("button", { name: "移除附件 return-draft.md", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "停止生成", exact: true })).toBeVisible();
+  await search.clear();
   await sessionTab(page, "task").click();
   await page.getByRole("button", { name: "关闭会话列表", exact: true }).click();
   await expect(page.locator(".session-trigger")).toBeFocused();

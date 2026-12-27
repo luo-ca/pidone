@@ -93,9 +93,15 @@ test("Main first-send naming follows successful headers without waiting for the 
   if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
   const search = page.getByLabel("搜索会话");
   await search.fill(temporaryTitle);
-  await sessionRow.hover();
   await sessionRow.locator(".session-row-open").hover();
-  await sessionRow.locator(".session-row-rename").click();
+  const more = sessionRow.locator(".session-row-more");
+  if (await more.count()) {
+    await more.click();
+    await page.getByRole("toolbar").locator(".session-row-rename").click();
+  } else {
+    // Keep the standalone timing test runnable against the historical baseline.
+    await sessionRow.locator(".session-row-rename").click();
+  }
   const editor = page.getByLabel("会话名称");
   await editor.fill("尚未保存的编辑内容");
   await expect(editor).toBeFocused();

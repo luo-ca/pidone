@@ -173,7 +173,8 @@ async function verify() {
         await check(center(page).getByText(oldCompletion, { exact: true })).toBeVisible();
         await center(page).getByRole("button", { name: "关闭消息" }).click();
         await title.hover();
-        await row(page, oldId).locator(".session-delete-button").click();
+        await row(page, oldId).locator(".session-row-more").click();
+        await page.getByRole("toolbar", { name: `${oldName} 的会话操作` }).locator(".session-delete-button").click();
         await check(row(page, oldId).getByRole("alert")).toContainText("无法恢复");
         const [deleted] = await Promise.all([
           page.waitForResponse(response => response.request().method() === "POST" &&

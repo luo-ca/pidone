@@ -73,15 +73,24 @@ test("session picker real input measurements", async ({ browser, request }, info
       await page.evaluate(({ id, kind }) => {
         const row = document.querySelector<HTMLElement>(`.session-row-open[data-session-id="${CSS.escape(id)}"]`)!.parentElement!;
         const entry = kind === "hover" ? row : row.querySelector<HTMLElement>(".session-row-time")!;
+        const hasToolbar = !!row.querySelector(".session-row-more");
+        const readiness = !hasToolbar ? "legacy-inline-first-action" : kind === "hover" ? "more-trigger" : "vertical-toolbar-four-actions";
         (window as any).__reopen.action = new Promise((resolve, reject) => {
           entry.addEventListener(kind === "hover" ? "pointerover" : "click", event => {
             if (!event.isTrusted || (kind === "touch" && !(event as PointerEvent).pointerType?.includes("touch"))) return;
             const start = event.timeStamp;
             const poll = () => {
-              const button = row.querySelector<HTMLButtonElement>(".session-row-actions button:not([disabled])");
-              const rect = button?.getBoundingClientRect();
-              const hit = rect ? document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) : null;
-              if (button && rect && rect.width > 0 && rect.height > 0 && (hit === button || button.contains(hit))) resolve({ opportunityMs: performance.now() - start, event: event.type });
+              const buttons = readiness === "more-trigger"
+                ? Array.from(row.querySelectorAll<HTMLButtonElement>(".session-row-more:has(.session-more-icon)"))
+                : readiness === "vertical-toolbar-four-actions"
+                  ? Array.from(document.getElementById(`session-toolbar-${id}`)?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])
+                  : Array.from(row.querySelectorAll<HTMLButtonElement>(".session-row-actions button:not(:disabled)")).slice(0, 1);
+              const ready = buttons.length === (readiness === "vertical-toolbar-four-actions" ? 4 : 1) && buttons.every(button => {
+                const rect = button.getBoundingClientRect();
+                const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return rect.width > 0 && rect.height > 0 && button.contains(hit);
+              });
+              if (ready) resolve({ opportunityMs: performance.now() - start, event: event.type, readiness });
               else if (performance.now() - start > 10000) reject(Error(`${kind} action readiness timeout`));
               else requestAnimationFrame(poll);
             };
@@ -111,7 +120,7 @@ test("session picker real input measurements", async ({ browser, request }, info
   };
   const summary = [1, 4].map(rate => {
     const group = samples.filter(s => s.rate === rate);
-    return { rate, n: group.length, openSyncMs: summarize(group.map(s => s.open.syncMs)), openOpportunityMs: summarize(group.map(s => s.open.paintOpportunityMs)), closeSyncMs: summarize(group.map(s => s.close.syncMs)), closeOpportunityMs: summarize(group.map(s => s.close.paintOpportunityMs)), hoverOpportunityMs: summarize(group.map(s => s.hover.opportunityMs)), touchOpportunityMs: summarize(group.map(s => s.touch.opportunityMs)) };
+    return { rate, n: group.length, hoverReadiness: group[0]?.hover.readiness, touchReadiness: group[0]?.touch.readiness, openSyncMs: summarize(group.map(s => s.open.syncMs)), openOpportunityMs: summarize(group.map(s => s.open.paintOpportunityMs)), closeSyncMs: summarize(group.map(s => s.close.syncMs)), closeOpportunityMs: summarize(group.map(s => s.close.paintOpportunityMs)), hoverOpportunityMs: summarize(group.map(s => s.hover.opportunityMs)), touchOpportunityMs: summarize(group.map(s => s.touch.opportunityMs)) };
   });
   const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
   const bundles = Object.fromEntries(readdirSync("dist/web/assets").filter(name => /\.(js|css)$/.test(name)).sort().map(name => [name, sha256(`dist/web/assets/${name}`)]));

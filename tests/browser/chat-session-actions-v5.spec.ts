@@ -1,4 +1,6 @@
+import { writeFile } from 'node:fs/promises';
 import { test, expect, type Page } from '@playwright/test';
+import { mainToolbar, more, openMainToolbar } from './session-toolbar.fixture.js';
 
 const project = '/projects/P-000000000001';
 const api = `/api${project}`;
@@ -22,6 +24,9 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     const first = (await rows.nth(0).getAttribute('data-session-row'))!;
     const second = (await rows.nth(1).getAttribute('data-session-row'))!;
     const third = (await rows.nth(2).getAttribute('data-session-row'))!;
+    const far = (await rows.nth(7).getAttribute('data-session-row'))!;
+    const bar = (id: string) => mainToolbar(page, id);
+    const entry = (id: string) => more(row(page, id));
     const initialChat = await page.locator('.session-trigger').textContent();
     const owner = (id: string) => expect(expanded(page)).toHaveAttribute('data-session-row', id);
     await page.mouse.move(0, 0);
@@ -29,21 +34,32 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(picker.locator('.session-row-actions')).toHaveCount(0);
     await open(page, first).hover();
     await owner(first);
-    await expect(row(page, first).locator('.session-row-actions button')).toHaveCount(4);
-    await expect(picker.locator('.session-row-actions')).toHaveCount(1);
-    const firstCopy = row(page, first).locator('.session-row-copy');
+    await expect(entry(first).locator('svg')).toBeVisible();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await entry(first).hover();
+    await expect(page.locator('.session-details-tip')).toHaveText('更多会话操作');
+    await entry(first).click();
+    await expect(bar(first).getByRole('button')).toHaveCount(4);
+    await open(page, second).hover(); // cross another row while traveling to the overlay
+    await owner(first);
+    const firstCopy = bar(first).locator('.session-row-copy');
     await firstCopy.hover();
     await expect(page.locator('.session-details-tip')).toHaveText('复制会话 ID');
-    expect((await page.locator('.session-details-tip').boundingBox())!.x).toBeGreaterThanOrEqual(6);
-    // Move directly to the next timestamp with the mouse. The click must not
-    // land on the trash icon that will subsequently occupy this point.
+    const tooltip = (await page.locator('.session-details-tip').boundingBox())!;
+    expect(tooltip.x).toBeGreaterThanOrEqual(6);
+    expect(tooltip.x + tooltip.width).toBeLessThan((await bar(first).boundingBox())!.x);
+    await entry(first).click();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    // The newly exposed ellipsis uses the very same hit area as the timestamp.
     const box = (await time(page, second).boundingBox())!;
     await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
     await owner(second);
     await expect(picker.getByText('删除会话？无法恢复。')).toHaveCount(0);
     await expect(page.locator('.session-trigger')).toHaveText(initialChat!);
-    await time(page, third).tap();
-    await owner(third);
+    await time(page, far).tap();
+    await owner(far);
+    await expect(bar(second)).toHaveCount(0);
+    await expect(bar(far)).toBeVisible();
     await picker.locator('h2').tap();
     await expect(expanded(page)).toHaveCount(0);
     await time(page, third).tap();
@@ -68,18 +84,43 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(open(page, first)).toBeFocused();
     await owner(first);
     await expect(page.locator('.session-details-tip')).toContainText(await open(page, first).getAttribute('title') ?? '');
-    for (const selector of ['.session-row-copy', '.session-row-rename', '.session-row-suggest', '.session-delete-button']) {
-      await page.keyboard.press('Tab');
-      const action = row(page, first).locator(selector);
+    await page.keyboard.press('Tab');
+    await expect(entry(first)).toBeFocused();
+    await expect(entry(first)).toHaveCSS('outline-style', 'solid');
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    const actions = bar(first).getByRole('button');
+    for (const [index, label] of ['复制 ', '重命名 ', '为 ', '删除 '].entries()) {
+      if (index) await page.keyboard.press('ArrowDown');
+      const action = actions.nth(index);
       await expect(action).toBeFocused();
+      await expect(action).toHaveAccessibleName(new RegExp(`^${label}`));
       await expect(action).toHaveCSS('outline-style', 'solid');
       await owner(first);
     }
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowUp');
+    await expect(actions.nth(2)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(entry(first)).toBeFocused();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await expect(picker).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(actions.first()).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(entry(first)).toBeFocused();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await page.keyboard.press('Space');
+    await expect(actions.first()).toBeFocused();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(entry(first)).toBeFocused();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await page.keyboard.press('Space');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
     await expect(open(page, second)).toBeFocused();
     await owner(second);
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
     await page.keyboard.press('Shift+Tab');
-    await expect(row(page, first).locator('.session-delete-button')).toBeFocused();
+    await expect(entry(first)).toBeFocused();
     await owner(first);
     await page.mouse.move(1, 1);
     await owner(first); // keyboard focus, not a CSS hover on the first row
@@ -90,6 +131,7 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await owner(first); // actual keyboard focus is restored after hover leaves
     await time(page, second).tap();
     await owner(second);
+    await expect(bar(second)).toBeVisible();
 
     // A true touch input, held on a title, shows the time without opening it.
     const title = open(page, third);
@@ -105,6 +147,96 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(title).toHaveAttribute('aria-current', 'true');
     await expect(expanded(page)).toHaveCount(0);
   } finally { await context.close(); }
+});
+
+
+test('first and last Main toolbars are hit-testable at actual panel widths and short heights', async ({ browser, baseURL, request }, info) => {
+  const tag = 'Toolbar boundaries';
+  const ids: string[] = [];
+  for (let i = 0; i < 20; i++) ids.push((await (await request.post(`${api}/sessions`, { data: { name: `${tag} ${i}` } })).json()).id);
+  const report = [];
+  for (const [mode, width, height, touch] of [
+    ['standalone', 1280, 760, false], ['split-320', 1280, 760, false],
+    ['touch-360', 360, 720, true], ['touch-390', 390, 720, true],
+    ['short-desktop', 1280, 285, false], ['short-touch', 390, 275, true],
+  ] as const) {
+    const context = await browser.newContext({ baseURL, hasTouch: touch, viewport: { width, height }, locale: 'zh-CN' });
+    try {
+      const page = await context.newPage();
+      await page.goto(`${project}?chat=${ids.at(-1)}`);
+      const picker = page.locator('.session-picker');
+      const sessionTrigger = page.locator('.session-trigger');
+      await expect(sessionTrigger).toBeVisible();
+      if (mode === 'split-320') {
+        await page.getByRole('button', { name: '与任务看板并排' }).click();
+        const divider = page.getByRole('separator', { name: '调整左侧 Chat 宽度' });
+        for (let i = 0; i < 3; i++) await divider.press('ArrowLeft');
+        await expect(divider).toHaveAttribute('aria-valuenow', '320');
+        expect((await page.locator('.workspace-chat').boundingBox())!.width).toBe(320);
+      }
+      if (await sessionTrigger.getAttribute('aria-expanded') === 'false') await sessionTrigger.click();
+      await expect(picker).toBeVisible();
+      const list = picker.locator('.session-picker-list');
+      if (mode !== 'short-touch') await page.getByRole('searchbox', { name: '搜索会话' }).fill(tag, { timeout: 5000 });
+      for (const end of ['first', 'last'] as const) {
+        const target = list.locator('[data-session-row]')[end]();
+        await list.evaluate((el, end) => { el.scrollTop = end === 'first' ? 0 : el.scrollHeight; }, end);
+        await target.scrollIntoViewIfNeeded({ timeout: 5000 });
+        await picker.locator('h2').click();
+        await expect(page.getByRole('toolbar')).toHaveCount(0);
+        const trigger = more(target);
+        const anchor = (await trigger.boundingBox())!;
+        const toolbar = await openMainToolbar(target, touch);
+        const actions = toolbar.getByRole('button');
+        await expect(toolbar).toHaveAttribute('aria-orientation', 'vertical');
+        await expect(actions).toHaveCount(4);
+        const side = await toolbar.getAttribute('data-side');
+        if (!mode.startsWith('short')) expect(side).toBe(end === 'first' ? 'below' : 'above');
+        else if (mode === 'short-desktop' && end === 'first') expect(side, JSON.stringify({ anchor, toolbar: await toolbar.boundingBox() })).toBe('beside');
+        // In a short viewport the trigger's normal hint can sit on the bar.
+        // Only an action's own hint should be shown while the bar is open.
+        await expect(trigger).not.toHaveAttribute('data-tip');
+        if (!touch) {
+          await trigger.hover();
+          await expect(page.locator('.session-details-tip')).toHaveCount(0);
+        }
+        const actionTips = ['复制会话 ID', '重命名', '自动命名', '删除会话'];
+        const buttons = await actions.evaluateAll(items => items.map(button => {
+          const rect = button.getBoundingClientRect();
+          const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height, hit: button.contains(document.elementFromPoint(x, y)) };
+        }));
+        for (const [index, button] of buttons.entries()) {
+          expect(button).toMatchObject({ hit: true, width: touch ? 36 : 32, height: touch ? 36 : 32 });
+          expect(button.x).toBe(buttons[0]!.x);
+          expect(button.x).toBeGreaterThanOrEqual(0);
+          expect(button.x + button.width).toBeLessThanOrEqual(width);
+          expect(button.y).toBeGreaterThanOrEqual(0);
+          expect(button.y + button.height).toBeLessThanOrEqual(height);
+          if (index) expect(button.y).toBeGreaterThan(buttons[index - 1]!.y + buttons[index - 1]!.height);
+          const action = actions.nth(index);
+          if (touch) await action.tap({ trial: true });
+          else {
+            await action.hover();
+            const hint = page.locator('.session-details-tip');
+            await expect(hint).toHaveText(actionTips[index]!);
+            const tipBox = (await hint.boundingBox())!;
+            expect(tipBox.x).toBeGreaterThanOrEqual(0);
+            expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(width);
+            expect(buttons.every(({ x, width }) => tipBox.x + tipBox.width <= x || x + width <= tipBox.x)).toBe(true);
+            if (side === 'beside') expect(tipBox.x + tipBox.width <= anchor.x || anchor.x + anchor.width <= tipBox.x).toBe(true);
+            await action.click({ trial: true });
+          }
+        }
+        expect(buttons[3]!.y - buttons[2]!.y).toBeGreaterThan(buttons[2]!.y - buttons[1]!.y);
+        expect(await actions.last().evaluate(el => getComputedStyle(el, '::before').borderTopWidth)).toBe('1px');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        await page.screenshot({ path: info.outputPath(`${mode}-${end}.png`) });
+        report.push({ mode, width, height, end, anchor, side, buttons });
+      }
+    } finally { await context.close(); }
+  }
+  await writeFile(info.outputPath('toolbar-bounds.json'), JSON.stringify(report, null, 2));
 });
 
 
