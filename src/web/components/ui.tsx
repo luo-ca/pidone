@@ -4,7 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, CircleAlert, LoaderCircle, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { workspaceMessages as m } from "../i18n/workspace.messages";
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
@@ -92,6 +92,95 @@ export function DialogCloseButton({ label, className, title, ...props }: React.C
     <button {...props} type="button" className={cn("dialog-close", className)} aria-label={label} title={title === "" ? undefined : title ?? label}>
       <X size={15} aria-hidden="true" />
     </button>
+  );
+}
+
+type ConfirmDialogProps = {
+  kind: "trash" | "task" | "session" | "preset" | "model" | "memory";
+  title: string;
+  children: React.ReactNode;
+  cancel: string;
+  action: string;
+  cancelLabel?: string;
+  actionLabel?: string;
+  busy?: boolean;
+  pendingText?: string;
+  disabled?: boolean;
+  blocked?: boolean;
+  error?: React.ReactNode;
+  onCancel(): void;
+  onConfirm(button: HTMLButtonElement): void;
+};
+
+// The native top layer also works inside a modal team picker. Keep the dialog
+// outside the list so no row changes size or loses its actions while deciding.
+export function ConfirmDialog({ kind, title, children, cancel, action, cancelLabel, actionLabel,
+  busy, pendingText, disabled, blocked, error, onCancel, onConfirm }: ConfirmDialogProps) {
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const cancelButton = React.useRef<HTMLButtonElement>(null);
+  const titleId = React.useId(), descriptionId = React.useId();
+  const dismiss = React.useEffectEvent(() => { if (!busy) onCancel(); });
+  React.useLayoutEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    cancelButton.current?.focus({ preventScroll: true });
+    // Parent Radix layers handle Escape during document capture.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !node.open || !node.contains(event.target as Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!isComposingKey(event)) dismiss();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("keydown", escape, true);
+      node.close();
+    };
+  }, []);
+  React.useLayoutEffect(() => {
+    if (error && !busy) cancelButton.current?.focus({ preventScroll: true });
+  }, [!!error, busy]);
+  return (
+    <dialog ref={dialog} className="decision-dialog" data-confirm={kind} role="alertdialog"
+      aria-labelledby={titleId} aria-describedby={descriptionId} aria-modal="true" aria-busy={!!busy}
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) onCancel(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key !== "Tab") return;
+        // Keep reverse tabbing inside the decision, including an optional retry.
+        const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)");
+        const first = buttons[0], last = buttons[buttons.length - 1];
+        if (event.target === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }}
+      onClick={event => {
+        event.stopPropagation();
+        if (event.target !== event.currentTarget || busy) return;
+        const r = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) onCancel();
+      }}>
+      <div className="decision-body">
+        <CircleAlert className="decision-icon" size={21} aria-hidden="true" />
+        <div className="decision-copy">
+          <h2 id={titleId}>{title}</h2>
+          <div id={descriptionId}>{children}</div>
+          {error && <div role="alert" className="decision-error">{error}</div>}
+        </div>
+      </div>
+      <footer className="decision-actions">
+        <Button ref={cancelButton} type="button" size="small" variant="outline" data-cancel=""
+          aria-label={cancelLabel} aria-disabled={!!busy} onClick={() => { if (!busy) onCancel(); }}>{cancel}</Button>
+        <Button type="button" size="small" variant="primary" data-accept="" data-danger={!blocked || undefined}
+          aria-label={actionLabel} aria-disabled={!!busy || !!disabled} aria-busy={!!busy}
+          onClick={event => { if (!busy && !disabled) onConfirm(event.currentTarget); }}>
+          {busy && <LoaderCircle className="task-request-spinner" size={14} aria-hidden="true" />}
+          {action}
+        </Button>
+      </footer>
+      {pendingText && <span className="sr-only" role="status">{busy ? pendingText : ""}</span>}
+    </dialog>
   );
 }
 
