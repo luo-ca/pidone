@@ -424,7 +424,8 @@ svg.lucide {
   gap: 9px;
 }
 .column-head > small {
-  font-size: 10px;
+  font-size: var(--aw-text-caption);
+  font-variant-numeric: tabular-nums;
   color: #a0a4ad;
 }
 .status-dot {
@@ -1439,7 +1440,7 @@ svg.lucide {
 .session-delete-confirm { grid-template-columns: var(--session-avatar-size) minmax(0, 1fr) auto; gap: var(--session-row-gap); }
 .session-delete-target { min-width: 0; }
 .session-delete-target .session-row-name { display: block; }
-.session-delete-target p { color: var(--aw-danger); font-size: 11px; font-weight: 400; }
+.session-delete-target p { color: var(--aw-danger); font-size: var(--aw-text-caption); font-weight: 400; line-height: 1.6; overflow-wrap: anywhere; }
 .session-delete-confirm .session-delete-button,
 :is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
   color: var(--aw-danger);
@@ -1567,8 +1568,15 @@ svg.lucide {
   overflow-wrap: anywhere;
 }
 .chat-error .btn {
-  align-self: flex-start;
+  align-self: center;
 }
+.chat-notice[role="alert"] {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-width: 0; padding: var(--aw-feedback-padding);
+  border-radius: var(--aw-radius-md); overflow-wrap: anywhere;
+}
+.chat-notice[role="alert"] > .btn { flex: none; min-height: var(--aw-field-height); }
+.evolution-notice[role="alert"] { overflow-wrap: anywhere; }
 .chat-notice {
   margin: auto;
   color: var(--aw-secondary);
@@ -2563,7 +2571,7 @@ details[open] > summary > .disclosure-icon,
 .detail-actions .btn { width: 32px; height: 32px; }
 .detail-actions .tool-hint { inset-inline: 0 auto; }
 .task-details-sheet button[aria-disabled="true"] { opacity: .6; cursor: default; }
-.trash-confirm-indicator { width: 14px; }
+.trash-confirm-indicator { position: absolute; inset-inline-start: 4px; width: 14px; }
 .trash-confirm-indicator .task-request-spinner { color: currentColor; }
 .task-request-spinner { color: var(--aw-accent); }
 @media (prefers-reduced-motion: no-preference) {
@@ -2572,12 +2580,16 @@ details[open] > summary > .disclosure-icon,
 @media (max-width: 600px), (pointer: coarse) {
   .detail-actions .btn { width: 40px; height: 40px; }
 }
-.trash-confirm {
-  margin-top: 10px;
-  padding: 10px 12px;
+/* The list and task sheet use the same decision. The sheet already groups its buttons. */
+.trash-confirm { margin-top: 10px; }
+.trash-confirm, .trash-row-confirm {
+  padding: var(--aw-feedback-padding);
   border-left: 2px solid #c89474;
+  border-radius: var(--aw-radius-md);
   background: #fff6f3;
   color: #7c5b45;
+  font-size: var(--aw-text-caption);
+  line-height: 1.6;
 }
 .trash-confirm p {
   margin: 0 0 8px !important;
@@ -2587,7 +2599,21 @@ details[open] > summary > .disclosure-icon,
 .trash-confirm > div {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 8px;
+}
+:is(.trash-confirm, .trash-row-confirm) .btn {
+  min-height: var(--aw-field-height);
+  white-space: nowrap;
+  font-size: var(--aw-text-caption);
+  font-weight: 550;
+}
+:is(.trash-confirm, .trash-row-confirm) .btn-primary {
+  position: relative;
+  padding-inline: 20px;
+}
+@media (max-width: 700px), (pointer: coarse) {
+  :is(.trash-confirm, .trash-row-confirm) .btn { min-height: 40px; }
 }
 
 .workbench-project-heading { grid-column: 1 / -1; grid-row: 1; }
@@ -2805,7 +2831,7 @@ details[open] > summary > .disclosure-icon,
 .task-goal h3 { font-size: 13px; margin: 0 0 6px; }
 .task-goal p { margin: 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-task-id { font-family: var(--aw-mono); color: var(--aw-muted); }
-.task-detail-layout .trash-confirm button { min-width: 32px; min-height: 32px; }
+.task-detail-layout .trash-confirm button { min-width: 32px; }
 .task-detail-tabs { display: flex; flex: none; border-bottom: 1px solid var(--aw-line); }
 .task-detail-tabs button { flex: 1; min-height: 40px; border-bottom: 2px solid transparent; color: var(--aw-secondary); }
 .task-detail-tabs button[aria-selected="true"] { color: var(--aw-accent); border-color: var(--aw-accent); font-weight: 650; }
