@@ -158,8 +158,12 @@
 .ep-preset-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; color: var(--aw-secondary); overflow-wrap: anywhere; }
 .ep-preset-details small { display: block; margin-inline-start: 28px; color: var(--aw-muted); font-size: 13px; }
 .ep-preset-role { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; }
-.ep-delete { display: flex; align-items: center; padding: 4px 8px; background: var(--aw-danger-bg); color: var(--aw-danger); border-radius: var(--aw-radius-md); }
-.ep-delete > p { flex: 1; }
+.ep-delete {
+  display: flex; align-items: center; gap: 4px; padding: var(--aw-feedback-padding);
+  background: var(--aw-danger-bg); color: var(--aw-danger);
+  border-radius: var(--aw-radius-md); font-size: var(--aw-text-caption); line-height: 1.6;
+}
+.ep-delete > p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ep-name { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 6px; }
 .ep-name input { width: 100%; }
 .ep-name label { font-weight: 600; }
