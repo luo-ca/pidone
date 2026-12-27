@@ -108,6 +108,14 @@ See [automatic delivery and review](docs/usage.en.md#review-and-accept-delivery)
 
 **Managed MCP.** Add and test STDIO or Streamable HTTP servers in global settings, or confirm a proposal on the original Main message. Grant exact tools per project and role. Narrow MCP at task creation, or explicitly adjust it for an existing task separately from models and Skills. See [MCP setup](docs/usage.en.md#mcp-servers) and the [isolated preview](docs/validation.en.md#native-mcp-validation).
 
+### 4. Configure models and review changes
+
+Open **Global settings → Models** to choose the default model and assign a different one to any role. In this example, Main and TaskLead use the default, and Worker uses a separate connection.
+
+![Global model settings with a Worker override](docs/assets/screenshots/05-settings.png)
+
+Before removing a model connection, check the name, endpoint and impact on projects in the [confirmation dialog](docs/assets/screenshots/06-confirmation.png). PiDone keeps the list in place and briefly shows the outcome at the bottom of the window. See [deletion and removal feedback](docs/usage.en.md#deletion-and-removal-feedback).
+
 ## Data and runtime boundaries
 
 - **Local by default.** PiDone listens on `127.0.0.1` by default and validates the host and browser origin. The app and workbench data stay on your machine; the server sends model requests to your configured provider and does not return saved API keys to the browser in plaintext.

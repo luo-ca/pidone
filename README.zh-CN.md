@@ -122,6 +122,14 @@ TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续
 
 ![任务演进图中的交付、并行执行与暂停任务](docs/assets/screenshots/04-evolution.png)
 
+### 4. 配置模型，核对操作
+
+在「全局设置 → 模型」选择默认模型，也可为各角色单独指定模型。图中 Main 和 TaskLead 使用默认模型，Worker 使用另一条连接。
+
+![全局模型设置与 Worker 独立模型分配](docs/assets/screenshots/05-settings.png)
+
+删除模型连接前，可在[确认对话框](docs/assets/screenshots/06-confirmation.png)核对模型名称、接口地址和对项目的影响。列表行保持原位，操作成功后窗口底部会短暂显示结果。详见[删除和移除结果](docs/usage.md#删除和移除结果)。
+
 ## 核心特性
 
 - **需求讨论与方案评审**：在 Main 对话中澄清目标、试用交互原型、审阅范围和实施计划，再决定是否开始开发。
