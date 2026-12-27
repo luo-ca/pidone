@@ -50,14 +50,20 @@ for (const language of ["zh", "en"] as const) {
           await expect.poll(() => warning.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
           await warning.evaluate((el) => { el.scrollTop = 0; });
         }
-        const layout = await header.evaluate((el) => {
+        // Desktop puts the visible category name in the shared settings bar.
+        // The panel heading stays in the accessibility tree at both widths.
+        if (width === 1440) await expect(dialog.locator(".settings-current")).toHaveText(tab);
+        const layout = await header.evaluate((el, desktop) => {
           const scope = el.querySelector(".ar-page-scope")!;
-          const title = el.querySelector("h2, h3")!;
+          const title = desktop ? el.closest('[role="dialog"]')!.querySelector(".settings-current")! : el.querySelector("h2, h3")!;
+          const titleText = document.createRange();
+          titleText.selectNodeContents(title);
+          const rect = titleText.getBoundingClientRect();
           const s = getComputedStyle(scope), h = getComputedStyle(el);
           return { font: s.fontSize, line: s.lineHeight, paddingLeft: h.paddingLeft, paddingRight: h.paddingRight,
-            aligned: Math.abs(scope.getBoundingClientRect().left - title.getBoundingClientRect().left) < 2,
+            aligned: rect.width > 0 && Math.abs(scope.getBoundingClientRect().left - rect.left) < 2,
             fits: el.scrollWidth <= el.clientWidth + 1 };
-        });
+        }, width === 1440);
         expect(layout.aligned).toBeTruthy();
         expect(layout.fits).toBeTruthy();
         metrics.push(layout);
