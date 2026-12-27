@@ -37,7 +37,13 @@
 .project-files-placeholder strong { color: var(--aw-secondary); }
 .project-files-placeholder p { margin: 8px 0; font-size: 13px; }
 .project-files-status { padding: 12px 16px; color: var(--aw-muted); font-size: 13px; }
-.project-files-status button { color: var(--aw-accent); text-decoration: underline; cursor: pointer; }
+.project-files-status[role="alert"] {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 10px; padding: var(--aw-feedback-padding);
+  border-radius: var(--aw-radius-md);
+  font-size: var(--aw-text-caption); line-height: 1.6; overflow-wrap: anywhere;
+}
+.project-files-status button { flex: none; min-height: var(--aw-field-height); color: var(--aw-accent); font-weight: 550; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .project-files-editor { flex: 1; min-height: 0; min-width: 0; }
 .project-files-editor .cm-editor { height: 100%; font-family: var(--aw-mono); font-size: 13px; }
 .project-files-editor .cm-scroller { overflow: auto; }
