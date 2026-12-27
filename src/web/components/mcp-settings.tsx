@@ -6,9 +6,9 @@ import type { McpCreate, McpEdit, McpLastTest, McpServerView } from "../../share
 import { ApiError, mcpServersKey, mcpSettingsApi, useMcpServers, type McpSettingsTestPreview } from "../api";
 import { useI18n } from "../i18n";
 import { mcpSettingsMessages as m } from "../i18n/mcp-settings.messages";
-import { DialogCloseButton, DialogHeader, isComposingKey, restoreDialogFocus, Select } from "./ui";
+import { Button, DialogCloseButton, DialogHeader, isComposingKey, restoreDialogFocus, Select } from "./ui";
 import { McpCredentialFields, McpIconButton, McpSplit, McpTarget, McpToolList, mcpMatchesSearch, mcpTestStatus } from "./mcp-split";
-import { useToast } from "./toast";
+import { useRemovalNotice, useToast } from "./toast";
 
 type Label = keyof typeof m.en;
 type McpApi = ReturnType<typeof mcpSettingsApi>;
@@ -30,6 +30,7 @@ export function McpSettings({ project, visible }: { project: boolean; visible: b
   const { t } = useI18n();
   const api = useMemo(() => mcpSettingsApi(project), [project]);
   const library = useMcpServers(project, visible), cache = useQueryClient(), toast = useToast();
+  const removedNotice = useRemovalNotice();
   const [filter, setFilter] = useState<Filter>("all"), [selected, setSelected] = useState<string>(), [reading, setReading] = useState(false);
   const currentFilter = useRef(filter);
   const [operation, setOperation] = useState<Operation | null>(null);
@@ -135,6 +136,7 @@ export function McpSettings({ project, visible }: { project: boolean; visible: b
     }} onError={refresh} />}
     {(operation?.kind === "delete" || operation?.kind === "disable") && <ImpactDialog api={api} kind={operation.kind} server={operation.server} onClose={() => setOperation(null)} onCloseAutoFocus={onCloseAutoFocus} onSaved={async row => {
       await apply(row ? [row] : [], row ? undefined : operation.server.id);
+      if (!row) removedNotice(operation.server.name);
       if (!row || !matchesCurrentList(row)) setReading(false);
       finish();
     }} onError={refresh} />}
@@ -288,6 +290,7 @@ function ImpactDialog({ api, kind, server, onSaved, onError, ...close }: ClosePr
 }) {
   const { t } = useI18n(), [busy, setBusy] = useState(false), [error, setError] = useState<Label | null>(null);
   const guard = useRef(false);
+  const cancel = useRef<HTMLButtonElement>(null);
   const deleting = kind === "delete", impact = t(m, deleting ? "deleteImpact" : "disableImpact");
   const confirm = async () => {
     if (guard.current || error === "conflict" || error === "requestFailure") return;
@@ -298,11 +301,17 @@ function ImpactDialog({ api, kind, server, onSaved, onError, ...close }: ClosePr
     } catch (error) { setError(errorKey(error)); onError(); }
     finally { guard.current = false; setBusy(false); }
   };
-  return <McpDialog {...close} title={t(m, deleting ? "removeTitle" : "disableTitle", { name: server.name })} description={impact} closeLabel={t(m, "close")} busy={busy}>
+  return <McpDialog {...close} initialFocus={cancel} title={t(m, deleting ? "removeTitle" : "disableTitle", { name: server.name })} description={impact} closeLabel={t(m, "close")} busy={busy}>
     <div className="mcp-dialog-content"><p>{impact}</p></div>
     {error && <p className="mcp-dialog-error mcp-feedback" role="alert" data-tone="error">{t(m, error)}</p>}
-    <footer className="mcp-dialog-actions"><McpIconButton label={t(m, "cancel")} disabled={busy} onClick={close.onClose}><X size={16} aria-hidden="true" /></McpIconButton>
-      <McpIconButton className="mcp-danger" label={t(m, deleting ? "confirmDelete" : "confirmDisable")} aria-disabled={busy || error === "conflict" || error === "requestFailure"} aria-busy={busy} onClick={() => { void confirm(); }}>{busy ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : deleting ? <Trash2 size={16} aria-hidden="true" /> : <Power size={16} aria-hidden="true" />}</McpIconButton></footer>
+    <footer className="decision-actions">
+      <Button ref={cancel} size="small" type="button" variant="outline" disabled={busy} onClick={close.onClose}>{t(m, "cancel")}</Button>
+      <Button type="button" size="small" variant="primary" data-danger="true"
+        aria-disabled={busy || error === "conflict" || error === "requestFailure"} aria-busy={busy} onClick={() => void confirm()}>
+        {busy && <LoaderCircle size={16} className="task-request-spinner" aria-hidden="true" />}
+        {t(m, deleting ? "confirmDelete" : "confirmDisable")}
+      </Button>
+    </footer>
   </McpDialog>;
 }
 
