@@ -190,13 +190,14 @@ svg.lucide {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border-radius: 7px;
+  border-radius: var(--aw-radius-md);
   flex-shrink: 0;
-  transition:
-    background 0.15s,
-    box-shadow 0.15s;
+  transition: background-color var(--aw-hover-out) var(--aw-hover-ease), color var(--aw-hover-out) var(--aw-hover-ease);
   border: 1px solid transparent;
 }
+@media (prefers-reduced-motion: no-preference) { .btn:hover:not(:disabled):not([aria-disabled="true"]) { transition-duration: var(--aw-hover-in); } }
+.btn:is(:focus-visible, :active) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
 .btn-icon {
   width: 30px;
   height: 30px;
@@ -209,7 +210,7 @@ svg.lucide {
   color: var(--aw-muted);
   background: transparent;
 }
-.btn-ghost:hover {
+.btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--aw-hover);
   color: var(--aw-ink);
 }
@@ -218,7 +219,7 @@ svg.lucide {
   background: var(--aw-action);
   border-color: var(--aw-action);
 }
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--aw-action-hover);
 }
 .btn-outline {
@@ -1199,7 +1200,6 @@ svg.lucide {
 /* Position hints from the whole control group, not across its other hit areas. */
 .tool-hint-scope { position: relative; }
 .tool-hint {
-  display: none;
   position: absolute;
   z-index: 4;
   inset-block-start: calc(100% + 4px);
@@ -1216,11 +1216,23 @@ svg.lucide {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-.tool-hint-scope button:focus-visible > .tool-hint { display: block; }
-@media (hover: hover) {
-  :root:not(:has(.tool-hint-scope button:focus-visible > .tool-hint)) .tool-hint-scope button:hover:not(:disabled) > .tool-hint { display: block; }
-  /* The hovered avatar owns the native identity hint, even with a header button focused. */
-  .deck-head:has(> .session-trigger > .session-avatar[title]:hover) .tool-hint { visibility: hidden; }
+/* Native avatar identity takes precedence over the session action hint. */
+@media (hover: hover) { .deck-head:has(> .session-trigger > .session-avatar[title]:hover) .tool-hint { visibility: hidden; } }
+:is(.tool-hint, .workspace-rail-tip, .identity-tip) { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
+[data-hover-intent="pointer"] > .tool-hint, [data-hover-intent="pointer"] + :is(.workspace-rail-tip, .identity-tip) { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
+[data-hover-intent] > .tool-hint, [data-hover-intent] + :is(.workspace-rail-tip, .identity-tip) { opacity: 1; visibility: visible; transition-delay: 0s; }
+[data-hover-intent="keyboard"] > .tool-hint, [data-hover-intent="keyboard"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; }
+@media (prefers-reduced-motion: reduce) { [data-hover-intent="pointer"] > .tool-hint, [data-hover-intent="pointer"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; } }
+/* Shared CSS tips and portal tips use the same pointer fade; keyboard is immediate. */
+:is(.brand-home-tip, .message-read-hint, .project-files-back-tip, .memory-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip) { opacity: 0; visibility: hidden; transition: none; }
+[data-hover-intent="pointer"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="pointer"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
+[data-hover-intent]:not([aria-expanded="true"]) > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { opacity: 1; visibility: visible; transition-delay: 0s; }
+[data-hover-intent="keyboard"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="keyboard"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: none; }
+@keyframes hover-tip-enter { from { opacity: 0; } to { opacity: 1; } }
+[data-hover-tip-mode="pointer"] { animation: hover-tip-enter var(--aw-tip-in) var(--aw-hover-ease); }
+@media (prefers-reduced-motion: reduce) {
+  [data-hover-intent="pointer"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="pointer"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: none; }
+  [data-hover-tip-mode="pointer"] { animation: none; }
 }
 .deck-head .tool-hint { inset-inline-end: 12px; max-width: min(320px, calc(100% - 24px)); }
 .deck-head .session-trigger > .tool-hint { inset-inline: 12px auto; }
@@ -1357,7 +1369,13 @@ svg.lucide {
   display: flex;
   align-items: center;
 }
-.session-row-time[hidden] { display: none; }
+.session-row-actions[hidden], .session-row-time[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .session-row[data-action-modality="mouse"] :is(.session-row-actions:not([hidden]), .session-more-icon) {
+    animation: session-actions-in var(--aw-tip-in) var(--aw-hover-ease);
+  }
+  @keyframes session-actions-in { from { opacity: 0; } to { opacity: 1; } }
+}
 .session-main-toolbar {
   --session-action-hit: 32px;
   position: fixed;
@@ -1398,7 +1416,16 @@ svg.lucide {
   touch-action: manipulation;
 }
 .session-row-time:active { background: var(--aw-well); }
-.session-row-more { position: relative; border-radius: var(--aw-radius-md); }
+.session-row-more {
+  position: relative;
+  border-radius: var(--aw-radius-md);
+  transition: background-color var(--aw-hover-out) var(--aw-hover-ease);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .session-row-more:hover { transition-duration: var(--aw-hover-in); }
+}
+.session-row-more:is(:focus-visible, :active, [aria-expanded="true"]) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .session-row-more { transition: none; } }
 .session-row-more > time[aria-hidden="true"] { visibility: hidden; }
 .session-more-icon {
   position: absolute;
@@ -1414,7 +1441,7 @@ svg.lucide {
 .session-delete-target .session-row-name { display: block; }
 .session-delete-target p { color: var(--aw-danger); font-size: 11px; font-weight: 400; }
 .session-delete-confirm .session-delete-button,
-:is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled) {
+:is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
   color: var(--aw-danger);
   background: var(--aw-danger-bg);
 }
@@ -1433,9 +1460,9 @@ svg.lucide {
 .session-row-action.btn {
   width: var(--session-action-hit);
   height: var(--session-action-hit);
-  border-radius: 5px;
+  border-radius: var(--aw-radius-md);
 }
-.session-row-action.btn-ghost:hover:not(:disabled) {
+.session-row-action.btn-ghost:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--aw-selected);
   color: var(--aw-accent);
 }
@@ -1690,13 +1717,19 @@ button.sent-image:focus-visible {
   width: 26px;
   height: 26px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--aw-radius-md);
   color: var(--aw-secondary);
   background: transparent;
   cursor: pointer;
+  transition: background-color var(--aw-hover-out) var(--aw-hover-ease);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .dialog-close:hover:not(:disabled) { transition-duration: var(--aw-hover-in); }
 }
 .dialog-close:hover:not(:disabled) { background: var(--aw-hover); }
+.dialog-close:is(:focus-visible, :active) { transition: none; }
 .dialog-close:focus-visible { outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .dialog-close { transition: none; } }
 .image-attachment-body {
   display: flex;
   flex: 1;
@@ -2735,7 +2768,7 @@ details[open] > summary > .disclosure-icon,
 }
 .task-details-sheet button:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
 .task-details-sheet button[aria-label] { position: relative; }
-.task-details-sheet button[aria-label]:not([title]):not([data-tooltip], [data-team-hint]):not(.task-team-log-open, .task-elapsed-detail, .task-monitor-trigger, .ep-icon, .ep-task-disclosure, .identity-copy-button):is(:hover, :focus-visible)::after { content: attr(aria-label); position: absolute; z-index: 5; right: 0; top: 100%; width: max-content; max-width: 220px; padding: 4px 7px; border-radius: 4px; color: var(--aw-canvas); background: var(--aw-ink); font-size: 12px; font-weight: normal; pointer-events: none; }
+.task-details-sheet button[aria-label]:not([title]):not([data-tooltip], [data-team-hint]):not(.task-team-log-open, .task-elapsed-detail, .task-monitor-trigger, .ep-icon, .ep-task-disclosure, .identity-copy-button)::after { content: attr(aria-label); position: absolute; z-index: 5; right: 0; top: 100%; width: max-content; max-width: 220px; padding: 4px 7px; border-radius: 4px; color: var(--aw-canvas); background: var(--aw-ink); font-size: 12px; font-weight: normal; pointer-events: none; }
 .drawer-loading {
   padding: 50px 10px;
   color: #a4aebb;
@@ -2940,16 +2973,22 @@ details[open] > summary > .disclosure-icon,
 .chat-reference { display: inline-block; max-width: 100%; color: #285d80; background: #e8f1f7; border: 1px solid #c5dbe8; border-radius: 5px; padding: 0 4px; vertical-align: baseline; overflow-wrap: anywhere; }
 .chat-candidates { position: fixed; overflow: auto; z-index: 40; border: 1px solid #dce3e8; background: var(--aw-canvas); border-radius: 9px; box-shadow: 0 8px 24px #26324724; padding: 5px; }
 .chat-candidates-title, .chat-candidates-empty { padding: 6px 8px; font-size: 12px; color: #687888; }
-.chat-candidates button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 6px 8px; border-radius: 5px; }
+.chat-candidates button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--aw-radius-md); transition: background-color var(--aw-hover-out) var(--aw-hover-ease); }
 .chat-candidates button[aria-selected="true"], .chat-candidates button:hover { background: #eaf2f8; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { .chat-candidates button:hover:not([aria-selected="true"]) { transition-duration: var(--aw-hover-in); } }
+.chat-candidates button:is([aria-selected="true"], :focus-visible, :active) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .chat-candidates button { transition: none; } }
 .chat-candidates small { color: #687888; overflow-wrap: anywhere; }
 .chat-candidates-skills button { min-width: 0; gap: 2px; }
 .chat-candidates-skills strong, .chat-candidates-skills small { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Reply activity stays inline with the assistant message, not a separate card. */
 .reply-activity { min-width: 0; }
-.reply-activity-toggle { display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 4px 0 0; border: 0; border-radius: 5px; background: transparent; color: var(--aw-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.reply-activity-toggle { display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 4px 0 0; border: 0; border-radius: var(--aw-radius-md); background: transparent; color: var(--aw-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; transition: background-color var(--aw-hover-out) var(--aw-hover-ease); }
 .reply-activity-toggle:hover, .reply-activity-toggle[aria-expanded="true"] { background: #f3f5f8; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) { .reply-activity-toggle:hover:not([aria-expanded="true"]) { transition-duration: var(--aw-hover-in); } }
+.reply-activity-toggle:is([aria-expanded="true"], :focus-visible, :active) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .reply-activity-toggle { transition: none; } }
 .reply-activity[data-model-waiting] .reply-activity-toggle { background: var(--aw-attention-bg); color: var(--aw-attention); }
 .reply-activity[data-model-waiting] .reply-activity-slot span { color: var(--aw-attention); font-weight: 600; }
 .reply-activity-toggle:focus-visible, .reply-activity-list:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }

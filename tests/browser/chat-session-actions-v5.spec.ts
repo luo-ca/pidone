@@ -35,17 +35,32 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await open(page, first).hover();
     await owner(first);
     await expect(entry(first).locator('svg')).toBeVisible();
+    await expect(entry(first).locator('.session-more-icon')).toHaveCSS('animation-duration', '0.16s');
     await expect(page.getByRole('toolbar')).toHaveCount(0);
+    const hint = page.locator('.session-details-tip');
     await entry(first).hover();
-    await expect(page.locator('.session-details-tip')).toHaveText('更多会话操作');
+    await page.waitForTimeout(200);
+    await expect(hint).toHaveCount(0);
+    await expect(hint).toHaveText('更多会话操作');
+    await expect(hint).toHaveAttribute('data-hover-tip-mode', 'pointer');
+    await expect(hint).toHaveCSS('animation-duration', '0.16s');
     await entry(first).click();
+    await expect(hint).toHaveCount(0);
     await expect(bar(first).getByRole('button')).toHaveCount(4);
     await open(page, second).hover(); // cross another row while traveling to the overlay
     await owner(first);
     const firstCopy = bar(first).locator('.session-row-copy');
     await firstCopy.hover();
+    await expect(row(page, first)).toHaveAttribute('data-action-modality', 'mouse');
+    await page.waitForTimeout(200);
+    await expect(page.locator('.session-details-tip')).toHaveCount(0);
+    await open(page, first).hover();
+    await page.waitForTimeout(300);
+    await expect(page.locator('.session-details-tip')).toHaveCount(0);
+    await firstCopy.hover();
     await expect(page.locator('.session-details-tip')).toHaveText('复制会话 ID');
-    const tooltip = (await page.locator('.session-details-tip').boundingBox())!;
+    await expect(hint).toHaveAttribute('data-hover-tip-mode', 'pointer');
+    const tooltip = (await hint.boundingBox())!;
     expect(tooltip.x).toBeGreaterThanOrEqual(6);
     expect(tooltip.x + tooltip.width).toBeLessThan((await bar(first).boundingBox())!.x);
     await entry(first).click();
@@ -87,6 +102,9 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await page.keyboard.press('Tab');
     await expect(entry(first)).toBeFocused();
     await expect(entry(first)).toHaveCSS('outline-style', 'solid');
+    await expect(hint).toHaveText('更多会话操作');
+    await expect(hint).toHaveAttribute('data-hover-tip-mode', 'keyboard');
+    await expect(hint).toHaveCSS('animation-name', 'none');
     await expect(page.getByRole('toolbar')).toHaveCount(0);
     await page.keyboard.press('Enter');
     const actions = bar(first).getByRole('button');
@@ -96,6 +114,9 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
       await expect(action).toBeFocused();
       await expect(action).toHaveAccessibleName(new RegExp(`^${label}`));
       await expect(action).toHaveCSS('outline-style', 'solid');
+      await expect(hint).toHaveText(['复制会话 ID', '重命名', '自动命名', '删除会话'][index]!);
+      await expect(hint).toHaveAttribute('data-hover-tip-mode', 'keyboard');
+      await expect(hint).toHaveCSS('animation-name', 'none');
       await owner(first);
     }
     await page.keyboard.press('ArrowUp');
@@ -195,9 +216,9 @@ test('first and last Main toolbars are hit-testable at actual panel widths and s
         else if (mode === 'short-desktop' && end === 'first') expect(side, JSON.stringify({ anchor, toolbar: await toolbar.boundingBox() })).toBe('beside');
         // In a short viewport the trigger's normal hint can sit on the bar.
         // Only an action's own hint should be shown while the bar is open.
-        await expect(trigger).not.toHaveAttribute('data-tip');
         if (!touch) {
           await trigger.hover();
+          await expect(trigger).toHaveAttribute('data-hover-intent', 'pointer');
           await expect(page.locator('.session-details-tip')).toHaveCount(0);
         }
         const actionTips = ['复制会话 ID', '重命名', '自动命名', '删除会话'];
@@ -239,6 +260,33 @@ test('first and last Main toolbars are hit-testable at actual panel widths and s
   await writeFile(info.outputPath('toolbar-bounds.json'), JSON.stringify(report, null, 2));
 });
 
+
+test('reduced motion removes the Main hover fades but not the dwell', async ({ page, request }) => {
+  const { id } = await (await request.post(`${api}/sessions`, { data: { name: 'Reduced motion session' } })).json();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(`${project}?chat=${id}`);
+  const entry = more(row(page, id));
+  const hint = page.locator('.session-details-tip');
+  await open(page, id).hover();
+  await expect(entry.locator('.session-more-icon')).toHaveCSS('animation-name', 'none');
+  await expect(entry).toHaveCSS('transition-duration', '0s');
+  await entry.hover();
+  await page.waitForTimeout(200);
+  await expect(hint).toHaveCount(0);
+  await expect(hint).toHaveText('更多会话操作');
+  await expect(hint).toHaveCSS('animation-name', 'none');
+  await entry.click();
+  await expect(hint).toHaveCount(0);
+  const copy = mainToolbar(page, id).getByRole('button', { name: /^复制 / });
+  await copy.hover();
+  await page.waitForTimeout(200);
+  await expect(hint).toHaveCount(0);
+  await expect(hint).toHaveText('复制会话 ID');
+  await expect(hint).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Escape');
+  await expect(mainToolbar(page, id)).toHaveCount(0);
+  await expect(hint.filter({ hasText: '复制会话 ID' })).toHaveCount(0);
+});
 
 test('row dates match native formatting after language changes', async ({ page, request }) => {
   const session = await (await request.post(`${api}/sessions`, { data: { name: 'Date comparison' } })).json();

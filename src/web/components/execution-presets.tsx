@@ -121,7 +121,7 @@ export function mergeKnown<T>(current: T[], previous: T[], same: (a: T, b: T) =>
 }
 
 export function HandoffIcon({ icon: Icon, label, className = "", ...props }: ComponentProps<typeof Button> & { icon: LucideIcon; label: string }) {
-  return <Button {...props} type={props.type ?? "button"} className={`ep-icon ${className}`} aria-label={label}>
+  return <Button {...props} type={props.type ?? "button"} className={`ep-icon ${className}`} data-hover-tip aria-label={label}>
     <Icon size={16} aria-hidden="true" />
     <span className="ep-tooltip" aria-hidden="true">{label}</span>
   </Button>;

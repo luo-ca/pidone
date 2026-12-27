@@ -390,7 +390,14 @@ test("three-member roster shows one hint without overflow or layout shift", asyn
 
   await moveToCenter(page, long);
   expect((await measure("second-enter")).hints).toEqual([]);
+  await page.waitForTimeout(200);
+  await expect(hint).toBeHidden();
+  await moveToCenter(page, last);
+  await page.waitForTimeout(280);
+  await expect(hint).toBeHidden();
+  await moveToCenter(page, long);
   await expect(hint).toBeVisible();
+  expect(await hint.evaluate(node => getComputedStyle(node).animationDuration)).toBe("0.16s");
   await expect(hint).toHaveText(longPreview);
   await measure("second-preview", true);
   await moveToCenter(page, last);
@@ -1958,13 +1965,17 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
     expect(selectedStyle.markerTop).toBe("10px");
     expect(selectedStyle.markerBottom).toBe("10px");
     expect(selectedStyle.markerColor).toBe(tokens.focusColor);
-    expect(await shortOpener.evaluate((node) => getComputedStyle(node, "::before").transitionDuration)).toBe("0.18s");
+    await page.mouse.move(0, 0);
+    expect(await shortOpener.evaluate((node) => node.matches(":hover"))).toBe(false);
+    expect(await shortOpener.evaluate((node) => getComputedStyle(node, "::before").transitionDuration)).toBe("0.14s");
 
     for (const [row, key] of [[shortRow, "short-row"], [tallRow, expected.lastStepKey]] as const) {
       await row.scrollIntoViewIfNeeded();
       const before = await rowGeometry(logs, key);
       await moveToCenter(page, row);
       const opener = row.locator(".task-team-log-open");
+      expect(await opener.evaluate((node) => node.matches(":hover"))).toBe(true);
+      expect(await opener.evaluate((node) => getComputedStyle(node, "::before").transitionDuration)).toBe("0.18s");
       await expect.poll(() => opener.evaluate((node) => getComputedStyle(node, "::before").opacity)).toBe("1");
       await page.waitForTimeout(220);
       const after = await rowGeometry(logs, key);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 
 function rowControl(target: EventTarget | null) {
   return target instanceof Element ? target.closest<HTMLElement>("[data-session-row]") : null;
@@ -18,7 +19,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
   const [toolbar, setToolbar] = useState<Toolbar | null>(null);
   const opened = useRef<Toolbar | null>(null);
   const input = useRef<Modality | null>(null);
-  const [tip, setTip] = useState<{ text: string; top: number; left?: number; right?: number; maxWidth?: number; lift?: string } | null>(null);
+  const [tip, setTip] = useState<{ text: string; top: number; left?: number; right?: number; maxWidth?: number; lift?: string; mode: HoverIntentMode | "touch" } | null>(null);
   const touchTip = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const suppressClick = useRef<HTMLElement | null>(null);
   const cancelHoverTip = useRef<(() => void) | null>(null);
@@ -33,13 +34,14 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
     touchTip.current = null;
     setTip(null);
   };
-  const showTip = (target: HTMLElement) => {
+  const showTip = (target: HTMLElement, mode: HoverIntentMode | "touch" = "keyboard") => {
     const detail = target.dataset.sessionDetails;
     const text = detail ?? target.dataset.tip;
-    if (!text) return;
+    const isMore = target.matches(".session-row-more");
+    if (!text || isMore && (opened.current || !target.querySelector(".session-more-icon"))) return;
     const box = target.getBoundingClientRect();
     const bar = target.closest("[data-session-toolbar]");
-    if (bar || target.matches(".session-row-more")) {
+    if (bar || isMore) {
       const side = (bar ?? target).getBoundingClientRect();
       // When the overlay sits beside its trigger, keep hints clear of both.
       const trigger = bar?.getAttribute("data-side") === "beside" && opened.current
@@ -49,12 +51,12 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       const rightSpace = window.innerWidth - right - 12;
       const leftSpace = left - 12;
       const useLeft = leftSpace >= 160 || leftSpace >= rightSpace;
-      setTip({ text, top: Math.max(20, Math.min(window.innerHeight - 20, box.top + box.height / 2)), lift: "-50%",
+      setTip({ text, mode, top: Math.max(20, Math.min(window.innerHeight - 20, box.top + box.height / 2)), lift: "-50%",
         ...(useLeft ? { right: window.innerWidth - left + 6, maxWidth: leftSpace } : { left: right + 6, maxWidth: rightSpace }) });
       return;
     }
     const above = box.bottom > window.innerHeight - 110;
-    setTip({ text, top: above ? box.top - 4 : box.bottom + 4, lift: above ? "-100%" : undefined,
+    setTip({ text, mode, top: above ? box.top - 4 : box.bottom + 4, lift: above ? "-100%" : undefined,
       ...(detail ? { left: Math.max(6, Math.min(box.left, window.innerWidth - 326)) } : { right: Math.max(6, window.innerWidth - box.right) }) });
   };
   const closeToolbar = (restore = false, source = input.current ?? "keyboard") => {
@@ -90,23 +92,19 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       const active = document.activeElement;
       return active instanceof HTMLElement && active.matches(":focus-visible") ? getId(active) : undefined;
     };
-    let hoveredAction: HTMLElement | null = null;
-    let hoverTimer: ReturnType<typeof setTimeout> | undefined;
-    const clearHover = () => {
-      hoveredAction = null;
-      clearTimeout(hoverTimer);
+    let watchedAction: HTMLElement | null = null;
+    let unsubscribeHover: (() => void) | undefined;
+    const watchTip = (action: HTMLElement | null) => {
+      if (watchedAction === action) return;
+      unsubscribeHover?.();
+      watchedAction = action;
+      unsubscribeHover = action ? subscribeHoverIntent(action, mode => {
+        if (mode) showTip(action, mode);
+        else setTip(null);
+      }) : undefined;
     };
+    const clearHover = () => watchTip(null);
     cancelHoverTip.current = clearHover;
-    const hoverTip = (action: HTMLElement | null) => {
-      if (hoveredAction === action) return;
-      clearHover();
-      cancelTip();
-      if (!action) return;
-      hoveredAction = action;
-      hoverTimer = setTimeout(() => {
-        if (action.isConnected && action.matches(":hover")) showTip(action);
-      }, 280);
-    };
     const down = (event: PointerEvent) => {
       input.current = event.pointerType as Modality;
       clearHover();
@@ -125,7 +123,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
         if (target) touchTip.current = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
           if (!target.isConnected) return;
           suppressClick.current = target;
-          showTip(target);
+          showTip(target, "touch");
         }, 400) };
       }
     };
@@ -133,10 +131,11 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       const touch = touchTip.current;
       if (touch && touch.id === event.pointerId && Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 8) cancelTip();
       if (event.pointerType !== "mouse" || event.buttons !== 0 || !(event.target instanceof Element)) return;
-      if (!node.contains(event.target) && !opened.current && !hoveredAction) return;
+      if (!node.contains(event.target) && !opened.current && !watchedAction) return;
       const id = getId(event.target);
-      if (id) hoverTip(event.target.closest<HTMLElement>(":is(.session-row-action, .session-row-more)[data-tip]:not(:disabled)"));
-      else if (hoveredAction) hoverTip(null);
+      const action = id ? event.target.closest<HTMLElement>(":is(.session-row-action, .session-row-more)[data-tip]:not(:disabled)") : null;
+      if (action && watchedAction !== action) cancelTip();
+      watchTip(action);
       if (locked || opened.current || !node.contains(event.target)) return;
       input.current = "mouse";
       const focused = keyboardRow();
@@ -159,7 +158,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if (current.current?.input === "mouse") set(focused);
       if (touchTip.current || current.current?.input === "touch" || current.current?.input === "pen") return;
       cancelTip();
-      if (focused && document.activeElement instanceof HTMLElement) showTip(document.activeElement);
+      if (focused && document.activeElement instanceof HTMLElement && document.activeElement.dataset.sessionDetails) showTip(document.activeElement);
     };
     const finish = (event: PointerEvent) => { if (touchTip.current?.id === event.pointerId) cancelTip(); };
     const focus = (event: FocusEvent) => {
@@ -171,7 +170,8 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if (target instanceof HTMLElement && target.matches(":focus-visible")) {
         input.current = "keyboard";
         if (!locked) set(id);
-        if (id) showTip(target);
+        if (id && target.dataset.tip) watchTip(target);
+        else if (id && target.dataset.sessionDetails) showTip(target);
       } else if (!locked && current.current?.id !== id) set();
     };
     const key = (event: KeyboardEvent) => {
@@ -222,6 +222,8 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if (id) flushSync(() => set(id));
     };
     const blur = (event: FocusEvent) => {
+      if (!getId(event.target)) return;
+      clearHover();
       cancelTip();
       if (current.current?.input === "keyboard" && !getId(event.relatedTarget)) set();
     };
@@ -240,7 +242,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
     // Follow real mouse motion instead of hover events from touch compatibility or layout changes.
     document.addEventListener("pointermove", move);
     node.addEventListener("pointerleave", leave);
-    node.addEventListener("focusout", blur);
+    document.addEventListener("focusout", blur);
     document.addEventListener("pointerup", finish, true);
     document.addEventListener("pointercancel", finish, true);
     document.addEventListener("focusin", focus);
@@ -250,7 +252,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("pointermove", move);
       node.removeEventListener("pointerleave", leave);
-      node.removeEventListener("focusout", blur);
+      document.removeEventListener("focusout", blur);
       document.removeEventListener("pointerup", finish, true);
       document.removeEventListener("pointercancel", finish, true);
       document.removeEventListener("focusin", focus);
@@ -265,7 +267,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
   return {
     owner: enabled && !locked ? owner : null,
     toolbar: enabled && !locked ? toolbar : null,
-    close: () => { closeToolbar(); cancelTip(); set(); },
+    close: () => { closeToolbar(); cancelHoverTip.current?.(); cancelTip(); set(); },
     closeToolbar,
     scroll,
     tip: enabled ? tip : null,

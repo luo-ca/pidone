@@ -62,7 +62,7 @@ function Editor({ value, onChange, name, disabled }: { value: string; onChange: 
 
 function MemoryTool({ label, children, slotClass = "", ...props }: React.ComponentProps<typeof Button> & { label: string; children: ReactNode; slotClass?: string }) {
   return <span className={`memory-tool-slot ${slotClass}`}>
-    <Button type="button" aria-label={label} {...props}>{children}</Button>
+    <Button type="button" data-hover-tip aria-label={label} {...props}>{children}</Button>
     <span className="memory-tip" aria-hidden="true">{label}</span>
   </span>;
 }

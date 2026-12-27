@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, Check, Clock3, FileCode2 } from "lucide-react";
@@ -491,6 +492,11 @@ export function TaskMonitor({ task, onOpenMemory, selectedExecution, onCloseExec
   const [filter, setFilter] = useState("all");
   const [hint, setHint] = useState<{ right: number; top: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const [hintMode, setHintMode] = useState<HoverIntentMode | null>(null);
+  useEffect(() => trigger.current ? subscribeHoverIntent(trigger.current, mode => {
+    setHintMode(mode);
+    if (mode && trigger.current) showHint(trigger.current); else setHint(null);
+  }) : undefined, []);
   const showHint = (button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect();
     setHint({ right: window.innerWidth - rect.right, top: rect.bottom + 3 });
@@ -537,15 +543,12 @@ export function TaskMonitor({ task, onOpenMemory, selectedExecution, onCloseExec
             type="button"
             className="task-monitor-trigger"
             aria-label={t(m, "title")}
-            onPointerEnter={event => { if (event.pointerType !== "touch") showHint(event.currentTarget); }}
-            onPointerLeave={event => { if (!event.currentTarget.matches(":focus-visible")) setHint(null); }}
-            onFocus={event => { if (event.currentTarget.matches(":focus-visible")) showHint(event.currentTarget); }}
-            onBlur={() => setHint(null)}
+
           >
             <Activity size={17} aria-hidden="true" />
           </button>
         </Dialog.Trigger>
-        <span className="task-monitor-hint" aria-hidden="true" hidden={!hint || open}
+        <span className="task-monitor-hint" data-hover-tip-mode={hintMode} aria-hidden="true" hidden={!hint || open}
           style={hint ?? undefined}>{t(m, "title")}</span>
         <Dialog.Portal>
           <Dialog.Overlay className="task-monitor-overlay" />

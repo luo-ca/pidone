@@ -58,6 +58,15 @@ PIDONE_DETAIL_REAL_ZOOM=150 pnpm test:e2e tests/browser/interaction-layout.spec.
 PIDONE_DETAIL_REAL_ZOOM=1 pnpm test:e2e tests/browser/task-detail-reflow.spec.ts --grep 'compact detail keeps its filtered log' --workers=1
 ```
 
+For hover checks after building, use separate output directories per version to avoid overwriting evidence:
+
+```sh
+SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-team.spec.ts --workers=1
+```
+
+Sampling records computed styles, rectangles, focus and scroll, but still requires inspection for occlusion and actual interaction; native tooltip timing is not asserted. At the isolated preview, sweep navigation, session rows and tool icons quickly, pause, change target, Tab, click and tap; compare settings and team filters. Check reduced motion, long-press details, one-row expansion and scroll position. Verify candidate and integrated builds in a real browser; automated samples alone are not acceptance.
+
 The [Chromium zoom fixture](../tests/browser/task-detail-zoom.fixture.ts) uses a 1440px browser window and checks native zoom via `tabs.getZoom`, DPR (1.25 or 1.5), CSS viewport width (1152 or 960px), and `visualViewport.scale` (1). At 125%, it opens a real split view and sets Chat to 320 CSS px. At 150%, the viewport is below the split breakpoint, so it tests standalone Chat. The existing detail log command still uses `1` to mean 150%. CSS `zoom` and reducing the CSS viewport are not substitutes for this check.
 
 **Isolated manual walkthrough:** After building, in a separate shell set `HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` and `PI_CODING_AGENT_DIR` to fresh temporary directories, keeping the `TMPDIR` path short. Use a fresh browser profile. Do not copy everyday configuration or credentials or connect to a real upstream. With the port available, run:

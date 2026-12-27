@@ -2,7 +2,7 @@
 
 从 package.json、构建插件、CSS 入口和实际 import 确认 React、Tailwind 主版本、Lucide 和公共控件。shadcn/ui 通常是仓库自有代码，检查 components.json、别名和源码。缺少 CLI 配置时仍应识别本地封装。
 
-反馈和操作生命周期遵循 [Interaction Patterns](interaction-patterns.md)；不要在各功能组件内另建成功状态、计时或焦点规则。
+反馈、悬停和操作生命周期遵循 [Interaction Patterns](interaction-patterns.md)；不要在各功能组件内另建成功状态、计时或焦点规则。
 
 **PiDone 的参考路径**
 

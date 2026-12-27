@@ -42,7 +42,7 @@ for (const language of ["zh", "en"] as const) for (const width of [1280, 360]) {
     const link = page.getByRole("link", { name: language === "en" ? "PiDone — Back to project home" : "PiDone — 返回项目首页" });
     await expect(link).toHaveAttribute("href", "/");
     const geometry = await link.evaluate(el => {
-      const measure = (node: Element) => [node, ...node.querySelectorAll('.brand-logo, span')].map(item => { const r = item.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
+      const measure = (node: Element) => [node, ...node.querySelectorAll('.brand-logo, span:not(.brand-home-tip)')].map(item => { const r = item.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; });
       const before = measure(el);
       const staticBrand = document.createElement('div');
       staticBrand.className = 'brand';
@@ -55,6 +55,7 @@ for (const language of ["zh", "en"] as const) for (const width of [1280, 360]) {
     expect(geometry.before).toEqual(geometry.after);
     await link.hover();
     await expect(page.locator(".brand-home-tip")).toBeVisible();
+    await page.waitForTimeout(200);
     const highlight = await link.evaluate(el => {
       const probe = document.createElement("span");
       probe.style.color = getComputedStyle(el).getPropertyValue("--aw-selected");

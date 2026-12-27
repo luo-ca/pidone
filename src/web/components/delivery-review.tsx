@@ -100,7 +100,7 @@ function MaterialMedia({ item, image, zoom }: { item: ReaderItem; image: boolean
   const img = <img className="dr-image" src={item.url} alt={item.title} loading={zoom ? "lazy" : "eager"} draggable={false}
     onError={() => setFailed(true)} />;
   const label = t(m, "zoom", { title: item.title });
-  return zoom ? <button type="button" className="dr-image-button" onClick={(event) => zoom(item, event.currentTarget)}
+  return zoom ? <button type="button" className="dr-image-button" data-hover-tip onClick={(event) => zoom(item, event.currentTarget)}
     aria-label={label} title="">
     {img}<span className="dr-zoom-icon" aria-hidden="true"><Maximize2 size={16} /></span>
     <span className="dr-tooltip" aria-hidden="true">{label}</span>
@@ -109,7 +109,7 @@ function MaterialMedia({ item, image, zoom }: { item: ReaderItem; image: boolean
 
 function DownloadLink({ item, label }: { item: ReaderItem; label: string }) {
   return <Button asChild variant="ghost" className="dr-icon">
-    <a href={item.url} download={item.material.name} aria-label={label}>
+    <a href={item.url} download={item.material.name} data-hover-tip aria-label={label}>
       <Download size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
     </a>
   </Button>;
@@ -133,7 +133,7 @@ function MaterialRow({ item, open }: { item: ReaderItem; open: OpenReader }) {
         {description && <p className="dr-original dr-muted">{description}</p>}
         {!material.available && <p className="dr-muted">{t(m, "materialUnavailable")}</p>}
       </div>
-      {material.available && reader && mode !== "image" && <Button type="button" className="dr-icon" aria-label={label} title=""
+      {material.available && reader && mode !== "image" && <Button type="button" className="dr-icon" data-hover-tip aria-label={label} title=""
         onClick={(event) => open(item, event.currentTarget)}>
         <Eye size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
       </Button>}
@@ -235,7 +235,7 @@ function DisplayEvidence({ evidence, version, open, live }: {
 
 function RunLink({ url, label }: { url: string; label: string }) {
   return <Button asChild variant="outline" className="dr-icon">
-    <a href={url} target="_blank" rel="noopener noreferrer" aria-label={label}>
+    <a href={url} target="_blank" rel="noopener noreferrer" data-hover-tip aria-label={label}>
       <ArrowUpRight size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
     </a>
   </Button>;
@@ -549,13 +549,13 @@ function TaskDeliveryReview({ task, revision, connected, visible = true, besideC
         <time dateTime={version.submittedAt}>{t(m, "submitted", { date: new Date(version.submittedAt).toLocaleString(locale) })}</time>
       </div>}
       {(canOpenMaterial || primary || showRun) && <div className="dr-toolbar-actions">
-        {canOpenMaterial && <Button type="button" variant="outline" className="dr-icon"
+        {canOpenMaterial && <Button type="button" variant="outline" className="dr-icon" data-hover-tip
           aria-label={t(m, "openResult")} title="" onClick={() => scrollTo(document.getElementById(evidenceHeadingId))}>
           <FileText size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{t(m, "openResult")}</span>
         </Button>}
         {primary && <RunLink url={primary} label={t(m, official ? "openOfficial" : "openRun")} />}
         {showRun &&
-          <Button type="button" className="dr-icon" variant="outline" aria-label={t(m, "run")} title=""
+          <Button type="button" className="dr-icon" variant="outline" data-hover-tip aria-label={t(m, "run")} title=""
             aria-disabled={!canRequest} onClick={(event) => void perform("run", event.currentTarget)}>
             <Play size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{t(m, "run")}</span>
           </Button>}

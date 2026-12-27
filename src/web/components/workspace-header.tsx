@@ -19,7 +19,7 @@ export function WorkspaceHeader({ project, path, settings = true, pendingIds = [
       <div className="project-header-inner">
         <div className="project-identity">
           {isProjectHome ? <div className="brand"><img className="brand-logo" src={logo} alt="" /><span>PiDone</span></div> :
-            <a className="brand brand-home" href="/" aria-label={`PiDone — ${t(m, "backHome")}`}
+            <a className="brand brand-home" data-hover-tip href="/" aria-label={`PiDone — ${t(m, "backHome")}`}
               onClick={event => { if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !allowProjectNavigation(t(m, "discardHomeAttachments"))) event.preventDefault(); }}>
               <img className="brand-logo" src={logo} alt="" /><span>PiDone</span><span className="brand-home-tip" aria-hidden="true">{t(m, "backHome")}</span>
             </a>}

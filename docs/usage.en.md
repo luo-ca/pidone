@@ -149,6 +149,8 @@ Project files in the left navigation browses the registered repository, not a Ta
 
 ### Workbench feedback and ID copying
 
+For custom action hints, pause on a control or use keyboard focus; moving quickly between controls does not immediately show each hint. Keyboard focus and activation respond immediately. Browser-native hints follow browser timing. Reduced-motion settings remove hover transitions while retaining the pointer pause. In the session list, touch the time to reveal that row’s actions, tap the title to open it, or long-press the title for details. Actions that are always visible remain available without hover.
+
 Copy the full Task ID (`T-…`) from the top of a board card, below the title in task details, or from a task row in **Project settings → Trash**. In the Chat session list, copy the selected row's own Main or Task session ID (`S-…`). In **Task details → Team**, filter the log by a member and use the log toolbar to copy that execution's ID. Copying does not change the task, session or filters. Only the original button briefly shows a check mark and announces success once the clipboard write finishes. If the clipboard is unavailable, retry on the same button or select the full original value wherever it is displayed. Session copy errors appear below the session list.
 
 For saves, toggles and selections, look first for the confirmed value, switch or list change. A brief notification (about 3.2 seconds) is used when a result is no longer visible or adds information, such as where to restore a task or how many entries were imported. Errors, partial outcomes and unconfirmed results stay near the affected item. Waiting is not completion, and checking the current result does not submit the operation again.
