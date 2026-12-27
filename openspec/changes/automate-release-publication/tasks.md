@@ -36,6 +36,14 @@
 - npm 续发同时核对每次历史 Job 里的提交步骤。intent Artifact 缺失时，已开始的历史提交没有明确拒绝记录即按结果未确认处理；排除本次尚未进入提交的步骤。
 - 重新执行 6 个定向测试文件，49 项通过。三个 GitHub Actions 工作流 Actionlint 1.7.12、pnpm typecheck、pnpm build、14 项正式规范及本变更 OpenSpec 严格校验通过。
 
+### 首次实际发布（v0.9.0）
+
+- 发布准备 [run 50297781271](https://github.com/pphboy/pidone/actions/runs/50297781271) 成功，自动创建版本提交 `e1217ca951aac674e9c3dccf1539968abab83ac6`、标签 `v0.9.0` 并派发候选发布。
+- 候选发布 [run 50297838953](https://github.com/pphboy/pidone/actions/runs/50297838953) 成功，七项打包及安装验收、GitHub Release 和 npm 发布 Job 全部通过。
+- [GitHub Release v0.9.0](https://github.com/pphboy/pidone/releases/tag/v0.9.0) 已公开，两个原生包及 npm tarball 的归档归属与摘要通过读回验证。
+- npm Trusted Publishing 首次实际发布成功，registry 的 `latest` 指向 `0.9.0`。实际下载的 npm tarball 与 GitHub 附件摘要一致，SHA-256 为 `066b312b807b7a107d2f7dd0964900c1228091565a35a2fdb21d62dffe271532`。
+- 发布前全量测试发现四项旧测试夹具与当前模型 ID、会话命名契约不一致。修复后 harness-benchmark 和 model-runtime 两个完整测试文件分别 44 项、34 项通过，相关浏览器用例共 13 项通过。修复后未重新运行全部单元测试。
+
 ## Workflow follow-up
 
 - 候选完成后合并维护工作流，在 npm 包设置一次性信任 publish-npm.yml 并允许 npm publish。
