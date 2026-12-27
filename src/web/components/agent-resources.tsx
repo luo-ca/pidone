@@ -25,7 +25,7 @@ import { McpRoleSetting } from "./mcp-role-settings";
 import { GlobalSkillLoading } from "./global-skill-loading";
 import { SkillIcon, SkillsSearch } from "./skills-settings-controls";
 import "./agent-resources.css";
-import { useToast } from "./toast";
+import { useRemovalNotice, useToast } from "./toast";
 
 const sourceName = (source: string) => ({ pidone: "PiDone", claude: "Claude", codex: "Codex", shared: "Shared (.agents)", universal: "Universal" } as Record<string, string>)[source] ?? source;
 const roleList: { id: Role; name: string }[] = [
@@ -233,6 +233,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
   const [warnings, setWarnings] = useState<CleanupWarning[]>([]);
   const warningSequence = useRef(0);
   const showToast = useToast();
+  const removedNotice = useRemovalNotice();
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"refresh" | "save" | "create" | "delete" | null>(null);
   const pending = useRef(false);
@@ -483,7 +484,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
       if (!result.cleanup.ok) {
         const warning = { sequence: ++warningSequence.current, name: deleting.kind === "skill" ? deleting.name : `${deleting.skillName}/${deleting.path}`, diagnostic: result.cleanup.message };
         setWarnings(current => [...current, warning]);
-      }
+      } else removedNotice(deleting.kind === "skill" ? deleting.name : `${deleting.skillName}/${deleting.path}`);
       // The next render switches the active path before issuing any new reads.
       requestAnimationFrame(() => void refresh());
     } catch (failure) {
@@ -709,9 +710,9 @@ function DeleteConfirmation({ target, impact, busy, onClose, onConfirm, restoreF
             {target.dirty && <p>{t(m, "containsUnsavedChanges")}</p>}
           </div>
         </Dialog.Description>
-        <footer>
+        <footer className="decision-actions">
           <Button autoFocus data-dialog-dismiss type="button" variant="outline" size="small" disabled={busy} onClick={onClose}>{t(m, "cancel")}</Button>
-          <Button type="button" variant="primary" size="small" className="ar-delete-action"
+          <Button type="button" variant="primary" size="small" className="ar-delete-action" data-danger="true"
             aria-disabled={busy} onClick={onConfirm}>{busy ? t(m, "deleting") : action}</Button>
         </footer>
       </Dialog.Content>
