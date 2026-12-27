@@ -106,6 +106,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
         await expect(board.locator(".task-card")).toHaveCount(1);
         await expectCompactCard(target, task);
         const copyCard = target.getByRole("button", { name: copyName, exact: true });
+        await copyCard.scrollIntoViewIfNeeded();
         const copyBox = (await copyCard.boundingBox())!;
         expect(copyBox.width).toBeGreaterThanOrEqual(expectedSize);
         expect(copyBox.height).toBeGreaterThanOrEqual(expectedSize);
@@ -113,6 +114,17 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
         expect(copyBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
         await page.evaluate(() => navigator.clipboard.writeText("before board copy"));
         if (task === semantic) {
+          if (width === 1440) await page.evaluate(() => {
+            const clipboard = navigator.clipboard;
+            Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+              readText: clipboard.readText.bind(clipboard),
+              writeText: (text: string) => new Promise<void>((resolve, reject) => {
+                const count = Number(document.body.dataset.copyCalls ?? 0) + 1;
+                document.body.dataset.copyCalls = String(count);
+                window.addEventListener("release-test-copy", () => { void clipboard.writeText(text).then(resolve, reject); }, { once: true });
+              }),
+            } });
+          });
           await copyCard.hover();
           await expect(target.locator(".identity-tip")).toHaveText(copyName);
           await expect(target.locator(".identity-tip")).toBeVisible();
@@ -124,11 +136,30 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
           await expect(copyCard).toHaveCSS("outline-style", "solid");
           await expect(target.locator(".identity-tip")).toBeVisible();
           await page.keyboard.press("Enter");
+          if (width === 1440) {
+            await expect(copyCard).toHaveAttribute("aria-busy", "true");
+            await expect(copyCard.locator(".lucide-loader-circle")).toBeVisible();
+            await expect(target.locator("[data-copy-feedback]")).toHaveCount(0);
+            await page.keyboard.press("Enter");
+            await expect(page.locator("body")).toHaveAttribute("data-copy-calls", "1");
+            expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("before board copy");
+            expect(await copyCard.boundingBox()).toEqual(copyBox);
+            expect(await target.locator(".card-open").boundingBox()).toEqual(titleBox);
+            await page.evaluate(() => {
+              Reflect.deleteProperty(navigator, "clipboard");
+              window.dispatchEvent(new Event("release-test-copy"));
+            });
+          }
         } else if (width < 520) await copyCard.tap();
         else await copyCard.click();
-        await expect(target.locator('[role="status"]')).toContainText(zh ? "已复制" : "copied");
+        await expect(copyCard.locator(".lucide-check")).toBeVisible();
+        await expect(target.locator('[data-copy-feedback="success"][role="status"]')).toHaveCount(1);
+        await expect(target.locator('[data-copy-feedback="success"]')).toContainText(zh ? "已复制" : "copied");
+        await expect(target.locator('[data-copy-feedback="success"]')).toHaveClass(/sr-only/);
+        expect(await copyCard.boundingBox()).toEqual(copyBox);
         expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(task.id);
         await expect(page.getByRole("dialog")).toHaveCount(0);
+        expect(await target.locator(".card-open").boundingBox()).toEqual(titleBox);
         expect(page.url()).toBe(boardUrl);
       }
       await cardFor(compact).locator(".card-open").click();
@@ -138,11 +169,15 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
       const copyCompactDetail = detail.getByRole("button", { name: copyName, exact: true });
       await expect(copyCompactDetail).toHaveText("");
       await expect(copyCompactDetail.locator("svg")).toBeVisible();
+      const detailGeometry = () => Promise.all([copyCompactDetail, detail.locator(".identity-row code"), detail.locator(".drawer-heading")].map(item => item.boundingBox()));
+      const detailBefore = await detailGeometry();
       await page.evaluate(() => navigator.clipboard.writeText("before compact detail copy"));
       await copyCompactDetail.tap();
       const copyFeedback = detail.locator('.identity-row [role="status"]');
+      await expect(copyCompactDetail.locator(".lucide-check")).toBeVisible();
       await expect(copyFeedback).toContainText(zh ? "已复制" : "copied");
-      await expect(copyFeedback).toBeInViewport({ ratio: 0.99 });
+      await expect(copyFeedback).toHaveClass(/sr-only/);
+      expect(await detailGeometry()).toEqual(detailBefore);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(compact.id);
       await page.keyboard.press("Escape");
       await expect(detail).toBeHidden();
@@ -202,7 +237,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
       await detail.getByRole("button", { name: copyName, exact: true }).tap();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(semantic.id);
       await expect(copyFeedback).toContainText(zh ? "已复制" : "copied");
-      await expect(copyFeedback).toBeInViewport({ ratio: 0.99 });
+      await expect(copyFeedback).toHaveClass(/sr-only/);
       const box = await detail.getByRole("button", { name: copyName }).boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(expectedSize);
       expect(box!.height).toBeGreaterThanOrEqual(expectedSize);
@@ -245,16 +280,40 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
       await detail.getByRole("button", { name: zh ? "复制 Task ID" : "Copy task ID" }).click();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(legacy.id);
       await expect(copyFeedback).toContainText(zh ? "已复制" : "copied");
-      await expect(copyFeedback).toBeInViewport({ ratio: 0.99 });
+      await expect(copyFeedback).toHaveClass(/sr-only/);
       const beforeFailureUrl = page.url();
       await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }));
       await detail.getByRole("button", { name: zh ? "复制 Task ID" : "Copy task ID" }).click();
-      await expect(detail.locator(".identity-row").nth(0).locator('[role="status"]')).toContainText(zh ? "无法复制" : "Could not copy");
+      await expect(copyFeedback).toContainText(zh ? "无法复制" : "Could not copy");
+      await expect(copyFeedback).toBeInViewport({ ratio: 0.99 });
+      await expect(detail.locator(".identity-copy-button .lucide-check")).toHaveCount(0);
       await expect(detail).toBeVisible();
       expect(page.url()).toBe(beforeFailureUrl);
       await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
       await detail.getByRole("button", { name: zh ? "复制 Task ID" : "Copy task ID" }).click();
-      await expect(detail.locator(".identity-row").nth(0).locator('[role="status"]')).toContainText(zh ? "无法复制" : "Could not copy");
+      await expect(copyFeedback).toHaveAttribute("data-copy-feedback", "failure");
+      await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+      const detailCopy = detail.getByRole("button", { name: copyName, exact: true });
+      await detailCopy.click();
+      await expect(detailCopy.locator(".lucide-check")).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(legacy.id);
+      await expect(copyFeedback).toHaveAttribute("data-copy-feedback", "success");
+      if (width === 1440) {
+        await page.evaluate(() => {
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+            writeText: () => new Promise<void>(resolve => window.addEventListener("release-closed-detail", () => resolve(), { once: true })),
+          } });
+        });
+        await detailCopy.click();
+        await expect(detailCopy).toHaveAttribute("aria-busy", "true");
+        await page.keyboard.press("Escape");
+        await expect(detail).toBeHidden();
+        await card.locator(".card-open").click();
+        await expect(detail.locator(".identity-row code")).toHaveText(semantic.id);
+        await page.evaluate(() => window.dispatchEvent(new Event("release-closed-detail")));
+        await expect(detailCopy.locator(".lucide-copy")).toBeVisible();
+        await expect(copyFeedback).toHaveText("");
+      }
       await detail.getByRole("button", { name: zh ? "查看 OpenSpec Change" : "View OpenSpec Change" }).click();
       await expect(detail.locator("[data-change-reader]")).toBeVisible();
       await expect(detail.locator("[data-change-reader]")).toContainText("核对任务标识与 Change 材料");

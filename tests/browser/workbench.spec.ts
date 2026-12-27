@@ -865,6 +865,8 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
   await expect(
     page.getByRole("button", { name: "暂停任务", exact: true }),
   ).toBeVisible();
+  const pauseWrites: string[] = [];
+  page.on("request", req => { if (req.method() === "POST" && new URL(req.url()).pathname.endsWith("/pause")) pauseWrites.push(new URL(req.url()).pathname); });
   await page.getByRole("button", { name: "暂停任务", exact: true }).click();
   await expect
     .poll(
@@ -877,7 +879,10 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
     )
     .toBe("paused");
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent", "A 未发送的草稿");
-  await expect(page.getByText(/Task 已暂停，原因是用户请求/)).toBeVisible();
+  // The fixture may answer more than one pause event with the same model text.
+  // Check the visible origin discussion and independently pin the browser write.
+  await expect(page.locator(".workspace-chat .messages").getByText(/Task 已暂停，原因是用户请求/).last()).toBeVisible();
+  expect(pauseWrites).toEqual([`/api/projects/P-000000000001/tasks/${task.id}/pause`]);
   const paused = (await (
     await request.get(`/api/projects/P-000000000001/tasks/${task.id}`)
   ).json()) as TaskView;
@@ -1846,6 +1851,11 @@ test("compact header keeps search contextual and reminder details passive", asyn
   await expect(page.getByRole("dialog", { name: "设置", exact: true })).toBeHidden();
   await expect(page.getByRole("button", { name: "设置", exact: true })).toBeFocused();
 
+  const settings = page.getByRole("button", { name: "设置", exact: true });
+  await settings.dispatchEvent("compositionstart", { data: "测试" });
+  await page.keyboard.press("Control+k");
+  await expect(settings).toBeFocused();
+  await settings.dispatchEvent("compositionend", { data: "测试" });
   await page.keyboard.press("Control+k");
   const search = page.getByRole("searchbox", { name: "搜索任务" });
   await expect(search).toBeFocused();
@@ -1875,6 +1885,17 @@ test("compact header keeps search contextual and reminder details passive", asyn
   await expect(search).toBeFocused();
   await search.fill(task.id);
   await expect(page.locator(".task-card")).toHaveCount(1);
+  const clear = page.getByRole("button", { name: "清空搜索", exact: true });
+  await expect(clear).toHaveCount(1);
+  await search.dispatchEvent("compositionstart", { data: "搜索" });
+  await search.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue(task.id);
+  await search.dispatchEvent("compositionend", { data: "搜索" });
+  await clear.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await search.fill(task.id);
   await search.press("Escape");
   await expect(trigger).toBeFocused();
   await expect(search).toBeHidden();
@@ -2084,7 +2105,10 @@ test("tag filtering composes with text search and clears independently", async (
   await expect(
     card(setup.five).locator(`.task-tag[data-tag="${name("回归验证")}"]`),
   ).toBeVisible();
-  await page.getByRole("button", { name: "清除搜索文字" }).click();
+  const clearQuery = page.getByRole("button", { name: "清空搜索", exact: true });
+  await expect(clearQuery).toHaveCount(1);
+  await expect(page.locator(".task-filter-chip")).toHaveCount(0);
+  await clearQuery.click();
   await expect(page.locator(".task-card")).toHaveCount(setup.total);
   await expect(search).toBeFocused();
 
@@ -2141,7 +2165,9 @@ test("tag filtering composes with text search and clears independently", async (
   await card(setup.five)
     .getByRole("button", { name: `按标签筛选：${name("聊天")}` })
     .click();
-  await page.getByRole("button", { name: "清除搜索文字" }).click();
+  await clearQuery.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
   await expect(page.locator(".task-card")).toHaveCount(1);
   await expect(page.locator(".task-filter-chip")).toContainText(
     `标签 · ${name("聊天")}`,

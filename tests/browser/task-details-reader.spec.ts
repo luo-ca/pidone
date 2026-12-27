@@ -215,3 +215,45 @@ for (const width of [1440, 360, 390]) {
     }
   });
 }
+
+test("narrow reader returns to an available control without replacing newer focus", async ({ page, request }) => {
+  const setup = await request.post("/__test/change/setup");
+  expect(setup.ok()).toBeTruthy();
+  const { worktree } = await setup.json();
+  try {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto("/projects/P-000000000001");
+    await page.locator(`.task-card[data-task-id="${worktree.task.id}"]`).click();
+    const detail = page.getByRole("dialog", { name: "Task 详情" });
+    const opener = detail.getByRole("button", { name: "查看全文", includeHidden: true });
+    const back = detail.getByRole("button", { name: "返回任务" });
+    await opener.click();
+    await opener.evaluate((button: HTMLButtonElement) => { button.disabled = true; });
+    await back.click();
+    await expect(detail.locator(".task-content-panel")).toBeFocused();
+
+    await opener.evaluate((button: HTMLButtonElement) => { button.disabled = false; });
+    await opener.click();
+    const taskTab = detail.getByRole("tab", { selected: true });
+    const handoff = await taskTab.evaluateHandle(tab => ({
+      returned: new Promise<void>(resolve => {
+        const dialog = tab.closest("[role=dialog]")!;
+        const observer = new MutationObserver(() => {
+          if (dialog.querySelector("[data-task-goal-full]")) return;
+          observer.disconnect();
+          // Move focus after the reader commits its close, but before its return frame.
+          tab.focus({ preventScroll: true });
+          requestAnimationFrame(() => resolve());
+        });
+        observer.observe(dialog, { childList: true, subtree: true });
+      }),
+    }));
+    await back.click();
+    await expect(back).toHaveCount(0);
+    await handoff.evaluate(({ returned }) => returned);
+    await expect(taskTab).toBeFocused();
+    await handoff.dispose();
+  } finally {
+    await request.post("/__test/change/cleanup");
+  }
+});

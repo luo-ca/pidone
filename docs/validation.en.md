@@ -29,6 +29,45 @@ pnpm test:e2e
 
 The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port to Playwright and the [controlled server](../tests/e2e-server.ts), verifies its run ID and uses independent `test-results/<run-id>/<attempt>/` directories. `--https` also selects a TLS port; explicitly set `PIDONE_E2E_PORT` and `PIDONE_E2E_HTTPS_PORT` take precedence and fail if occupied. Automatic ports retry binding races up to three times. Direct `pnpm exec playwright test` defaults to port 4410. The server serves the existing build; screenshots and traces go into the test output directory. Tests resetting shared fixtures should use `--workers=1` within a run; separate isolated runs can run concurrently.
 
+### Workbench interaction checks
+
+Use Node 24, pnpm 10, Git 2.43+ and matching Playwright Chromium. Build the actual workbench in a separate checkout and use an isolated browser and temporary HOME with separate XDG directories. If the browser is already installed, `PLAYWRIGHT_BROWSERS_PATH` can point to its absolute location. Each `test:e2e` command below assigns its own loopback port and output directory. The service uses disposable Git projects, synthetic data and controlled SDK and HTTP fixtures. Do not connect daily projects, keys, MCP servers or paid models. Stop any manual preview service when finished.
+
+```sh
+pnpm typecheck
+pnpm exec vitest run tests/i18n.test.ts
+pnpm build
+pnpm test:e2e tests/browser/task-identifiers.spec.ts tests/browser/chat-session-copy.spec.ts tests/browser/task-detail-context.spec.ts tests/browser/trash.spec.ts --workers=1
+pnpm test:e2e tests/browser/interaction-toast.spec.ts tests/browser/first-run-skills.spec.ts tests/browser/global-model-settings.spec.ts tests/browser/model-settings.spec.ts tests/browser/agent-resources.spec.ts tests/browser/tasklead-thinking.spec.ts tests/browser/mcp-settings.spec.ts tests/browser/mcp-role-team.spec.ts tests/browser/task-execution-team.spec.ts --workers=1
+pnpm test:e2e tests/browser/chat-new-main.spec.ts tests/browser/workbench.spec.ts tests/browser/delivery-review.spec.ts tests/browser/message-center.spec.ts tests/browser/project-home-flow.spec.ts tests/browser/project-switcher.spec.ts tests/browser/model-usage.spec.ts tests/browser/memory.spec.ts --workers=1
+git diff --check
+```
+
+Run affected Vitest suites as well. While the OpenSpec change is active, use the bundled CLI: `pnpm exec openspec validate <change-name> --strict` (replace the placeholder with the actual name).
+
+- Follow the [user guide paths](usage.en.md#workbench-feedback-and-id-copying) and read back the actual clipboard to compare with the full ID. Waiting, rejection and switching objects must not show false copy success. Ordinary settings success is evident from confirmed values. The actual import count, where to restore a task, and which team group was applied are announced once. Refusals, first-read failures, partial cleanup and lost receipts stay with the affected area; checking rereads without resubmitting. Distinguish actual browser actions from controlled faults: replacing a receipt after a real deletion is not a real disk fault. A DOM live region is not evidence of a screen-reader test.
+- Capture baseline, candidate and integrated versions with the same project sample, language, window and layout. Build each independently and record the commit or patch, browser version and commands. Use long names in both languages, desktop, 360 and 390px, an actual split view, keyboard and mouse, and touch emulation. Compare control geometry, overlap, focus and scroll before, during and after feedback. Check layered Escape, composition keys, and that unrelated drafts and attachments survive. Save screenshots and measurements from the isolated output. Synthetic composition events do not replace testing an OS input method.
+
+After building, run the targeted layout, shared feedback, Team filter copy and native zoom checks separately:
+
+```sh
+pnpm test:e2e tests/browser/interaction-layout.spec.ts tests/browser/interaction-toast.spec.ts --workers=1
+pnpm test:e2e tests/browser/task-team.spec.ts --workers=1 --grep '42 executions stay compact'
+PIDONE_DETAIL_REAL_ZOOM=125 pnpm test:e2e tests/browser/interaction-layout.spec.ts --workers=1 --grep 'at browser zoom'
+PIDONE_DETAIL_REAL_ZOOM=150 pnpm test:e2e tests/browser/interaction-layout.spec.ts --workers=1 --grep 'at browser zoom'
+PIDONE_DETAIL_REAL_ZOOM=1 pnpm test:e2e tests/browser/task-detail-reflow.spec.ts --grep 'compact detail keeps its filtered log' --workers=1
+```
+
+The [Chromium zoom fixture](../tests/browser/task-detail-zoom.fixture.ts) uses a 1440px browser window and checks native zoom via `tabs.getZoom`, DPR (1.25 or 1.5), CSS viewport width (1152 or 960px), and `visualViewport.scale` (1). At 125%, it opens a real split view and sets Chat to 320 CSS px. At 150%, the viewport is below the split breakpoint, so it tests standalone Chat. The existing detail log command still uses `1` to mean 150%. CSS `zoom` and reducing the CSS viewport are not substitutes for this check.
+
+**Isolated manual walkthrough:** After building, in a separate shell set `HOME`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` and `PI_CODING_AGENT_DIR` to fresh temporary directories, keeping the `TMPDIR` path short. Use a fresh browser profile. Do not copy everyday configuration or credentials or connect to a real upstream. With the port available, run:
+
+```sh
+HOST=127.0.0.1 PORT=4179 PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+Open `http://127.0.0.1:4179/__test/task-execution-team/preview`. In **执行方案试用 · Task execution presets → Team**, find **Historical execution** records, switch the execution filter, and copy a filter option's full ID. Compare the clipboard with the ID in the details. Close the details to return to the original card and check focus. In Chat, switch between standalone and split views, open a task and return, and check drafts, attachments and reading position. Then try Models, Skills and MCP in global settings, Agent in project settings, and move a synthetic task to Trash, copy its ID and restore it. Use the controlled regression checks above for failures or partial success; do not touch real resources. Start each version with the same fixture seed and record the same steps and viewport. The server exposes privileged test routes: bind only to loopback, then stop the service before removing the temporary directories.
+
 ### Materials and prototype reader
 
 After `pnpm build`, run the task and proposal reader tests and the relevant Chat and execution-preset cases. These tests do not replace a browser walkthrough.

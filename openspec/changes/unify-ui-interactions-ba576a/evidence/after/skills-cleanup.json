@@ -1,0 +1,918 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "dialog-close",
+      "name": "关闭",
+      "title": "关闭",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "nested": {
+        "x": 520,
+        "y": 375.0078125,
+        "width": 400,
+        "height": 249.984375,
+        "tag": "div",
+        "id": "radix-_r_s_",
+        "className": "ar-delete-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 248,
+          "width": 398,
+          "clientHeight": 248,
+          "clientWidth": 398
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "skills": {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 570,
+        "tag": "div",
+        "className": "ar-project-skills ar-with-matrix",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 570,
+          "width": 768,
+          "clientHeight": 570,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toolbar": null,
+      "row": null,
+      "add": null,
+      "toast": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "配置一个默认模型，即可开始对话与任务。配置模型",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "nested": ".ar-delete-dialog",
+      "skills": ".ar-project-skills",
+      "toolbar": ".ar-list-toolbar",
+      "row": ".ar-directory-name",
+      "add": "button[aria-label=\"新建 Skill\"]",
+      "toast": ".settings-toast"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-primary btn-small ar-delete-action",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "nested": {
+        "x": 520,
+        "y": 375.0078125,
+        "width": 400,
+        "height": 249.984375,
+        "tag": "div",
+        "id": "radix-_r_s_",
+        "className": "ar-delete-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 248,
+          "width": 398,
+          "clientHeight": 248,
+          "clientWidth": 398
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "skills": {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 570,
+        "tag": "div",
+        "className": "ar-project-skills ar-with-matrix",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 570,
+          "width": 768,
+          "clientHeight": 570,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toolbar": null,
+      "row": null,
+      "add": null,
+      "toast": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "配置一个默认模型，即可开始对话与任务。配置模型",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "nested": ".ar-delete-dialog",
+      "skills": ".ar-project-skills",
+      "toolbar": ".ar-list-toolbar",
+      "row": ".ar-directory-name",
+      "add": "button[aria-label=\"新建 Skill\"]",
+      "toast": ".settings-toast"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "input",
+      "name": "搜索名称、描述或路径",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-list-empty",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "nested": null,
+      "skills": {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 570,
+        "tag": "div",
+        "className": "ar-project-skills ar-with-matrix",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "strong",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 570,
+          "width": 768,
+          "clientHeight": 570,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toolbar": {
+        "x": 431,
+        "y": 378.0625,
+        "width": 768,
+        "height": 50,
+        "tag": "div",
+        "className": "ar-list-toolbar",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索名称、描述或路径",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 50,
+          "width": 768,
+          "clientHeight": 50,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": null,
+      "add": {
+        "x": 1141,
+        "y": 386.0625,
+        "width": 34,
+        "height": 34,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon ar-skill-icon",
+        "name": "新建 Skill",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null
+    },
+    "feedback": [
+      {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 65.375,
+        "tag": "div",
+        "className": "ar-cleanup-warning",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": false,
+        "text": "「baseline-cleanup-kit」已从 Skills 中删除，但磁盘清理未完成。磁盘清理未完成（受控诊断）",
+        "overlap": [
+          {
+            "key": "settings",
+            "width": 768,
+            "height": 65.375
+          },
+          {
+            "key": "skills",
+            "width": 768,
+            "height": 65.375
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "配置一个默认模型，即可开始对话与任务。配置模型",
+        "dialog": null
+      },
+      {
+        "tag": "div",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "「baseline-cleanup-kit」已从 Skills 中删除，但磁盘清理未完成。磁盘清理未完成（受控诊断）",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "nested": ".ar-delete-dialog",
+      "skills": ".ar-project-skills",
+      "toolbar": ".ar-list-toolbar",
+      "row": ".ar-directory-name",
+      "add": "button[aria-label=\"新建 Skill\"]",
+      "toast": ".settings-toast"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "expired": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "input",
+      "name": "搜索名称、描述或路径",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-list-empty",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "nested": null,
+      "skills": {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 570,
+        "tag": "div",
+        "className": "ar-project-skills ar-with-matrix",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "strong",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 570,
+          "width": 768,
+          "clientHeight": 570,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toolbar": {
+        "x": 431,
+        "y": 378.0625,
+        "width": 768,
+        "height": 50,
+        "tag": "div",
+        "className": "ar-list-toolbar",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索名称、描述或路径",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 50,
+          "width": 768,
+          "clientHeight": 50,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": null,
+      "add": {
+        "x": 1141,
+        "y": 386.0625,
+        "width": 34,
+        "height": 34,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon ar-skill-icon",
+        "name": "新建 Skill",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null
+    },
+    "feedback": [
+      {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 65.375,
+        "tag": "div",
+        "className": "ar-cleanup-warning",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": false,
+        "text": "「baseline-cleanup-kit」已从 Skills 中删除，但磁盘清理未完成。磁盘清理未完成（受控诊断）",
+        "overlap": [
+          {
+            "key": "settings",
+            "width": 768,
+            "height": 65.375
+          },
+          {
+            "key": "skills",
+            "width": 768,
+            "height": 65.375
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "配置一个默认模型，即可开始对话与任务。配置模型",
+        "dialog": null
+      },
+      {
+        "tag": "div",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "「baseline-cleanup-kit」已从 Skills 中删除，但磁盘清理未完成。磁盘清理未完成（受控诊断）",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "nested": ".ar-delete-dialog",
+      "skills": ".ar-project-skills",
+      "toolbar": ".ar-list-toolbar",
+      "row": ".ar-directory-name",
+      "add": "button[aria-label=\"新建 Skill\"]",
+      "toast": ".settings-toast"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "dismissed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "input",
+      "name": "搜索名称、描述或路径",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-list-empty",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "nested": null,
+      "skills": {
+        "x": 431,
+        "y": 239,
+        "width": 768,
+        "height": 570,
+        "tag": "div",
+        "className": "ar-project-skills ar-with-matrix",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-explorer-list",
+          "name": "Skills",
+          "role": "list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 570,
+          "width": 768,
+          "clientHeight": 570,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toolbar": {
+        "x": 431,
+        "y": 312.6875,
+        "width": 768,
+        "height": 50,
+        "tag": "div",
+        "className": "ar-list-toolbar",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索名称、描述或路径",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 50,
+          "width": 768,
+          "clientHeight": 50,
+          "clientWidth": 768
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": null,
+      "add": {
+        "x": 1141,
+        "y": 320.6875,
+        "width": 34,
+        "height": 34,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon ar-skill-icon",
+        "name": "新建 Skill",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "配置一个默认模型，即可开始对话与任务。配置模型",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "nested": ".ar-delete-dialog",
+      "skills": ".ar-project-skills",
+      "toolbar": ".ar-list-toolbar",
+      "row": ".ar-directory-name",
+      "add": "button[aria-label=\"新建 Skill\"]",
+      "toast": ".settings-toast"
+    }
+  }
+}

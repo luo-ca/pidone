@@ -657,9 +657,56 @@ for (const layout of rosterLayouts) test.describe(layout.label, () => {
     await filter.selectOption(activeId);
     if (browserName === "chromium") {
       const copy = detail.getByRole("button", { name: text("复制成员 ID", "Copy member ID") });
-      await copy.click();
-      await expect(detail.getByText(text("已复制成员 ID", "Member ID copied"), { exact: true })).toBeAttached();
+      const feedback = detail.locator(".task-team-log-heading .identity-feedback[role=status]");
+      const geometry = () => Promise.all([copy, filter, logs].map(item => item.boundingBox()));
+      await copy.scrollIntoViewIfNeeded();
+      const before = await geometry();
+      const reading = await logs.evaluate(node => node.scrollTop);
+      const hit = layout.width < 430 ? 40 : 32;
+      expect(before[0]).toMatchObject({ width: hit, height: hit });
+      if (hasTouch) await copy.tap(); else await copy.press("Enter");
+      await expect(copy.locator(".lucide-check")).toBeVisible();
+      await expect(feedback).toHaveText(text("已复制成员 ID", "Member ID copied"));
+      await expect(feedback).toHaveClass(/sr-only/);
+      await expect(detail.locator('.task-team [data-copy-feedback="success"]')).toHaveCount(1);
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(activeId);
+      expect(await geometry()).toEqual(before);
+      expect(await logs.evaluate(node => node.scrollTop)).toBe(reading);
+      await expect(filter).toHaveValue(activeId);
+      await expect(dialog).toHaveCount(0);
+      if (!hasTouch) {
+        await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+          writeText: (id: string) => new Promise<void>((resolve, reject) => {
+            window.addEventListener(`settle-team-copy-${id}`, event => {
+              if ((event as CustomEvent<boolean>).detail) reject(new Error("denied"));
+              else resolve();
+            }, { once: true });
+          }),
+        } }));
+        const finish = (id: string, denied = false) => page.evaluate(({ id, denied }) => {
+          window.dispatchEvent(new CustomEvent(`settle-team-copy-${id}`, { detail: denied }));
+        }, { id, denied });
+        await copy.click();
+        await expect(copy).toHaveAttribute("aria-busy", "true");
+        await expect(feedback).toBeEmpty();
+        expect(await geometry()).toEqual(before);
+        await filter.selectOption(historyId);
+        await expect(copy.locator(".lucide-copy")).toBeVisible();
+        await copy.click();
+        await finish(historyId, true);
+        await expect(feedback).toHaveAttribute("data-copy-feedback", "failure");
+        await expect(feedback).toBeInViewport();
+        await finish(activeId);
+        await expect(feedback).toHaveAttribute("data-copy-feedback", "failure");
+        await expect(copy.locator(".lucide-check")).toHaveCount(0);
+        await page.evaluate(() => Reflect.deleteProperty(navigator, "clipboard"));
+        await copy.click();
+        await expect(copy.locator(".lucide-check")).toBeVisible();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(historyId);
+        await filter.selectOption(activeId);
+        await expect(feedback).toBeEmpty();
+        await expect(copy.locator(".lucide-copy")).toBeVisible();
+      }
     }
     expect(executionReads).toEqual([]);
     await expectTailInViewport(logs, "公开日志 28");

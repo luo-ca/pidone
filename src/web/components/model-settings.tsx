@@ -1,10 +1,10 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Activity, Bell, Bot, Cpu, FileClock, Info, Languages, PlugZap, Settings, Sparkles, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { globalModelSettingsKey, serviceApi, useModelSettings } from "../api";
 import type { ModelSettings } from "../../shared/model-settings";
-import { Button, DialogCloseButton, DialogHeader, Select } from "./ui";
+import { Button, DialogCloseButton, DialogHeader, isComposingKey, restoreDialogFocus, Select } from "./ui";
 import { useI18n, type LanguagePreference } from "../i18n";
 import { commonMessages } from "../i18n/common.messages";
 import { mcpCategoryMessages, settingsMessages as s } from "../i18n/settings.messages";
@@ -20,7 +20,6 @@ import { ModelUsage } from "./model-usage";
 import { McpSettings } from "./mcp-settings";
 import { dismissMcpDetailOnEscape } from "./mcp-split";
 import { ModelConfiguration, type ModelWrite } from "./model-configuration";
-import { useToastHost } from "./toast";
 import { dismissModelListOnBackdrop, dismissModelListOnEscape, keepModelListBackdropFocus } from "./model-list";
 import "./model-settings.css";
 import "./global-settings.css";
@@ -76,8 +75,6 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const skillsPanel = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
-  const setToastHost = useToastHost();
-  const setDialog = useCallback((node: HTMLDivElement | null) => { dialog.current = node; setToastHost(node); }, [setToastHost]);
   const active = last[scope], categories = scope === "global" ? globalCategories : projectCategories;
   const modelsVisible = scope === "global" && active === "models";
   const mcpVisible = scope === "global" && active === "mcp";
@@ -90,25 +87,28 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
   useEffect(() => { if (project && open && scope === "global" && active === "models") void query.refetch({ cancelRefetch: false }); }, [project, open, scope, active, query.refetch]);
   useEffect(() => { const media = matchMedia("(min-width:701px)"); const update = () => setVertical(media.matches); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, []);
   useEffect(() => {
+    if (!open) return;
     const capture = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       const nested = Array.from(document.querySelectorAll<HTMLElement>(".ar-delete-dialog, .ar-selection-dialog, .ar-instruction-dialog")).at(-1);
       if (!nested) return;
+      if (isComposingKey(event)) { event.stopImmediatePropagation(); return; }
       event.preventDefault(); event.stopImmediatePropagation();
       const preview = matchMedia("(max-width: 700px)").matches ? nested.querySelector<HTMLButtonElement>(".ar-preview [data-preview-dismiss]") : null;
       (preview ?? nested.querySelector<HTMLButtonElement>("[data-dialog-dismiss]"))?.click();
     };
     document.addEventListener("keydown", capture, true); return () => document.removeEventListener("keydown", capture, true);
-  }, []);
+  }, [open]);
   const languageKey = (event: React.KeyboardEvent<HTMLSelectElement>) => {
     const el = event.currentTarget;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || getComputedStyle(el).appearance !== "base-select" || el.matches(":open")) return;
+    if (isComposingKey(event.nativeEvent) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || getComputedStyle(el).appearance !== "base-select" || el.matches(":open")) return;
     const index = ({ Home: 0, End: 2, ArrowUp: Math.max(0, el.selectedIndex - 1), ArrowLeft: Math.max(0, el.selectedIndex - 1), ArrowDown: Math.min(2, el.selectedIndex + 1), ArrowRight: Math.min(2, el.selectedIndex + 1) } as Record<string, number>)[event.key];
     if (index !== undefined) { event.preventDefault(); setPreference(languageChoices[index]![0]); }
   };
   return <Dialog.Root open={open} onOpenChange={value => { if (!value && !pending) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="model-settings-overlay" onMouseDown={e => keepModelListBackdropFocus(e, dialog.current)} />
-    <Dialog.Content ref={setDialog} className="model-settings-dialog" data-active-category={active} onPointerDownOutside={e => dismissModelListOnBackdrop(e, dialog.current)} onEscapeKeyDown={e => {
+    <Dialog.Content ref={dialog} className="model-settings-dialog" data-active-category={active} onPointerDownOutside={e => dismissModelListOnBackdrop(e, dialog.current)} onEscapeKeyDown={e => {
+      if (isComposingKey(e)) { e.preventDefault(); return; }
       const deleteCancel = dialog.current?.querySelector<HTMLButtonElement>(".model-delete-popover [data-delete-cancel]");
       if (deleteCancel) { e.preventDefault(); if (!deleteCancel.disabled) deleteCancel.click(); return; }
       if (modelsVisible && dismissModelListOnEscape(e, dialog.current)) return;
@@ -117,18 +117,21 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
       if (scope !== "global" || active !== "skills") return;
       const back = skillsPanel.current?.querySelector<HTMLButtonElement>("[data-skills-back]");
       if (back) { e.preventDefault(); back.click(); }
-    }} onInteractOutside={e => { if (pending) e.preventDefault(); }} onCloseAutoFocus={e => { e.preventDefault(); const target = opener.current; if (target?.isConnected && target.getClientRects().length) target.focus(); else document.querySelector<HTMLButtonElement>("[data-model-settings-trigger]")?.focus(); }}>
+    }} onInteractOutside={e => { if (pending) e.preventDefault(); }} onCloseAutoFocus={e => {
+      e.preventDefault();
+      if (!restoreDialogFocus(opener.current)) restoreDialogFocus(document.querySelector<HTMLElement>("[data-model-settings-trigger]"));
+    }}>
       <DialogHeader className="model-settings-heading" title={<Dialog.Title>{t(s, project ? "settings" : "globalSettings")}</Dialog.Title>}>
         {project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
           {(["project", "global"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}>{t(s, value === "project" ? "projectSettings" : "globalSettings")}</button>)}
         </div>}
-        <Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title={t(s, "closeSettings")} data-tooltip={t(s, "closeSettings")} /></Dialog.Close>
+        <Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title="" data-tooltip={t(s, "closeSettings")} /></Dialog.Close>
       </DialogHeader>
       <Dialog.Description className="sr-only">{t(s, "description")}</Dialog.Description>
       <div className="settings-body"><nav className="settings-nav" role="tablist" aria-label={t(s, "categories")} aria-orientation={vertical ? "vertical" : "horizontal"}>
         {categories.map((category, index) => <button type="button" role="tab" key={category.id} id={`settings-tab-${category.id}`} aria-controls={`settings-panel-${category.id}`} aria-selected={active === category.id} tabIndex={active === category.id ? 0 : -1} ref={el => { buttons.current[index] = el; }} onClick={() => select(category.id)} onKeyDown={event => {
           const forward = vertical ? "ArrowDown" : "ArrowRight", backward = vertical ? "ArrowUp" : "ArrowLeft";
-          if (![forward, backward, "Home", "End"].includes(event.key)) return;
+          if (isComposingKey(event.nativeEvent) || ![forward, backward, "Home", "End"].includes(event.key)) return;
           event.preventDefault(); const next = event.key === "Home" ? 0 : event.key === "End" ? categories.length - 1 : (index + (event.key === forward ? 1 : -1) + categories.length) % categories.length;
           select(categories[next]!.id);
           const target = buttons.current[next], nav = event.currentTarget.parentElement;

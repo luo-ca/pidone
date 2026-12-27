@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import type { ModelUsageRow, ModelUsageTotals, ProjectModelUsage } from "../../shared/model-usage";
 import { api } from "../api";
-import { getLocale, useI18n } from "../i18n";
+import { defineMessages, getLocale, useI18n } from "../i18n";
 import { modelUiMessages as m } from "../i18n/model-ui.messages";
 import { formatRate, formatToken } from "../tokens";
+import { Button } from "./ui";
+
+const messages = defineMessages(
+  { refreshFailed: "无法刷新用量，仍显示上次读取的记录。" },
+  { refreshFailed: "Could not refresh usage. Showing previous records." },
+);
 
 function Token({ value }: { value: number }) {
   const locale = getLocale();
@@ -29,21 +35,32 @@ function Detail({ model }: { model: ModelUsageRow }) {
 
 export function ModelUsage({ enabled, hidden }: { enabled: boolean; hidden: boolean }) {
   const { t } = useI18n();
-  const [state, setState] = useState<"idle" | "loading" | "error" | "ready">("idle");
   const [data, setData] = useState<ProjectModelUsage | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const started = useRef(false), pending = useRef(false);
   const load = async () => {
-    setState("loading");
-    try { setData(await api<ProjectModelUsage>("/api/model-usage")); setState("ready"); }
-    catch { setState("error"); }
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try { setData(await api<ProjectModelUsage>("/api/model-usage")); setFailed(false); }
+    catch { setFailed(true); }
+    finally { pending.current = false; setBusy(false); }
   };
-  useEffect(() => { if (enabled && state === "idle") void load(); }, [enabled, state]);
+  useEffect(() => {
+    if (!enabled || started.current) return;
+    started.current = true;
+    void load();
+  }, [enabled]);
+  const refresh = t(m, failed ? "usageRetry" : "refresh");
   return <div className="model-view-scroll model-usage" id="model-panel-usage" hidden={hidden}>
-    <div className="usage-context"><div><span>{t(m, "currentProject")}</span>{state === "ready" && data?.total != null && <div className="usage-project-total"><strong><Token value={data.total} /></strong> {t(m, "recordedTokens")}</div>}</div>
-      {state === "ready" && <button type="button" onClick={() => void load()}><RefreshCw size={14} aria-hidden="true" />{t(m, "refresh")}</button>}</div>
-    {state === "loading" && <p className="usage-message" role="status">{t(m, "usageLoading")}</p>}
-    {state === "error" && <p className="usage-message" role="alert">{t(m, "usageError")} <button type="button" onClick={() => void load()}>{t(m, "usageRetry")}</button></p>}
-    {state === "ready" && data && (data.models.length === 0 ? <p className="usage-message" role="status">{t(m, "usageEmpty")}</p> : <>
+    <div className="usage-context"><div><span>{t(m, "currentProject")}</span>{data?.total != null && <div className="usage-project-total"><strong><Token value={data.total} /></strong> {t(m, "recordedTokens")}</div>}</div>
+      {(data || failed) && <Button type="button" className="model-icon-action" aria-label={refresh} data-tooltip={refresh} aria-disabled={busy} onClick={() => void load()}>
+        <RefreshCw size={16} aria-hidden="true" className={busy ? "motion-safe:animate-spin opacity-60" : undefined} />
+      </Button>}</div>
+    {busy && <p className={data || failed ? "sr-only" : "usage-message"} role="status">{t(m, "usageLoading")}</p>}
+    {failed && <p className="usage-message" role="alert">{data ? t(messages, "refreshFailed") : t(m, "usageError")}</p>}
+    {data && (data.models.length === 0 ? <p className="usage-message" role="status">{t(m, "usageEmpty")}</p> : <>
       <div className="usage-columns" aria-hidden="true"><span>{t(m, "model")}</span><span>{t(m, "projectShare")}</span><span>{t(m, "totalTokens")}</span><span>{t(m, "hitRate")}</span></div>
       <ul className="usage-list" aria-label={t(m, "modelsUsage")}>{[...data.models].sort((a, b) => b.usage.total - a.usage.total).map((model, index) => {
         const share = data.total != null && data.total > 0 ? model.usage.total / data.total : null;

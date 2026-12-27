@@ -1,0 +1,845 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "id": "task-detail-tab-team",
+      "role": "tab",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "heading": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "团队观测端到端",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "roster": {
+        "x": 962,
+        "y": 203,
+        "width": 436,
+        "height": 92,
+        "tag": "div",
+        "className": "task-team-roster",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "task-team-member",
+          "name": "日志校验 · medium · 已完成 · 查看执行详情 · W-50a9715a9323",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 92,
+          "width": 436,
+          "clientHeight": 92,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "logs": {
+        "x": 962,
+        "y": 354,
+        "width": 436,
+        "height": 629,
+        "tag": "div",
+        "id": "logs-T-d5e101f0e3ce",
+        "className": "log-stream",
+        "name": "Task 执行日志",
+        "role": "log",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "log-output",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 1708,
+          "height": 2557,
+          "width": 436,
+          "clientHeight": 629,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "filter": {
+        "x": 1190,
+        "y": 313,
+        "width": 132,
+        "height": 32,
+        "tag": "select",
+        "className": "select-control",
+        "name": "筛选执行成员",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control",
+          "name": "筛选执行成员",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 130,
+          "clientHeight": 30,
+          "clientWidth": 130
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 1328,
+        "y": 313,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制成员 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "heading": ".task-details-sheet .drawer-heading",
+      "roster": ".task-team-roster",
+      "logs": ".task-details-sheet [role=\"log\"]",
+      "filter": "select[aria-label=\"筛选执行成员\"]",
+      "copy": "button[aria-label=\"复制成员 ID\"]"
+    },
+    "clip": {
+      "x": 910,
+      "y": 0,
+      "width": 530,
+      "height": 993
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制成员 ID",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "heading": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "团队观测端到端",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "roster": {
+        "x": 962,
+        "y": 203,
+        "width": 436,
+        "height": 92,
+        "tag": "div",
+        "className": "task-team-roster",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "task-team-member",
+          "name": "日志校验 · medium · 已完成 · 查看执行详情 · W-50a9715a9323",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 92,
+          "width": 436,
+          "clientHeight": 92,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "logs": {
+        "x": 962,
+        "y": 354,
+        "width": 436,
+        "height": 629,
+        "tag": "div",
+        "id": "logs-T-d5e101f0e3ce",
+        "className": "log-stream",
+        "name": "Task 执行日志",
+        "role": "log",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "log-output",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 1708,
+          "height": 2557,
+          "width": 436,
+          "clientHeight": 629,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "filter": {
+        "x": 1190,
+        "y": 313,
+        "width": 132,
+        "height": 32,
+        "tag": "select",
+        "className": "select-control",
+        "name": "筛选执行成员",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control",
+          "name": "筛选执行成员",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 130,
+          "clientHeight": 30,
+          "clientWidth": 130
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 1328,
+        "y": 313,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制成员 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-loader-circle",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-loader-circle",
+        "pressed": null,
+        "checked": null,
+        "busy": "true",
+        "copyState": "pending",
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "heading": ".task-details-sheet .drawer-heading",
+      "roster": ".task-team-roster",
+      "logs": ".task-details-sheet [role=\"log\"]",
+      "filter": "select[aria-label=\"筛选执行成员\"]",
+      "copy": "button[aria-label=\"复制成员 ID\"]"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制成员 ID",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "heading": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "团队观测端到端",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "roster": {
+        "x": 962,
+        "y": 203,
+        "width": 436,
+        "height": 92,
+        "tag": "div",
+        "className": "task-team-roster",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "task-team-member",
+          "name": "日志校验 · medium · 已完成 · 查看执行详情 · W-50a9715a9323",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 92,
+          "width": 436,
+          "clientHeight": 92,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "logs": {
+        "x": 962,
+        "y": 354,
+        "width": 436,
+        "height": 629,
+        "tag": "div",
+        "id": "logs-T-d5e101f0e3ce",
+        "className": "log-stream",
+        "name": "Task 执行日志",
+        "role": "log",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "log-output",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 1708,
+          "height": 2557,
+          "width": 436,
+          "clientHeight": 629,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "filter": {
+        "x": 1190,
+        "y": 313,
+        "width": 132,
+        "height": 32,
+        "tag": "select",
+        "className": "select-control",
+        "name": "筛选执行成员",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control",
+          "name": "筛选执行成员",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 130,
+          "clientHeight": 30,
+          "clientWidth": 130
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 1328,
+        "y": 313,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制成员 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-check",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-check",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": "success",
+        "animate": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 961,
+        "y": 328.5,
+        "width": 1,
+        "height": 1,
+        "tag": "span",
+        "className": "identity-feedback sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": true,
+        "text": "已复制成员 ID",
+        "overlap": [],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "identity-feedback sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已复制成员 ID",
+        "dialog": "sheet task-details-sheet"
+      }
+    ],
+    "selectors": {
+      "heading": ".task-details-sheet .drawer-heading",
+      "roster": ".task-team-roster",
+      "logs": ".task-details-sheet [role=\"log\"]",
+      "filter": "select[aria-label=\"筛选执行成员\"]",
+      "copy": "button[aria-label=\"复制成员 ID\"]"
+    },
+    "clip": {
+      "x": 910,
+      "y": 0,
+      "width": 530,
+      "height": 993
+    }
+  },
+  "afterMemberChange": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制成员 ID",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "heading": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "团队观测端到端",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "roster": {
+        "x": 962,
+        "y": 203,
+        "width": 436,
+        "height": 92,
+        "tag": "div",
+        "className": "task-team-roster",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "task-team-member",
+          "name": "日志校验 · medium · 已完成 · 查看执行详情 · W-50a9715a9323",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 92,
+          "width": 436,
+          "clientHeight": 92,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "logs": {
+        "x": 962,
+        "y": 354,
+        "width": 436,
+        "height": 629,
+        "tag": "div",
+        "id": "logs-T-d5e101f0e3ce",
+        "className": "log-stream",
+        "name": "Task 执行日志",
+        "role": "log",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "logs-T-d5e101f0e3ce",
+          "className": "log-stream",
+          "name": "Task 执行日志",
+          "role": "log",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 629,
+          "width": 436,
+          "clientHeight": 629,
+          "clientWidth": 436
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "filter": {
+        "x": 1228,
+        "y": 313,
+        "width": 132,
+        "height": 32,
+        "tag": "select",
+        "className": "select-control",
+        "name": "筛选执行成员",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control",
+          "name": "筛选执行成员",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 130,
+          "clientHeight": 30,
+          "clientWidth": 130
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 1366,
+        "y": 313,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制成员 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "heading": ".task-details-sheet .drawer-heading",
+      "roster": ".task-team-roster",
+      "logs": ".task-details-sheet [role=\"log\"]",
+      "filter": "select[aria-label=\"筛选执行成员\"]",
+      "copy": "button[aria-label=\"复制成员 ID\"]"
+    }
+  }
+}

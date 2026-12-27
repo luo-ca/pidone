@@ -1,0 +1,44 @@
+.identity-copy { position: relative; display: inline-flex; flex: none; }
+.identity-copy > .identity-copy-button {
+  width: var(--copy-hit, 32px);
+  height: var(--copy-hit, 32px);
+  border: 0;
+  border-radius: var(--aw-radius-md);
+  color: var(--aw-secondary);
+}
+.identity-copy > .identity-copy-button:is(:hover, :focus-visible) {
+  background: var(--aw-selected);
+  color: var(--aw-accent);
+}
+.identity-copy-button:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
+.btn.identity-copy-button[data-copy-state="success"] { color: var(--aw-success); }
+.btn.identity-copy-button[aria-busy="true"] { color: var(--aw-accent); cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .identity-copy-button[aria-busy="true"] svg { animation: identity-copy-wait 1s linear infinite; }
+}
+@keyframes identity-copy-wait { to { transform: rotate(1turn); } }
+.identity-tip {
+  display: none;
+  position: absolute;
+  z-index: 10;
+  inset: calc(100% + 3px) 0 auto auto;
+  width: max-content;
+  max-width: 75vw;
+  padding: 4px 7px;
+  border-radius: var(--aw-radius-sm);
+  color: var(--aw-canvas);
+  background: var(--aw-ink);
+  font: var(--aw-text-meta)/1.5 var(--aw-sans);
+  pointer-events: none;
+}
+.identity-copy-button:not([data-copy-state]):is(:hover, :focus-visible) + .identity-tip { display: block; }
+.identity-feedback:not(.sr-only) {
+  display: block;
+  grid-column: 1 / -1;
+  color: var(--aw-danger);
+  font: var(--aw-text-meta)/1.5 var(--aw-sans);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 430px), (pointer: coarse) {
+  .identity-copy { --copy-hit: 40px; }
+}

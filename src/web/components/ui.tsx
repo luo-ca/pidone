@@ -47,6 +47,15 @@ export function Select({ className, children, ...props }: React.ComponentPropsWi
   );
 }
 
+export const isComposingKey = (event: Pick<KeyboardEvent, "isComposing" | "keyCode">) => event.isComposing || event.keyCode === 229;
+
+export function restoreDialogFocus(target: HTMLElement | null | undefined) {
+  if (!target?.isConnected || !target.getClientRects().length || target.matches(":disabled") || target.closest("[inert]")) return false;
+  const active = document.activeElement;
+  if (!active || active === document.body || !active.isConnected) target.focus({ preventScroll: true });
+  return true;
+}
+
 // A customized native picker must receive Escape before Radix dismisses its dialog.
 export function useNativeSelectEscape() {
   React.useEffect(() => {
@@ -124,16 +133,16 @@ export function Sheet({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="sheet-overlay" />
         <DialogPrimitive.Content
-          onEscapeKeyDown={onEscapeKeyDown}
+          onEscapeKeyDown={(event) => {
+            if (isComposingKey(event)) event.preventDefault();
+            else onEscapeKeyDown?.(event);
+          }}
           onCloseAutoFocus={(event) => {
             onCloseAutoFocus?.(event);
-            if (event.defaultPrevented) return;
             const target = opener.current;
             opener.current = null;
-            if (target?.isConnected && target.getClientRects().length) {
-              event.preventDefault();
-              target.focus({ preventScroll: true });
-            }
+            if (event.defaultPrevented) return;
+            if (document.activeElement !== document.body || restoreDialogFocus(target)) event.preventDefault();
           }}
           onOpenAutoFocus={(event) => {
             onOpenAutoFocus?.(event);

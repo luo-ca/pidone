@@ -12,6 +12,8 @@ import type {
   Snapshot,
 } from "../../src/shared/contracts.js";
 
+const composerAlert = (page: Page) => page.locator(".command-deck > .chat-error").and(page.getByRole("alert"));
+const mcpReadAlert = (page: Page) => page.locator(".messages .main-mcp-read-error").and(page.getByRole("alert"));
 
 async function ensureSessions(page: import("@playwright/test").Page) {
   if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
@@ -630,7 +632,7 @@ test("question drafts survive session switching and an unclear result is never r
     .locator(`.question-card[data-question-id="${questionId}"]`)
     .getByRole("button", { name: "确认发送", exact: true })
     .click();
-  await expect(page.getByRole("alert")).toContainText("发送状态未确认");
+  await expect(composerAlert(page)).toContainText("发送状态未确认");
   await expect(
     page.locator(`.question-card[data-question-id="${questionId}"]`).getByRole(
       "textbox",
@@ -1211,7 +1213,7 @@ test("scope feedback replaces the current card; legacy text, failed submission a
   await expect(button).toBeDisabled();
   await expect.poll(() => posts.length).toBe(1);
   release();
-  await expect(page.getByRole("alert")).toContainText("发送状态未确认");
+  await expect(composerAlert(page)).toContainText("发送状态未确认");
   await expect(button).toBeEnabled();
   await expect(page.getByRole("textbox", { name: input })).toHaveText("补充说明留在原输入框");
   await expect(short.locator(".scope-status")).toHaveText(pending);
@@ -1220,7 +1222,8 @@ test("scope feedback replaces the current card; legacy text, failed submission a
   await page.unroute(`${sessionUrl}/answers`);
   await button.press("Enter");
   await expect(page.getByRole("button", { name: proposal })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(composerAlert(page)).toHaveCount(0);
+  await expect(mcpReadAlert(page)).toContainText("无法读取 MCP 操作");
   expect(posts.map(url => new URL(url).pathname)).toEqual([`${sessionUrl}/answers`, `${sessionUrl}/answers`]);
   await expect(short.getByRole("heading", { name: shortTitle })).toBeVisible();
   await short.getByRole("button", { name: expand }).click();
@@ -1664,8 +1667,8 @@ test("file selection, clipboard, drop, removal and drafts work across Main and T
     file("unsupported.pdf"),
     { ...file("too-large.ts"), buffer: Buffer.alloc(1024 * 1024 + 1) },
   ]);
-  await expect(page.getByRole("alert")).toContainText("unsupported.pdf");
-  await expect(page.getByRole("alert")).toContainText("1 MiB");
+  await expect(composerAlert(page)).toContainText("unsupported.pdf");
+  await expect(composerAlert(page)).toContainText("1 MiB");
   await expect(page.locator(".draft-file")).toHaveCount(2);
   await choose(page, [
     file("one.md"),
@@ -1674,7 +1677,7 @@ test("file selection, clipboard, drop, removal and drafts work across Main and T
     file("four.md"),
   ]);
   await expect(page.locator(".draft-file")).toHaveCount(5);
-  await expect(page.getByRole("alert")).toContainText("最多 5 个附件");
+  await expect(composerAlert(page)).toContainText("最多 5 个附件");
   await page.getByRole("textbox", { name: "输入消息" }).fill("A 的草稿");
   await ensureSessions(page);
   await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" }).click();
@@ -1888,9 +1891,10 @@ test("a rejected send stays with its origin and a delayed success preserves late
   release();
   await expect(input).toHaveJSProperty("textContent", "B 的新草稿");
   await expect(page.locator(".draft-files")).toContainText("b.md");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(composerAlert(page)).toHaveCount(0);
+  await expect(mcpReadAlert(page)).toContainText("无法读取 MCP 操作");
   await selectSession(page, a.id, "main");
-  await expect(page.getByRole("alert")).toContainText("受控附件拒绝");
+  await expect(composerAlert(page)).toContainText("受控附件拒绝");
   await expect(input).toHaveJSProperty("textContent", "fixture:chat:origin-a");
   await expect(page.locator(".draft-files")).toContainText("a.md");
   reject = false;
@@ -1920,7 +1924,7 @@ test("an unconfirmed network result preserves the draft without automatic replay
   await choose(page, [file("unsure.md")]);
   await page.getByRole("textbox", { name: "输入消息" }).fill("这次是否已接受");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("发送状态未确认");
+  await expect(composerAlert(page)).toContainText("发送状态未确认");
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent",
     "这次是否已接受",
   );
@@ -1977,7 +1981,7 @@ test("Main thinking preference is shared, durable, honest while running and hand
   );
   await setting.click();
   await menu.getByRole("menuitemradio", { name: "高", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("未保存");
+  await expect(composerAlert(page)).toContainText("未保存");
   await expect(setting).toHaveText("中");
   expect(
     ((await (await request.get("/api/projects/P-000000000001/main/settings")).json()) as MainSettings)
@@ -2279,10 +2283,19 @@ test("session picker distinguishes an empty category from no search results", as
   await openSessions(page);
   await sessionTab(page, "task").click();
   await expect(page.getByText("暂无 Task 会话。", { exact: true })).toBeVisible();
-  await page.getByLabel("搜索会话").fill("no-such-session");
+  const search = page.getByRole("searchbox", { name: "搜索会话" });
+  await search.fill("no-such-session");
   await expect(
     page.getByText("没有匹配的会话。可清空搜索或切换分类继续查找。"),
   ).toBeVisible();
+  const clear = page.getByRole("button", { name: "清空搜索", exact: true });
+  await expect(clear).toHaveCount(1);
+  await clear.click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("tab", { name: "Main 讨论" })).toHaveAttribute("aria-selected", "true");
+  await sessionTab(page, "task").click();
+  await expect(page.getByText("暂无 Task 会话。", { exact: true })).toBeVisible();
 });
 
 test("session picker restores focus and keeps drafts, attachments and background replies", async ({
@@ -2671,6 +2684,19 @@ test("session avatars resolve the corresponding lead and update with real execut
   await expect(page.getByRole("textbox", { name: "输入消息" })).toHaveJSProperty("textContent", "Main 的独立草稿");
 });
 
+async function expectSessionTitleHint(page: Page, name: string, identity: string) {
+  const trigger = page.locator(".session-trigger");
+  const hint = trigger.locator(".tool-hint");
+  await expect(trigger).toHaveAccessibleName(`会话列表: ${name}, ${identity}${await trigger.locator(".deck-activity").count() ? " · 回复中" : ""}`);
+  await expect(trigger.locator(".deck-context b")).not.toHaveAttribute("title");
+  await page.keyboard.press("Tab");
+  await trigger.focus();
+  await expect(trigger).toBeFocused();
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText(`会话列表: ${name}`);
+  await expect(page.locator(".tool-hint:visible")).toHaveCount(1);
+}
+
 for (const target of ["main", "task"] as const) {
   test(`${target} conversation header keeps window controls separate across responsive layouts`, async ({ page, request }, info) => {
     let session: ChatSession, identity: string;
@@ -2688,7 +2714,7 @@ for (const target of ["main", "task"] as const) {
     const checkHeader = async () => {
       const title = page.locator(".deck-context b"), context = page.locator(".deck-context"), controls = page.locator(".deck-controls"), status = page.locator(".deck-activity");
       await expect(title).toHaveText(session.name);
-      await expect(title).toHaveAttribute("title", session.name);
+      await expectSessionTitleHint(page, session.name, identity);
       await expect(page.locator('.deck-recipient')).toHaveText(identity);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       const t = (await title.boundingBox())!, c = (await context.boundingBox())!, buttons = (await controls.boundingBox())!, pane = (await page.locator(".command-deck").boundingBox())!;
@@ -2743,17 +2769,36 @@ for (const locale of ['zh', 'en'] as const) {
     const button = (name: string) => page.getByRole('button', { name, exact: true }).and(page.locator('button[aria-label]'));
     const check = async (name: string, title = name, within: Page | Locator = page) => {
       const control = within.getByRole('button', { name, exact: true }).and(page.locator('button[aria-label]'));
-      await expect(control).toHaveAttribute('title', title);
-      await expect(control).toHaveText('');
+      const scope = control.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " tool-hint-scope ")][1]');
+      await expect(control).not.toHaveAttribute('title');
+      await expect(control.locator('svg')).toHaveCount(1);
+      await expect(control.locator('> :not(svg)')).toHaveCount(1);
+      const before = await scope.boundingBox();
+      const hit = (await control.boundingBox())!;
+      expect(Math.min(hit.width, hit.height)).toBeGreaterThanOrEqual(24);
       await page.keyboard.press('Tab');
       await control.focus();
       await expect(control).toBeFocused();
       expect(await control.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
-      const hint = page.locator('.chat-focus-hint:visible');
+      const hint = control.locator('.tool-hint');
       await expect(hint).toHaveText(title);
+      await expect(hint).toBeVisible();
+      await expect(page.locator('.tool-hint:visible')).toHaveCount(1);
+      expect(await scope.boundingBox()).toEqual(before);
+      expect(await control.boundingBox()).toEqual(hit);
       const box = (await hint.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      const overlaps = await hint.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return Array.from(el.closest('.command-deck')!.querySelectorAll('.deck-head button, .session-picker-head button, .session-search button, .session-search input'))
+          .some(control => {
+            const other = control.getBoundingClientRect();
+            return Math.min(rect.right, other.right) - Math.max(rect.left, other.left) > 0.5 &&
+              Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top) > 0.5;
+          });
+      });
+      expect(overlaps).toBe(false);
     };
     await check(labels.split);
     await expect(button(labels.split).locator('.lucide-panel-left-open')).toBeVisible();
@@ -2779,6 +2824,7 @@ for (const locale of ['zh', 'en'] as const) {
     await button(labels.close).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.session-picker')).toHaveCount(0);
+    await expect(page.locator('.session-trigger')).toBeFocused();
     await page.setViewportSize({ width: 360, height: 720 });
     if (await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
     await expect(page.locator(".session-trigger")).toHaveAccessibleName(new RegExp(labels.list));
@@ -2789,8 +2835,18 @@ for (const locale of ['zh', 'en'] as const) {
     await page.keyboard.press('Enter');
     await check(labels.create, labels.create, page.locator(".session-picker"));
     await check(locale === 'zh' ? '返回当前对话' : 'Return to conversation');
-    await page.getByLabel(labels.search).fill('query');
+    const search = page.getByLabel(labels.search);
+    await search.fill('query');
     await check(labels.clear);
+    await search.focus();
+    await search.dispatchEvent('compositionstart', { data: '组字' });
+    await search.press('Escape');
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('query');
+    await search.dispatchEvent('compositionend', { data: '组字' });
+    await search.press('Escape');
+    await expect(page.locator('.session-picker')).toHaveCount(0);
+    await expect(page.locator('.session-trigger')).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   });
 }
@@ -2815,7 +2871,7 @@ test("minimum-width Task sidebar keeps reply status separate from its full ident
     expect(text.x + text.width).toBeLessThanOrEqual(region.x + region.width + .5);
     expect(text.y + text.height).toBeLessThanOrEqual(status.y + 1);
     expect(status.x + status.width).toBeLessThanOrEqual(controls.x);
-    await expect(title).toHaveAttribute("title", setup.session.name);
+    await expectSessionTitleHint(page, setup.session.name, identity);
   } finally { await request.post(`/api/projects/P-000000000001/sessions/${setup.session.id}/stop`); }
   expect((await (await request.get(`/api/projects/P-000000000001/tasks/${setup.task.id}`)).json()).status).toBe("paused");
 });
@@ -2909,7 +2965,7 @@ test("complete history retains read failure feedback and retry", async ({ page, 
       : route.continue(),
   );
   await openMain(page, request);
-  const historyError = page.getByRole("alert").filter({ hasText: "消息读取失败：受控读取失败" });
+  const historyError = page.locator(".messages .chat-notice").and(page.getByRole("alert")).filter({ hasText: "消息读取失败：受控读取失败" });
   await expect(historyError).toBeVisible();
   fail = false;
   await historyError.getByRole("button", { name: "重新读取", exact: true }).click();
@@ -3063,7 +3119,7 @@ test("slash shortcuts open existing workbench actions and preserve other input",
   await input.press("Escape");
   await input.fill("/model other text");
   await input.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("单独执行");
+  await expect(composerAlert(page)).toContainText("单独执行");
   await expect(input).toHaveJSProperty("textContent", "/model other text");
   await input.fill("/resume");
   await input.press("Enter");
@@ -3091,7 +3147,7 @@ test("reference drafts stay with their session through rejection and delayed acc
   await input.fill("第二个草稿");
   release();
   await selectSession(page, first.id, "main");
-  await expect(page.getByRole("alert")).toContainText("引用已失效");
+  await expect(composerAlert(page)).toContainText("引用已失效");
   await expect(input.locator(".chat-reference")).toHaveCount(1);
   reject = false;
   gate = new Promise<void>((resolve) => { release = resolve; });
@@ -3362,7 +3418,7 @@ test("new command keeps its draft after a failed creation", async ({ page, reque
   const input = page.getByRole("textbox", { name: "输入消息" });
   await input.fill("/new");
   await input.press("Enter");
-  await expect(page.getByRole("alert")).toContainText("创建失败");
+  await expect(composerAlert(page)).toContainText("创建失败");
   await expect(input).toHaveJSProperty("textContent", "/new");
 });
 

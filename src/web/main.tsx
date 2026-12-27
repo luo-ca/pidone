@@ -3,6 +3,7 @@ import { MaterialSwitcher, ReaderExpand, prototypeMaterialLabels } from "./compo
 import { PreviewFrame } from "./components/preview-frame";
 import { ChangeReader, type ChangeReaderHandle } from "./components/change-reader";
 import type { PrototypeReference } from "../shared/prototype";
+import { useTaskTrashAction, taskOutcomeUncertain } from "./components/trash-settings";
 import { trashMessages } from "./i18n/trash-settings.messages";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useId } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,7 +14,6 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import {
-  Check,
   CheckCheck,
   ArrowLeft,
   ChevronRight,
@@ -21,7 +21,6 @@ import {
   Circle,
   CircleCheck,
   ClipboardCheck,
-  Copy,
   Files,
   LoaderCircle,
   MessageSquare,
@@ -38,14 +37,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Avatar, Button, Sheet, cn, useNativeSelectEscape } from "./components/ui";
-import { api, availableMain, isDeletedSession, serviceApi, cacheSession, readTaskForNavigation, readTaskDeliveries, useEvents, useSnapshot, useTask } from "./api";
+import { Avatar, Button, Sheet, cn, restoreDialogFocus, useNativeSelectEscape } from "./components/ui";
+import { api, isDeletedSession, serviceApi, cacheSession, readTaskForNavigation, readTaskDeliveries, useEvents, useSnapshot, useTask } from "./api";
 import { taskDetailKey } from "./task-detail-query";
 import { currentProjectId, isProjectPreview, isProjectHome, projectPage, projectStatusKey, projectsKey, serviceClient } from "./project-context";
 import type { ProjectSummary } from "../shared/projects";
 import { ProjectManagerContent, ProjectPreparationNotice, allowProjectNavigation, presentProjectError } from "./components/project-manager";
 import { projectMessages } from "./i18n/projects.messages";
-import { clearDeletedSession, useUI } from "./state";
+import { beginTaskRequest, clearDeletedSession, useUI } from "./state";
 import { openReviewAttention, registerMessageNavigation, registerReviewNavigation, type ReviewDestination } from "./message-navigation";
 import type { Message } from "../shared/contracts";
 import {
@@ -73,6 +72,7 @@ import { boardColumn, boardColumns, localizedStatus, taskCardStatusText } from "
 import { tagIdentity } from "../shared/tags";
 import { Evolution } from "./components/evolution";
 import { TaskElapsed } from "./components/task-elapsed";
+import { IdentityCopy } from "./components/identity-copy";
 import { ModelSettingsProvider, ModelSetupNotice } from "./components/model-settings";
 import { GlobalSettings } from "./components/global-settings";
 import { ToastProvider } from "./components/toast";
@@ -146,30 +146,20 @@ function CardLog({ entry }: { entry: LogPreviewEntry | undefined }) {
   );
 }
 
-function TaskNotice() {
+function UnavailableLink({ kind, text, onDismiss }: { kind: "chat" | "review"; text: string; onDismiss: React.MouseEventHandler<HTMLButtonElement> }) {
   const { t } = useI18n();
-  const notice = useUI(state => state.notice);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => useUI.getState().set({ notice: null }), 6000);
-    return () => clearTimeout(timer);
-  }, [notice?.id]);
-  if (!notice) return null;
-  return (
-    <div className="task-notice" role="status">
-      <Check size={14} />
-      <span>{notice.text === trashMessages.zh.restored ? t(trashMessages, "restored") : notice.text === trashMessages.zh.purged ? t(trashMessages, "purged") : notice.text === trashMessages.zh.copied ? t(trashMessages, "copied") : notice.text === boardMessages.zh.deletedNotice ? t(boardMessages, "deletedNotice") : notice.text === boardMessages.zh.restoredNotice ? t(boardMessages, "restoredNotice") : notice.text === boardMessages.zh.purgedNotice ? t(boardMessages, "purgedNotice") : notice.text === reviewMessages.zh.unavailable ? t(reviewMessages, "unavailable") : notice.text}</span>
-      <button
-        type="button"
-        aria-label={t(boardMessages, "closeNotice")}
-        title={t(boardMessages, "closeNotice")}
-        onClick={() => useUI.getState().set({ notice: null })}
-      >
-        <X size={13} />
-      </button>
-    </div>
-  );
+  const label = t(boardMessages, "dismissLink");
+  return <aside className="workbench-link-problem tool-hint-scope" data-link-problem={kind}>
+    <p role="status">{text}</p>
+    <Button type="button" aria-label={label} onClick={onDismiss}><X size={15} aria-hidden="true" />
+      <span className="tool-hint" aria-hidden="true">{label}</span>
+    </Button>
+  </aside>;
 }
+
+const taskDestinationChanged = (before: ReturnType<typeof useUI.getState>, after: ReturnType<typeof useUI.getState>) =>
+  before.selectedTask !== after.selectedTask || before.reviewEntry !== after.reviewEntry || before.sessionId !== after.sessionId ||
+  before.view !== after.view || before.split !== after.split;
 
 function App({ project }: { project: ProjectSummary }) {
   const { locale, t } = useI18n();
@@ -184,9 +174,37 @@ function App({ project }: { project: ProjectSummary }) {
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
   const [viewportHeight, setViewportHeight] = useState(window.innerHeight);
   const [completedExpanded, setCompletedExpanded] = useState(false);
-  const openBoardTask = useCallback((task: Task) => {
+  const [missingChatLink, setMissingChatLink] = useState<string | null>(null);
+  const [missingReviewLink, setMissingReviewLink] = useState<ReviewDestination | "invalid" | null>(null);
+  const chatPane = useRef<HTMLDivElement>(null);
+  const boardOpener = useRef<{ id: string; column: HTMLElement; index: number } | null>(null);
+  const openBoardTask = useCallback((task: Task, opener: HTMLElement) => {
+    const card = opener.closest<HTMLElement>(".task-card");
+    const column = card?.closest<HTMLElement>(".column");
+    if (card && column) {
+      boardOpener.current = { id: task.id, column, index: Array.from(column.querySelectorAll(".task-card")).indexOf(card) };
+      card.querySelector<HTMLButtonElement>(".card-open")?.focus({ preventScroll: true });
+    }
     setUI({ selectedTask: task.id, reviewEntry: task.status === "pending_review" ? { taskId: task.id, revision: task.deliverySummary?.revision } : null });
   }, [setUI]);
+  const returnFromTask = useCallback((id: string, toChat: boolean) => {
+    const fromBoard = boardOpener.current?.id === id ? boardOpener.current : null;
+    if (fromBoard) boardOpener.current = null;
+    const state = useUI.getState();
+    if (state.selectedTask || document.querySelector('.model-settings-dialog[data-state="open"]')) return false;
+    if (toChat && state.view === "chat") {
+      const chat = chatPane.current;
+      return restoreDialogFocus(chat?.querySelector<HTMLElement>(".composer [role=textbox], .composer textarea")) ||
+        restoreDialogFocus(chat?.querySelector<HTMLElement>(".session-trigger"));
+    }
+    if (!fromBoard || state.view !== "board") return false;
+    // SSE may already have removed the opener, or the confirmed receipt may
+    // close the sheet just before the board commits its new list. Never focus
+    // the row that is leaving even if it is still mounted in this frame.
+    const rows = Array.from(fromBoard.column.querySelectorAll<HTMLButtonElement>(".card-open"))
+      .filter(row => row.closest<HTMLElement>(".task-card")?.dataset.taskId !== id);
+    return restoreDialogFocus(rows[Math.min(fromBoard.index, rows.length - 1)] ?? fromBoard.column.closest<HTMLElement>(".board"));
+  }, []);
   const [memoryTarget, setMemoryTarget] = useState<string | null>(null);
   const query = useQueryClient();
   const [source, setSource] = useState<{ sessionId: string; messageId: string; done: (ok: boolean) => void } | null>(null);
@@ -227,20 +245,24 @@ function App({ project }: { project: ProjectSummary }) {
   useEffect(() => registerReviewNavigation(async ({ taskId, revision }, signal) => {
     // A notification is a locator, not a credential. Resolve it against this
     // project's live task membership and exact persisted release history.
-    const initial = useUI.getState();
+    let superseded = false;
+    const unsubscribe = useUI.subscribe((next, previous) => { superseded ||= taskDestinationChanged(previous, next); });
     try {
       const [, list] = await Promise.all([readTaskForNavigation(query, taskId, signal), readTaskDeliveries(taskId, signal)]);
       signal.throwIfAborted();
-      const now = useUI.getState();
-      if (now.selectedTask !== initial.selectedTask || now.reviewEntry !== initial.reviewEntry || now.view !== initial.view || now.sessionId !== initial.sessionId)
-        throw new DOMException("Superseded", "AbortError");
+      if (superseded) throw new DOMException("Superseded", "AbortError");
       const recentTask = query.getQueryData<TaskView>(taskDetailKey(taskId));
       if (recentTask?.id !== taskId || recentTask.deletedAt || !list.versions.some(version => version.revision === revision)) return false;
-      now.set({ selectedTask: taskId, reviewEntry: { taskId, revision } });
+      setMissingReviewLink(null);
+      useUI.getState().set({ selectedTask: taskId, reviewEntry: { taskId, revision } });
       return true;
     } catch (error) {
+      signal.throwIfAborted();
+      if (superseded) throw new DOMException("Superseded", "AbortError");
       if (error instanceof DOMException && error.name === "AbortError") throw error;
       return false;
+    } finally {
+      unsubscribe();
     }
   }), [query]);
   useEffect(() => {
@@ -272,7 +294,7 @@ function App({ project }: { project: ProjectSummary }) {
       }
       if (state.knownMainSessionIds.join() !== ordered.join()) state.set({ knownMainSessionIds: ordered });
       if (!restoredSelection.current && (!state.sessionId || !data.sessions.some(row => row.id === state.sessionId))) {
-        if (chatLink && state.sessionId === chatLink) state.notify(t(projectMessages, "objectUnavailable"));
+        if (state.sessionId && (state.sessionId === chatLink || state.view === "chat" || state.split)) setMissingChatLink(state.sessionId);
         if (useUI.getState().sessionId === state.sessionId) state.set({ sessionId: ordered[0] ?? null });
       }
       restoredSelection.current = true;
@@ -288,7 +310,7 @@ function App({ project }: { project: ProjectSummary }) {
     if (!data || !reviewLink.requested) return;
     const { destination } = reviewLink;
     reviewLink = { requested: false, destination: null };
-    const unavailable = () => useUI.getState().notify(reviewMessages.zh.unavailable);
+    const unavailable = () => setMissingReviewLink(destination ?? "invalid");
     if (!destination) { unavailable(); return; }
     void openReviewAttention(destination).then(found => { if (!found) unavailable(); }, error => {
       if (!(error instanceof DOMException && error.name === "AbortError")) unavailable();
@@ -313,14 +335,25 @@ function App({ project }: { project: ProjectSummary }) {
   return (
     <div className={cn("workbench", "chat-docked", split && "workbench-split")}
       style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}>
-      <WorkspaceHeader project={project.name} path={project.path} pendingIds={data.pendingMainActionIds} />
+      <div className="workbench-project-heading">
+        <WorkspaceHeader project={project.name} path={project.path} pendingIds={data.pendingMainActionIds} />
+        {missingReviewLink && <UnavailableLink kind="review" text={missingReviewLink === "invalid" ? t(reviewMessages, "invalidLink") : t(reviewMessages, "linkedUnavailable", { taskId: missingReviewLink.taskId, version: missingReviewLink.revision })}
+          onDismiss={event => { event.currentTarget.closest(".workbench")?.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]')?.focus({ preventScroll: true }); setMissingReviewLink(null); }} />}
+      </div>
       <nav className="workspace-rail" aria-label={t(workspaceMessages, "navigation")}>
         {([ ["chat", MessagesSquare], ["board", PanelsTopLeft], ["evolution", GitBranch], ["files", Folder], ["memory", BookOpen] ] as const).map(([viewName, Icon]) => <div className="workspace-rail-entry" key={viewName}>
           <button type="button" aria-label={viewName === "memory" ? t(memoryMessages, "title") : t(workspaceMessages, viewName)} aria-current={view === viewName ? "page" : undefined} onClick={() => { if (view === viewName) return; setUI(viewName === "chat" ? { view: viewName, split: false } : { view: viewName, lastWork: viewName }); }}><Icon size={19} aria-hidden="true" /></button>
           <span className="workspace-rail-tip" aria-hidden="true">{viewName === "memory" ? t(memoryMessages, "title") : t(workspaceMessages, viewName)}</span>
         </div>)}
       </nav>
-      <div className="workspace-chat" hidden={view !== "chat" && !split}><Chat data={data} visible={view === "chat" || split} source={source} onSourceDone={finishSource} /></div>
+      <div className="workspace-chat" ref={chatPane} hidden={view !== "chat" && !split}>
+        {missingChatLink && <UnavailableLink kind="chat" text={t(boardMessages, "missingChatLink", { id: missingChatLink })}
+          onDismiss={event => {
+            (chatPane.current?.querySelector<HTMLElement>(".session-trigger") ?? event.currentTarget.closest(".workbench")?.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]'))?.focus({ preventScroll: true });
+            setMissingChatLink(null);
+          }} />}
+        <Chat data={data} visible={view === "chat" || split} source={source} onSourceDone={finishSource} />
+      </div>
       <ChatSidebar width={sidebarWidth} maxWidth={sidebarLimit} active={split} />
       <main className="task-area" hidden={view !== "board"}>
         <ProjectPreparationNotice project={project} />
@@ -409,39 +442,15 @@ function App({ project }: { project: ProjectSummary }) {
       <div className="workspace-files" hidden={view !== "memory"}><MemoryLibrary target={memoryTarget} clearTarget={() => setMemoryTarget(null)} /></div>
       <Evolution data={data} active={view === "evolution"} />
       <TaskDetails key={selectedTask ?? "closed"} selectedTask={selectedTask} data={data} reviewWide={viewportWidth >= 840}
-        onOpenMemory={openMemory} />
-      <TaskNotice />
+        onOpenMemory={openMemory} onReturnFocus={returnFromTask} />
     </div>
   );
 }
 
-function IdentityCopy({ value }: { value: string }) {
+function TaskIdCopy({ value, active }: { value: string; active?: boolean }) {
   const { t } = useI18n();
-  const [status, setStatus] = useState<"success" | "failure" | null>(null);
-  const label = t(boardMessages, "copyTaskId");
-  const operation = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => {
-    setStatus(null);
-    return () => { operation.current++; clearTimeout(timer.current); };
-  }, [value]);
-  return <span className="identity-copy">
-    <button type="button" className="identity-copy-button" aria-label={label} onClick={async e => {
-      e.stopPropagation();
-      const current = ++operation.current;
-      clearTimeout(timer.current);
-      setStatus(null);
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-        await navigator.clipboard.writeText(value);
-        if (operation.current !== current) return;
-        setStatus("success");
-        timer.current = setTimeout(() => { if (operation.current === current) setStatus(null); }, 2000);
-      } catch { if (operation.current === current) setStatus("failure"); }
-    }}><Copy size={15} aria-hidden="true" /></button>
-    <span className="identity-tip" aria-hidden="true">{label}</span>
-    <span className={cn("identity-feedback", status)} role="status" aria-live="polite">{status && t(boardMessages, status === "success" ? "identityCopied" : "identityCopyFailed", { label: "Task ID" })}</span>
-  </span>;
+  return <IdentityCopy value={value} active={active} label={t(boardMessages, "copyTaskId")}
+    success={t(boardMessages, "identityCopied")} failure={t(boardMessages, "identityCopyFailed")} />;
 }
 
 const TaskCard = memo(function TaskCard({
@@ -457,7 +466,7 @@ const TaskCard = memo(function TaskCard({
   search: string;
   selectedTag: string | null;
   onSelectTag(tag: string): void;
-  onOpen(task: Task): void;
+  onOpen(task: Task, opener: HTMLElement): void;
 }) {
   const { locale, t } = useI18n();
   const inReview = task.status === "pending_review";
@@ -477,11 +486,11 @@ const TaskCard = memo(function TaskCard({
     <article
       className="task-card"
       data-task-id={task.id}
-      onClick={(e) => { if (e.target === e.currentTarget) onOpen(task); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onOpen(task, e.currentTarget); }}
     >
       <div className="card-heading">
-        <h2><button type="button" className="card-open" aria-label={t(boardMessages, inReview ? "viewReview" : "viewTask", { title: task.title })} onClick={() => onOpen(task)}>{task.title}</button></h2>
-        <IdentityCopy value={task.id} />
+        <h2><button type="button" className="card-open" aria-label={t(boardMessages, inReview ? "viewReview" : "viewTask", { title: task.title })} onClick={event => onOpen(task, event.currentTarget)}>{task.title}</button></h2>
+        <TaskIdCopy value={task.id} active={boardVisible} />
       </div>
       <TaskTags
         tags={task.tags}
@@ -532,17 +541,25 @@ const TaskCard = memo(function TaskCard({
   );
 });
 
-const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory, reviewWide }: { data: Snapshot; selectedTask: string | null; onOpenMemory(id: string): void; reviewWide: boolean }) {
+const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory, reviewWide, onReturnFocus }: { data: Snapshot; selectedTask: string | null; onOpenMemory(id: string): void; reviewWide: boolean; onReturnFocus(id: string, toChat: boolean): boolean }) {
   const prototypeVersionId = useId();
   const { locale, t } = useI18n();
   const setUI = useUI(state => state.set);
-  const notify = useUI(state => state.notify);
+  const changeTask = useTaskTrashAction();
   const reviewEntry = useUI(state => state.reviewEntry?.taskId === selectedTask ? state.reviewEntry : null);
+  const pending = useUI(state => selectedTask ? state.taskRequests[selectedTask] : undefined);
+  const writeFailure = useUI(state => selectedTask ? state.taskWriteFailures[selectedTask] : undefined);
   const { data: task, error } = useTask(selectedTask),
     query = useQueryClient(),
-    [pending, setPending] = useState<"delete" | "restore" | "purge" | null>(null),
     [confirmPurge, setConfirmPurge] = useState(false),
-    [actionError, setActionError] = useState<unknown>(null);
+    [chatFailure, setChatFailure] = useState<{ cause: unknown } | null>(null);
+  const chatIntent = useRef(0);
+  const gone = useRef(false);
+  const toChat = useRef(false);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const purgeButton = useRef<HTMLButtonElement>(null);
+  const restorePurgeFocus = useRef(false);
+  useEffect(() => () => { chatIntent.current++; }, []);
   const [tab, setTab] = useState<TaskDetailTab>(reviewEntry ? "review" : "task");
   const [teamVisited, setTeamVisited] = useState(false);
   const [reviewVisited, setReviewVisited] = useState(!!reviewEntry);
@@ -574,6 +591,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
     headerChat.current?.focus({ preventScroll: true });
   };
   const chooseTab = (name: TaskDetailTab) => {
+    if (name !== tab) chatIntent.current++;
     if (name === "team") setTeamVisited(true);
     if (name === "review") setReviewVisited(true);
     setTab(name);
@@ -589,7 +607,12 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   }
   useLayoutEffect(() => {
     if (!reviewEntry || !task) return;
-    const frame = requestAnimationFrame(() => reviewTab.current?.focus({ preventScroll: true }));
+    const active = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (current === document.body || current === active || current === headerChat.current ||
+          current === reviewTab.current?.closest('.task-details-sheet')) reviewTab.current?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
   }, [reviewEntry, task?.id]);
   useLayoutEffect(() => {
@@ -607,124 +630,91 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   const changeReader = useRef<ChangeReaderHandle>(null);
   const prototypeControls = useRef<{ closeTransient(): boolean; showCanvas(): void }>(null);
   const teamReader = useRef<TaskTeamHandle>(null);
+  const taskContent = useRef<HTMLDivElement>(null);
   const readingOrigin = useRef<HTMLElement>(null);
   const readingHeading = useRef<HTMLHeadingElement>(null);
+  const readingReturn = useRef<{ origin: HTMLElement | null; active: Element | null } | null>(null);
+  const closeReading = () => {
+    readingReturn.current = { origin: readingOrigin.current, active: document.activeElement };
+    setReaderExpanded(false);
+    setReading(null);
+  };
   const read = (next: NonNullable<typeof reading>, origin: HTMLElement) => {
     readingOrigin.current = origin;
     const same = typeof next === "object" && typeof reading === "object" && reading !== null
       ? next.path === reading.path : next === reading;
-    if (same) {
-      setReading(null);
-      requestAnimationFrame(() => origin.focus({ preventScroll: true }));
-    } else setReading(next);
+    if (same) closeReading(); else setReading(next);
   };
   const toggleReaderExpanded = () => {
     setReaderExpanded(value => !value);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".task-details-sheet [data-reader-expand]")?.focus({ preventScroll: true }));
   };
-  const closeReading = () => {
-    setReaderExpanded(false);
-    setReading(null);
-    requestAnimationFrame(() => readingOrigin.current?.focus({ preventScroll: true }));
-  };
+  useLayoutEffect(() => {
+    const closing = readingReturn.current;
+    readingReturn.current = null;
+    if (!closing || reading || tab !== "task") return;
+    const frame = requestAnimationFrame(() => {
+      const panel = taskContent.current;
+      if (!panel || useUI.getState().selectedTask !== selectedTask) return;
+      const current = document.activeElement;
+      // The dialog can temporarily hold focus when the reader's focused node is removed.
+      const fellBackToSheet = current === panel.closest(".task-details-sheet") &&
+        (closing.active === document.body || !closing.active?.isConnected);
+      if (current !== closing.active && current !== document.body && !fellBackToSheet) return;
+      const { origin } = closing;
+      if (origin && panel.contains(origin)) origin.focus({ preventScroll: true });
+      if (document.activeElement === current && current !== origin) panel.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [reading, tab, selectedTask]);
   useEffect(() => {
     if (tab === "task" && reading) readingHeading.current?.focus({ preventScroll: true });
   }, [tab, reading]);
-  const removeTask = async () => {
-    if (!task || pending) return;
-    setPending("delete");
-    setActionError("");
-    const chat = query
-      .getQueryData<Snapshot>(["snapshot"])
-      ?.sessions.find((session) => session.id === useUI.getState().sessionId);
-    const leavesDeletedChat = chat?.taskId === task.id;
-    try {
-      const deleted = await api<Task>(`/api/tasks/${task.id}/delete`, {});
-      query.setQueryData<Snapshot>(["snapshot"], (current) =>
-        current
-          ? {
-              ...current,
-              tasks: current.tasks.filter((row) => row.id !== deleted.id),
-              sessions: current.sessions.filter((row) => row.taskId !== deleted.id),
-            }
-          : current,
-      );
-      query.removeQueries({ queryKey: ["task", deleted.id] });
-      query.removeQueries({ queryKey: ["task-monitor", deleted.id] });
-      void query.invalidateQueries({ queryKey: ["snapshot"] });
-      void query.invalidateQueries({ queryKey: ["trash"] });
-      void query.invalidateQueries({ queryKey: ["evolution"] });
-      if (leavesDeletedChat && useUI.getState().sessionId === chat?.id)
-        setUI({ sessionId: availableMain(query, deleted.originMainSessionId) });
-      if (useUI.getState().selectedTask === deleted.id)
-        setUI({ selectedTask: null });
-      notify(boardMessages.zh.deletedNotice);
-    } catch (error) {
-      setActionError(error);
-      // The outcome is unknown; read current facts instead of replaying.
-      void query.invalidateQueries({ queryKey: ["snapshot"] });
-      void query.invalidateQueries({ queryKey: ["trash"] });
-      void query.invalidateQueries({ queryKey: ["task", task.id] });
-    } finally {
-      setPending(null);
-    }
-  };
-  const restoreTask = async () => {
-    if (!task || pending) return;
-    setPending("restore");
-    setActionError("");
-    try {
-      const restored = await api<Task>(`/api/tasks/${task.id}/restore`, {});
-      void query.invalidateQueries({ queryKey: ["snapshot"] });
-      void query.invalidateQueries({ queryKey: ["trash"] });
-      void query.invalidateQueries({ queryKey: ["evolution"] });
-      void query.invalidateQueries({ queryKey: ["task", restored.id] });
-      if (useUI.getState().selectedTask === restored.id)
-        setUI({ selectedTask: null });
-      notify(boardMessages.zh.restoredNotice);
-    } catch (error) {
-      setActionError(error);
-    } finally {
-      setPending(null);
-    }
-  };
-  const purgeTask = async () => {
-    if (!task || pending) return;
-    setPending("purge");
-    setActionError("");
-    const id = task.id,
-      origin = task.originMainSessionId,
-      chat = query
-        .getQueryData<Snapshot>(["snapshot"])
-        ?.sessions.find((session) => session.id === useUI.getState().sessionId),
-      leavesChat = chat?.taskId === id;
-    try {
-      await api(`/api/tasks/${id}/purge`, { confirmed: true });
-      void query.cancelQueries({ queryKey: ["task", id] });
-      query.removeQueries({ queryKey: ["task", id] });
-      query.removeQueries({ queryKey: ["task-monitor", id] });
-      void query.invalidateQueries({ queryKey: ["snapshot"] });
-      void query.invalidateQueries({ queryKey: ["trash"] });
-      void query.invalidateQueries({ queryKey: ["evolution"] });
-      if (leavesChat && useUI.getState().sessionId === chat?.id)
-        setUI({ sessionId: availableMain(query, origin) });
-      if (useUI.getState().selectedTask === id) setUI({ selectedTask: null });
-      notify(boardMessages.zh.purgedNotice);
-    } catch (error) {
-      setActionError(error);
-    } finally {
-      setPending(null);
-    }
+  const writeTask = (action: "delete" | "restore" | "purge") => {
+    if (!task) return;
+    return changeTask(task, action, () => {
+      if (useUI.getState().selectedTask !== task.id) return;
+      gone.current = true;
+      setUI({ selectedTask: null });
+    });
   };
   const openChat = async () => {
     if (!task || task.deletedAt) return;
-    const session = await api<ChatSession>("/api/sessions", {
-      taskId: task.id,
-    });
-    cacheSession(query, session);
-    await query.invalidateQueries({ queryKey: ["snapshot"] });
-    setUI({ sessionId: session.id, view: "chat", split: false, selectedTask: null });
+    const release = beginTaskRequest(task.id, "chat");
+    if (!release) return;
+    setChatFailure(null);
+    const tabIntent = chatIntent.current;
+    let superseded = false;
+    const unsubscribe = useUI.subscribe((next, previous) => { superseded ||= taskDestinationChanged(previous, next); });
+    try {
+      const session = await api<ChatSession>("/api/sessions", { taskId: task.id });
+      if (session.target !== "task" || session.taskId !== task.id) throw new Error(t(boardMessages, "chatOpenFailed"));
+      const current = query.getQueryData<Snapshot>(["snapshot"]);
+      if (current?.tasks.some(row => row.id === task.id)) cacheSession(query, session);
+      await query.invalidateQueries({ queryKey: ["snapshot"] });
+      const fresh = query.getQueryData<Snapshot>(["snapshot"]);
+      if (superseded || tabIntent !== chatIntent.current) return;
+      if (!fresh?.sessions.some(row => row.id === session.id)) throw new Error(t(boardMessages, "chatOpenFailed"));
+      toChat.current = true;
+      setUI({ sessionId: session.id, view: "chat", split: false, showSessions: false, selectedTask: null });
+    } catch (cause) {
+      if (!superseded && tabIntent === chatIntent.current) setChatFailure({ cause });
+    } finally {
+      unsubscribe();
+      release();
+    }
   };
+  const togglePurge = (open: boolean) => {
+    if (selectedTask && useUI.getState().taskRequests[selectedTask]) return;
+    restorePurgeFocus.current = true;
+    setConfirmPurge(open);
+  };
+  useLayoutEffect(() => {
+    if (!restorePurgeFocus.current) return;
+    restorePurgeFocus.current = false;
+    restoreDialogFocus(confirmPurge ? confirmButton.current : purgeButton.current);
+  }, [confirmPurge]);
+  const chatPending = pending === "chat" && tab !== "review";
   const chatLabel = tab === "review" && chatVisible ? t(reviewMessages, "hideConversation") : t(boardMessages, "talkLead");
   const readerActive = (tab === "task" && !!reading) || (tab === "team" && logReading);
   return (
@@ -738,28 +728,30 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
       headerClassName="drawer-heading"
       headerActionsBeforeClose
       closeTooltip
+      onCloseAutoFocus={event => {
+        if (selectedTask && (gone.current || toChat.current) && onReturnFocus(selectedTask, toChat.current)) event.preventDefault();
+      }}
       headerActions={task && <>
-        <Button ref={headerChat} className="task-header-chat" aria-label={chatLabel} data-tooltip={chatLabel}
+        <Button ref={headerChat} className="task-header-chat" aria-label={chatLabel} data-tooltip={chatPending ? t(boardMessages, "openingChat") : chatLabel}
           aria-expanded={tab === "review" ? chatVisible : undefined}
           aria-controls={tab === "review" && reviewConversation !== "unopened" ? "task-review-conversation" : undefined}
-          disabled={!!task.deletedAt} onClick={() => {
+          disabled={!!task.deletedAt} aria-disabled={!!task.deletedAt || (tab !== "review" && !!pending)} aria-busy={chatPending} onClick={() => {
             if (tab !== "review") void openChat();
             else if (chatVisible) backToEvidence();
             else showReviewChat();
-          }}><MessageSquare size={16} aria-hidden="true" /></Button>
-        {!task.deletedAt && <Button
-          className="task-delete-trigger"
-          aria-label={t(boardMessages, "deleteTask")}
-          data-tooltip={t(boardMessages, "moveTrash")}
-          disabled={!!pending}
-          onClick={() => void removeTask()}
-        >
-          <Trash2 size={15} />
+          }}>{chatPending ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <MessageSquare size={16} aria-hidden="true" />}</Button>
+        {!task.deletedAt && <Button className="task-delete-trigger" aria-label={t(boardMessages, "deleteTask")}
+          data-tooltip={t(boardMessages, pending === "delete" ? "deleting" : "moveTrash")}
+          aria-disabled={!!pending} aria-busy={pending === "delete"} onClick={() => void writeTask("delete")}>
+          {pending === "delete" ? <LoaderCircle className="task-request-spinner" size={15} aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}
         </Button>}
       </>}
       className={cn("task-details-sheet", (readerActive || sideChat) && "task-details-expanded", readerExpanded && "task-reader-fullscreen")}
       onEscapeKeyDown={event => {
-        if (tab === "review") {
+        if (confirmPurge && !readerActive && !chatVisible) {
+          event.preventDefault();
+          togglePurge(false);
+        } else if (tab === "review") {
           if (reviewBody.current?.closeFeedback()) event.preventDefault();
           else if (chatVisible) { event.preventDefault(); backToEvidence(); }
         } else if (tab === "team" && (teamReader.current?.closeExecutionTeam() || teamReader.current?.closeReader())) {
@@ -772,8 +764,10 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
         }
       }}
     >
-      {error ? (
-        <div className="drawer-loading">{presentError(locale, error)}</div>
+      {error && !task ? (
+        <div className="drawer-loading" role="alert">
+          {writeFailure && `${writeFailure.title} · ${t(trashMessages, "unknown")} `}{presentError(locale, error)}
+        </div>
       ) : !task ? (
         <div className="drawer-loading">{t(boardMessages, "readingTask")}</div>
       ) : (
@@ -781,7 +775,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
           <div className="task-detail-layout" data-reader-active={readerActive || undefined} data-initial-tab={reviewEntry ? "review" : undefined} data-initial-review-revision={reviewEntry?.revision}>
           <div className="drawer-context" tabIndex={readerActive ? 0 : undefined}>
             <div className="task-identifiers">
-              <div className="identity-row"><span className="sr-only">{t(boardMessages, "taskIdLabel")}</span><code>{task.id}</code><IdentityCopy value={task.id} /></div>
+              <div className="identity-row"><span className="sr-only">{t(boardMessages, "taskIdLabel")}</span><code>{task.id}</code><TaskIdCopy value={task.id} /></div>
               <TaskTagList tags={task.tags} className="detail-tags" />
             </div>
             <div className="drawer-meta">
@@ -809,20 +803,13 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
                 }) })}
               </p>
             )}
-            {pending && (
-              <p className="detail-action-state" role="status">
-                {pending === "delete"
-                  ? t(boardMessages, "deleting")
-                  : pending === "restore"
-                    ? t(boardMessages, "restoring")
-                    : t(boardMessages, "purging")}
-              </p>
-            )}
-            {!!actionError && (
-              <p className="detail-action-error" role="alert">
-                {presentError(locale, actionError)}
-              </p>
-            )}
+            <span className="sr-only" role="status">
+              {pending ? t(boardMessages, pending === "chat" ? "openingChat" : pending === "delete" ? "deleting" : pending === "restore" ? "restoring" : "purging") : ""}
+            </span>
+            {writeFailure && <p className="detail-action-error" role="alert">
+              {taskOutcomeUncertain(writeFailure.cause) && `${t(trashMessages, "unknown")} `}{presentError(locale, writeFailure.cause)}
+            </p>}
+            {chatFailure && tab !== "review" && <p className="detail-action-error" role="alert">{t(boardMessages, "chatRetry")} {presentError(locale, chatFailure.cause)}</p>}
             {task.deletedAt &&
               (confirmPurge ? (
                 <div
@@ -835,48 +822,26 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
                     {t(boardMessages, "purgeWarning")}
                   </p>
                   <div>
-                    <button
-                      type="button"
-                      aria-label={t(boardMessages, "cancel")}
-                      title={t(boardMessages, "cancel")}
-                      disabled={!!pending}
-                      onClick={() => setConfirmPurge(false)}
-                    >
-                      <X size={16} />
-                    </button>
-                    <Button
-                      variant="primary"
-                      size="small"
-                      aria-label={t(boardMessages, "purge")}
-                      title={t(boardMessages, "purge")}
-                      disabled={!!pending}
-                      onClick={() => void purgeTask()}
-                    >
-                      <Trash2 size={16} />
+                    <Button type="button" ref={confirmButton} size="small" disabled={!!pending}
+                      onClick={() => togglePurge(false)}>{t(boardMessages, "cancel")}</Button>
+                    <Button type="button" variant="primary" size="small" aria-disabled={!!pending} aria-busy={pending === "purge"}
+                      onClick={() => void writeTask("purge")}>
+                      <span className="trash-confirm-indicator" aria-hidden="true">{pending === "purge" && <LoaderCircle className="task-request-spinner" size={14} />}</span>
+                      {t(boardMessages, "purge")}
                     </Button>
                   </div>
                 </div>
               ) : (
-                <div className="detail-actions">
-                  <Button
-                    variant="outline"
-                    size="small"
-                    disabled={!!pending}
-                    aria-label={t(boardMessages, "restore")}
-                    title={t(boardMessages, "restore")}
-                    onClick={() => void restoreTask()}
-                  >
-                    <RotateCcw size={16} />
+                <div className="detail-actions tool-hint-scope">
+                  <Button type="button" variant="outline" aria-disabled={!!pending} aria-busy={pending === "restore"}
+                    aria-label={t(boardMessages, "restore")} onClick={() => void writeTask("restore")}>
+                    {pending === "restore" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
+                    <span className="tool-hint" aria-hidden="true">{t(boardMessages, pending === "restore" ? "restoring" : "restore")}</span>
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="small"
-                    disabled={!!pending}
-                    aria-label={t(boardMessages, "deleteForever")}
-                    title={t(boardMessages, "deleteForever")}
-                    onClick={() => setConfirmPurge(true)}
-                  >
-                    <Trash2 size={16} />
+                  <Button type="button" variant="outline" ref={purgeButton} aria-disabled={!!pending} aria-busy={pending === "purge"}
+                    aria-label={t(boardMessages, "deleteForever")} onClick={() => togglePurge(true)}>
+                    {pending === "purge" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
+                    <span className="tool-hint" aria-hidden="true">{t(boardMessages, pending === "purge" ? "purging" : "deleteForever")}</span>
                   </Button>
                 </div>
               ))}
@@ -890,7 +855,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
           </div>
           <div className="task-details-panels">
             <div className="task-reading-layout" id="task-detail-panel-task" role="tabpanel" aria-labelledby="task-detail-tab-task" hidden={tab !== "task"} data-reading={!!reading}>
-            <div className="task-content-panel" tabIndex={0}>
+            <div className="task-content-panel" ref={taskContent} tabIndex={0}>
             <section className="task-goal">
               <div className="task-section-heading">
                 <h3>{t(boardMessages, "taskGoal")}</h3>

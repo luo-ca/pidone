@@ -315,12 +315,18 @@ test("a rapid explicit restart replaces the project snapshot and realtime connec
 
 test("directory dialog retains failures and accepts unprepared Git projects without a data path",async({page,request})=>{
   const repos=await(await request.post("/__test/multi-project/repositories")).json() as {invalid:string;unprepared:string};
-  await openHomeAfterSkippingSetup(page);
+  await page.route("**/api/project-directories",route=>route.continue({url:route.request().url()+"?path="+encodeURIComponent(repos.invalid)}));
+  await page.addInitScript(()=>localStorage.setItem("pidone.modelSetupSkipped","true"));
+  await page.goto("/");
   await page.getByRole("button",{name:"添加本地项目",exact:true}).click();
   const dialog=page.getByRole("dialog",{name:"添加本地项目"});
   const path=dialog.getByRole("textbox",{name:"仓库目录"});
   await expect(dialog.getByRole("textbox")).toHaveCount(1);
   await path.fill(repos.invalid);
+  const browse=dialog.getByRole("button",{name:"浏览",exact:true});
+  await expect(browse).toHaveText("");
+  await browse.hover();
+  await expect.poll(()=>browse.evaluate(button=>getComputedStyle(button,"::after").content)).toBe('"浏览"');
   await dialog.getByRole("button",{name:"添加并打开"}).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(path).toHaveValue(repos.invalid);
@@ -362,18 +368,92 @@ test("directory dialog retains failures and accepts unprepared Git projects with
 });
 
 test("English narrow directory browsing and duplicate feedback remain accessible",async({page,request})=>{
-  const repos=await(await request.post("/__test/multi-project/repositories")).json() as {paths:string[]};
-  const target=repos.paths[0]!;
+  const repos=await(await request.post("/__test/multi-project/repositories")).json() as {paths:string[];invalid:string};
+  const target=repos.paths[0]!, first=target.slice(0,target.lastIndexOf("/")), second=repos.paths[1]!;
+  await page.route("**/api/project-directories",route=>route.continue({url:route.request().url()+"?path="+encodeURIComponent(repos.invalid)}));
   await request.post("/api/projects",{data:{path:target}});
-  await page.addInitScript(()=>localStorage.setItem("pidone.language","en"));
+  await page.addInitScript(()=>{
+    localStorage.setItem("pidone.language","en");
+    localStorage.setItem("pidone.modelSetupSkipped","true");
+  });
   await page.setViewportSize({width:360,height:780});
-  await openHomeAfterSkippingSetup(page, "Welcome to PiDone", "Set up later");
+  await page.goto("/");
   await expect(page.getByRole("heading",{name:"Projects"})).toBeVisible();
   await page.getByRole("button",{name:"Add local project"}).click();
   const dialog=page.getByRole("dialog",{name:"Add local project"});
   const path=dialog.getByRole("textbox",{name:"Repository directory"});
-  await path.fill(target.slice(0,target.lastIndexOf("/")));
-  await dialog.getByRole("button",{name:"Browse",exact:true}).click();
+  const browse=dialog.getByRole("button",{name:"Browse",exact:true});
+  const add=dialog.getByRole("button",{name:"Add and open",exact:true});
+  await expect(dialog.getByRole("button",{name:"first",exact:true})).toBeVisible();
+  await path.fill(first);
+  await expect(browse).toHaveText("");
+  await expect(browse.locator("svg.lucide-folder-open")).toHaveCount(1);
+  const before=await browse.boundingBox(), fieldBefore=await path.boundingBox(), addBefore=await add.boundingBox();
+  expect(before).toMatchObject({width:36,height:36});
+  const checkTip=async()=>expect(await browse.evaluate(button=>{
+    const tip=getComputedStyle(button,"::after"), box=button.getBoundingClientRect();
+    const form=button.closest("form")!.getBoundingClientRect();
+    return {
+      content:tip.content,
+      onlyTip:!button.hasAttribute("title")&&getComputedStyle(button,"::before").content==="none",
+      fits:box.right<=form.right&&box.right-parseFloat(tip.width)>=form.left&&box.top-5-parseFloat(tip.height)>=form.top,
+    };
+  })).toEqual({content:'"Browse"',onlyTip:true,fits:true});
+  await browse.hover();
+  await checkTip();
+  await page.mouse.move(0,0);
+  await expect.poll(()=>browse.evaluate(button=>getComputedStyle(button,"::after").content)).toBe("none");
+  await path.focus();
+  await page.keyboard.press("Tab");
+  await expect(browse).toBeFocused();
+  await expect(browse).toHaveCSS("outline-width","2px");
+  await checkTip();
+  expect(await browse.boundingBox()).toEqual(before);
+  expect(await path.boundingBox()).toEqual(fieldBefore);
+  expect(await add.boundingBox()).toEqual(addBefore);
+
+  let release!:()=>void, returned!:()=>void;
+  const held=new Promise<void>(resolve=>release=resolve);
+  const oldDone=new Promise<void>(resolve=>returned=resolve);
+  let reads=0;
+  const firstRead=(url:URL)=>url.pathname==="/api/project-directories"&&url.searchParams.get("path")===first;
+  await page.route(firstRead,async route=>{
+    reads++;
+    try {
+      const response=await route.fetch();
+      await held;
+      await route.fulfill({response});
+    } finally { returned(); }
+  });
+  try {
+    await page.keyboard.press("Enter");
+    await expect(browse).toBeFocused();
+    await expect(browse).toBeDisabled();
+    await expect(browse).toHaveAttribute("aria-busy","true");
+    await expect(browse.locator("svg.lucide-loader-circle")).toBeVisible();
+    expect(await browse.boundingBox()).toEqual(before);
+    expect(await path.boundingBox()).toEqual(fieldBefore);
+    expect(await add.boundingBox()).toEqual(addBefore);
+    await page.keyboard.press("Enter");
+    await page.mouse.dblclick(before!.x+18,before!.y+18);
+    await expect.poll(()=>reads).toBe(1);
+    await path.fill(second);
+    await expect(browse).toBeEnabled();
+    await browse.click();
+    await expect(dialog.locator(".project-directory-location > span")).toHaveAttribute("title",second);
+    await expect(browse).toBeFocused();
+    expect(await browse.boundingBox()).toEqual(before);
+    expect(await path.boundingBox()).toEqual(fieldBefore);
+    expect(await add.boundingBox()).toEqual(addBefore);
+  } finally { release(); }
+  await oldDone;
+  expect(reads).toBe(1);
+  await expect(path).toHaveValue(second);
+  await expect(dialog.locator(".project-directory-location > span")).toHaveAttribute("title",second);
+  await expect(browse).toBeFocused();
+  await page.unroute(firstRead);
+  await path.fill(first);
+  await browse.click();
   await dialog.getByRole("button",{name:"same",exact:true}).click();
   await expect(path).toHaveValue(target);
   await dialog.getByRole("button",{name:"Add and open"}).click();

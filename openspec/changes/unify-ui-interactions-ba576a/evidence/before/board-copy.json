@@ -1,0 +1,1065 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "identity-copy-button",
+      "name": "复制 Task ID",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "surface": {
+        "x": 83,
+        "y": 179,
+        "width": 309.5,
+        "height": 189,
+        "tag": "article",
+        "className": "task-card",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 187,
+          "width": 308,
+          "clientHeight": 187,
+          "clientWidth": 308
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "title": {
+        "x": 95,
+        "y": 190,
+        "width": 245.5,
+        "height": 63,
+        "tag": "button",
+        "className": "card-open",
+        "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 63,
+          "width": 246,
+          "clientHeight": 63,
+          "clientWidth": 246
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "copy": {
+        "x": 348.5,
+        "y": 190,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "identity-copy-button",
+        "name": "复制 Task ID",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null
+      },
+      "board": {
+        "x": 74,
+        "y": 137,
+        "width": 1346,
+        "height": 849,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 849,
+          "width": 1346,
+          "clientHeight": 849,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "metadata": {
+        "x": 95,
+        "y": 283,
+        "width": 285.5,
+        "height": 18,
+        "tag": "div",
+        "className": "card-meta",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 286,
+          "clientHeight": 18,
+          "clientWidth": 286
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "search": {
+        "x": 1190,
+        "y": 70.75,
+        "width": 201,
+        "height": 16.5,
+        "tag": "input",
+        "name": "搜索任务",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索任务",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 201,
+          "clientHeight": 17,
+          "clientWidth": 201
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 302.203125,
+        "y": 222,
+        "width": 78.296875,
+        "height": 26,
+        "tag": "span",
+        "className": "identity-tip",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "复制 Task ID",
+        "overlap": [
+          {
+            "key": "surface",
+            "width": 78.296875,
+            "height": 26
+          },
+          {
+            "key": "title",
+            "width": 38.296875,
+            "height": 26
+          },
+          {
+            "key": "board",
+            "width": 78.296875,
+            "height": 26
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "task-filter-count",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "1 / 9 个任务",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "surface": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"]",
+      "title": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-open",
+      "copy": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] button.identity-copy-button",
+      "board": ".board",
+      "metadata": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-meta",
+      "search": ".task-search input"
+    },
+    "clip": {
+      "x": 73,
+      "y": 169,
+      "width": 330,
+      "height": 209
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "identity-copy-button",
+      "name": "复制 Task ID",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "surface": {
+        "x": 83,
+        "y": 179,
+        "width": 309.5,
+        "height": 189,
+        "tag": "article",
+        "className": "task-card",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 187,
+          "width": 308,
+          "clientHeight": 187,
+          "clientWidth": 308
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "title": {
+        "x": 95,
+        "y": 190,
+        "width": 245.5,
+        "height": 63,
+        "tag": "button",
+        "className": "card-open",
+        "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 63,
+          "width": 246,
+          "clientHeight": 63,
+          "clientWidth": 246
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "copy": {
+        "x": 348.5,
+        "y": 190,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "identity-copy-button",
+        "name": "复制 Task ID",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null
+      },
+      "board": {
+        "x": 74,
+        "y": 137,
+        "width": 1346,
+        "height": 849,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 849,
+          "width": 1346,
+          "clientHeight": 849,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "metadata": {
+        "x": 95,
+        "y": 283,
+        "width": 285.5,
+        "height": 18,
+        "tag": "div",
+        "className": "card-meta",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 286,
+          "clientHeight": 18,
+          "clientWidth": 286
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "search": {
+        "x": 1190,
+        "y": 70.75,
+        "width": 201,
+        "height": 16.5,
+        "tag": "input",
+        "name": "搜索任务",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索任务",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 201,
+          "clientHeight": 17,
+          "clientWidth": 201
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 302.203125,
+        "y": 222,
+        "width": 78.296875,
+        "height": 26,
+        "tag": "span",
+        "className": "identity-tip",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "复制 Task ID",
+        "overlap": [
+          {
+            "key": "surface",
+            "width": 78.296875,
+            "height": 26
+          },
+          {
+            "key": "title",
+            "width": 38.296875,
+            "height": 26
+          },
+          {
+            "key": "board",
+            "width": 78.296875,
+            "height": 26
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "task-filter-count",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "1 / 9 个任务",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "surface": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"]",
+      "title": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-open",
+      "copy": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] button.identity-copy-button",
+      "board": ".board",
+      "metadata": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-meta",
+      "search": ".task-search input"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "identity-copy-button",
+      "name": "复制 Task ID",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "surface": {
+        "x": 83,
+        "y": 179,
+        "width": 309.5,
+        "height": 189,
+        "tag": "article",
+        "className": "task-card",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 187,
+          "width": 308,
+          "clientHeight": 187,
+          "clientWidth": 308
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "title": {
+        "x": 95,
+        "y": 190,
+        "width": 245.5,
+        "height": 63,
+        "tag": "button",
+        "className": "card-open",
+        "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 63,
+          "width": 246,
+          "clientHeight": 63,
+          "clientWidth": 246
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "copy": {
+        "x": 348.5,
+        "y": 190,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "identity-copy-button",
+        "name": "复制 Task ID",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null
+      },
+      "board": {
+        "x": 74,
+        "y": 137,
+        "width": 1346,
+        "height": 849,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 849,
+          "width": 1346,
+          "clientHeight": 849,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "metadata": {
+        "x": 95,
+        "y": 283,
+        "width": 285.5,
+        "height": 18,
+        "tag": "div",
+        "className": "card-meta",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 286,
+          "clientHeight": 18,
+          "clientWidth": 286
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "search": {
+        "x": 1190,
+        "y": 70.75,
+        "width": 201,
+        "height": 16.5,
+        "tag": "input",
+        "name": "搜索任务",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索任务",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 201,
+          "clientHeight": 17,
+          "clientWidth": 201
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 288.203125,
+        "y": 222,
+        "width": 92.296875,
+        "height": 30,
+        "tag": "span",
+        "className": "identity-feedback success",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": true,
+        "text": "已复制 Task ID",
+        "overlap": [
+          {
+            "key": "surface",
+            "width": 92.296875,
+            "height": 30
+          },
+          {
+            "key": "title",
+            "width": 52.296875,
+            "height": 30
+          },
+          {
+            "key": "board",
+            "width": 92.296875,
+            "height": 30
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "task-filter-count",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "1 / 9 个任务",
+        "dialog": null
+      },
+      {
+        "tag": "span",
+        "className": "identity-feedback success",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已复制 Task ID",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "surface": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"]",
+      "title": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-open",
+      "copy": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] button.identity-copy-button",
+      "board": ".board",
+      "metadata": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-meta",
+      "search": ".task-search input"
+    },
+    "clip": {
+      "x": 73,
+      "y": 169,
+      "width": 330,
+      "height": 209
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "identity-copy-button",
+      "name": "复制 Task ID",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "surface": {
+        "x": 83,
+        "y": 179,
+        "width": 309.5,
+        "height": 189,
+        "tag": "article",
+        "className": "task-card",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 187,
+          "width": 308,
+          "clientHeight": 187,
+          "clientWidth": 308
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "title": {
+        "x": 95,
+        "y": 190,
+        "width": 245.5,
+        "height": 63,
+        "tag": "button",
+        "className": "card-open",
+        "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 63,
+          "width": 246,
+          "clientHeight": 63,
+          "clientWidth": 246
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "copy": {
+        "x": 348.5,
+        "y": 190,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "identity-copy-button",
+        "name": "复制 Task ID",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null
+      },
+      "board": {
+        "x": 74,
+        "y": 137,
+        "width": 1346,
+        "height": 849,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 849,
+          "width": 1346,
+          "clientHeight": 849,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "metadata": {
+        "x": 95,
+        "y": 283,
+        "width": 285.5,
+        "height": 18,
+        "tag": "div",
+        "className": "card-meta",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "button",
+          "className": "card-open",
+          "name": "查看任务 恢复项目侧栏状态，支持快速切换后继续查看完整工作内容并保留所有阅读上下文和当前项目中的任务进度",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 286,
+          "clientHeight": 18,
+          "clientWidth": 286
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "search": {
+        "x": 1190,
+        "y": 70.75,
+        "width": 201,
+        "height": 16.5,
+        "tag": "input",
+        "name": "搜索任务",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索任务",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 201,
+          "clientHeight": 17,
+          "clientWidth": 201
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 302.203125,
+        "y": 222,
+        "width": 78.296875,
+        "height": 26,
+        "tag": "span",
+        "className": "identity-tip",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "复制 Task ID",
+        "overlap": [
+          {
+            "key": "surface",
+            "width": 78.296875,
+            "height": 26
+          },
+          {
+            "key": "title",
+            "width": 38.296875,
+            "height": 26
+          },
+          {
+            "key": "board",
+            "width": 78.296875,
+            "height": 26
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "task-filter-count",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "1 / 9 个任务",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "surface": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"]",
+      "title": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-open",
+      "copy": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] button.identity-copy-button",
+      "board": ".board",
+      "metadata": ".task-card[data-task-id=\"T-restore-project-sidebar-state-after-quick-switch-1234abcd\"] .card-meta",
+      "search": ".task-search input"
+    }
+  }
+}

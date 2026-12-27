@@ -192,8 +192,12 @@ test('pending save locks edit and restores focus on failure', async ({ page, req
   await input.fill('retain pending');
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/sessions/*/name', async route => { await gate; await route.fulfill({ status: 500, json: { message: 'save failed' } }); });
-  await page.getByRole('button', { name: '保存名称' }).click();
+  let writes = 0;
+  await page.route('**/sessions/*/name', async route => { writes++; await gate; await route.fulfill({ status: 500, json: { message: 'save failed' } }); });
+  await input.evaluate(el => {
+    // Two submit attempts in the same event turn, before the read-only state commits.
+    for (let attempt = 0; attempt < 2; attempt++) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
   await expect(input).toHaveAttribute('readonly', '');
   await expect(page.locator('#session-tab-task')).toBeDisabled();
   await expect(page.getByRole('button', { name: '关闭会话列表' })).toBeDisabled();
@@ -202,6 +206,7 @@ test('pending save locks edit and restores focus on failure', async ({ page, req
   await expect(input).toHaveValue('retain pending');
   release();
   await expect(page.locator('.session-picker').getByRole('alert')).toContainText('save failed');
+  expect(writes).toBe(1);
   await expect(input).toHaveValue('retain pending');
   await expect(input).toBeFocused();
 });

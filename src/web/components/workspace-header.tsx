@@ -1,8 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Folder, Search, X } from "lucide-react";
+import { ChevronUp, FilterX, Folder, Search, X } from "lucide-react";
 import type { Task } from "../../shared/contracts";
 import { useUI } from "../state";
-import { Avatar, cn } from "./ui";
+import { Avatar, Button, cn, isComposingKey } from "./ui";
 import { ModelSettingsButton } from "./model-settings";
 import { MessageCenter } from "./message-center";
 import { ProjectSwitcher, allowProjectNavigation } from "./project-manager";
@@ -119,27 +119,43 @@ export function TaskToolbar({
   const { t } = useI18n();
   const [searchOpen, setSearchOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null), trigger = useRef<HTMLButtonElement>(null), toolbar = useRef<HTMLDivElement>(null);
-  const focusSearch = () => requestAnimationFrame(() => {
-    if (input.current?.getClientRects().length) input.current.focus();
-    else trigger.current?.focus();
-  });
-  const openSearch = () => { setSearchOpen(true); focusSearch(); };
-  const closeSearch = () => {
-    onSearch(""); setSearchOpen(false);
+  const composing = useRef<Element | null>(null);
+  const focusSearch = () => {
+    const origin = document.activeElement;
     requestAnimationFrame(() => {
-      if (trigger.current?.getClientRects().length) trigger.current.focus(); else input.current?.focus();
+      if (document.activeElement !== origin && document.activeElement !== document.body) return;
+      const target = input.current?.getClientRects().length ? input.current : trigger.current;
+      if (target?.getClientRects().length && !target.closest('[inert], [aria-hidden="true"]')) target.focus({ preventScroll: true });
     });
   };
+  const openSearch = () => { setSearchOpen(true); focusSearch(); };
+  const clearSearch = () => { onSearch(""); focusSearch(); };
+  const closeSearch = () => { setSearchOpen(false); clearSearch(); };
+  const expanded = searchOpen || !!search;
   const hasFilter = !!search.trim() || !!selectedTag;
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const searchKeys = mac ? "⌘ K" : "Ctrl K";
   useEffect(() => {
+    const startComposition = (event: CompositionEvent) => { if (event.target instanceof Element) composing.current = event.target; };
+    const endComposition = () => { composing.current = null; };
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.defaultPrevented) return;
-      if (!toolbar.current?.getClientRects().length || document.querySelector('[role="dialog"]')) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented || event.repeat || isComposingKey(event) || composing.current === event.target) return;
+      if (!toolbar.current?.getClientRects().length || document.querySelector('[role="dialog"], dialog[open]')) return;
       event.preventDefault();
       openSearch();
     };
+    document.addEventListener("compositionstart", startComposition, true);
+    document.addEventListener("compositionend", endComposition, true);
+    document.addEventListener("focusout", endComposition, true);
+    window.addEventListener("blur", endComposition);
     window.addEventListener("keydown", shortcut);
-    return () => window.removeEventListener("keydown", shortcut);
+    return () => {
+      document.removeEventListener("compositionstart", startComposition, true);
+      document.removeEventListener("compositionend", endComposition, true);
+      document.removeEventListener("focusout", endComposition, true);
+      window.removeEventListener("blur", endComposition);
+      window.removeEventListener("keydown", shortcut);
+    };
   }, []);
   return (
     <>
@@ -152,19 +168,34 @@ export function TaskToolbar({
             <span><b>{tasks.filter(task => task.status === "completed").length}</b>{t(m, "completed")}</span>
           </div><ActiveWorkers /></div>
         </div>
-        <div className="task-toolbar-actions">
-          <label className={cn("task-search", searchOpen && "search-open")}>
-            <Search size={14} />
-            <input ref={input} type="search" aria-label={t(m, "searchTasks")} placeholder={t(m, "searchPlaceholder")} value={search} onChange={event => onSearch(event.target.value)}
-              onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); closeSearch(); } }} />
-            {search ? <button aria-label={t(m, "clearSearch")} onClick={() => { onSearch(""); input.current?.focus(); }}><X size={13} /></button> : <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>}
-            <button className="close-task-search" aria-label={t(m, "collapseSearch")} onClick={closeSearch}><X size={14} /></button>
-          </label>
-          <button ref={trigger} className="btn btn-ghost btn-icon task-search-trigger" aria-label={t(m, "expandSearch")} aria-expanded={searchOpen} onClick={openSearch}><Search size={17} /></button>
+        <div className="task-toolbar-actions" data-search-open={expanded}>
+          <div className={cn("task-search tool-hint-scope", expanded && "search-open")}>
+            <Search size={14} aria-hidden="true" />
+            {/* Use our clear action instead of the native search Escape handler, which also clears during IME. */}
+            <input ref={input} id="task-search" type="text" role="searchbox" inputMode="search" aria-label={t(m, "searchTasks")} aria-keyshortcuts={mac ? "Meta+K" : "Control+K"} placeholder={t(m, "searchPlaceholder")} value={search} onChange={event => onSearch(event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== "Escape") return;
+                event.stopPropagation();
+                if (isComposingKey(event.nativeEvent) || composing.current === event.target) return;
+                event.preventDefault();
+                closeSearch();
+              }} />
+            {search ? <Button type="button" aria-label={t(m, "clearSearch")} onClick={clearSearch}>
+              <X size={13} aria-hidden="true" /><span className="tool-hint" aria-hidden="true">{t(m, "clearSearch")}</span>
+            </Button> : <kbd>{searchKeys}</kbd>}
+            <Button type="button" className="close-task-search" aria-label={t(m, "collapseSearch")} onClick={closeSearch}>
+              <ChevronUp size={14} aria-hidden="true" /><span className="tool-hint" aria-hidden="true">{t(m, "collapseSearch")}</span>
+            </Button>
+          </div>
+          <div className="task-search-launch tool-hint-scope">
+            <Button type="button" className="task-search-trigger" ref={trigger} aria-label={t(m, "expandSearch")} aria-expanded={expanded} aria-controls="task-search" onClick={openSearch}>
+              <Search size={17} aria-hidden="true" /><span className="tool-hint" aria-hidden="true">{t(m, "expandSearch")} · {searchKeys}</span>
+            </Button>
+          </div>
         </div>
       </div>
       {hasFilter && (
-        <div className="task-filterbar">
+        <div className="task-filterbar tool-hint-scope">
           <span className="task-filter-count" role="status" aria-live="polite">
             {t(m, "taskCount", { visible: visibleCount, total: tasks.length })}
             {!visibleCount && <em>{t(m, "noMatches")}</em>}
@@ -174,12 +205,9 @@ export function TaskToolbar({
               <span>{t(m, "tag", { tag: selectedTag })}</span><X size={11} />
             </button>
           )}
-          {!!search.trim() && (
-            <button className="task-filter-chip" aria-label={t(m, "clearSearchText")} onClick={() => { onSearch(""); focusSearch(); }}>
-              <span>{t(m, "search", { search: search.trim() })}</span><X size={11} />
-            </button>
-          )}
-          <button className="task-filter-clear" onClick={() => { onClearAll(); focusSearch(); }}>{t(m, "clearAll")}</button>
+          <Button type="button" className="task-filter-clear" aria-label={t(m, "clearAll")} onClick={() => { onClearAll(); focusSearch(); }}>
+            <FilterX size={14} aria-hidden="true" /><span className="tool-hint" aria-hidden="true">{t(m, "clearAll")}</span>
+          </Button>
         </div>
       )}
     </>

@@ -40,12 +40,12 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
     await row(page, id).hover();
     await copy(page, id).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
-    await expect(copy(page, id)).toHaveClass(/copied/);
+    await expect(copy(page, id).locator('.lucide-check')).toBeVisible();
     await search.focus();
     await page.mouse.move(0, 0);
     await expect(copy(page, id)).toHaveCount(0);
     await row(page, id).hover();
-    await expect(copy(page, id)).toHaveClass(/copied/);
+    await expect(copy(page, id).locator('.lucide-check')).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(copy(page, id)).toBeHidden();
     await expect(picker.locator('.session-copy-status')).toHaveText('会话 ID 已复制');
@@ -54,9 +54,9 @@ test('real clipboard copies Main and Task IDs without navigation, including keyb
     await expect(row(page, main.id).locator('.session-row-open')).toHaveAttribute('aria-current', 'true');
   }
   await row(page, main.id).hover();
-  await expect(copy(page, main.id)).not.toHaveClass(/copied/);
+  await expect(copy(page, main.id).locator('.lucide-copy')).toBeVisible();
   await row(page, other.id).hover();
-  await expect(copy(page, other.id)).not.toHaveClass(/copied/, { timeout: 5000 });
+  await expect(copy(page, other.id).locator('.lucide-copy')).toBeVisible({ timeout: 5000 });
   await page.mouse.move(0, 0);
   await expect(copy(page, main.id)).toBeHidden();
   await expect(copy(page, other.id)).toBeHidden();
@@ -106,21 +106,89 @@ test('unavailable, rejected and pending clipboard writes report correctly and re
   await row(page, session.id).hover();
   await copy(page, session.id).click();
   const picker = page.locator('.session-picker');
-  await expect(picker.getByRole('alert')).toContainText('复制会话 ID 失败');
-  expect(await picker.getByRole('alert').evaluate(el => !!el.previousElementSibling?.matches('[role=status]'))).toBe(true);
+  const feedback = picker.locator('.session-copy-status[role=status]');
+  await expect(feedback).toContainText('复制会话 ID 失败（failure case）');
+  await expect(feedback).toBeInViewport();
+  expect(await feedback.evaluate(el => el.getBoundingClientRect().top >= el.parentElement!.querySelector('.session-picker-list')!.getBoundingClientRect().bottom)).toBe(true);
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.reject(new Error('denied')) } }));
   await row(page, session.id).hover();
   await copy(page, session.id).click();
-  await expect(picker.getByRole('alert')).toContainText('复制会话 ID 失败');
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => new Promise<void>(resolve => { (window as any).finishCopy = () => { (window as any).written = text; resolve(); }; }) } }));
+  await expect(feedback).toContainText('复制会话 ID 失败');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => new Promise<void>(resolve => {
+    document.body.dataset.copyValue = text;
+    window.addEventListener('finish-copy', () => resolve(), { once: true });
+  }) } }));
   await row(page, session.id).hover();
   await copy(page, session.id).click();
-  await expect(picker.getByRole('alert')).toHaveCount(0);
-  await expect(copy(page, session.id)).not.toHaveClass(/copied/);
-  await expect(picker.locator('.session-copy-status')).toHaveText('');
-  await page.evaluate(() => (window as any).finishCopy());
-  await expect(copy(page, session.id)).toHaveClass(/copied/);
-  expect(await page.evaluate(() => (window as any).written)).toBe(session.id);
+  await expect(copy(page, session.id)).toHaveAttribute('aria-busy', 'true');
+  await expect(copy(page, session.id).locator('.lucide-check')).toHaveCount(0);
+  await expect(feedback).toHaveText('');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-copy')));
+  await expect(copy(page, session.id).locator('.lucide-check')).toBeVisible();
+  await expect(page.locator('body')).toHaveAttribute('data-copy-value', session.id);
+});
+
+test('latest row owns feedback through collapse, late writes, category changes and picker close', async ({ page, request }) => {
+  const first = await (await request.post(`${api}/sessions`, { data: { name: 'copy sequence alpha' } })).json();
+  const second = await (await request.post(`${api}/sessions`, { data: { name: 'copy sequence beta' } })).json();
+  await open(page, first.id);
+  await openSessions(page);
+  const search = page.getByLabel('搜索会话');
+  const picker = page.locator('.session-picker');
+  const status = picker.locator('.session-copy-status');
+  await search.fill('copy sequence');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: (id: string) => new Promise<void>((resolve, reject) => {
+        document.body.dataset.copyWrites = `${document.body.dataset.copyWrites ?? ''}${id} `;
+        window.addEventListener(`done-${id}`, event => {
+          if ((event as CustomEvent<boolean>).detail) reject(new Error('denied'));
+          else resolve();
+        }, { once: true });
+      }),
+    } });
+  });
+  const finish = (id: string, denied = false) => page.evaluate(({ id, denied }) => {
+    window.dispatchEvent(new CustomEvent(`done-${id}`, { detail: denied }));
+  }, { id, denied });
+  for (const id of [first.id, second.id]) {
+    await row(page, id).hover();
+    await copy(page, id).click();
+    await expect(copy(page, id)).toHaveAttribute('aria-busy', 'true');
+  }
+  await row(page, first.id).hover();
+  await expect(copy(page, first.id)).toHaveAttribute('aria-disabled', 'true');
+  await copy(page, first.id).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-copy-writes', `${first.id} ${second.id} `);
+  await search.focus();
+  await page.mouse.move(0, 0);
+  await expect(picker.locator('.session-row-copy')).toHaveCount(0);
+  await finish(second.id);
+  await expect(status).toHaveAttribute('data-copy-feedback', 'success');
+  await row(page, second.id).hover();
+  await expect(copy(page, second.id).locator('.lucide-check')).toBeVisible();
+  await finish(first.id, true);
+  await row(page, first.id).hover();
+  await expect(copy(page, first.id).locator('.lucide-copy')).toBeVisible();
+  await expect(status).toHaveAttribute('data-copy-feedback', 'success');
+  await expect(row(page, first.id).locator('.session-row-open')).toHaveAttribute('aria-current', 'true');
+  await search.fill('');
+  await row(page, first.id).hover();
+  await copy(page, first.id).click();
+  await page.getByRole('tab', { name: 'Task 会话' }).click();
+  await finish(first.id);
+  await expect(status).toBeEmpty();
+  await page.getByRole('tab', { name: 'Main 讨论' }).click();
+  await row(page, first.id).hover();
+  await copy(page, first.id).click();
+  await page.getByRole('button', { name: '关闭会话列表' }).click();
+  await expect(picker).toBeHidden();
+  await openSessions(page);
+  await finish(first.id, true);
+  await expect(status).toBeEmpty();
+  await row(page, first.id).hover();
+  await expect(copy(page, first.id).locator('.lucide-copy')).toBeVisible();
 });
 
 test('filtered scrolling stays fixed after copying a visible non-first row', async ({ page, request, context }) => {

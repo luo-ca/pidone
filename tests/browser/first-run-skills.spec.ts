@@ -82,6 +82,11 @@ const test = base.extend<{ service: { url: string; root: string; endpoint: strin
 
 const welcome = (page: Page) => page.getByRole("dialog", { name: "欢迎使用 PiDone" });
 const row = (page: Page, name: string) => page.locator(".gsl-row").filter({ hasText: name });
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
 
 test("first run filters and bulk selection preserve choices across sources without model calls", async ({ page, request, service }, info) => {
   await page.goto("/");
@@ -137,12 +142,19 @@ test("model and skills drafts survive switching, test and save use the actual mo
   await expect(dialog.getByLabel("API Key", { exact: true })).toHaveValue("offline-skill-key");
   await dialog.getByRole("button", { name: "测试连接" }).click();
   await expect(dialog.locator(".model-settings-test-result")).toContainText("连接测试成功");
+  await expect(page.locator(".settings-toast")).toBeEmpty();
+  const skillsTab = dialog.getByRole("button", { name: "全局 Skills", exact: true });
   await dialog.getByRole("button", { name: "保存为默认模型" }).click();
   await expect(row(page, "alpha-kit").getByRole("checkbox")).toBeChecked();
   await expect(dialog.getByRole("status").filter({ hasText: "模型已保存" })).toBeVisible();
-  await expect(page.locator(".settings-toast")).toHaveText("模型已保存");
+  const toast = page.locator(".settings-toast");
+  await expect(toast).toHaveText("模型已保存");
+  await expect(page.getByRole("status").filter({ hasText: "模型已保存" })).toHaveCount(1);
+  await expect(skillsTab).toBeFocused();
+  const during = await dialog.boundingBox();
   await expect(dialog.getByRole("status").filter({ hasText: "模型已保存" })).toHaveCount(0, { timeout: 5000 });
-  await expect(page.locator(".settings-toast")).toHaveText("");
+  await expect(toast).toBeEmpty();
+  expect(await dialog.boundingBox()).toEqual(during);
   await dialog.getByRole("button", { name: "加载所选" }).click();
   await expect(dialog.getByText("已加载 1 个全局 Skills")).toBeVisible();
   await page.screenshot({ path: info.outputPath("first-run-completed.png") });
@@ -151,15 +163,152 @@ test("model and skills drafts survive switching, test and save use the actual mo
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain("offline-skill-key");
 });
 
-test("empty discovery can rescan and skip without blocking project management", async ({ page, service }) => {
+test("late Skills save keeps the active model draft and reports the actual count once", async ({ page, request, service }, info) => {
   await page.goto("/");
   const dialog = welcome(page);
-  await expect(dialog.getByText(/未发现全局 Skills/)).toBeVisible();
-  await dialog.getByRole("button", { name: "重新扫描" }).click();
-  await expect(dialog.getByText(/未发现全局 Skills/)).toBeVisible();
-  await dialog.getByRole("button", { name: "稍后设置" }).click();
-  await page.getByRole("button", { name: "添加本地项目", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "添加本地项目" })).toBeVisible();
+  const alpha = row(page, "alpha-kit").getByRole("checkbox");
+  const load = dialog.getByRole("button", { name: "加载所选" });
+  const model = dialog.getByRole("button", { name: "连接模型", exact: true });
+  const skills = dialog.getByRole("button", { name: "全局 Skills", exact: true });
+  const modelId = dialog.getByRole("textbox", { name: "模型 ID" });
+  const receipt = deferred();
+  const committed = deferred<number>();
+  await page.route("**/api/skills/discovered", async route => {
+    if (route.request().method() !== "POST") { await route.continue(); return; }
+    const response = await route.fetch();
+    committed.resolve((await response.json()).addedCount);
+    await receipt.promise;
+    await route.fulfill({ response });
+  });
+  const toast = page.locator(".settings-toast");
+  try {
+    await alpha.check();
+    const before = await load.boundingBox();
+    await load.click();
+    expect(await committed.promise).toBe(1);
+    const loading = dialog.getByRole("button", { name: "正在加载所选…" });
+    await expect(loading).toBeDisabled();
+    await expect(loading).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "重新扫描", exact: true })).toBeDisabled();
+    expect(await loading.boundingBox()).toEqual(before);
+    await model.click();
+    await dialog.getByRole("combobox", { name: "接口类型" }).selectOption("anthropic");
+    await dialog.getByRole("textbox", { name: "API 地址" }).fill(service.endpoint);
+    await dialog.getByLabel("API Key", { exact: true }).fill("draft-fixture-key");
+    await modelId.fill("late-fixture-model");
+    await expect(modelId).toBeFocused();
+    await expect(toast).toBeEmpty();
+  } finally { receipt.resolve(); }
+  await expect(modelId).toBeFocused();
+  await expect(toast).toHaveText("已加载 1 个全局 Skills", { timeout: 3000 });
+  await expect(dialog.getByRole("status").filter({ hasText: "已加载 1 个全局 Skills" })).toHaveCount(1);
+  await expect(modelId).toBeFocused();
+  await expect(modelId).toHaveValue("late-fixture-model");
+  await page.screenshot({ path: info.outputPath("first-run-late-skills-model-draft.png") });
+  await skills.click();
+  await expect(alpha).toBeChecked();
+  await expect(alpha).toBeDisabled();
+  await expect(load).toBeDisabled();
+  await model.click();
+  await expect(modelId).toHaveValue("late-fixture-model");
+  await expect(dialog.getByLabel("API Key", { exact: true })).toHaveValue("draft-fixture-key");
+  await expect(toast).toBeEmpty({ timeout: 5000 });
+  await dialog.getByRole("button", { name: "保存为默认模型" }).click();
+  await expect(toast).toHaveText("模型已保存");
+  await expect(skills).toBeFocused();
+  await expect(alpha).toBeChecked();
+  await expect(alpha).toBeDisabled();
+  const loaded = await (await request.get("/api/skills/discovered")).json();
+  expect(loaded.loadedIds).toEqual([loaded.skills.find((skill: { name: string }) => skill.name === "alpha-kit").id]);
+  const models = await (await request.get("/api/model-settings")).json();
+  expect(models.models).toEqual([expect.objectContaining({ modelId: "late-fixture-model" })]);
+  expect(service.calls).toEqual([]);
+});
+
+for (const copy of [
+  { lang: "zh-CN", width: 360, welcome: "欢迎使用 PiDone", load: "加载所选", scan: "重新扫描", scanning: "扫描中…", reading: "正在读取…", empty: /未发现全局 Skills/, skip: "稍后设置", add: "添加本地项目" },
+  { lang: "en", width: 390, welcome: "Welcome to PiDone", load: "Load selected", scan: "Rescan", scanning: "Scanning…", reading: "Loading…", empty: /No global Skills found/, skip: "Set up later", add: "Add local project" },
+]) test(`empty discovery can rescan and skip without blocking project management (${copy.lang})`, async ({ page, service }) => {
+  await page.setViewportSize({ width: copy.width, height: 780 });
+  await page.addInitScript(locale => localStorage.setItem("pidone.language", locale), copy.lang);
+  const read = deferred();
+  const reading = deferred();
+  await page.route("**/api/skills/discovered", async route => {
+    reading.resolve();
+    await read.promise;
+    await route.continue();
+  }, { times: 1 });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog", { name: copy.welcome });
+  const load = dialog.getByRole("button", { name: copy.load, exact: true });
+  const scan = dialog.getByRole("button", { name: copy.scan, exact: true });
+  try {
+    await reading.promise;
+    await expect(dialog.getByRole("status").filter({ hasText: copy.reading })).toBeVisible();
+    await expect(load).toBeDisabled();
+    await expect(scan).toBeDisabled();
+  } finally { read.resolve(); }
+  await expect(dialog.getByText(copy.empty)).toBeVisible();
+  await expect(scan).toBeEnabled();
+  await expect(scan).toHaveText("");
+  await expect(scan.locator("svg.lucide-refresh-cw")).toHaveCount(1);
+  const before = await scan.boundingBox();
+  expect(before).toMatchObject({ width: 34, height: 34 });
+  const filters = dialog.locator(".gsl-filters");
+  const filtersBefore = await filters.boundingBox();
+  const checkTip = async () => expect(await scan.evaluate(button => {
+    const tip = getComputedStyle(button, "::after"), box = button.getBoundingClientRect();
+    const dialog = button.closest('[role="dialog"]')!.getBoundingClientRect();
+    return {
+      content: tip.content,
+      onlyTip: !button.hasAttribute("title") && getComputedStyle(button, "::before").content === "none",
+      fits: box.right <= dialog.right && box.right - parseFloat(tip.width) >= dialog.left &&
+        box.top - parseFloat(tip.bottom) + box.height - parseFloat(tip.height) >= dialog.top,
+    };
+  })).toEqual({ content: JSON.stringify(copy.scan), onlyTip: true, fits: true });
+  await scan.hover();
+  await checkTip();
+  await page.mouse.move(0, 0);
+  await expect.poll(() => scan.evaluate(button => getComputedStyle(button, "::after").content)).toBe("none");
+  await dialog.locator(".first-run-tabs button").last().focus();
+  await page.keyboard.press("Tab");
+  await expect(scan).toBeFocused();
+  await expect(scan).toHaveCSS("outline-width", "2px");
+  await checkTip();
+  expect(await scan.boundingBox()).toEqual(before);
+  expect(await filters.boundingBox()).toEqual(filtersBefore);
+  const refresh = deferred();
+  let refreshes = 0;
+  await page.route("**/api/skills/refresh", async route => {
+    refreshes++;
+    await refresh.promise;
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press("Enter");
+    const scanning = dialog.getByRole("button", { name: copy.scanning, exact: true });
+    await expect(scanning).toBeFocused();
+    await expect(scanning).toBeDisabled();
+    await expect(scanning).toHaveAttribute("aria-busy", "true");
+    await expect(scanning.locator("svg.lucide-loader-circle")).toBeVisible();
+    await expect(load).toBeDisabled();
+    expect(await scanning.boundingBox()).toEqual(before);
+    expect(await filters.boundingBox()).toEqual(filtersBefore);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    const hit = before!;
+    await page.mouse.dblclick(hit.x + hit.width / 2, hit.y + hit.height / 2);
+    await expect.poll(() => refreshes).toBe(1);
+  } finally { refresh.resolve(); }
+  await expect(scan).toBeEnabled();
+  await expect(scan).toBeFocused();
+  expect(await scan.boundingBox()).toEqual(before);
+  expect(await filters.boundingBox()).toEqual(filtersBefore);
+  expect(refreshes).toBe(1);
+  await expect(dialog.getByText(copy.empty)).toBeVisible();
+  await dialog.getByRole("button", { name: copy.skip }).click();
+  await page.getByRole("button", { name: copy.add, exact: true }).click();
+  await expect(page.getByRole("dialog", { name: copy.add })).toBeVisible();
   expect(service.calls).toEqual([]);
 });
 
@@ -228,14 +377,18 @@ test("Settings cancels, preserves rejected drafts and reopens the saved global s
   const stale = page.waitForResponse(response => response.url().endsWith("/api/skills/discovered") && response.status() === 409);
   await save.click();
   await stale;
-  await expect(settings.getByRole("alert")).toContainText("草稿已保留");
+  await expect(settings.locator(".gsl-settings").getByRole("alert").filter({ hasText: "全局加载选择已在其他位置更改" })).toContainText("草稿已保留");
   await expect(save).toBeDisabled();
   await expect(alpha).not.toBeChecked();
   await source.selectOption("codex");
   await expect(beta).toBeChecked();
   expect(writes).toBe(1);
   expect((await read()).loadedIds).toEqual(before.loadedIds);
-  await settings.getByRole("button", { name: "已核对，继续编辑" }).click();
+  const review = settings.getByRole("button", { name: "已核对，继续编辑" });
+  await review.focus();
+  await page.keyboard.press("Enter");
+  await expect(review).toHaveCount(0);
+  await expect(settings.getByRole("textbox", { name: "搜索名称或路径" })).toBeFocused();
   // Force a real persistence error without intercepting the HTTP response.
   const directory = join(service.root, "app", "agent-resources");
   const selection = join(directory, "external-selection.json");
@@ -247,7 +400,7 @@ test("Settings cancels, preserves rejected drafts and reopens the saved global s
       const denied = page.waitForResponse(response => response.url().endsWith("/api/skills/discovered") && response.status() === 500, { timeout: 10000 });
       await save.click();
       await denied;
-      await expect(settings.getByRole("alert")).toContainText("操作失败");
+      await expect(settings.locator(".gsl-settings").getByRole("alert").filter({ hasText: "操作失败" })).toBeVisible();
       await expect(beta).toBeChecked();
       expect(await readFile(selection, "utf8")).toBe(disk);
       expect(writes).toBe(2);

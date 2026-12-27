@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, Cable, Check, CircleCheck, Cpu, KeyRound, LockKeyhole, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, Cable, Check, CircleCheck, Cpu, KeyRound, LoaderCircle, LockKeyhole, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useToast } from "./toast";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { formatToken } from "../tokens";
 import { presentError } from "../presentation";
 import { modelListSchema, type ModelAssignments, type ModelConnection, type ModelSave, type ModelSettings, type ModelTest } from "../../shared/model-settings";
 import type { Role } from "../../shared/contracts";
-import { Avatar, Button, Select } from "./ui";
+import { Avatar, Button, isComposingKey, restoreDialogFocus, Select } from "./ui";
 import { ModelIdField, useProviderModelList, type ModelListKeyFailure } from "./model-list";
 
 const roles = [
@@ -29,8 +29,8 @@ function RoleAvatar({ name }: { name: string }) {
   return <span aria-hidden="true"><Avatar seed={name} small /></span>;
 }
 
-function ModelPicker({ target, settings, onChange }: {
-  target: Role | "default"; settings: ModelSettings;
+function ModelPicker({ target, settings, assigning, onChange }: {
+  target: Role | "default"; settings: ModelSettings; assigning: boolean;
   onChange(target: Role | "default", value: string, anchor: HTMLSelectElement): void;
 }) {
   const { t } = useI18n();
@@ -45,11 +45,23 @@ function ModelPicker({ target, settings, onChange }: {
     const provider = model.protocol === "anthropic" ? "Anthropic" : "OpenAI";
     return { id: model.id, short: model.modelId, label: `${model.modelId} · ${provider}${duplicate ? ` · ${model.baseUrl}` : ""}` };
   });
-  return <Select aria-label={name} title={options.find((option) => option.id === value)?.label ?? fallback} value={value} disabled={!settings.defaultModelId} onChange={(event) => onChange(target, event.target.value, event.currentTarget)}>
+  return <Select aria-label={name} title={options.find((option) => option.id === value)?.label ?? fallback} value={value} disabled={!settings.defaultModelId} className="aria-disabled:opacity-60" aria-disabled={assigning || undefined} onChange={(event) => {
+    if (assigning) event.currentTarget.value = value;
+    else onChange(target, event.target.value, event.currentTarget);
+  }}>
     {(target !== "default" || !settings.defaultModelId) && <option value="">{fallback}</option>}
     {options.map(({ id, short, label }) => <option key={id} value={id}><span className="model-option-text">{short}<span className="model-option-detail">{label.slice(short.length)}</span></span></option>)}
     <option value="__add"> {t(m, "addOther")}</option>
   </Select>;
+}
+
+function ReadAgain({ busy, disabled, onRead }: { busy: boolean; disabled?: boolean; onRead(anchor: HTMLButtonElement): void }) {
+  const { t } = useI18n();
+  const label = t(m, "retry");
+  return <Button type="button" variant={null} size={null} className="model-icon-action" aria-label={label} data-tooltip={label}
+    aria-disabled={busy || disabled} aria-busy={busy} onClick={event => { if (!busy && !disabled) onRead(event.currentTarget); }}>
+    {busy ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
+  </Button>;
 }
 
 export function ModelConfiguration({ query, pending, setPending, onClose, onFirstSaved, visible, homeSetup = false }: {
@@ -66,10 +78,17 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const deleteBusy = useRef(false);
   const deletePanel = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: 0, top: 0 });
-  const cancelDelete = (focus = true) => { const anchor = deleting?.anchor; setDeleting(null); setDeleteError(null); if (focus) requestAnimationFrame(() => anchor?.isConnected && anchor.focus()); };
+  const restoreInside = (target?: HTMLElement | null) => {
+    const dialog = target?.closest<HTMLElement>('[role="dialog"]');
+    if (dialog && document.activeElement === dialog && target?.getClientRects().length && !target.matches(":disabled")) {
+      target.focus({ preventScroll: true });
+      return true;
+    }
+    return restoreDialogFocus(target);
+  };
+  const cancelDelete = (focus = true) => { const anchor = deleting?.anchor; setDeleting(null); setDeleteError(null); if (focus) requestAnimationFrame(() => restoreInside(anchor)); };
   useEffect(() => {
     if (!deleting) return;
-    const panelFocus = () => deletePanel.current?.focus({ preventScroll: true });
     const update = () => {
       const dialog = deleting.anchor.closest<HTMLElement>('.model-settings-dialog'), panel = deletePanel.current;
       if (!dialog || !panel) return;
@@ -78,9 +97,10 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       const below = a.bottom - d.top + 8;
       setPosition({ left, top: below + panel.offsetHeight > d.height - 8 ? Math.max(8, a.top - d.top - panel.offsetHeight - 8) : below });
     };
-    update(); panelFocus(); window.addEventListener('resize', update); window.addEventListener('scroll', update, true);
+    update(); window.addEventListener('resize', update); window.addEventListener('scroll', update, true);
     return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', update, true); };
   }, [deleting, deleteError]);
+  useLayoutEffect(() => { deletePanel.current?.focus({ preventScroll: true }); }, [deleting]);
   useLayoutEffect(() => {
     if (!deleting) return;
     const outside = (target: EventTarget | null) => target instanceof Node && !deletePanel.current?.contains(target) && !deleting.anchor.contains(target);
@@ -96,7 +116,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       const dialog = deleting.anchor.closest('[role="dialog"]');
       if (Array.from(document.querySelectorAll('[role="dialog"]')).at(-1) !== dialog) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (!deleteBusy.current) cancelDelete();
+      if (!isComposingKey(event) && !deleteBusy.current) cancelDelete();
     };
     document.addEventListener('pointerdown', pointer, true);
     document.addEventListener('click', click, true);
@@ -108,148 +128,234 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const [policyDraft, setPolicyDraft] = useState<ModelSettings | null>(null);
   const policyOpener = useRef<HTMLButtonElement>(null);
   const [assignmentError, setAssignmentError] = useState<unknown>(null);
+  const assignmentOpener = useRef<HTMLSelectElement>(null);
+  const [rereadError, setRereadError] = useState<Error | null>(null);
+  const readError = query.error ?? rereadError;
+  const reloadFocus = useRef<{ target?: HTMLElement | null; tab?: HTMLElement | null }>(null);
+  const setupPanel = useRef<HTMLElement>(null);
   const [draftVersion, setDraftVersion] = useState(0);
+  const shown = useRef(visible);
+  const readVisit = useRef(0);
+  useLayoutEffect(() => {
+    shown.current = visible;
+    return () => { readVisit.current++; reloadFocus.current = null; };
+  }, [visible]);
   const library = useRef<HTMLElement>(null);
   const editorOpener = useRef<HTMLElement | null>(null);
   const editorOpenerModel = useRef<string | null>(null);
   // Do not start a first-model draft from a cached empty result while reopening.
   const needsFirstModel = settings && settings.source === "unconfigured";
-  const firstRevision = needsFirstModel && !query.error && !query.isFetching ? settings.revision : undefined;
+  const firstRevision = needsFirstModel && !readError && !query.isFetching ? settings.revision : undefined;
   useEffect(() => {
     if (firstRevision !== undefined)
       setEditor((current) => current ?? { target: "default", revision: firstRevision, first: true });
   }, [firstRevision]);
 
-  const focusLibrary = (selector: string) => {
-    requestAnimationFrame(() => {
-      const target = editorOpener.current;
-      editorOpener.current = null;
-      const modelId = editorOpenerModel.current;
-      editorOpenerModel.current = null;
-      if (target?.isConnected && target.getClientRects().length) target.focus();
-      else if (modelId) library.current?.querySelector<HTMLElement>(`[data-model-edit="${CSS.escape(modelId)}"]`)?.focus();
-      else library.current?.querySelector<HTMLElement>(selector)?.focus();
-    });
+  const focusRequest = useRef<{ target?: HTMLElement | null; modelId?: string | null }>(null);
+  const focusLibrary = (target?: HTMLElement | null, modelId?: string | null) => {
+    focusRequest.current = { target, modelId };
+  };
+  const focusEditorOpener = () => {
+    focusLibrary(editorOpener.current, editorOpenerModel.current);
+    editorOpener.current = null;
+    editorOpenerModel.current = null;
+  };
+  useLayoutEffect(() => {
+    if (pending || !focusRequest.current) return;
+    const { target, modelId } = focusRequest.current;
+    focusRequest.current = null;
+    if (!visible || restoreInside(target)) return;
+    const row = modelId ? library.current?.querySelector<HTMLElement>(`[data-model-edit="${CSS.escape(modelId)}"]`) : undefined;
+    if (!restoreInside(row)) restoreInside(library.current?.querySelector<HTMLElement>(".model-settings-add"));
+  });
+  useLayoutEffect(() => {
+    if (!visible || !reloadFocus.current || readError || (needsFirstModel && !editor)) return;
+    const { target, tab } = reloadFocus.current;
+    reloadFocus.current = null;
+    const panel = library.current ?? setupPanel.current;
+    [target, panel?.querySelector<HTMLElement>(".model-settings-form select"),
+      library.current?.querySelector<HTMLElement>(".model-settings-add"), tab].some(restoreInside);
+  });
+  const writing = useRef<ModelWrite>(null);
+  const reading = useRef(false);
+  const beginWrite = (kind: NonNullable<ModelWrite>) => {
+    if (writing.current || deleteBusy.current || reading.current) return false;
+    writing.current = kind; setPending(kind);
+    return true;
+  };
+  const endWrite = () => { writing.current = null; setPending(null); };
+  const reread = async () => {
+    if (writing.current || reading.current) return;
+    reading.current = true;
+    try { return await query.refetch({ cancelRefetch: false }); }
+    finally { reading.current = false; }
+  };
+
+  const reloadRead = async (anchor: HTMLButtonElement) => {
+    if (!readError || writing.current || reading.current) return;
+    const visit = readVisit.current;
+    const tab = anchor.closest('[role="dialog"]')?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    // With no cached data, refetch clears the query's error while the request is pending.
+    setRereadError(readError);
+    try {
+      const result = await reread();
+      if (result?.isSuccess && visit === readVisit.current && document.activeElement === anchor) reloadFocus.current = { tab };
+    } finally { setRereadError(null); }
+  };
+
+  const reloadAssignment = async (anchor: HTMLButtonElement) => {
+    const visit = readVisit.current;
+    const result = await reread();
+    if (!result?.isSuccess) return;
+    if (visit === readVisit.current && document.activeElement === anchor) reloadFocus.current = { target: assignmentOpener.current };
+    // Clear only the conflict this read resolved, never a newer action or an editor.
+    setAssignmentError((current: unknown) => current === assignmentError ? null : current);
   };
 
   const accept = async (value: ModelSettings) => {
     // Do not let an overlapping read roll a committed write out of the cache.
     await client.cancelQueries({ queryKey: globalModelSettingsKey, exact: true });
-    client.setQueryData<ModelSettings>(globalModelSettingsKey, (current) => current && current.revision > value.revision ? current : value);
+    return client.setQueryData<ModelSettings>(globalModelSettingsKey, (current) => current && current.revision > value.revision ? current : value) ?? value;
   };
   const begin = (anchor: HTMLElement, target?: Editor["target"], existing?: ModelConnection) => {
-    if (!settings || pending || policyDraft || conflict(assignmentError)) return;
+    if (!settings || pending || writing.current || reading.current || policyDraft || conflict(assignmentError)) return;
     editorOpener.current = anchor;
     editorOpenerModel.current = existing?.id ?? null;
     setAssignmentError(null);
     setEditor({ target, existing, revision: settings.revision });
   };
   const choose = async (target: Role | "default", id: string, anchor: HTMLSelectElement) => {
-    if (!settings || editor || policyDraft || pending) return;
+    if (!settings || editor || policyDraft || pending || writing.current) return;
     if (id === "__add") { begin(anchor, target); return; }
+    if (!beginWrite("assign")) return;
+    assignmentOpener.current = anchor;
     setAssignmentError(null);
-    setPending("assign");
     const patch: ModelAssignments = target === "default" ? { expectedRevision: settings.revision, defaultModelId: id }
       : { expectedRevision: settings.revision, roles: { [target]: id || null } };
-    try { await accept(await serviceApi<ModelSettings>("/api/model-settings", patch)); toast(t(m, "assigned")); }
+    try { await accept(await serviceApi<ModelSettings>("/api/model-settings", patch)); }
     catch (error) { setAssignmentError(error); }
-    finally { setPending(null); }
+    finally { endWrite(); }
   };
   const save = async (input: ModelSave) => {
-    setPending("save");
+    if (!beginWrite("save")) return;
     try {
-      await accept(await serviceApi<ModelSettings>("/api/models", input));
-      toast(t(m, "saved"));
-      if (editor?.first && onFirstSaved) { setEditor(null); onFirstSaved(); }
+      const result = await serviceApi<ModelSettings>("/api/models", input);
+      await accept(result);
+      const prior = editor?.existing;
+      const next = prior && result.models.find(model => model.id === prior.id);
+      // Compare public fields only; the saved secret is never read back.
+      const keyOnly = !!input.apiKey && prior && next && prior.modelId === next.modelId && prior.protocol === next.protocol &&
+        prior.baseUrl === next.baseUrl && prior.effectiveWindow === next.effectiveWindow && prior.windowSource === next.windowSource;
+      const returning = editor?.first && onFirstSaved;
+      if (returning || !shown.current) toast(t(m, "saved"));
+      else if (keyOnly) toast(t(m, "keySaved", { model: next.modelId }));
+      if (returning && shown.current) { setEditor(null); returning(); }
       else {
         setEditor(null);
-        focusLibrary(".model-settings-add");
+        focusEditorOpener();
       }
-    } finally { setPending(null); }
+    } finally { endWrite(); }
   };
   const closePolicy = () => {
+    if (reading.current) return;
     setPolicyDraft(null);
     setAssignmentError(null);
-    requestAnimationFrame(() => policyOpener.current?.focus());
+    requestAnimationFrame(() => restoreInside(policyOpener.current));
   };
   const savePolicy = async (context: ModelSettings["context"]) => {
-    if (!policyDraft || pending) return;
-    setPending("context");
+    if (!policyDraft || pending || !beginWrite("context")) return;
     setAssignmentError(null);
     try {
       await accept(await serviceApi<ModelSettings>("/api/model-settings", { expectedRevision: policyDraft.revision, context }));
       closePolicy();
     } catch (error) { setAssignmentError(error); }
-    finally { setPending(null); }
+    finally { endWrite(); }
   };
   const reload = async () => {
-    const latest = await query.refetch();
-    if (!latest.isSuccess) return;
+    const visit = readVisit.current;
+    const latest = await reread();
+    if (!latest?.isSuccess || visit !== readVisit.current) return;
     if (policyDraft) { closePolicy(); return; }
     setAssignmentError(null);
     const value = latest.data;
     const first = value.source === "unconfigured";
     setEditor(first ? { target: "default", revision: value.revision, first: true } : null);
     setDraftVersion((version) => version + 1);
-    if (!first) focusLibrary(".model-settings-add");
+    if (!first) focusEditorOpener();
   };
   const assigned = deleting && settings ? [ ...(settings.defaultModelId === deleting.model.id ? [{ id: 'default', name: t(m, 'defaultModel') }] : []), ...roles.filter(role => settings.roles[role.id] === deleting.model.id).map(role => ({ id: role.id, name: role.name })) ] : [];
   const last = settings?.models.length === 1;
   const confirmDelete = async () => {
-    if (!deleting || deleteBusy.current || assigned.length || last || deleteError) return;
-    deleteBusy.current = true; setPending('delete');
+    if (!deleting || !settings || assigned.length || last || deleteError || !beginWrite("delete")) return;
+    deleteBusy.current = true;
     try {
-      const index = settings!.models.findIndex(model => model.id === deleting.model.id);
-      const result = await serviceApi<ModelSettings>('/api/models/delete', { id: deleting.model.id, expectedRevision: deleting.revision });
-      await accept(result); setDeleting(null); toast(t(m, 'deleted'));
-      requestAnimationFrame(() => { const next = result.models[Math.min(index, result.models.length - 1)]; if (next) library.current?.querySelector<HTMLElement>(`[data-model-edit="${CSS.escape(next.id)}"]`)?.focus(); else library.current?.querySelector<HTMLElement>('.model-settings-add')?.focus(); });
-    } catch (error) { setDeleteError(error); } finally { deleteBusy.current = false; setPending(null); }
+      const index = settings.models.findIndex(model => model.id === deleting.model.id);
+      const result = await accept(await serviceApi<ModelSettings>("/api/models/delete", { id: deleting.model.id, expectedRevision: deleting.revision }));
+      setDeleting(null);
+      focusLibrary(null, result.models[Math.min(Math.max(index, 0), result.models.length - 1)]?.id);
+    } catch (error) { setDeleteError(error); }
+    finally { deleteBusy.current = false; endWrite(); }
+  };
+  const reloadDelete = async () => {
+    if (!deleting || deleteBusy.current) return;
+    deleteBusy.current = true;
+    const visit = readVisit.current;
+    try {
+      const result = await reread();
+      if (visit !== readVisit.current) return;
+      if (result?.isSuccess) {
+        const index = settings?.models.findIndex(model => model.id === deleting.model.id) ?? 0;
+        cancelDelete(false);
+        focusLibrary(null, result.data.models[Math.min(Math.max(index, 0), result.data.models.length - 1)]?.id);
+      } else if (result?.isError) setDeleteError(result.error);
+    } finally { deleteBusy.current = false; }
   };
   const assignmentConflict = conflict(assignmentError);
   const setup = !!editor?.first;
   const form = editor && settings && <ModelForm context={settings.context} key={`${draftVersion}:${editor.existing?.id ?? editor.target ?? "library"}`} editor={editor}
-    setup={setup} visible={visible} request={serviceApi} saving={pending === "save"} unavailable={!!query.error} onSave={save} onReload={reload}
+    setup={setup} visible={visible} request={serviceApi} saving={pending === "save"} unavailable={!!readError} onSave={save} onReload={reload}
     onCancel={setup && homeSetup ? onClose : !editor.first ? () => {
+      if (reading.current) return;
       setEditor(null);
-      focusLibrary(".model-settings-add");
+      focusEditorOpener();
     } : undefined} />;
   return <>
     {!setup && <p className="model-settings-scope">{t(m, "globalScope")}</p>}
-    {query.error && <div className="model-settings-error model-settings-read-error" role="alert">{t(m, "readFailed")}{presentError(locale, query.error)} <button type="button" disabled={query.isFetching || !!pending} onClick={() => void query.refetch()}>{t(m, "retry")}</button></div>}
-    {!settings || (needsFirstModel && !editor && !query.error) ? !query.error && <p className="model-settings-loading" role="status">{t(m, "loading")}</p>
-      : setup ? <section className="global-model-setup">{form}</section> : <div className="model-settings-columns">
+    {readError && (!assignmentConflict || policyDraft) && <div className="model-settings-error model-settings-read-error model-settings-error-action" role="alert"><span>{t(m, "readFailed")}{presentError(locale, readError)}</span><ReadAgain busy={query.isFetching || !!rereadError} disabled={!!pending} onRead={anchor => void reloadRead(anchor)} /></div>}
+    {!settings || (needsFirstModel && !editor && !readError) ? !readError && <p className="model-settings-loading" role="status">{t(m, "loading")}</p>
+      : setup ? <section className="global-model-setup" ref={setupPanel}>{form}</section> : <div className="model-settings-columns">
         <section className="model-settings-library" ref={library} aria-label={t(m, "library")}>
           {editor ? form : <>
-            <div className="model-settings-section-title"><h3>{t(m, "library")}</h3><button type="button" className="model-settings-add model-icon-action" aria-label={t(m, "add")} title={t(m, "add")} data-tooltip={t(m, "add")} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={16} aria-hidden="true" /></button></div>
+            <div className="model-settings-section-title"><h3>{t(m, "library")}</h3><button type="button" className="model-settings-add model-icon-action" aria-label={t(m, "add")} data-tooltip={t(m, "add")} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={16} aria-hidden="true" /></button></div>
             <div className="model-settings-library-list">{settings.models.map((model) => <div className="model-library-row" key={model.id}>
               <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId} {model.id === settings.defaultModelId && <em>{t(m, "defaultBadge")}</em>}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small>
-              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><button type="button" className="model-icon-action" aria-label={t(m, "editNamed", { model: model.modelId, address: model.baseUrl })} title={t(m, "edit")} data-tooltip={t(m, "edit")} data-model-edit={model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}><Pencil size={15} aria-hidden="true" /></button>
-              <button type="button" className="model-icon-action model-delete-trigger" aria-label={t(m, "deleteNamed", { model: model.modelId, address: model.baseUrl })} title={t(m, "delete")} data-tooltip={t(m, "delete")} aria-expanded={deleting?.model.id === model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={event => { if (deleting?.model.id === model.id) { cancelDelete(); return; } setDeleteError(null); setDeleting({ model, revision: settings.revision, anchor: event.currentTarget }); }}><Trash2 size={15} aria-hidden="true" /></button>
+              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><button type="button" className="model-icon-action" aria-label={t(m, "editNamed", { model: model.modelId, address: model.baseUrl })} data-tooltip={t(m, "edit")} data-model-edit={model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}><Pencil size={15} aria-hidden="true" /></button>
+              <button type="button" className="model-icon-action model-delete-trigger" aria-label={t(m, "deleteNamed", { model: model.modelId, address: model.baseUrl })} data-tooltip={t(m, "delete")} aria-expanded={deleting?.model.id === model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={event => { if (deleting?.model.id === model.id) { if (!deleteBusy.current) cancelDelete(); return; } setDeleteError(null); setDeleting({ model, revision: settings.revision, anchor: event.currentTarget }); }}><Trash2 size={15} aria-hidden="true" /></button>
             </div>)}</div>
           </>}
         </section>
         <section className="model-settings-assignment">
-          <fieldset disabled={!!pending || !!policyDraft || !!editor || !!query.error || assignmentConflict}>
+          <fieldset disabled={(!!pending && pending !== "assign") || !!policyDraft || !!editor || !!query.error || assignmentConflict}>
             <legend>{t(m, "assignment")}</legend>
             <p>{settings.source === "legacy" ? t(m, "legacyInfo") : t(m, "defaultInfo")}</p>
             <div className="model-settings-assignment-row is-default">
               <span className="model-settings-assignment-label"><Cpu size={16} aria-hidden="true" /><strong>{t(m, "defaultModel")}</strong></span>
-              <ModelPicker target="default" settings={settings} onChange={choose} />
+              <ModelPicker target="default" settings={settings} assigning={pending === "assign"} onChange={choose} />
             </div>
             {roles.map((role) => <div className={`model-settings-assignment-row${settings.roles[role.id] ? " is-overridden" : ""}`} key={role.id}>
               <div title={t(m, role.description)}><span className="model-settings-assignment-label"><RoleAvatar name={role.name} /><strong>{role.name}</strong></span>{settings.roles[role.id] && <span className="model-settings-override"> {t(m, "override")}</span>}</div>
-              <ModelPicker target={role.id} settings={settings} onChange={choose} />
+              <ModelPicker target={role.id} settings={settings} assigning={pending === "assign"} onChange={choose} />
             </div>)}
           </fieldset>
-          {!policyDraft && assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}{assignmentConflict && <> <button type="button" disabled={query.isFetching} onClick={() => void reload()}>{t(m, "retry")}</button></>}</div>}
+          {!policyDraft && assignmentError != null && <div className={`model-settings-error${assignmentConflict ? " model-settings-error-action" : ""}`} role="alert"><span>{presentError(locale, assignmentError)}{assignmentConflict && readError && <span className="block">{t(m, "readFailed")}{presentError(locale, readError)}</span>}</span>{assignmentConflict && <ReadAgain busy={query.isFetching} onRead={anchor => void reloadAssignment(anchor)} />}</div>}
           {!policyDraft && <footer className="model-settings-complete"><small role="status">{pending === "assign" ? t(m, "savingRoles") : editor ? t(m, "finishEdit") : t(m, "autoSave")}</small>
           </footer>}
         </section>
       </div>}
     {deleting && deleting.anchor.closest('.model-settings-dialog') && createPortal(<div ref={deletePanel} tabIndex={-1} className="model-delete-popover" style={{ left: position.left, top: position.top }} role="group" aria-label={t(m, assigned.length || last ? 'deleteBlocked' : 'deleteTitle', { model: deleting.model.modelId })}>
-      <div className="model-delete-heading"><strong>{t(m, assigned.length || last ? 'deleteBlocked' : 'deleteTitle', { model: deleting.model.modelId })}</strong><button type="button" className="model-icon-action" data-delete-cancel aria-label={t(m, 'deleteCancel')} data-tooltip={t(m, 'deleteCancel')} disabled={!!pending} onClick={() => cancelDelete()}><X size={16}/></button>{assigned.length || last ? <button type="button" className="model-icon-action model-delete-jump" aria-label={t(m, last ? 'deleteAdd' : 'deleteJump')} data-tooltip={t(m, last ? 'deleteAdd' : 'deleteJump')} onClick={() => { const target = last ? library.current?.querySelector<HTMLElement>('.model-settings-add') : document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(assigned[0]!.id === 'default' ? t(m, 'defaultModel') : t(m, 'roleModel', { role: assigned[0]!.name }))}"]`); cancelDelete(false); if (last && target) begin(target); else requestAnimationFrame(() => target?.focus()); }}><ArrowRight size={16}/></button> : <button type="button" className="model-icon-action model-delete-confirm" aria-label={t(m, 'deleteConfirm')} data-tooltip={t(m, 'deleteConfirm')} disabled={!!pending || !!deleteError} onClick={() => void confirmDelete()}><Check size={16}/></button>}</div>
+      <div className="model-delete-heading"><strong>{t(m, assigned.length || last ? 'deleteBlocked' : 'deleteTitle', { model: deleting.model.modelId })}</strong><button type="button" className="model-icon-action" data-delete-cancel aria-label={t(m, 'deleteCancel')} data-tooltip={t(m, 'deleteCancel')} disabled={!!pending} onClick={() => { if (!deleteBusy.current) cancelDelete(); }}><X size={16}/></button>{assigned.length || last ? <button type="button" className="model-icon-action model-delete-jump" aria-label={t(m, last ? 'deleteAdd' : 'deleteJump')} data-tooltip={t(m, last ? 'deleteAdd' : 'deleteJump')} onClick={() => { const target = last ? library.current?.querySelector<HTMLElement>('.model-settings-add') : document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(assigned[0]!.id === 'default' ? t(m, 'defaultModel') : t(m, 'roleModel', { role: assigned[0]!.name }))}"]`); cancelDelete(false); if (last && target) begin(target); else requestAnimationFrame(() => target?.focus()); }}><ArrowRight size={16}/></button> : <button type="button" className="model-icon-action model-delete-confirm aria-disabled:opacity-60" aria-label={t(m, 'deleteConfirm')} data-tooltip={t(m, 'deleteConfirm')} aria-disabled={!!pending || !!deleteError} aria-busy={pending === "delete"} onClick={() => void confirmDelete()}>{pending === "delete" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}</button>}</div>
       <p className="model-delete-address">{deleting.model.baseUrl}</p><p className="model-delete-impact">{last ? <>{t(m, 'deleteLast')}{assigned.length > 0 && <> {t(m, 'deleteAssigned', { roles: assigned.map(role => role.name).join('、') })}</>}</> : assigned.length ? t(m, 'deleteAssigned', { roles: assigned.map(role => role.name).join('、') }) : t(m, 'deleteImpact')}</p>
-      {deleteError != null && <div className="model-settings-error" role="alert">{presentError(locale, deleteError)} <button type="button" disabled={query.isFetching} onClick={async () => { const result = await query.refetch(); if (result.isSuccess) { const index = settings?.models.findIndex(model => model.id === deleting.model.id) ?? 0; const next = result.data.models[Math.min(Math.max(index, 0), result.data.models.length - 1)]; cancelDelete(false); requestAnimationFrame(() => { const target = next && library.current?.querySelector<HTMLElement>(`[data-model-edit="${CSS.escape(next.id)}"]`); (target || library.current?.querySelector<HTMLElement>('.model-settings-add'))?.focus(); }); } else setDeleteError(result.error); }}>{t(m, 'deleteReload')}</button></div>}
+      {deleteError != null && <div className="model-settings-error" role="alert">{presentError(locale, deleteError)} <button type="button" aria-disabled={query.isFetching} onClick={() => void reloadDelete()}>{t(m, 'deleteReload')}</button></div>}
     </div>, deleting.anchor.closest('.model-settings-dialog')!)}
     {settings && !editor && <section className="context-settings" aria-label={t(c, "title")}>
       <div className="context-heading"><h3>{t(c, "title")}</h3>
@@ -260,7 +366,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
         <p>{t(c, "policy")}</p>
         <ContextForm initial={policyDraft.context} saving={pending === "context"} unavailable={!!query.error || assignmentConflict} onSave={savePolicy} onCancel={closePolicy} />
         {assignmentError != null && <div className="model-settings-error" role="alert">{presentError(locale, assignmentError)}
-          {assignmentConflict && <button type="button" onClick={() => void reload()}>{t(m, "reloadDiscard")}</button>}</div>}
+          {assignmentConflict && <button type="button" aria-disabled={query.isFetching} onClick={() => void reload()}>{t(m, "reloadDiscard")}</button>}</div>}
       </> : <p>{t(c, "defaultWindow")} {formatToken(settings.context.defaultWindow, locale)} · {settings.context.autoCompact
         ? t(c, "enabled", { percent: settings.context.thresholdPercent }) : t(c, "disabled")}</p>}
     </section>}
@@ -319,6 +425,7 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, visib
   const generation = useRef(0), controller = useRef<AbortController | null>(null);
   const [error, setError] = useState<unknown>(null), [test, setTest] = useState<{ state: "idle" | "testing" | "success" | "error"; message?: string; cause?: unknown }>({ state: "idle" });
   const [reloading, setReloading] = useState(false);
+  const submitting = useRef(false), composing = useRef(false);
   const stale = conflict(error);
   const busy = saving || test.state === "testing" || reloading;
   useEffect(() => () => { generation.current++; controller.current?.abort(); }, []);
@@ -327,15 +434,18 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, visib
     controller.current?.abort();
     controller.current = null;
     setTest({ state: "idle" });
+  };
+  const updateDraft = () => {
+    resetTest();
     setError((current: unknown) => conflict(current) ? current : null);
   };
   const change = (patch: Partial<ModelTest>) => {
     if (patch.protocol !== undefined || patch.baseUrl !== undefined) resetList();
-    resetTest(); setDraft((current) => ({ ...current, ...patch }));
+    updateDraft(); setDraft((current) => ({ ...current, ...patch }));
   };
   const payload = (): ModelTest => ({ ...draft, baseUrl: draft.baseUrl.trim(), modelId: draft.modelId.trim(), ...(key.trim() ? { apiKey: key.trim() } : {}) });
   const connectionTest = async (form: HTMLFormElement) => {
-    if (!form.reportValidity()) return;
+    if (controller.current || submitting.current || !form.reportValidity()) return;
     setListIssue(null);
     resetTest();
     const current = generation.current;
@@ -350,13 +460,18 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, visib
       if (controller.current === abort) controller.current = null;
     }
   };
-  return <form className="model-settings-form" onSubmit={async (event) => {
-    event.preventDefault(); if (providerList.result || busy || unavailable || stale) return;
-    setListIssue(null);
-    resetTest();
-    try { await onSave({ ...payload(), expectedRevision: editor.revision, assignTo: editor.target }); setKey(""); }
-    catch (error) { setError(error); }
-  }}>
+  return <form className="model-settings-form" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+    onKeyDown={event => { if (event.key === "Enter" && (composing.current || isComposingKey(event.nativeEvent))) event.preventDefault(); }}
+    onSubmit={async (event) => {
+      event.preventDefault();
+      if (composing.current || submitting.current || controller.current || providerList.result || busy || unavailable || stale) return;
+      submitting.current = true;
+      setListIssue(null);
+      setError(null);
+      try { await onSave({ ...payload(), expectedRevision: editor.revision, assignTo: editor.target }); }
+      catch (error) { setError(error); }
+      finally { submitting.current = false; }
+    }}>
     <h3>{t(m, setup ? "setupFirst" : existing ? "edit" : editor.first ? "first" : "add")}</h3>
     {setup && <>
       <p className="global-model-intro">{t(m, "setupIntro")}</p>
@@ -365,7 +480,7 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, visib
     <fieldset className="model-settings-fields" disabled={saving}>
       <label>{t(m, "protocol")}<Select ref={protocolField} {...listIssueAttrs("protocol")} autoFocus={focusOnMount} aria-label={t(m, "protocol")} value={draft.protocol} onChange={(event) => change({ protocol: event.target.value as ModelTest["protocol"] })}><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option></Select>{listIssueText("protocol")}</label>
       <label>{t(m, "address")}<input ref={addressField} {...listIssueAttrs("baseUrl")} aria-label={t(m, "address")} type="url" autoComplete="off" spellCheck={false} value={draft.baseUrl} onChange={(event) => change({ baseUrl: event.target.value })} placeholder={draft.protocol === "anthropic" ? "https://your-service.example" : "https://your-service.example/v1"} required />{listIssueText("baseUrl")}{!setup && <small>{t(m, "addressHelp")}</small>}</label>
-      <label>{t(m, "apiKey")}<span className={setup ? "global-model-key" : undefined}>{setup && <KeyRound size={15} aria-hidden="true" />}<input ref={keyField} {...listIssueAttrs("apiKey")} aria-label={t(m, "apiKey")} type="password" autoComplete="off" value={key} onChange={(event) => { resetList(); resetTest(); setKey(event.target.value); }} placeholder={existing?.hasApiKey ? t(m, "savedKey") : t(m, "enterKey")} required={!existing?.hasApiKey} /></span><small id={keyHintId}>{t(m, "keyReferenceHint")}</small>{listIssueText("apiKey")}</label>
+      <label>{t(m, "apiKey")}<span className={setup ? "global-model-key" : undefined}>{setup && <KeyRound size={15} aria-hidden="true" />}<input ref={keyField} {...listIssueAttrs("apiKey")} aria-label={t(m, "apiKey")} type="password" autoComplete="off" value={key} onChange={(event) => { resetList(); updateDraft(); setKey(event.target.value); }} placeholder={existing?.hasApiKey ? t(m, "savedKey") : t(m, "enterKey")} required={!existing?.hasApiKey} /></span><small id={keyHintId}>{t(m, "keyReferenceHint")}</small>{listIssueText("apiKey")}</label>
       <ModelIdField value={draft.modelId} onChange={modelId => change({ modelId })} result={providerList.result} onFetch={fetchList} onDismiss={providerList.dismiss} />
       <ContextField field="window" value={draft.contextWindow ?? null} onChange={contextWindow => change({ contextWindow })} />
       {previewWindow == null
@@ -374,18 +489,19 @@ function ModelForm({ editor, context, request, saving, unavailable, setup, visib
       {previewWindow != null && <ThresholdPreview window={previewWindow} context={context} />}
     </fieldset>
     {setup && <p className="global-model-key-hint"><LockKeyhole size={14} aria-hidden="true" />{t(m, "setupKeyHint")}</p>}
-    {error != null && <div className="model-settings-error" role="alert">{presentError(locale, error)}{stale && <> <button type="button" disabled={reloading} onClick={async () => {
+    {error != null && <div className="model-settings-error" role="alert">{presentError(locale, error)}{stale && <> <button type="button" aria-disabled={reloading} onClick={async () => {
+      if (reloading) return;
       setReloading(true);
       try { await onReload(); } finally { setReloading(false); }
     }}>{t(m, "reloadDiscard")}</button></>}</div>}
-    {test.state !== "idle" && <p className={`model-settings-test-result ${test.state}`} role={test.state === "error" ? "alert" : "status"}>
+    {(test.state === "success" || test.state === "error") && <p className={`model-settings-test-result ${test.state}`} role={test.state === "error" ? "alert" : "status"}>
       {setup && (test.state === "success" ? <CircleCheck size={15} aria-hidden="true" /> : test.state === "error" ? <TriangleAlert size={15} aria-hidden="true" /> : null)}
-      {test.state === "testing" ? t(m, "testingConnection") : test.cause != null ? presentError(locale, test.cause) : test.state === "success" ? t(m, setup ? "setupTestSuccess" : "testSuccess") : test.message}
+      {test.cause != null ? presentError(locale, test.cause) : test.state === "success" ? t(m, setup ? "setupTestSuccess" : "testSuccess") : test.message}
     </p>}
-    <div className="model-settings-form-actions"><Button variant="outline" size="small" type="button" disabled={busy || unavailable || stale} onClick={(event) => { if (event.currentTarget.form) void connectionTest(event.currentTarget.form); }}>{setup && <Cable size={15} aria-hidden="true" />}{t(m, test.state === "testing" ? "testing" : "test")}</Button>
+    <div className="model-settings-form-actions"><Button variant="outline" size="small" className="aria-disabled:opacity-60" type="button" aria-disabled={busy || unavailable || stale} aria-busy={test.state === "testing"} onClick={(event) => { if (!busy && !unavailable && !stale && event.currentTarget.form) void connectionTest(event.currentTarget.form); }}>{setup && <Cable size={15} aria-hidden="true" />}{t(m, test.state === "testing" ? "testing" : "test")}</Button>
       {setup && onCancel && <Button type="button" variant="ghost" size="small" disabled={saving} onClick={onCancel}>{t(m, "setupLater")}</Button>}
-      <Button variant="primary" size="small" type="submit" disabled={busy || unavailable || stale}>{t(m, saving ? "saving" : setup ? "setupSaveDefault" : editor.first ? "saveDefault" : "save")}</Button>
-      {!setup && onCancel && <Button type="button" variant="ghost" size="small" disabled={saving} onClick={onCancel}>{t(m, "cancel")}</Button>}
+      <Button variant="primary" size="small" className="aria-disabled:opacity-60" type="submit" aria-disabled={busy || unavailable || stale} aria-busy={saving}>{t(m, saving ? "saving" : setup ? "setupSaveDefault" : editor.first ? "saveDefault" : "save")}</Button>
+      {!setup && onCancel && <Button type="button" variant="ghost" size="small" disabled={saving || reloading} onClick={onCancel}>{t(m, "cancel")}</Button>}
     </div>
   </form>;
 }

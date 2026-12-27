@@ -372,7 +372,20 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     await ready("zh-CN", 1);
     await assertHistorical();
     await page.keyboard.press("Escape");
+
+    // The exact version is missing while this real task has two persisted
+    // versions. Do not substitute either, clear the split draft, or report success.
+    await page.goto(`${f.page}?task=${taskId}&delivery=999`);
+    const problem = page.locator('[data-link-problem="review"]');
+    await expect(problem.getByRole("status")).toHaveText(`无法打开任务 ${taskId} 的验收 v999。未打开其他版本。`);
+    await expect(dialog("zh-CN")).toHaveCount(0);
+    await expect(page.locator(".settings-toast")).toBeHidden();
+    await expect(page.locator(".workspace-chat").getByRole("textbox", { name: ui["zh-CN"].input }))
+      .toHaveJSProperty("textContent", "Main draft must stay in the docked conversation.");
+    await page.clock.fastForward(6_500);
+    await expect(problem).toBeVisible();
     await (await messageEntry(2, "zh-CN")).click();
+    await expect(problem).toHaveCount(0);
     await ready("zh-CN", 2);
     const second = await detail(2);
     const comparison = second.version.evidence.find(item => item.kind === "comparison")!;

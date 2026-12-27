@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import type { MemoryRecords } from "../../src/shared/memory";
+import type { MemoryEntry, MemoryProposal, MemoryRecords } from "../../src/shared/memory";
 
 
 async function ensureSessions(page: import("@playwright/test").Page) {
@@ -26,9 +26,15 @@ for (const narrow of [false, true]) test(`memory editing and filters (${narrow ?
   await page.getByRole("tab", { name: "Worker" }).click();
   if (narrow) await entry.click();
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue("changed draft");
-  page.once("dialog", dialog => dialog.accept());
+  page.once("dialog", async dialog => {
+    expect(dialog.message()).toContain(`预览 ${narrow ? "mobile" : "desktop"}`);
+    expect(dialog.message()).toContain("不可撤销");
+    await dialog.accept();
+  });
   await page.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(entry).toHaveCount(0);
   await expect(page.getByRole("button", { name: "删除", exact: true })).toBeDisabled();
+  await expect(page.locator(".memory-results :focus").or(page.getByRole("searchbox").and(page.locator(":focus")))).toHaveCount(1);
 });
 
 for (const narrow of [false, true]) for (const en of [false, true]) test(`proposal decisions and historical snapshot (${narrow ? "narrow" : "desktop"}, ${en ? "en" : "zh"})`, async ({ page, request }) => {
@@ -110,13 +116,23 @@ for (const narrow of [false, true]) test(`toolbar stays fixed and preserves fail
   const after = await positions();
   for (let i = 0; i < 3; i++) { expect(after[i]!.x).toBe(initial[i]!.x); expect(after[i]!.y).toBe(initial[i]!.y); }
   await page.getByRole("textbox", { name: "正文" }).fill("draft retained");
-  await page.route("**/api/projects/P-000000000001/memory", route => route.request().method() === "POST" ? route.fulfill({ status: 500, body: "failure" }) : route.continue());
+  // Hovering a neighbor must not add a second hint while a tool has keyboard focus.
+  await page.keyboard.press("Tab");
+  await buttons[0]!.focus();
+  await buttons[1]!.hover();
+  await expect(page.locator(".memory-tip:visible")).toHaveText(["新建记忆"]);
+  await page.getByLabel("标题", { exact: true }).click();
+  await buttons[1]!.hover();
+  await expect(page.locator(".memory-tip:visible")).toHaveText(["保存"]);
+  await page.route("**/api/projects/P-000000000001/memory", route => route.request().method() === "POST" ? route.fulfill({ status: 400, json: { code: "INVALID_INPUT" } }) : route.continue());
   await buttons[1]!.click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(/未能保存“filter fixture”/);
+  await expect(buttons[1]!).toBeEnabled();
   await expect(page.getByRole("textbox", { name: "正文" })).toHaveText("draft retained");
   await expect(page.locator(".memory-editor-head [role=status]")).toHaveText("未保存");
   await page.unroute("**/api/projects/P-000000000001/memory");
   if (narrow) await page.getByRole("button", { name: "返回列表" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
   await page.getByRole("searchbox", { name: "搜索标题或正文" }).fill("filter");
   await page.getByLabel("类型", { exact: true }).first().selectOption("preference");
   if (narrow) await page.getByRole("button", { name: /filter fixture/ }).click();
@@ -134,6 +150,112 @@ for (const narrow of [false, true]) test(`toolbar stays fixed and preserves fail
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+
+test("a lost create or delete receipt can be checked by reading the list without resubmitting", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  const path = "/api/projects/P-000000000001/memory";
+  const name = "Lost receipt fixture";
+  let created!: MemoryEntry;
+  let reads = 0, entryReads = 0, creates = 0, updates = 0, deletes = 0;
+  await page.route(url => url.pathname === path, async route => {
+    if (route.request().method() === "GET") {
+      if (++reads === 2) return route.fulfill({ status: 503 });
+      return route.continue();
+    }
+    creates++;
+    const response = await route.fetch({ maxRetries: 0 });
+    expect(response.status()).toBe(201);
+    created = await response.json();
+    await route.abort("failed");
+  });
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Memory library" }).click();
+  const library = page.getByRole("region", { name: "Memory library" });
+  const alert = library.getByRole("alert");
+  const save = library.getByRole("button", { name: "Save", exact: true });
+  const refresh = library.getByRole("button", { name: "Refresh memory list" });
+  const title = library.getByLabel("Title", { exact: true });
+  const body = library.getByRole("textbox", { name: "Content" });
+  await expect.poll(() => reads).toBe(1);
+  await library.getByRole("button", { name: "New memory" }).click();
+  await title.fill(name);
+  await body.fill("Keep this draft even if the server wrote it.");
+  await save.press("Enter");
+  await expect(alert).toHaveText(`Could not confirm that “${name}” was saved. Refresh the list and check the entries and filters before deciding whether to save again.`);
+  await expect(save).toBeFocused();
+  await expect(save).toBeDisabled();
+  await save.press("Enter");
+  await expect(body).toHaveText("Keep this draft even if the server wrote it.");
+  await expect(library.locator(".memory-editor-head [role=status]")).toHaveText("Result unconfirmed");
+  await library.getByRole("button", { name: "Back to list" }).click();
+  await expect(alert).toBeVisible();
+  expect(creates).toBe(1);
+  expect(reads).toBe(1);
+  await refresh.press("Enter");
+  await expect(library.getByText("Could not read memories.")).toBeVisible();
+  await expect(refresh).toBeFocused();
+  await expect(save).toBeDisabled();
+  await expect(library.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  expect(reads).toBe(2);
+  await refresh.press("Enter");
+  const serverRow = library.locator(`[data-memory-entry="${created.id}"]`);
+  await expect(serverRow).toBeVisible();
+  await expect(refresh).toBeFocused();
+  expect(reads).toBe(3);
+  expect(creates).toBe(1);
+  const draft = library.getByRole("button", { name: `${name} Result unconfirmed` });
+  await draft.click();
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue(name);
+  await expect(body).toHaveText(created.content);
+  await library.getByRole("button", { name: "Back to list" }).click();
+  page.once("dialog", dialog => dialog.accept());
+  await serverRow.click();
+  await expect(title).toHaveValue(name);
+  await expect(alert).toHaveCount(0);
+  await page.route(url => url.pathname === `${path}/${created.id}`, async route => {
+    if (route.request().method() === "GET") { entryReads++; return route.continue(); }
+    const updating = route.request().method() === "PUT";
+    if (updating) updates++;
+    else deletes++;
+    const response = await route.fetch({ maxRetries: 0 });
+    expect(response.status()).toBe(updating ? 200 : 204);
+    // An unusable success body is also not a confirmation.
+    await route.fulfill(updating ? { status: 200, json: {} } : { status: 503 });
+  });
+  await body.fill("Updated content to verify from the existing entry");
+  await save.press("Enter");
+  await expect(alert).toContainText("was saved");
+  await refresh.press("Enter");
+  await expect(serverRow).toBeVisible();
+  await expect(save).toBeEnabled();
+  page.once("dialog", dialog => dialog.accept());
+  await serverRow.click();
+  await expect(alert).toHaveCount(0);
+  await expect(body).toHaveText("Updated content to verify from the existing entry");
+  expect(entryReads).toBe(1);
+  expect(updates).toBe(1);
+  const remove = library.getByRole("button", { name: "Delete", exact: true });
+  page.once("dialog", async dialog => {
+    expect(dialog.message()).toBe(`Delete “${name}”? This cannot be undone.`);
+    await dialog.accept();
+  });
+  await remove.press("Enter");
+  await expect(alert).toContainText(`Could not confirm that “${name}” was deleted.`);
+  await expect(library.locator(".memory-editor-head [role=status]")).toHaveText("Result unconfirmed");
+  await expect(remove).toBeFocused();
+  await expect(remove).toBeDisabled();
+  await remove.press("Enter");
+  await refresh.press("Enter");
+  await expect(serverRow).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  await expect(alert).toHaveCount(1);
+  expect(reads).toBe(5);
+  expect(deletes).toBe(1);
+  expect(creates).toBe(1);
+  expect((await request.get(`${path}/${created.id}`)).status()).toBe(404);
+});
 
 test("saving locks the draft until the request completes", async ({ page }) => {
   await page.goto("/projects/P-000000000001");
@@ -160,6 +282,172 @@ test("saving locks the draft until the request completes", async ({ page }) => {
   await expect(page.locator(".memory-editor-head [role=status]")).toHaveText("已保存");
   await expect(title).toBeEnabled();
   await expect(body).toHaveText("original draft");
+});
+
+test("the memory library discards late reads in favor of the newest selection, editor input, or role", async ({ page, request }) => {
+  const path = "/api/projects/P-000000000001/memory";
+  const add = async (title: string) => {
+    const response = await request.post(path, { data: { title, role: "main", scope: "project", type: "fact", content: `${title} original` } });
+    expect(response.ok()).toBe(true);
+    return await response.json() as MemoryEntry;
+  };
+  const [a, b] = await Promise.all([add("race A"), add("race B")]);
+  let finish: (() => Promise<void>) | null = null;
+  await page.route(`**${path}/${a.id}`, async route => {
+    await new Promise<void>(resolve => {
+      finish = async () => {
+        await route.fulfill({ json: a }).catch(() => {});
+        resolve();
+      };
+    });
+  });
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "记忆库" }).click();
+  const library = page.getByRole("region", { name: "记忆库" });
+  const button = library.getByRole("button", { name: /race A/ });
+  const title = library.getByLabel("标题", { exact: true });
+  const body = library.getByRole("textbox", { name: "正文" });
+  const holdOld = async () => {
+    finish = null;
+    await button.click();
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect.poll(() => !!finish).toBe(true);
+  };
+  const deliverOld = async () => { await finish!(); };
+  await holdOld();
+  await library.getByRole("button", { name: /race B/ }).click();
+  await expect(title).toHaveValue(b.title);
+  await deliverOld();
+  await expect(title).toHaveValue(b.title);
+  await expect(library.getByText(/自动发给所选模型/).filter({ visible: true })).toHaveCount(1);
+  await holdOld();
+  await body.fill("newer typed input");
+  await deliverOld();
+  await expect(title).toHaveValue(b.title);
+  await expect(body).toHaveText("newer typed input");
+  page.once("dialog", dialog => dialog.accept());
+  await holdOld();
+  page.once("dialog", dialog => dialog.accept());
+  await library.getByRole("button", { name: "新建记忆" }).click();
+  await title.fill("newer draft");
+  await deliverOld();
+  await expect(title).toHaveValue("newer draft");
+  page.once("dialog", dialog => dialog.accept());
+  await holdOld();
+  page.once("dialog", dialog => dialog.accept());
+  await library.getByRole("tab", { name: "TaskLead" }).click();
+  await deliverOld();
+  await expect(library.getByRole("tab", { name: "TaskLead" })).toHaveAttribute("aria-selected", "true");
+  await expect(title).toHaveCount(0);
+  await expect(library.getByText("此角色还没有记忆")).toBeVisible();
+  await library.getByRole("tab", { name: "Main" }).click();
+  await expect(button).toBeVisible();
+  await page.unroute(`**${path}/${a.id}`);
+  await Promise.all([a, b].map(entry => request.delete(`${path}/${entry.id}`, { data: { expectedVersion: entry.version } })));
+});
+
+test("memory list and entry errors can be retried without replacing the current draft", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const path = "/api/projects/P-000000000001/memory";
+  const response = await request.post(path, { data: { title: "retry-source", role: "main", scope: "project", type: "fact", content: "confirmed body" } });
+  expect(response.ok()).toBe(true);
+  const entry: MemoryEntry = await response.json();
+  let listAttempts = 0, entryAttempts = 0;
+  await page.route(url => url.pathname === path, route => {
+    if (route.request().method() === "GET" && ++listAttempts === 1) return route.fulfill({ status: 500, json: { message: "list failure" } });
+    return route.continue();
+  });
+  await page.route(`**${path}/${entry.id}`, route => {
+    if (route.request().method() === "GET" && ++entryAttempts === 1) return route.fulfill({ status: 500, json: { message: "entry failure" } });
+    return route.continue();
+  });
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "记忆库" }).click();
+  const library = page.getByRole("region", { name: "记忆库" });
+  await expect(library.getByRole("alert")).toHaveText("无法读取记忆列表。");
+  await expect(library.getByText(/还没有记忆|没有匹配的记忆/)).toHaveCount(0);
+  await library.getByRole("button", { name: "重试" }).click();
+  const row = library.getByRole("button", { name: /retry-source/ });
+  await expect(row).toBeVisible();
+  const search = library.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await search.fill("matches nothing 3f29");
+  await expect(library.getByText("没有匹配的记忆")).toBeVisible();
+  await search.fill("");
+  await library.getByRole("button", { name: "新建记忆" }).click();
+  await expect(library.getByText(/自动发给所选模型/).filter({ visible: true })).toHaveCount(1);
+  await expect(library.getByText(/全局记忆跨项目共享/).filter({ visible: true })).toHaveCount(1);
+  await library.getByLabel("标题", { exact: true }).fill("retained draft title");
+  await library.getByRole("button", { name: "返回列表" }).click();
+  const draft = library.getByRole("button", { name: /retained draft title/ });
+  await expect(draft).toBeFocused();
+  page.once("dialog", dialog => dialog.accept());
+  await row.click();
+  await expect(library.getByRole("alert")).toContainText("retry-source");
+  await expect(draft).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await library.getByRole("button", { name: "重试" }).click();
+  await expect(library.getByLabel("标题", { exact: true })).toBeFocused();
+  await expect(library.getByRole("textbox", { name: "正文" })).toHaveText("confirmed body");
+  await expect(library.getByRole("alert")).toHaveCount(0);
+  expect(entryAttempts).toBe(2);
+  await request.delete(`${path}/${entry.id}`, { data: { expectedVersion: entry.version } });
+});
+
+test("a delayed rejected proposal decision stays on its card and returns focus on removal", async ({ page, request }) => {
+  const path = "/api/projects/P-000000000001";
+  const session = await (await request.post(`${path}/sessions`, { data: { name: "Multiple proposal decisions" } })).json();
+  const otherSession = await (await request.post(`${path}/sessions`, { data: { name: "Other proposals session" } })).json();
+  const setup = await (await request.post("/__test/memory/setup", { data: { sessionId: session.id } })).json();
+  const separate = await (await request.post(`${path}/memory`, { data: { title: "Separate pending proposal", role: "worker", scope: "project", type: "fact", content: "independent proposal" } })).json();
+  const other = await (await request.post("/__test/memory/propose", { data: { sessionId: session.id, id: separate.id } })).json() as MemoryProposal;
+  let writes = 0;
+  let fail!: () => void;
+  let settle!: () => void;
+  const failed = new Promise<void>(resolve => { fail = resolve; });
+  const settled = new Promise<void>(resolve => { settle = resolve; });
+  const decision = `**${path}/sessions/${session.id}/memory-proposals/${setup.proposal.id}/decision`;
+  await page.route(decision, async route => {
+    if (++writes === 1) {
+      await failed;
+      return route.fulfill({ status: 409, json: { message: "Controlled card rejection" } });
+    }
+    await settled;
+    await route.continue();
+  });
+  await page.addInitScript(id => localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ state: { sessionId: id, standaloneChat: true }, version: 0 })), session.id);
+  await page.goto("/projects/P-000000000001");
+  const first = page.locator(`[data-memory-proposal="${setup.proposal.id}"]`);
+  const second = page.locator(`[data-memory-proposal="${other.id}"]`);
+  const reject = first.getByRole("button", { name: "拒绝" });
+  await reject.press("Enter");
+  await expect(reject).toBeDisabled();
+  await expect(reject).toBeFocused();
+  await expect(second.getByRole("button", { name: "拒绝" })).toBeEnabled();
+  await reject.press("Enter");
+  await expect.poll(() => writes).toBe(1);
+  await ensureSessions(page);
+  await page.locator(`button[data-session-id="${otherSession.id}"]`).click();
+  await expect(first).toHaveCount(0);
+  await ensureSessions(page);
+  await page.locator(`button[data-session-id="${session.id}"]`).click();
+  await expect(reject).toBeDisabled();
+  await reject.press("Enter");
+  fail();
+  await expect(first.getByRole("alert")).toContainText("Controlled card rejection");
+  expect(writes).toBe(1);
+  await expect(second.getByRole("alert")).toHaveCount(0);
+  await reject.press("Enter");
+  await expect.poll(() => writes).toBe(2);
+  settle();
+  await expect(first).toHaveCount(0);
+  const otherReject = second.getByRole("button", { name: "拒绝" });
+  await expect(second.getByRole("button", { name: "确认修改" })).toBeFocused();
+  await otherReject.press("Enter");
+  await expect(second).toHaveCount(0);
+  await expect(page.locator("#chat-draft")).toBeFocused();
+  expect((await (await request.get(`${path}/memory/${setup.entry.id}`)).json()).content).toBe("读取时的历史正文");
+  await request.delete(`${path}/memory/${separate.id}`, { data: { expectedVersion: separate.version } });
 });
 
 for (const en of [true, false])

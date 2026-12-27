@@ -145,10 +145,10 @@ TaskLead 在独立工作区核对计划和代码，优先让一名 Worker 连续
 
 | 内容 | 阅读入口 |
 | --- | --- |
-| 产品操作、模型、任务与对话 | [使用指南](docs/usage.md) |
+| 产品操作、模型、任务与对话 | [使用指南](docs/usage.md) · [操作反馈与 ID 复制](docs/usage.md#操作反馈与-id-复制) |
 | 源码结构、开发命令与工程约束 | [AGENTS 开发指引](AGENTS.md) |
 | 角色方法、Harness package 与资源加载 | [Harness 维护指南](docs/harness.md) |
-| 自动检查、打包、真实模型验收与历史证据 | [验证指南](docs/validation.md) |
+| 自动检查、打包、真实模型验收与历史证据 | [验证指南](docs/validation.md) · [工作台交互回归](docs/validation.md#工作台交互回归) |
 | 本地模型跑分、Harness 前后对照、公开成绩 | [Harness Benchmark](benchmarks/harness/README.md) |
 | 模型与统一设置的历史验收记录 | [模型设置验收记录](docs/model-settings-validation.md) |
 | 正式产品行为要求 | [OpenSpec 规格](openspec/specs/) |

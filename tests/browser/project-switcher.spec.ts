@@ -20,7 +20,16 @@ test("long project list scrolls independently and edge controls remain usable", 
   const trigger = page.getByRole("button", { name: /Open project control panel/ });
   await expect(trigger).toBeVisible();
   const projects: ProjectSummary[] = Array.from({ length: 40 }, (_, i) => ({ ...project, id: `P-${(i + 1).toString(16).padStart(12, "0")}`, name: `Repository ${i + 1}`, path: `/fixtures/repository-${i + 1}/long-path`, status: "stopped", activeTasks: 0, active: false }));
+  let fail = false;
+  let recoveryReads = 0;
+  let releaseRecovery!: () => void;
+  const recovery = new Promise<void>(resolve => { releaseRecovery = resolve; });
   await page.route("**/api/projects", async route => {
+    if (route.request().method() === "GET" && fail) return route.fulfill({ status: 500, json: { message: "Controlled polling failure" } });
+    if (route.request().method() === "GET" && recoveryReads) {
+      recoveryReads++;
+      await recovery;
+    }
     if (route.request().method() === "GET") await route.fulfill({ json: projects });
     else await route.continue();
   });
@@ -66,6 +75,38 @@ test("long project list scrolls independently and edge controls remain usable", 
   const after = await Promise.all([heading, toolbar, columns].map(x => x.boundingBox()));
   for (let i = 0; i < before.length; i++) expect(Math.abs(before[i]!.y - after[i]!.y)).toBeLessThanOrEqual(1);
   await checkEdge(39);
+  const focused = dialog.locator(".project-table-row").last().getByRole("button", { name: "More actions" });
+  const scrollBefore = await table.evaluate(el => el.scrollTop);
+  fail = true;
+  await expect(dialog.getByRole("alert")).toContainText("Showing previous results");
+  await expect(dialog.locator(".project-table-row")).toHaveCount(40);
+  await expect(focused).toBeFocused();
+  expect(await table.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(scrollBefore);
+  const retry = dialog.getByRole("button", { name: "Retry" });
+  fail = false;
+  recoveryReads = 1;
+  await retry.press("Enter");
+  await expect(retry).toBeDisabled();
+  await retry.press("Enter");
+  await expect.poll(() => recoveryReads).toBe(2);
+  releaseRecovery();
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByRole("searchbox")).toBeFocused();
+
+  const more = dialog.locator(".project-table-row").first().getByRole("button", { name: "More actions" });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Remove registration" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Remove project registration" });
+  await expect(confirmation).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await more.click();
+  await page.getByRole("menuitem", { name: "Remove registration" }).click();
+  await expect(confirmation).toBeVisible();
+  await page.mouse.click(2, 2);
+  await expect(confirmation).toHaveCount(0);
+  await expect(more).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();

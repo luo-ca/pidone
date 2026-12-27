@@ -15,8 +15,9 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     for (let i = 0; i < 16; i++) sessions.push(await (await request.post(`${api}/sessions`, { data: { name: `V5 mixed input ${i}` } })).json());
     await page.goto(`${project}?chat=${sessions.at(-1).id}`);
     const picker = page.locator('.session-picker');
-    const search = page.getByLabel('搜索会话');
+    const search = page.getByRole('searchbox', { name: '搜索会话' });
     await search.fill('V5 mixed input');
+    await expect(page.getByRole('button', { name: '清空搜索', exact: true })).toHaveCount(1);
     const rows = picker.locator('[data-session-row]');
     const first = (await rows.nth(0).getAttribute('data-session-row'))!;
     const second = (await rows.nth(1).getAttribute('data-session-row'))!;

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, RotateCcw, SlidersHorizontal, Trash2, Undo2, Unplug } from "lucide-react";
+import { Check, LoaderCircle, RotateCcw, SlidersHorizontal, Trash2, Undo2, Unplug } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Role } from "../../shared/contracts";
 import type { McpGrantCandidate, McpProjectGrantUpdate, McpProjectGrantView } from "../../shared/mcp-grants";
@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { mcpRoleMessages as m } from "../i18n/mcp-role.messages";
 import { mcpSettingsMessages as split } from "../i18n/mcp-settings.messages";
 import { dismissMcpDetailOnEscape, McpCheck, McpIconButton, McpSplit, mcpTestStatus, McpToolList } from "./mcp-split";
-import { DialogCloseButton, DialogHeader } from "./ui";
+import { DialogCloseButton, DialogHeader, restoreDialogFocus } from "./ui";
 import { useToast } from "./toast";
 
 const roleNames = { main: "Main", taskLead: "TaskLead", worker: "Worker" } as const;
@@ -47,7 +47,9 @@ export function McpRoleSetting({ role, catalog }: { role: Role; catalog: Query }
     {picker && <RolePicker role={role} catalog={catalog} initialServerId={picker.serverId} onClose={() => setPicker(undefined)} onCloseAutoFocus={event => {
       event.preventDefault();
       const anchor = picker.anchor;
-      (anchor.isConnected && anchor.getClientRects().length ? anchor : trigger.current)?.focus({ preventScroll: true });
+      const target = anchor.isConnected && anchor.getClientRects().length ? anchor : trigger.current;
+      if (target && document.activeElement === target.closest('[role="dialog"]')) target.focus({ preventScroll: true });
+      else restoreDialogFocus(target);
     }} />}
   </div>;
 }
@@ -72,7 +74,7 @@ function RolePicker({ role, catalog, initialServerId, onClose, onCloseAutoFocus 
           else dismissMcpDetailOnEscape(event, root.current);
         }}>
         <DialogHeader title={<Dialog.Title>{roleNames[role]} · MCP</Dialog.Title>}>
-          <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} data-tooltip={t(split, "cancel")} /></Dialog.Close>
+          <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} title="" data-tooltip={t(split, "cancel")} /></Dialog.Close>
         </DialogHeader>
         <Dialog.Description className="mcp-caption mcp-role-description">{t(m, "hint")} {t(m, "scope")}</Dialog.Description>
         {catalog.data ? <RoleDraft role={role} catalog={catalog} initial={catalog.data} selectedId={selectedId} reading={reading}
@@ -97,6 +99,7 @@ function RoleDraft({ role, catalog, initial, selectedId, reading, onInspect, onB
   const [reviewed, setReviewed] = useState(false);
   const [saving, setSaving] = useState(false);
   const pickerBody = useRef<HTMLDivElement>(null);
+  const reloading = useRef(false);
   const current = catalog.data ?? base;
   const servers = serversById(current);
   const baselineServers = serversById(base);
@@ -145,21 +148,33 @@ function RoleDraft({ role, catalog, initial, selectedId, reading, onInspect, onB
     });
   };
   const reload = async () => {
-    const result = await catalog.refetch();
-    if (result.isError || !result.data) { setFailure("readFailed"); return; }
-    setBase(result.data); setFailure(undefined); setReviewed(true);
-    if (document.activeElement?.closest(".mcp-reload")) {
-      const target = [...(pickerBody.current?.querySelectorAll<HTMLElement>("[data-mcp-back], input[type=search]") ?? [])].find(el => el.getClientRects().length);
-      target?.focus({ preventScroll: true });
-    }
+    if (reloading.current || writing.current) return;
+    reloading.current = true;
+    try {
+      const result = await catalog.refetch({ cancelRefetch: false });
+      if (result.isError || !result.data) { setFailure("readFailed"); return; }
+      setBase(result.data); setFailure(undefined); setReviewed(true);
+      requestAnimationFrame(() => {
+        const body = pickerBody.current;
+        const dialog = body?.closest('[role="dialog"]');
+        [...(body?.querySelectorAll<HTMLElement>("[data-mcp-back], [data-mcp-search]") ?? [])].some(target => {
+          if (target.getClientRects().length && dialog === document.activeElement) {
+            target.focus({ preventScroll: true });
+            return true;
+          }
+          return restoreDialogFocus(target);
+        });
+      });
+    } finally { reloading.current = false; }
   };
   const save = async () => {
-    if (writing.current || conflict || changes.includes("invalid") || !allowedChanges.length) return;
+    if (writing.current || reloading.current || conflict || changes.includes("invalid") || !allowedChanges.length) return;
     writing.current = true; setSaving(true);
     try {
       await updateMcpGrants({ roles: [{ role, expectedVersion: version, changes: allowedChanges }] });
       await cache.invalidateQueries({ queryKey: mcpGrantsKey });
-      toast(t(m, "saved", { role: roleNames[role] }));
+      // The parent shows counts, not the exact tools. A whole-server removal is visible there.
+      if (allowedChanges.some(change => change.action === "set" || change.toolNames?.length)) toast(t(m, "saved", { role: roleNames[role] }));
       onClose();
     } catch (error) {
       setFailure(error instanceof ApiError && ["MCP_GRANT_VERSION_CONFLICT", "MCP_SCOPE_UNAVAILABLE"].includes(error.code ?? "") ? "conflict" : "saveFailed");
@@ -194,7 +209,7 @@ function RoleDraft({ role, catalog, initial, selectedId, reading, onInspect, onB
   return <>
     <div className="mcp-role-picker" ref={pickerBody}>
       {conflict && <div className="mcp-feedback mcp-reload" role="alert" data-tone="warning"><span>{t(m, conflict)}</span>
-        <McpIconButton label={t(split, "reload")} disabled={saving || catalog.isFetching} onClick={() => { void reload(); }}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
+        <McpIconButton label={t(split, "reload")} aria-disabled={saving || catalog.isFetching} onClick={() => { void reload(); }}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
       </div>}
       {!conflict && reviewed && <p role="status" className="mcp-feedback">{t(m, "reviewed")}</p>}
       <McpSplit servers={items} selectedId={selectedId} reading={reading} onInspect={onInspect} onBack={onBack} rowControl={control} rowSummary={summary}
@@ -232,7 +247,9 @@ function RoleDraft({ role, catalog, initial, selectedId, reading, onInspect, onB
     <footer className="mcp-dialog-actions mcp-role-footer">
       <span role="status">{saving ? t(m, "saving") : t(m, "selection", { servers: draftCount.filter(Boolean).length, tools: draftCount.reduce((count, size) => count + size, 0) })}</span>
       <McpIconButton label={t(m, "restore")} disabled={saving || !edits.size} onClick={() => setEdits(new Map())}><RotateCcw size={16} aria-hidden="true" /></McpIconButton>
-      <McpIconButton label={t(m, "save")} variant="primary" disabled={saving || !!conflict || changes.includes("invalid") || !allowedChanges.length} onClick={() => { void save(); }}><Check size={16} aria-hidden="true" /></McpIconButton>
+      <McpIconButton label={t(m, "save")} variant="primary" aria-disabled={saving || !!conflict || changes.includes("invalid") || !allowedChanges.length} aria-busy={saving} onClick={() => { void save(); }}>
+        {saving ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+      </McpIconButton>
     </footer>
   </>;
 }

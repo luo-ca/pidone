@@ -41,7 +41,7 @@ pnpm build
 
 ## 界面与翻译
 
-新增或调整工作台 UI 时使用 [ai-workspace-ui](.agents/skills/ai-workspace-ui/SKILL.md)，共用主题令牌和控件入口见 [PiDone React 适配](.agents/skills/ai-workspace-ui/references/react.md)。
+新增或调整工作台 UI 时使用 [ai-workspace-ui](.agents/skills/ai-workspace-ui/SKILL.md)，反馈、等待、焦点和复用例外按 [Interaction Patterns](.agents/skills/ai-workspace-ui/references/interaction-patterns.md) 核对；共用主题令牌和控件入口见 [PiDone React 适配](.agents/skills/ai-workspace-ui/references/react.md)。
 
 产品固定文案统一通过 `src/web/i18n/` 的 `defineMessages` 与 `useI18n` 提供；新增或修改文案须同时提供简体中文和英文资源，并运行 `pnpm exec vitest run tests/i18n.test.ts` 检查资源键一致性。用户和 Agent 内容、附件、原始日志及第三方诊断保持原文。
 

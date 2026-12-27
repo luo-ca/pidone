@@ -1,0 +1,1011 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "id": "radix-_r_j_",
+      "className": "ar-thinking-trigger",
+      "dataAction": "open-thinking",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-role-skills",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "setting": {
+        "x": 703.65625,
+        "y": 691.6875,
+        "width": 221.671875,
+        "height": 114.78125,
+        "tag": "div",
+        "className": "ar-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-thinking",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 115,
+          "width": 222,
+          "clientHeight": 115,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "trigger": {
+        "x": 703.65625,
+        "y": 715.6875,
+        "width": 221.671875,
+        "height": 32,
+        "tag": "button",
+        "id": "radix-_r_j_",
+        "className": "ar-thinking-trigger",
+        "dataAction": "open-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "id": "tasklead-thinking-value",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 220,
+          "clientHeight": 30,
+          "clientWidth": 220
+        },
+        "svg": "lucide lucide-chart-column",
+        "pressed": null,
+        "checked": null
+      },
+      "scope": {
+        "x": 703.65625,
+        "y": 753.6875,
+        "width": 221.671875,
+        "height": 52.78125,
+        "tag": "p",
+        "id": "tasklead-thinking-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 222,
+          "clientHeight": 53,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "roles": {
+        "x": 689.65625,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 509.78125,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 510,
+          "width": 250,
+          "clientHeight": 510,
+          "clientWidth": 250
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "following": {
+        "x": 940.328125,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 509.78125,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 510,
+          "width": 251,
+          "clientHeight": 510,
+          "clientWidth": 251
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "saved": null
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "setting": ".ar-thinking",
+      "trigger": ".ar-thinking-trigger",
+      "scope": "#tasklead-thinking-scope",
+      "roles": ".ar-team-role:has(.ar-thinking)",
+      "following": ".ar-team-role:has(.ar-thinking) + .ar-team-role",
+      "saved": ".ar-thinking-saved"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "body",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-role-skills",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "setting": {
+        "x": 703.65625,
+        "y": 691.6875,
+        "width": 221.671875,
+        "height": 114.78125,
+        "tag": "div",
+        "className": "ar-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-thinking",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 115,
+          "width": 222,
+          "clientHeight": 115,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "trigger": {
+        "x": 703.65625,
+        "y": 715.6875,
+        "width": 221.671875,
+        "height": 32,
+        "tag": "button",
+        "id": "radix-_r_j_",
+        "className": "ar-thinking-trigger",
+        "dataAction": "open-thinking",
+        "focusVisible": false,
+        "disabled": true,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "id": "tasklead-thinking-value",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 220,
+          "clientHeight": 30,
+          "clientWidth": 220
+        },
+        "svg": "lucide lucide-chart-column",
+        "pressed": null,
+        "checked": null
+      },
+      "scope": {
+        "x": 703.65625,
+        "y": 753.6875,
+        "width": 221.671875,
+        "height": 52.78125,
+        "tag": "p",
+        "id": "tasklead-thinking-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 222,
+          "clientHeight": 53,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "roles": {
+        "x": 689.65625,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 509.78125,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 510,
+          "width": 250,
+          "clientHeight": 510,
+          "clientWidth": 250
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "following": {
+        "x": 940.328125,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 509.78125,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 510,
+          "width": 251,
+          "clientHeight": 510,
+          "clientWidth": 251
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "saved": null
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "setting": ".ar-thinking",
+      "trigger": ".ar-thinking-trigger",
+      "scope": "#tasklead-thinking-scope",
+      "roles": ".ar-team-role:has(.ar-thinking)",
+      "following": ".ar-team-role:has(.ar-thinking) + .ar-team-role",
+      "saved": ".ar-thinking-saved"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "body",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-role-skills",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "setting": {
+        "x": 703.65625,
+        "y": 691.6875,
+        "width": 221.671875,
+        "height": 138.375,
+        "tag": "div",
+        "className": "ar-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 138,
+          "width": 222,
+          "clientHeight": 138,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "trigger": {
+        "x": 703.65625,
+        "y": 715.6875,
+        "width": 221.671875,
+        "height": 32,
+        "tag": "button",
+        "id": "radix-_r_j_",
+        "className": "ar-thinking-trigger",
+        "dataAction": "open-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "id": "tasklead-thinking-value",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 220,
+          "clientHeight": 30,
+          "clientWidth": 220
+        },
+        "svg": "lucide lucide-chart-column",
+        "pressed": null,
+        "checked": null
+      },
+      "scope": {
+        "x": 703.65625,
+        "y": 753.6875,
+        "width": 221.671875,
+        "height": 52.78125,
+        "tag": "p",
+        "id": "tasklead-thinking-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 222,
+          "clientHeight": 53,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "roles": {
+        "x": 689.65625,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 533.375,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 533,
+          "width": 250,
+          "clientHeight": 533,
+          "clientWidth": 250
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "following": {
+        "x": 940.328125,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 533.375,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 533,
+          "width": 251,
+          "clientHeight": 533,
+          "clientWidth": 251
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "saved": {
+        "x": 703.65625,
+        "y": 812.46875,
+        "width": 221.671875,
+        "height": 17.59375,
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 222,
+          "clientHeight": 18,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 703.65625,
+        "y": 812.46875,
+        "width": 221.671875,
+        "height": 17.59375,
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": false,
+        "text": "已保存「最高」。",
+        "overlap": [
+          {
+            "key": "setting",
+            "width": 221.671875,
+            "height": 17.59375
+          },
+          {
+            "key": "roles",
+            "width": 221.671875,
+            "height": 17.59375
+          },
+          {
+            "key": "saved",
+            "width": 221.671875,
+            "height": 17.59375
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已保存「最高」。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "setting": ".ar-thinking",
+      "trigger": ".ar-thinking-trigger",
+      "scope": "#tasklead-thinking-scope",
+      "roles": ".ar-team-role:has(.ar-thinking)",
+      "following": ".ar-team-role:has(.ar-thinking) + .ar-team-role",
+      "saved": ".ar-thinking-saved"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "body",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "ar-role-skills",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "setting": {
+        "x": 703.65625,
+        "y": 691.6875,
+        "width": 221.671875,
+        "height": 138.375,
+        "tag": "div",
+        "className": "ar-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 138,
+          "width": 222,
+          "clientHeight": 138,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "trigger": {
+        "x": 703.65625,
+        "y": 715.6875,
+        "width": 221.671875,
+        "height": 32,
+        "tag": "button",
+        "id": "radix-_r_j_",
+        "className": "ar-thinking-trigger",
+        "dataAction": "open-thinking",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "id": "tasklead-thinking-value",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 220,
+          "clientHeight": 30,
+          "clientWidth": 220
+        },
+        "svg": "lucide lucide-chart-column",
+        "pressed": null,
+        "checked": null
+      },
+      "scope": {
+        "x": 703.65625,
+        "y": 753.6875,
+        "width": 221.671875,
+        "height": 52.78125,
+        "tag": "p",
+        "id": "tasklead-thinking-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "id": "tasklead-thinking-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 222,
+          "clientHeight": 53,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "roles": {
+        "x": 689.65625,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 533.375,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 533,
+          "width": 250,
+          "clientHeight": 533,
+          "clientWidth": 250
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "following": {
+        "x": 940.328125,
+        "y": 312.6875,
+        "width": 250.671875,
+        "height": 533.375,
+        "tag": "section",
+        "className": "ar-team-role",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "mcp-role-services",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 533,
+          "width": 251,
+          "clientHeight": 533,
+          "clientWidth": 251
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "saved": {
+        "x": 703.65625,
+        "y": 812.46875,
+        "width": 221.671875,
+        "height": 17.59375,
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 222,
+          "clientHeight": 18,
+          "clientWidth": 222
+        },
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 703.65625,
+        "y": 812.46875,
+        "width": 221.671875,
+        "height": 17.59375,
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": false,
+        "text": "已保存「最高」。",
+        "overlap": [
+          {
+            "key": "setting",
+            "width": 221.671875,
+            "height": 17.59375
+          },
+          {
+            "key": "roles",
+            "width": 221.671875,
+            "height": 17.59375
+          },
+          {
+            "key": "saved",
+            "width": 221.671875,
+            "height": 17.59375
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "p",
+        "className": "ar-thinking-saved",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已保存「最高」。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "setting": ".ar-thinking",
+      "trigger": ".ar-thinking-trigger",
+      "scope": "#tasklead-thinking-scope",
+      "roles": ".ar-team-role:has(.ar-thinking)",
+      "following": ".ar-team-role:has(.ar-thinking) + .ar-team-role",
+      "saved": ".ar-thinking-saved"
+    }
+  }
+}

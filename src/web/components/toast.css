@@ -1,3 +1,23 @@
-.settings-toast { position:fixed; left:50%; bottom:46px; transform:translateX(-50%); max-width:calc(100vw - 32px); z-index:130; pointer-events:none; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.settings-toast:not(:empty) { padding:9px 14px; border:1px solid var(--aw-line); border-radius:6px; box-shadow:var(--aw-float); background:var(--aw-canvas); color:var(--aw-secondary); font-size:11px; }
-@media(max-width:700px) { .settings-toast { bottom:44px; } .settings-toast:not(:empty) { font-size:10px; } }
+.toast-portal { display: contents; }
+.settings-toast {
+  position: fixed;
+  z-index: 130;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(54ch, calc(var(--toast-width, 100vw) - 32px));
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--aw-line);
+  border-radius: var(--aw-radius-md);
+  box-shadow: var(--aw-float);
+  background: var(--aw-canvas);
+  color: var(--aw-ink);
+  font: var(--aw-text-meta)/1.45 var(--aw-sans);
+  overflow-wrap: anywhere;
+}
+.settings-toast:empty { display: none; }
+.settings-toast svg { flex: none; margin-block-start: 2px; color: var(--aw-accent); }
+.settings-toast[data-kind="success"] svg { color: var(--aw-success); }

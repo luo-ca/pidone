@@ -24,8 +24,8 @@ const setup = async (request: APIRequestContext): Promise<Fixture> => {
   return response.json();
 };
 const copy = {
-  en: { team: "Team", board: "Task board", evolution: "Task evolution", switch: "Switch execution preset", open: "Execution preset", inherited: "Inherits project configuration", current: "Current configuration", browse: "View the selected team’s models and Skills", apply: "Apply to this task", adjust: "Adjust team for this task", search: "Search Skills, servers or tools", next: "Next members", filter: "Filter execution members", restore: "Restore configuration before editing", back: "Back to presets, keep this selection", adjusted: "My adjustments", defaults: "Default configuration", undo: "Undo switch and restore adjustments", success: "Updated the configuration for future work", worker: "Worker model" },
-  "zh-CN": { team: "团队", board: "任务看板", evolution: "任务演进", switch: "切换执行方案", open: "执行方案", inherited: "沿用项目配置", current: "当前配置", browse: "查看所选团队的模型和 Skills", apply: "应用到本任务", adjust: "调整本次执行团队", search: "搜索 Skills、服务器或工具", next: "下一组成员", filter: "筛选执行成员", restore: "恢复调整前的配置", back: "返回方案列表，保留选择", adjusted: "本次调整", defaults: "默认配置", undo: "撤销切换，找回本次调整", success: "本任务的后续执行配置已更新", worker: "Worker 模型" },
+  en: { team: "Team", board: "Task board", evolution: "Task evolution", switch: "Switch execution preset", open: "Execution preset", inherited: "Inherits project configuration", current: "Current configuration", browse: "View the selected team’s models and Skills", apply: "Apply to this task", adjust: "Adjust team for this task", search: "Search Skills, servers or tools", next: "Next members", filter: "Filter execution members", restore: "Restore configuration before editing", back: "Back to presets, keep this selection", adjusted: "My adjustments", defaults: "Default configuration", undo: "Undo switch and restore adjustments", success: "Updated Models and Skills. They apply to TaskLead’s next call when idle", worker: "Worker model" },
+  "zh-CN": { team: "团队", board: "任务看板", evolution: "任务演进", switch: "切换执行方案", open: "执行方案", inherited: "沿用项目配置", current: "当前配置", browse: "查看所选团队的模型和 Skills", apply: "应用到本任务", adjust: "调整本次执行团队", search: "搜索 Skills、服务器或工具", next: "下一组成员", filter: "筛选执行成员", restore: "恢复调整前的配置", back: "返回方案列表，保留选择", adjusted: "本次调整", defaults: "默认配置", undo: "撤销切换，找回本次调整", success: "本任务的模型与 Skills 已更新", worker: "Worker 模型" },
 } as const;
 type Language = keyof typeof copy;
 const button = (page: Page, name: string) => picker(page).getByRole("button", { name, exact: true });
@@ -162,19 +162,59 @@ for (const [language, width, entry] of [["zh-CN", 1440, "board"], ["en", 1440, "
     await button(page, words.adjust).click();
     await selectModel(popover, words.worker, fixture.leadModelId);
     if (width < 400) await button(page, words.back).click();
-    await button(page, words.apply).click();
+    // Two activations of the same in-flight apply produce a single result.
+    await button(page, words.apply).evaluate((node: HTMLButtonElement) => { node.click(); node.click(); });
     await expect(trigger(page)).toBeFocused();
-    await expect(detail.locator(".ep-task-notice")).toContainText(words.success);
+    const toast = page.locator(".settings-toast");
+    const announcer = page.locator("[data-toast-announcer]");
+    await expect(toast).toContainText(words.success);
+    await expect(detail.locator("[data-toast-announcer]")).toContainText(words.success);
+    await expect(announcer).toHaveCount(1);
+    const toastBox = (await toast.boundingBox())!;
+    expect(Math.abs(toastBox.x + toastBox.width / 2 - width / 2)).toBeLessThan(2);
+    expect(toastBox.x).toBeGreaterThanOrEqual(16);
+    expect(toastBox.x + toastBox.width).toBeLessThanOrEqual(width - 15);
+    await capture(page, info, `team-${language}-${width}-applied.png`);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toEqual({ expectedTeam: null, team: await saved(request, project) });
     if (readTop !== null) await expect(reader).toContainText("historical/model");
     await trigger(page).click();
     await expect(selection(page)).toContainText(words.current);
     await expect(button(page, words.apply)).toBeDisabled();
+    await expect(popover.locator(".settings-toast")).toContainText(words.success);
+    await expect(popover.locator("[data-toast-announcer]")).toBeEmpty();
+    const [notification, apply] = await Promise.all([toast.boundingBox(), button(page, words.apply).boundingBox()]);
+    expect(notification).toBeTruthy();
+    expect(apply).toBeTruthy();
+    expect(notification!.y >= apply!.y + apply!.height || notification!.y + notification!.height <= apply!.y ||
+      notification!.x >= apply!.x + apply!.width || notification!.x + notification!.width <= apply!.x).toBe(true);
     await page.mouse.click(7, 7);
     await expect(popover).toHaveCount(0);
     await expect(trigger(page)).toBeFocused();
     expect(reads).toHaveLength(3);
+    if (language === "en" && width === 1440) {
+      // A separate apply with the same copy must still announce and have its own lifetime.
+      await trigger(page).click();
+      await expect(selection(page)).toContainText(words.current);
+      await byPlan(page, words.defaults).click();
+      await expect(button(page, words.apply)).toBeEnabled();
+      await page.clock.install();
+      await button(page, words.apply).click();
+      await expect(detail.locator("[data-toast-announcer]")).toContainText(words.success);
+      await page.clock.runFor(2600);
+      await trigger(page).click();
+      await button(page, words.adjust).click();
+      await selectModel(popover, words.worker, fixture.leadModelId);
+      await button(page, words.apply).click();
+      await expect(detail.locator("[data-toast-announcer]")).toContainText(words.success);
+      await page.clock.runFor(800);
+      await expect(toast).toContainText(words.success);
+      await page.clock.runFor(3200);
+      await expect(toast).toBeEmpty();
+      await expect(announcer).toBeEmpty();
+      await expect(trigger(page)).toBeFocused();
+      expect(writes).toHaveLength(3);
+    }
   });
 }
 
@@ -234,7 +274,7 @@ test("empty team, read failure, invalid selection and stale task application pre
   await button(page, "Reload the task’s saved configuration").click();
   await button(page, "Reviewed; keep my selection").click();
   await button(page, copy.en.apply).click();
-  await expect(detail.locator(".ep-task-notice")).toBeVisible();
+  await expect(page.locator(".settings-toast")).toContainText(copy.en.success);
   expect(await saved(request, project, project.emptyId)).toMatchObject({ worker: { model: data.defaults.taskLead.model, skillIds: [] } });
   const deleted = await request.post(`${projectPath(project)}/tasks/${project.emptyId}/delete`, { data: {} });
   expect(deleted.ok(), await deleted.text()).toBe(true);
