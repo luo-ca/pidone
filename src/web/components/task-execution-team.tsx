@@ -16,7 +16,7 @@ import {
   postExecutionHandoff, presetChoice, PresetDetails, PresetForm, presetPath, presetsKey, roleName, sameChoice, sameModel, TeamRoles,
   type Choice, type IssueReport, type PresetFormTarget,
 } from "./execution-presets";
-import { Button, isComposingKey, restoreDialogFocus, useNativeSelectEscape } from "./ui";
+import { ConfirmDialog, Button, isComposingKey, restoreDialogFocus, useNativeSelectEscape } from "./ui";
 import { useToast } from "./toast";
 
 interface SavedTeam { team: ExecutionTeamSelection | null }
@@ -57,6 +57,7 @@ export function TaskExecutionTeam({ taskId, active, controls }: { taskId: string
 function TeamPicker({ id, taskId, anchor, close, ref }: {
   id: string; taskId: string; anchor: React.RefObject<HTMLButtonElement | null>; close(saved: ApplyGroup | null): void; ref: Ref<TaskExecutionTeamHandle>;
 }) {
+  const showToast = useToast();
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const path = `/api/tasks/${encodeURIComponent(taskId)}/execution-team`;
@@ -91,7 +92,6 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const manage = useRef<HTMLButtonElement>(null);
   const copy = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
-  const keep = useRef<HTMLButtonElement>(null);
   const dismiss = useRef<HTMLButtonElement>(null);
   const formReturn = useRef<{ page: "adjust" | "library"; presetId?: string } | null>(null);
   const enteringAdjust = useRef(false);
@@ -238,7 +238,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
       client.setQueryData<{ presets: ExecutionPreset[] }>(presetsKey, old => ({ presets: (old?.presets ?? []).filter(item => item.id !== preset.id) }));
       void invalidateLibrary();
       if (!stillHere()) return;
-      setRemoval(null); setNotice(t(m, "deleted", { name: preset.name })); go(() => add.current);
+      setRemoval(null); setNotice(""); showToast(t(m, "deleted", { name: preset.name })); go(() => add.current);
     },
     onError: error => { if (stalePreset(error)) void invalidateLibrary(); },
     onSettled: () => { inFlight.current = false; },
@@ -435,21 +435,22 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
         {!libraryStatus && presets.map(preset => <section className="ep-library-row" key={preset.id}>
           <div className="ep-library-row-head"><strong>{preset.name}</strong><div className="ep-tools">
             <HandoffIcon label={t(m, "editNamed", { name: preset.name })} data-preset-edit={preset.id} icon={Pencil} disabled={writing || !!removal} onClick={event => startForm({ kind: "edit", record: preset, origin: event.currentTarget })} />
-            <HandoffIcon label={t(m, "deleteNamed", { name: preset.name })} icon={Trash2} disabled={writing || !!removal} onClick={event => { setNotice(""); remove.reset(); setRemoval({ preset, origin: event.currentTarget }); go(() => keep.current); }} />
+            <HandoffIcon label={t(m, "deleteNamed", { name: preset.name })} icon={Trash2} disabled={writing || !!removal} onClick={event => { setNotice(""); remove.reset(); setRemoval({ preset, origin: event.currentTarget }); }} />
             <HandoffIcon label={t(m, "taskUseNamed", { name: preset.name })} icon={ArrowRight} disabled={writing || !!removal} onClick={() => { if (data) choose(preset, applyExecutionPreset(preset, data.defaults)); }} />
           </div></div>
-          {removal?.preset.id !== preset.id && <PresetDetails choice={presetChoice(preset)} modelsOnly={!preset.skills} models={models} skills={skills} />}
+          <PresetDetails choice={presetChoice(preset)} modelsOnly={!preset.skills} models={models} skills={skills} />
         </section>)}
-        {removal && <div className="ep-delete">
-          <p>{t(m, "deleteQuestion", { name: removal.preset.name })}</p>
-          <HandoffIcon ref={keep} label={t(m, "cancelDelete")} icon={X} disabled={writing} onClick={cancelRemoval} />
-          <HandoffIcon label={t(m, "confirmDelete")} icon={Check} disabled={writing || stalePreset(remove.error)} onClick={() => {
+        {removal && <ConfirmDialog kind="preset" title={t(m, "deleteNamed", { name: removal.preset.name })}
+          cancel={t(m, "cancelDelete")} action={t(m, "confirmDelete")} onCancel={cancelRemoval}
+          busy={writing} disabled={stalePreset(remove.error)} pendingText={t(m, "deleting")}
+          error={remove.isError && presentError(locale, remove.error)}
+          onConfirm={() => {
             if (inFlight.current) return;
-            inFlight.current = true; remove.mutate(removal.preset);
-          }} />
-        </div>}
-        {remove.isPending && <p role="status">{t(m, "deleting")}</p>}
-        {remove.isError && <p className="ep-danger" role="alert">{presentError(locale, remove.error)}</p>}
+            inFlight.current = true;
+            remove.mutate(removal.preset);
+          }}>
+          {t(m, "deleteQuestion", { name: removal.preset.name })}
+        </ConfirmDialog>}
       </>}
     </div>}
     {(page === "plans" || page === "adjust") && <>
