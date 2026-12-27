@@ -90,7 +90,9 @@ for (const locale of ["en-US", "zh-CN"] as const) for (const width of [360, 1280
       await expect(add).toHaveText("");
       expect((await add.boundingBox())?.width).toBeGreaterThanOrEqual(narrow ? 40 : 36);
       expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(narrow ? 40 : 36);
-      await pane.getByRole("heading", { name: "MCP" }).hover();
+      // The wide layout shows its section title in the shared header.
+      await expect(pane.getByRole("heading", { name: "MCP" })).toBeAttached();
+      await pane.getByRole("searchbox", { name: n.search }).hover();
       await importButton.focus();
       await page.keyboard.press("Tab");
       await expect(add).toBeFocused();
@@ -440,7 +442,10 @@ test.describe("English desktop", () => {
       await power("Enable remote-ok").click();
       await expect(power("Disable remote-ok")).toBeChecked();
       await button(projectPanel, "Delete server").click();
-      await button(page.getByRole("dialog", { name: "Delete remote-ok?" }), "Confirm deletion").click();
+      const decision = page.getByRole("dialog", { name: "Delete remote-ok?" });
+      await expect(button(decision, "Cancel")).toBeFocused();
+      await button(decision, "Confirm deletion").click();
+      await expect(page.locator(".settings-toast")).toHaveText("Deleted “remote-ok”.");
       await expect(button(projectPanel, "remote-ok")).toHaveCount(0);
       expect(methods(http)).toEqual([...handshake, "http-delete"]);
       await page.goto("/");
