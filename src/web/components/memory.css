@@ -10,10 +10,6 @@
 .memory-tool-slot .btn[aria-disabled="true"] { color: var(--aw-muted); }
 .memory-tool-slot .memory-save:enabled:not([aria-disabled="true"]) { color: var(--aw-accent); background: var(--aw-selected); }
 .memory-tip { visibility: hidden; position: absolute; top: calc(100% + 5px); right: 0; z-index: 3; width: max-content; max-width: min(190px, 65vw); padding: 4px 8px; border-radius: 4px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 12px; pointer-events: none; }
-.memory-tool-slot .btn:focus-visible + .memory-tip { visibility: visible; }
-@media (hover: hover) {
-  .memory-library:not(:has(.memory-tool-slot .btn:focus-visible)) .memory-tool-slot:hover:has(.btn:enabled) .memory-tip { visibility: visible; }
-}
 .memory-back .memory-tip { left: 0; right: auto; }
 .memory-feedback { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--aw-danger); font-size: 13px; }
 .memory-library > .memory-feedback { position: relative; z-index: 1; justify-content: space-between; }
@@ -33,7 +29,7 @@
 .memory-filters input { grid-column: span 2; }
 .memory-library :is(input, select) { min-width: 0; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--aw-line); border-radius: 5px; background: var(--aw-canvas); color: inherit; }
 .memory-results { padding: 8px; color: var(--aw-muted); font-size: 13px; }
-.memory-results button { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left; padding: 12px; border: 0; border-radius: 5px; background: transparent; color: var(--aw-ink); cursor: pointer; }
+.memory-results button { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left; padding: 12px; border: 0; border-radius: var(--aw-radius-md); background: transparent; color: var(--aw-ink); cursor: pointer; }
 .memory-results button:hover { background: var(--aw-hover); }
 .memory-results button[data-memory-entry] { padding-right: 32px; overflow-wrap: anywhere; }
 .memory-row-progress { position: absolute; right: 12px; top: calc(50% - 7px); color: var(--aw-accent); }

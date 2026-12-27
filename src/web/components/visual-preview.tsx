@@ -118,10 +118,10 @@ function PreviewDisplay({ preview, sessionId, messageId }: { preview: VisualPrev
           <strong title={preview.title}>{preview.title}</strong>
           {choices}
           <div className="vp-dialog-actions">
-            <a className="vp-icon" href={url} target="_blank" rel="noopener noreferrer" aria-label={openLabel}>
+            <a className="vp-icon" data-hover-tip href={url} target="_blank" rel="noopener noreferrer" aria-label={openLabel}>
               <ExternalLink size={16} aria-hidden="true" /><span className="vp-tooltip" aria-hidden="true">{openLabel}</span>
             </a>
-            <button ref={trigger} type="button" className="vp-icon" aria-label={dialogLabel} aria-haspopup={dialogOpen ? undefined : "dialog"} onClick={() => setDialogOpen(!dialogOpen)}>
+            <button ref={trigger} type="button" className="vp-icon" data-hover-tip aria-label={dialogLabel} aria-haspopup={dialogOpen ? undefined : "dialog"} onClick={() => setDialogOpen(!dialogOpen)}>
               {closeLabel}<span className="vp-tooltip" aria-hidden="true">{dialogLabel}</span>
             </button>
           </div>

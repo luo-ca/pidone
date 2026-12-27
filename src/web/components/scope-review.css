@@ -96,3 +96,6 @@
   .scope-action:focus-visible { outline-color: Highlight; }
   .scope-action-tip { border: 1px solid CanvasText; }
 }
+
+/* Positioned tips share intent; only pointer activation fades. */
+/* Pointer portal hints use the shared hover-tip-enter animation in styles.css. */

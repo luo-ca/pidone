@@ -120,7 +120,7 @@ See [automatic delivery and review](docs/usage.en.md#review-and-accept-delivery)
 
 | Looking for | Where to go |
 | --- | --- |
-| Projects, model setup, tasks, and chat | [User guide](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md) · [Workbench feedback and ID copying](docs/usage.en.md#workbench-feedback-and-id-copying) |
+| Projects, model setup, tasks, and chat | [User guide](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md) · [Workbench hints, feedback and ID copying](docs/usage.en.md#workbench-feedback-and-id-copying) |
 | Repository structure and development commands | [Developer guide](https://github.com/pphboy/pidone/blob/main/AGENTS.md) |
 | Agent roles, Harness packages, and resource loading | [Harness guide](https://github.com/pphboy/pidone/blob/main/docs/harness.en.md) |
 | Checks, packaging, and live model validation | [Validation guide](https://github.com/pphboy/pidone/blob/main/docs/validation.en.md) · [Workbench interaction checks](docs/validation.en.md#workbench-interaction-checks) |

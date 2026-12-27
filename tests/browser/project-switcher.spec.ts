@@ -49,7 +49,14 @@ test("long project list scrolls independently and edge controls remain usable", 
     const open = row.getByRole("link", { name: "Open in this tab", exact: true });
     await open.hover();
     const tip = page.locator(".project-switcher-tip");
+    await page.waitForTimeout(200);
+    await expect(tip).toHaveCount(0);
+    await heading.hover();
+    await page.waitForTimeout(500);
+    await expect(tip).toHaveCount(0);
+    await open.hover();
     await expect(tip).toHaveText("Open in this tab");
+    await expect(tip).toHaveAttribute("data-hover-tip-mode", "pointer");
     await insideViewport(tip, page);
     // Keyboard navigation establishes :focus-visible rather than programmatic focus.
     await open.focus();
@@ -57,6 +64,7 @@ test("long project list scrolls independently and edge controls remain usable", 
     const next = row.getByRole("link", { name: "Open in new tab" });
     await expect(next).toBeFocused();
     await expect(tip).toHaveText("Open in new tab");
+    await expect(tip).toHaveAttribute("data-hover-tip-mode", "keyboard");
     await insideViewport(tip, page);
     const more = row.getByRole("button", { name: "More actions" });
     await more.click();

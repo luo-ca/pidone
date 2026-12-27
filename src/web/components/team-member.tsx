@@ -4,6 +4,7 @@ import { CircleCheck, CirclePause, CircleX, Clock } from "lucide-react";
 import type { Execution } from "../../shared/contracts";
 import type { TeamMemberSummary } from "../../shared/worker-observability";
 import { useI18n } from "../i18n";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { taskTeamMessages as m } from "../i18n/task-team.messages";
 
 const stateIcons = { running: Clock, completed: CircleCheck, paused: CirclePause, failed: CircleX };
@@ -38,6 +39,7 @@ export const MemberDuration = memo(function MemberDuration({ member, status, vis
 export function useTeamRosterHint(active: boolean, root: React.RefObject<HTMLDivElement | null>) {
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [target, setTarget] = useState<HTMLButtonElement | null>(null);
+  const [mode, setMode] = useState<HoverIntentMode | null>(null);
   const timer = useRef<number>(undefined);
   const bubble = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -48,18 +50,33 @@ export function useTeamRosterHint(active: boolean, root: React.RefObject<HTMLDiv
     cancel();
     setTarget(null);
   };
-  const trigger = (node: EventTarget | null) => node instanceof Element
-    ? node.closest<HTMLButtonElement>("button[data-team-hint]:not(:disabled)")
-    : null;
-  const schedule = (button: HTMLButtonElement | null, delay: number) => {
-    cancel();
-    timer.current = window.setTimeout(() => setTarget(button), delay);
-  };
-
   useEffect(() => {
-    if (!active) dismiss();
-    return cancel;
-  }, [active]);
+    if (!active) { dismiss(); return; }
+    const toolbar = root.current?.querySelector(".task-team-toolbar");
+    if (!toolbar) return;
+    const subscriptions = new Map<HTMLButtonElement, () => void>();
+    const sync = () => {
+      const buttons = new Set(toolbar.querySelectorAll<HTMLButtonElement>("button[data-team-hint]"));
+      for (const [button, unsubscribe] of subscriptions) if (!buttons.has(button)) {
+        subscriptions.delete(button);
+        unsubscribe();
+      }
+      for (const button of buttons) if (!subscriptions.has(button)) {
+        subscriptions.set(button, subscribeHoverIntent(button, next => {
+          cancel();
+          if (next) { setMode(next); setTarget(button); }
+          else {
+            // Defer blur's render until the browser has committed the next focus.
+            timer.current = window.setTimeout(() => setTarget(current => current === button ? null : current), 0);
+          }
+        }));
+      }
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(toolbar, { childList: true, subtree: true });
+    return () => { observer.disconnect(); subscriptions.forEach(unsubscribe => unsubscribe()); cancel(); };
+  }, [active, root]);
   useEffect(() => {
     if (!active || !target) return;
     const escape = (event: KeyboardEvent) => {
@@ -98,32 +115,9 @@ export function useTeamRosterHint(active: boolean, root: React.RefObject<HTMLDiv
 
   return {
     handlers: {
-      onPointerOver(event: React.PointerEvent) {
-        if (event.pointerType === "touch") return;
-        const button = trigger(event.target);
-        if (button && button !== trigger(event.relatedTarget)) schedule(button, 440);
-      },
-      onPointerOut(event: React.PointerEvent) {
-        if (event.pointerType === "touch") return;
-        const button = trigger(event.target);
-        if (button && button !== trigger(event.relatedTarget) && !button.matches(":focus-visible")) schedule(null, 120);
-      },
-      onFocus(event: React.FocusEvent) {
-        const button = trigger(event.target);
-        if (button?.matches(":focus-visible")) {
-          cancel();
-          setTarget(button);
-        }
-      },
-      onBlur(event: React.FocusEvent) {
-        // Wait for the browser to focus the next Tab target before committing
-        // a render. Even unrelated child mutations (e.g. the native select's
-        // selectedcontent) can activate the focus trap while focus is on body.
-        if (trigger(event.target)) schedule(null, 0);
-      },
       onClickCapture: dismiss,
       onScrollCapture: dismiss,
     },
-    hint: host && createPortal(<div ref={bubble} className="task-team-hint" aria-hidden="true" hidden={!active || !target} />, host),
+    hint: host && createPortal(<div ref={bubble} className="task-team-hint" data-mode={mode ?? undefined} aria-hidden="true" hidden={!active || !target} />, host),
   };
 }

@@ -7,6 +7,7 @@ import { useTaskTrashAction, taskOutcomeUncertain } from "./components/trash-set
 import { trashMessages } from "./i18n/trash-settings.messages";
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, useId } from "react";
 import { createRoot } from "react-dom/client";
+import { installHoverIntent } from "./hover-intent";
 import {
   QueryClient,
   QueryClientProvider,
@@ -1126,6 +1127,7 @@ function Home() {
   </div>}</GlobalSettings>;
 }
 
+installHoverIntent(document);
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <LanguageProvider>

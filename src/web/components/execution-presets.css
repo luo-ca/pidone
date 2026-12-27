@@ -29,7 +29,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ep-icon:is(:focus-visible, :hover):not(:disabled):not([aria-expanded="true"]) > .ep-tooltip { visibility: visible; }
 :is(.ep-panel-head, .ep-library-row-head, .ep-menu-head, .ep-blank, .ep-delete, .ep-notice) .ep-tooltip {
   inset-block: calc(100% + 3px) auto;
 }
@@ -233,7 +232,6 @@
 .ep-mcp-server { background: var(--aw-sidebar); min-height: 40px; border-top: 1px solid var(--aw-line); }
 .ep-mcp-name { overflow-wrap: anywhere; gap: 2px; }
 .ep-mcp-name .ep-icon[aria-expanded="true"] > svg { transform: rotate(90deg); }
-.ep-mcp-name .ep-icon:is(:hover, :focus-visible) > .ep-tooltip { visibility: visible; }
 .ep-mcp-name .ep-icon.btn { width: 32px; }
 .ep-mcp-name .ep-tooltip { inset-inline: 0 auto; inset-block: auto calc(100% + 3px); }
 .ep-mcp-tally { flex-wrap: wrap; align-content: center; text-align: center; padding-inline: 2px; }

@@ -352,7 +352,7 @@ function ThinkingMenu({
 }
 
 function SessionRowAction({ label, hint = label, className, ...props }: React.ComponentProps<typeof Button> & { label: string; hint?: string }) {
-  return <Button {...props} type="button" aria-label={label} data-tip={hint} className={cn("session-row-action", className)} />;
+  return <Button {...props} type="button" aria-label={label} data-tip={hint} data-hover-tip="" className={cn("session-row-action", className)} />;
 }
 
 // Keep UI event handlers stable across memoized boundaries, with the last
@@ -823,7 +823,7 @@ const SessionPicker = memo(function SessionPicker({
           return (
             <React.Fragment key={row.id}>
               {query && (index === 0 || rows[index - 1]!.target !== row.target) && <h3 className="session-result-heading">{row.target === "main" ? t(uiMessages, "uiMainConversations") : t(uiMessages, "uiTaskSessions")}</h3>}
-              <div className={cn("session-row", current && "selected")} data-session-row={row.id} data-expanded={expanded || undefined}>
+              <div className={cn("session-row", current && "selected")} data-session-row={row.id} data-expanded={expanded || undefined} data-action-modality={expanded ? interaction.owner?.input : undefined}>
                 {confirming === row.id ? <>
                   <div className="session-row-line session-delete-confirm" role="group" aria-label={t(uiMessages, "uiDeleteSession", { name: row.name })} aria-busy={deleting}>
                     <SessionAvatar session={row} />
@@ -884,7 +884,7 @@ const SessionPicker = memo(function SessionPicker({
         success={t(uiMessages, "uiSessionIdCopied")}
         failure={t(uiMessages, "uiSessionIdCopyFailed", { name: sessions.find(row => row.id === copyFeedback?.value)?.name ?? "" })} />
       <div className="sr-only" role="status">{deletedNotice ? t(uiMessages, "uiSessionDeleted") : ""}</div>
-      {interaction.tip && createPortal(<div className="session-details-tip" aria-hidden="true" data-above={interaction.tip.above}
+      {interaction.tip && createPortal(<div className="session-details-tip" aria-hidden="true" data-above={interaction.tip.above} data-hover-tip-mode={interaction.tip.mode}
         style={{ top: interaction.tip.top, left: interaction.tip.left ?? undefined, right: interaction.tip.right ?? undefined }}>{interaction.tip.text}</div>, document.body)}
     </aside>
   );

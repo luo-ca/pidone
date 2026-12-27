@@ -568,8 +568,13 @@
 .task-material-reader :is(.change-reader-file, .change-reader-folder > summary) { min-height: var(--task-reader-file); padding-block: 0; }
 .task-material-reader :is(.change-reader-file, .change-reader-folder > summary) code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-material-reader .change-reader-chapters:popover-open { gap: 0; padding: 4px; }
-.task-material-reader .change-reader-chapters button { min-height: var(--task-reader-chapter); padding-block: 3px; padding-inline-end: 6px; line-height: 1.4; border-radius: 4px; }
+.task-material-reader .change-reader-chapters button { min-height: var(--task-reader-chapter); padding-block: 3px; padding-inline-end: 6px; line-height: 1.4; border-radius: var(--aw-radius-md); }
 .task-material-reader .change-reader-chapters button:is(:hover, :focus-visible) { background: var(--aw-selected); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .task-material-reader :is(.change-reader-file, .change-reader-folder > summary, .change-reader-chapters button) { transition: background-color var(--aw-hover-out) var(--aw-hover-ease); }
+  .task-material-reader :is(.change-reader-file, .change-reader-folder > summary, .change-reader-chapters button):hover:not([aria-current="true"]) { transition-duration: var(--aw-hover-in); }
+  .task-material-reader :is(.change-reader-file, .change-reader-folder > summary, .change-reader-chapters button):is(:focus-visible, :active, [aria-current="true"]) { transition: none; }
+}
 .task-material-reader .change-reader-source-details p { margin: 0; }
 .task-material-reader .change-reader-context .reader-icon::after { inset-inline: 0 auto; }
 @container (width < 510px) {

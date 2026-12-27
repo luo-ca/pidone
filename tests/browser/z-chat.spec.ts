@@ -3402,6 +3402,7 @@ test("candidate menu stays visible at the top of the viewport and scrolls its ke
   await input.fill("@");
   const menu = page.getByRole("listbox", { name: "输入候选" });
   await expect(menu.getByRole("option")).toHaveCount(15);
+  await expect(menu.getByRole("option").first()).toHaveCSS("border-radius", "7px");
   const bounds = (await menu.boundingBox())!;
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(720);
@@ -3864,6 +3865,8 @@ test("English 390px preview keeps draft and opens a clean new window", async ({ 
   });
   await page.goto(`/projects/P-000000000001?chat=${session.id}`);
   const card = page.locator(".vp-html-card");
+  await expect(card.getByRole("button", { name: "Enlarge preview" })).toHaveCSS("border-radius", "7px");
+  await expect(card.locator(".vp-preview-bar .vp-choices button").first()).toHaveCSS("border-radius", "7px");
   await card.frameLocator("iframe").locator("#reader-input").fill("private input");
   const titleBar = card.locator(".vp-preview-bar > strong");
   expect(await titleBar.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
@@ -3874,10 +3877,14 @@ test("English 390px preview keeps draft and opens a clean new window", async ({ 
   await page.keyboard.press("Tab");
   const expand = card.getByRole("button", { name: "Enlarge preview" });
   await expect(expand).toBeFocused();
+  await expect(expand).toHaveAttribute("data-hover-intent", "keyboard");
   await expect(expand.locator(".vp-tooltip")).toBeVisible();
   await expect(expand).toHaveCSS("outline-width", "2px");
   await cardLink.hover();
+  await expect(expand.locator(".vp-tooltip")).toBeHidden();
+  await expect(cardLink).toHaveAttribute("data-hover-intent", "pointer");
   await expect(cardLink.locator(".vp-tooltip")).toBeVisible();
+  await expect(cardLink.locator(".vp-tooltip")).toHaveCSS("opacity", "1");
   const composer = page.getByRole("textbox", { name: "Message" });
   await composer.fill("draft retained");
   await expand.click();

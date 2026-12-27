@@ -33,12 +33,14 @@ async function measureBar(bar: Locator) {
   });
 }
 
-async function zoomHint(zoom: Locator, label: string) {
-  await zoom.hover();
-  expect(await zoom.evaluate(node => {
+async function pointerHint(control: Locator, label: string) {
+  const visibility = () => control.evaluate(node => getComputedStyle(node, "::after").visibility);
+  expect(await visibility()).toBe("hidden");
+  await control.hover();
+  await expect.poll(() => control.evaluate(node => {
     const hint = getComputedStyle(node, "::after");
-    return { text: JSON.parse(hint.content), visible: hint.visibility };
-  })).toEqual({ text: label, visible: "visible" });
+    return { text: hint.content, visible: hint.visibility, opacity: hint.opacity, intent: node.getAttribute("data-hover-intent") };
+  })).toEqual({ text: JSON.stringify(label), visible: "visible", opacity: "1", intent: "pointer" });
 }
 
 function assertBar(metrics: Awaited<ReturnType<typeof measureBar>>, height: number, minTarget: number) {
@@ -82,11 +84,13 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   const modeGap = tools.controls[2]!.left - tools.controls[1]!.right;
   expect(modeGap).toBeGreaterThan(150);
   await page.screenshot({ path: info.outputPath("task-prototype-toolbar.png") });
-  await zoomHint(attachment.getByRole("button", { name: zh ? "内容比例" : "Content zoom" }), zh ? "内容比例" : "Content zoom");
+  await pointerHint(attachment.getByRole("button", { name: zh ? "内容比例" : "Content zoom" }), zh ? "内容比例" : "Content zoom");
   await attachment.getByRole("button", { name: zh ? "只读源码" : "Read-only source" }).click();
   await attachment.getByRole("button", { name: "style.css" }).click();
   const pre = attachment.locator("pre");
   await expect(pre).toContainText("reader-section-120");
+  const runLabel = zh ? "在新窗口运行原型" : "Run prototype in new window";
+  await pointerHint(attachment.getByRole("link", { name: runLabel }), runLabel);
   const originalSize = await pre.evaluate(node => getComputedStyle(node).fontSize);
   const zoom = attachment.getByRole("button", { name: zh ? "内容比例" : "Content zoom" });
   await zoom.click();
@@ -166,8 +170,10 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       assertBar(prototypeBar, 44, touchTarget);
       const external = modal.getByRole("link", { name: zh ? "在新窗口打开" : "Open in new window" });
       await expect(expand).toBeFocused();
+      await expect(expand).not.toHaveAttribute("data-hover-intent", "pointer");
       await page.keyboard.press("Shift+Tab");
       await expect(external).toBeFocused();
+      await expect(external).toHaveAttribute("data-hover-intent", "keyboard");
       const focus = await external.evaluate(node => ({
         hint: getComputedStyle(node, "::after").visibility,
         ring: getComputedStyle(node).outlineWidth,
