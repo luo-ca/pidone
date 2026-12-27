@@ -3630,7 +3630,7 @@ test("Main previews hand off a local view and record only the explicit answer", 
   await viewer.close();
   await page.bringToFront();
   await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+  await expect(card.getByRole("group", { name: "任务详情原型" })).toHaveClass(/vp-embedded/);
   await expect(expand).toBeFocused();
   await expect(input).toHaveJSProperty("textContent", "保留聊天草稿");
   await expect(question.getByRole("textbox")).toHaveValue("默认展示日志");
@@ -3664,6 +3664,7 @@ for (const layout of ["wide", "split", "narrow"] as const) {
     else expect(Math.abs(choicesBox.y - titleBox.y)).toBeLessThan(20);
     expect(expandBox.width).toBeGreaterThanOrEqual(36);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    await card.frameLocator("iframe").locator("#reader-input").fill("未提交的原型输入");
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`${layout}-chat.png`) });
     const messages = page.getByLabel("聊天消息", { exact: true });
@@ -3671,6 +3672,19 @@ for (const layout of ["wide", "split", "narrow"] as const) {
     await expand.click();
     const dialog = page.getByRole("dialog", { name: "任务详情原型" });
     await expect(dialog).toBeVisible();
+    await expect(dialog.frameLocator("iframe").locator("#reader-input")).toHaveValue("未提交的原型输入");
+    await dialog.getByRole("button", { name: "内容比例" }).click();
+    await page.getByRole("button", { name: "125%", exact: true }).click();
+    await expect(dialog.frameLocator("iframe").locator("#reader-input")).toHaveValue("未提交的原型输入");
+    await dialog.frameLocator("iframe").locator("#logs").click();
+    await dialog.getByRole("button", { name: "内容比例" }).click();
+    await dialog.frameLocator("iframe").locator("#reader-input").press("Escape");
+    await expect(dialog).toHaveClass(/vp-expanded/);
+    await dialog.getByRole("button", { name: "只读源码" }).click();
+    await expect(dialog.locator("pre")).toBeVisible();
+    await dialog.getByRole("button", { name: "关闭预览" }).click();
+    await expect(card.frameLocator("iframe").locator("#reader-input")).toHaveValue("未提交的原型输入");
+    await expand.click();
     await dialog.getByRole("button", { name: "独立页面" }).click();
     await dialog.frameLocator("iframe").getByRole("button", { name: "查看日志" }).click();
     await expect(dialog.frameLocator("iframe").getByText("测试已通过")).toBeVisible();
@@ -3682,6 +3696,70 @@ for (const layout of ["wide", "split", "narrow"] as const) {
     expect(await messages.evaluate(el => el.scrollTop)).toBe(scroll);
   });
 }
+
+test("historical single-file preview supports native Escape and a new window", async ({ page, request, context }, testInfo) => {
+  const session = await openMain(page, request);
+  const questionId = await sendQuestion(page, request, session, "fixture:visual-preview:with-history");
+  const card = page.locator(".vp-html-card").filter({ hasText: "早期单文件原型" });
+  const group = card.getByRole("group", { name: "早期单文件原型" });
+  await expect(group).toBeVisible();
+  await expect(card.getByRole("dialog")).toHaveCount(0);
+  await expect(group.frameLocator("iframe").getByText("早期方案正文")).toBeVisible();
+  const question = page.locator(`[data-question-id="${questionId}"]`);
+  await question.getByRole("textbox").fill("问题草稿");
+  const composer = page.getByRole("textbox", { name: "输入消息" });
+  await composer.fill("聊天草稿");
+  const expand = group.getByRole("button", { name: "放大预览" });
+  await expand.click();
+  const dialog = page.getByRole("dialog", { name: "早期单文件原型" });
+  await expect(dialog).toHaveAttribute("aria-modal", "true");
+  await expect(dialog.getByRole("button", { name: /源码|导出/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "内容比例" }).click();
+  await page.getByRole("button", { name: "125%", exact: true }).click();
+  await expect(dialog.locator(".vp-legacy-scale")).toHaveCSS("transform", "matrix(1.25, 0, 0, 1.25, 0, 0)");
+  const zoom = dialog.getByRole("button", { name: "内容比例" });
+  await zoom.click();
+  await expect(zoom).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(zoom).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toBeVisible();
+  const opened = context.waitForEvent("page");
+  await dialog.getByRole("link", { name: "在新窗口打开" }).click();
+  const viewer = await opened;
+  await expect(viewer.frameLocator("iframe").getByText("早期方案正文")).toBeVisible();
+  await viewer.close();
+  await page.bringToFront();
+  await page.screenshot({ path: testInfo.outputPath("historical-expanded.png") });
+  await page.keyboard.press("Escape");
+  await expect(group).toBeVisible();
+  await expect(expand).toBeFocused();
+  await expect(question.getByRole("textbox")).toHaveValue("问题草稿");
+  await expect(composer).toHaveJSProperty("textContent", "聊天草稿");
+  await expect(question.getByRole("button", { name: "确认发送" })).toBeVisible();
+});
+
+test("English 390px preview keeps draft and opens a clean new window", async ({ page, request, context }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const session = await openMain(page, request);
+  await sendQuestion(page, request, session, "fixture:visual-preview");
+  await page.evaluate(() => localStorage.setItem("pidone.language", "en"));
+  await page.goto(`/projects/P-000000000001?chat=${session.id}`);
+  const card = page.locator(".vp-html-card");
+  await card.frameLocator("iframe").locator("#reader-input").fill("private input");
+  const composer = page.getByRole("textbox", { name: "Message" });
+  await composer.fill("draft retained");
+  await card.getByRole("button", { name: "Enlarge preview" }).click();
+  const dialog = page.locator(".vp-expanded");
+  const opened = context.waitForEvent("page");
+  await dialog.getByRole("link", { name: "Open in new window" }).click();
+  const viewer = await opened;
+  await expect(viewer.frameLocator("iframe").locator("#reader-input")).toHaveValue("");
+  await viewer.close();
+  await page.bringToFront();
+  await dialog.getByRole("button", { name: "Close preview" }).click();
+  await expect(card.frameLocator("iframe").locator("#reader-input")).toHaveValue("private input");
+  await expect(composer).toHaveJSProperty("textContent", "draft retained");
+});
 
 test("a single picture opens fitted to the viewport and missing previews report failure", async ({
   page,
@@ -3711,7 +3789,7 @@ test("a single picture opens fitted to the viewport and missing previews report 
   await expect(viewer.locator(".vp-panel")).toBeVisible();
   await expect(viewer.locator(".vp-choices")).toHaveCount(0);
   await viewer.goto("/projects/P-000000000001/preview?session=S-missing&message=msg-dead");
-  await expect(viewer.getByRole("status")).toContainText("此会话的预览不可用。");
+  await expect(viewer.locator(".vp-status")).toContainText("此会话的预览不可用。");
 });
 
 test("the chosen prototype is readable in its goal card, downloaded folder and task detail", async ({
@@ -3768,7 +3846,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   const file = review.locator(".prototype-attachment");
   await expect(file.getByText("此原型与提案发布时的版本不一致", { exact: false })).toBeVisible();
   await expect(file.locator("iframe")).toHaveCount(0);
-  await file.getByRole("button", { name: "刷新" }).click();
+  await file.locator('button[data-tooltip="刷新"]').click();
   await file.frameLocator("iframe").getByRole("button", { name: "查看日志" }).press("Escape");
   await expect(file).toBeHidden();
   await expect(review).toBeVisible();
@@ -3806,7 +3884,9 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   }
   await sheet.getByRole("button", { name: /试用原型/ }).click();
   const detail = sheet.locator(".prototype-attachment");
-  await expect(detail.locator(".prototype-path")).toHaveText("v1");
+  await detail.getByRole("button", { name: "更多" }).click();
+  await expect(detail.getByText(/details-b-v1/)).toBeVisible();
+  await detail.getByRole("button", { name: "更多" }).click();
   await detail
     .frameLocator("iframe")
     .getByRole("button", { name: "查看日志" })
@@ -3814,6 +3894,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   await expect(
     detail.frameLocator("iframe").getByText("测试已通过"),
   ).toBeVisible();
+  await detail.getByRole("button", { name: "更多" }).click();
   const downloading = viewer.waitForEvent("download");
   await detail.getByRole("button", { name: "导出 ZIP" }).click();
   const dl = await downloading;
@@ -3854,6 +3935,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
           .evaluate((img) => (img as HTMLImageElement).naturalWidth),
       )
       .toBe(1);
+    await standalone.screenshot({ path: testInfo.outputPath("offline-prototype.png") });
   } finally {
     await offline.close();
   }
@@ -3861,6 +3943,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   await detail.getByRole("button", { name: "刷新" }).click();
   await expect(detail.getByRole("status")).toContainText("不可用");
   await expect(detail.getByRole("button", { name: "渲染效果" })).toBeDisabled();
+  await detail.getByRole("button", { name: "更多" }).click();
   await expect(detail.getByRole("button", { name: "导出 ZIP" })).toBeDisabled();
   await verifyLeadChat();
 });

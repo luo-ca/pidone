@@ -6,6 +6,10 @@
   border: 1px solid var(--aw-line);
   border-radius: var(--aw-radius-lg);
 }
+.sheet.proposal-review-dialog.proposal-reader-fullscreen { inset: 0; transform: none; width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; }
+.proposal-reader-fullscreen .proposal-workspace { flex: 1; height: auto; }
+.proposal-reader-fullscreen .proposal-footer, .proposal-reader-fullscreen > .dialog-header { display: none; }
+@media (max-width: 565px) { .sheet.proposal-review-dialog.proposal-reader-fullscreen:not(.proposal-handoff-manage, .proposal-handoff-form, .proposal-handoff-copy) { width: 100vw; height: 100dvh; max-width: none; max-height: none; } }
 .proposal-workspace {
   display: flex;
   flex-direction: column;

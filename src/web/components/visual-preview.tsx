@@ -1,8 +1,8 @@
 import { projectPage } from "../project-context";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ExternalLink, Layers, Maximize2, X } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { ReaderZoom, useReaderMenu, useReaderZoom } from "./reader-tools";
 import type { VisualPreview } from "../../shared/visual-preview";
 import type { Message } from "../../shared/contracts";
 import { api } from "../api";
@@ -48,6 +48,24 @@ function PreviewDisplay({
   const [expanded, setExpanded] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const expandTrigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const wasExpanded = useRef(false);
+  const controls = useRef<{ closeTransient: () => boolean; showCanvas: () => void }>(null);
+  const legacyMenu = useReaderMenu();
+  const legacyZoom = useReaderZoom();
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    if (node.open) node.close();
+    if (dialogOpen) node.showModal(); else node.show();
+    if (!dialogOpen && wasExpanded.current) expandTrigger.current?.focus({ preventScroll: true });
+    wasExpanded.current = dialogOpen;
+  }, [dialogOpen, detached]);
+  function closeExpanded() {
+    if (controls.current?.closeTransient() || legacyMenu.close()) return;
+    controls.current?.showCanvas();
+    setDialogOpen(false);
+  }
   const trigger = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   function fold() {
@@ -93,9 +111,9 @@ function PreviewDisplay({
   const isHtml = preview.variants.some(v => v.format === "html");
   const content = (inDialog = false) =>
     variant.prototype ? (
-      <PrototypeAttachment key={variant.prototype.path} item={variant.prototype} inline linkTask compact={!detached && isHtml}
+      <PrototypeAttachment key={variant.prototype.path} item={variant.prototype} inline linkTask detail={!detached && isHtml} controlsRef={controls}
         frame={(src, retry) => <PreviewFrame key={src} source={src} title={variant.label} initial={view} onView={setView}
-          onRetry={retry} onEscape={inDialog ? () => setDialogOpen(false) : detached && expanded ? fold : undefined} />} />
+          onRetry={retry} onEscape={inDialog ? closeExpanded : detached && expanded ? fold : undefined} />} />
     ) : variant.format === "html" ? (
       <PreviewFrame
         key={variant.id}
@@ -103,7 +121,7 @@ function PreviewDisplay({
         content={variant.content}
         initial={view}
         onView={setView}
-        onEscape={inDialog ? () => setDialogOpen(false) : detached && expanded ? fold : undefined}
+        onEscape={inDialog ? closeExpanded : detached && expanded ? fold : undefined}
       />
     ) : (
       <img
@@ -144,34 +162,27 @@ function PreviewDisplay({
       </main>
     );
   if (isHtml) return (
-    <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
-      <section className="vp-card vp-html-card" aria-label={preview.title}>
-        <header className="vp-preview-bar">
-          <strong title={preview.title}>{preview.title}</strong>
-          {choices}
-          <Dialog.Trigger asChild>
-            <button ref={expandTrigger} type="button" className="vp-icon" aria-label={t(m, "expandPreview")}>
-              <Maximize2 size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "expandPreview")}</span>
-            </button>
-          </Dialog.Trigger>
-        </header>
-        <div className="vp-inline"><div className="vp-surface">{!dialogOpen && content()}</div></div>
-      </section>
-      <Dialog.Portal>
-        <Dialog.Overlay className="vp-dialog-overlay" />
-        <Dialog.Content className="vp-dialog" aria-describedby={undefined} onCloseAutoFocus={event => { event.preventDefault(); expandTrigger.current?.focus({ preventScroll: true }); }}>
+    <section className="vp-card vp-html-card" aria-label={preview.title}>
+      <div className="vp-dialog-placeholder">
+        <dialog ref={dialog} className={dialogOpen ? "vp-dialog vp-expanded" : "vp-dialog vp-embedded"} aria-label={preview.title} role={dialogOpen ? "dialog" : "group"} aria-modal={dialogOpen || undefined}
+          onCancel={event => { event.preventDefault(); closeExpanded(); }}>
           <header className="vp-preview-bar">
-            <Dialog.Title title={preview.title}>{preview.title}</Dialog.Title>
+            <strong title={preview.title}>{preview.title}</strong>
             {choices}
             <div className="vp-dialog-actions">
-              <a className="vp-icon" href={url.href} target="_blank" rel="noopener noreferrer" aria-label={t(m, "openPreviewWindow")}><ExternalLink size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "openPreviewWindow")}</span></a>
-              <Dialog.Close asChild><button type="button" className="vp-icon" aria-label={t(m, "closePreview")}><X size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "closePreview")}</span></button></Dialog.Close>
+              {dialogOpen && !variant.prototype && <ReaderZoom menu={legacyMenu} zoom={legacyZoom.zoom} onChange={legacyZoom.setZoom}/>}
+              {dialogOpen && <a className="vp-icon" href={url.href} target="_blank" rel="noopener noreferrer" aria-label={t(m, "openPreviewWindow")}><ExternalLink size={16} aria-hidden="true" /><span className="vp-tooltip">{t(m, "openPreviewWindow")}</span></a>}
+              <button ref={expandTrigger} type="button" className="vp-icon" aria-label={t(m, dialogOpen ? "closePreview" : "expandPreview")} onClick={() => dialogOpen ? closeExpanded() : setDialogOpen(true)}>
+                {dialogOpen ? <X size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}<span className="vp-tooltip">{t(m, dialogOpen ? "closePreview" : "expandPreview")}</span>
+              </button>
             </div>
           </header>
-          <div className="vp-surface vp-dialog-surface">{content(true)}</div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          <div className="vp-surface vp-dialog-surface">
+            {variant.prototype ? content(dialogOpen) : <div className="vp-legacy-scale" style={{ width: `${10000 / legacyZoom.zoom}%`, height: `${10000 / legacyZoom.zoom}%`, transform: `scale(${legacyZoom.zoom / 100})` }}>{content(dialogOpen)}</div>}
+          </div>
+        </dialog>
+      </div>
+    </section>
   );
   return (
     <section className="vp-card" aria-label={preview.title}>

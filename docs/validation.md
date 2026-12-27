@@ -111,6 +111,25 @@ pnpm test:e2e
 
 受控 SDK、HTTP 和浏览器夹具用于验证路由、暂停、目标更新、布局、交互及交付门槛，不作为真实模型自主交付的证据。
 
+### 资料与原型阅读器
+
+先运行 `pnpm build`，再运行任务与提案阅读器、相关 Chat 用例和执行设置回归。这些检查不代替实际浏览器走查。
+
+```sh
+pnpm test:e2e tests/browser/task-details-reader.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/change-reader-chapters.spec.ts tests/browser/prototype-reader-layout.spec.ts --workers=1
+pnpm test:e2e tests/browser/z-chat.spec.ts --workers=1 --grep 'proposal reading|docked Chat fills|directory preview|Main previews|HTML preview dialog|historical single-file|English 390px preview|single picture|the chosen prototype|no prototype requests|expanded history'
+pnpm test:e2e tests/browser/execution-presets.spec.ts --workers=1
+PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --workers=1
+```
+
+最后一组用批准的隔离预览入口查询样例标识，实际打开三个入口并将截图存入 Playwright 用例输出目录。隔离手动试用使用临时项目和受控回复，不访问外部模型或付费服务。先构建，再在受管的可用回环端口启动：
+
+```sh
+HOST=127.0.0.1 PORT=<可用端口> PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+对该服务请求 `GET /__test/prototype-reader/preview` 获取本次样例标识，打开 `/projects/P-000000000001?task=<task.id>` 和 `/projects/P-000000000001?chat=<session.id>`；在隔离的新 Main 发送 `fixture:visual-preview` 查看消息卡。分别检查任务资料、提案和消息卡，包括双语、桌面及 360/390px、独立和并排 Chat、分层退出与焦点、章节续读、原型输入在放大和缩放后保留、源码及 ZIP、错误恢复和新窗口。服务含强权限测试端点，只能绑定回环，绝不向外暴露；不用日常会话或凭据，试用结束后停止。候选和合入版本应分别构建并验证，记录实际结果。
+
 <a id="native-mcp-validation"></a>
 
 ### 原生 MCP 验证

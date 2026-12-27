@@ -229,7 +229,7 @@ const fixture = controlledFactory(
         }
         const single = text.includes(":image");
         const scriptShell = text.includes(":script-shell");
-        const markup = '<img alt="示例" src="assets/pixel.png"><button id="logs">查看日志</button><p id="view"></p>';
+        const markup = '<img alt="示例" src="assets/pixel.png"><button id="logs">查看日志</button><p id="view"></p><label>本地输入 <input id="reader-input"></label>';
         const bootstrap = scriptShell ? `document.querySelector("main").innerHTML = ${JSON.stringify(markup)};` : "";
         const script = bootstrap + `function show(tab) {document.getElementById("view").textContent=tab==="logs"?"测试已通过":"任务概览"}
           show(window.piPreview?.view?.tab);document.getElementById("logs").onclick=()=>{show("logs");window.piPreview?.setView({tab:"logs"})};`;
@@ -834,12 +834,13 @@ function changeFixtureContent(kind: ChangeFixtureKind) {
   files.set(
     "notes/long-body.md",
     Buffer.from(
-      `# 长正文\n\n${upper}-LONG-MARKDOWN\n\n${Array.from(
+      `# 长正文\n\n${upper}-LONG-MARKDOWN\n\n## 重名章节\n\n第一处章节。\n\n## 重名章节\n\n第二处章节。\n\n${Array.from(
         { length: 240 },
         (_, index) => `- 阅读段落 ${index + 1}：这是一份真实目录中的长 Markdown 正文。`,
       ).join("\n")}\n`,
     ),
   );
+  files.set("notes/no-heading.md", Buffer.from(`${upper}-NO-HEADING\n`));
   files.set(
     changeRemovablePath,
     Buffer.from(`${upper}-REMOVABLE-FILE\n`),
@@ -960,6 +961,7 @@ Scope: 受控浏览器夹具
 <main>
 <h1>${changeFixtureMarkers.prototype.title}</h1>
 <p id="reader-view" data-view="overview">概览</p>
+<label>本地输入 <input id="reader-input"></label>
 <button id="reader-toggle" type="button">${changeFixtureMarkers.prototype.interaction}</button>
 </main>
 <script src="app.js"></script>
@@ -1075,6 +1077,7 @@ Scope: 受控浏览器夹具
 <p>真实目录原型 · 受控阅读基线</p>
 <button id="reader-toggle" type="button">切换阅读状态</button>
 <p id="reader-view" data-view="overview">概览</p>
+<label>本地输入 <input id="reader-input"></label>
 ${Array.from({ length: rows }, (_, index) => `<div class="row">阅读行 ${index + 1}</div>`).join("\n")}
 </main>
 <script src="app.js"></script>
@@ -1186,11 +1189,12 @@ async function reviewedPrototypeReaderProposal(
         await writeFixturePlan(writeDirectory);
         await writeFile(
           join(writeDirectory, "long-notes.md"),
-          `# Long notes\n\n${Array.from(
+          `# Long notes\n\n## Repeated section\n\nFirst section.\n\n## Repeated section\n\nSecond section.\n\n${Array.from(
             { length: 120 },
             (_, index) => `LONG-NOTES-READER-SCROLL ${index + 1}\n\n阅读区滚动位置在原型返回后需要恢复。`,
           ).join("\n\n")}\n`,
         );
+        await writeFile(join(writeDirectory, "no-heading.md"), "NO-HEADING-READER\n");
         return runtime.publishTaskProposal(
           sessionId,
           goal,

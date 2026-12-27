@@ -1,0 +1,85 @@
+import { expect, test } from "@playwright/test";
+
+test("Change reader locates rendered chapters and restores a file after switching", async ({ page, request }) => {
+  const setup = await request.post("/__test/change/setup");
+  expect(setup.ok()).toBeTruthy();
+  const { worktree } = await setup.json();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/projects/P-000000000001");
+  await page.locator(`.task-card[data-task-id="${worktree.task.id}"]`).click();
+  const detail = page.getByRole("dialog", { name: "Task 详情" });
+  await detail.getByRole("button", { name: "查看 OpenSpec Change" }).click();
+  const reader = detail.locator("[data-change-reader]");
+  const body = reader.locator("[data-change-reader-body]");
+  const file = (path: string) => reader.locator(`.change-reader-file[data-change-file-path="${path}"]`);
+  await file("notes/long-body.md").click();
+  await expect(body.locator('[data-change-file-kind="markdown"]')).toBeVisible();
+  const headings = body.locator(".proposal-markdown :is(h1,h2,h3,h4,h5,h6)");
+  const count = await headings.count();
+  expect(count).toBeGreaterThan(1);
+  await reader.getByRole("button", { name: "章节目录" }).click();
+  const chapterMenu = reader.locator(".change-reader-chapters");
+  await expect(chapterMenu.locator("button")).toHaveCount(count);
+  const source = detail.locator(".task-content-panel");
+  await source.evaluate(node => { node.scrollTop = 80; });
+  const sourceTop = await source.evaluate(node => node.scrollTop);
+  const duplicates = headings.filter({ hasText: "重名章节" });
+  await expect(duplicates).toHaveCount(2);
+  await chapterMenu.getByRole("button", { name: "重名章节" }).last().click();
+  await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  const positions = await body.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return Array.from(node.querySelectorAll("h2")).filter(h => h.textContent === "重名章节").map(h => h.getBoundingClientRect().top - rect.top);
+  });
+  expect(positions[0]).toBeLessThan(0);
+  expect(positions[1]).toBeGreaterThanOrEqual(0);
+  expect(positions[1]).toBeLessThan(50);
+  expect(await source.evaluate(node => node.scrollTop)).toBe(sourceTop);
+  const outerWidth = await detail.evaluate(node => node.getBoundingClientRect().width);
+  for (const level of [75, 150, 125]) {
+    await reader.getByRole("button", { name: "内容比例" }).click();
+    await reader.locator(".reader-zoom-panel").getByRole("button", { name: `${level}%` }).click();
+    await expect(reader.getByRole("button", { name: "内容比例" })).toHaveText(`${level}%`);
+    expect(await detail.evaluate(node => node.getBoundingClientRect().width)).toBe(outerWidth);
+  }
+  await reader.getByRole("button", { name: "内容比例" }).click();
+  await reader.getByRole("button", { name: "恢复 100%" }).click();
+  await expect(reader.getByRole("button", { name: "内容比例" })).toHaveText("100%");
+  const paragraph = body.getByText(/阅读段落 150：/);
+  await paragraph.evaluate((node, container) => {
+    const body = document.querySelector(container)!;
+    body.scrollTop += node.getBoundingClientRect().top - body.getBoundingClientRect().top - 30;
+  }, "[data-change-reader-body]");
+  const offset = () => paragraph.evaluate((node, container) => node.getBoundingClientRect().top - document.querySelector(container)!.getBoundingClientRect().top, "[data-change-reader-body]");
+  await reader.getByRole("button", { name: "内容比例" }).click();
+  await reader.locator(".reader-zoom-panel").getByRole("button", { name: "125%" }).click();
+  await expect.poll(async () => Math.abs(await offset())).toBeLessThan(150);
+  const zoomedOffset = await offset();
+  await detail.getByRole("button", { name: "放大阅读" }).click();
+  await page.getByRole("button", { name: "还原阅读" }).click();
+  await expect.poll(offset).toBeCloseTo(zoomedOffset, 0);
+  await file("notes/no-heading.md").click();
+  await expect(body).toContainText("NO-HEADING");
+  await expect(reader.getByRole("button", { name: "章节目录" })).toHaveCount(0);
+  await file("notes/long-body.md").click();
+  await expect.poll(offset).toBeCloseTo(zoomedOffset, 0);
+  const prototype = detail.getByRole("button", { name: `试用原型：${(await setup.json()).markers.prototype.title}` });
+  await prototype.click();
+  await expect(detail.locator(".prototype-attachment iframe")).toBeVisible();
+  await detail.getByRole("button", { name: "查看 OpenSpec Change" }).click();
+  await expect.poll(async () => Math.abs(await offset())).toBeLessThan(150);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const { archive, markers } = await setup.json();
+  const archiveCard = page.locator(`.task-card[data-task-id="${archive.task.id}"]`);
+  if (await archiveCard.count()) await archiveCard.click();
+  else {
+    await page.getByRole("button", { name: "演进" }).click();
+    await page.locator(`.tree-task[data-task-id="${archive.task.id}"]`).click();
+  }
+  await detail.getByRole("button", { name: "查看 OpenSpec Change" }).click();
+  await file("notes/long-body.md").click();
+  await expect(body).toContainText(markers.archive.long);
+  await expect(body).not.toContainText(markers.worktree.long);
+  await request.post("/__test/change/cleanup");
+});

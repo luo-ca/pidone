@@ -12,6 +12,7 @@ import { isMcpTeamConflict } from "./mcp-role-selection";
 import { presentError } from "../presentation";
 import { ChangeReader, type ChangeReaderHandle } from "./change-reader";
 import { PrototypeAttachment } from "./prototype-attachment";
+import { MaterialSwitcher, ReaderExpand, prototypeMaterialLabels } from "./material-switcher";
 import { PreviewFrame } from "./preview-frame";
 import { isModelConfigurationError, useModelConfiguration } from "./model-settings";
 import { Button, Sheet, useNativeSelectEscape } from "./ui";
@@ -50,8 +51,11 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [detailsOpen, open, canSelectPolicy]);
   const [selection, setSelection] = useState<number>();
+  const [readerExpanded, setReaderExpanded] = useState(false);
+  const [hasChange, setHasChange] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   const reader = useRef<ChangeReaderHandle>(null);
+  const prototypeControls = useRef<{ closeTransient(): boolean; showCanvas(): void }>(null);
   const prototypeOrigin = useRef<HTMLButtonElement>(null);
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: ["snapshot"] }),
@@ -85,6 +89,12 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const blockedClose = () => handoff.busy && !create.isPending;
   const prototypes = proposal.prototypes ?? [];
   const prototype = selection === undefined ? undefined : prototypes[selection];
+  const labels = prototypeMaterialLabels(prototypes);
+  const options = [...(hasChange || proposal.review?.changeName ? [{ value: "change", label: "OpenSpec" }] : []), ...prototypes.map((item, index) => ({ value: String(index), label: labels[index]! }))];
+  const toggleExpanded = () => {
+    setReaderExpanded(value => !value);
+    requestAnimationFrame(() => card.current?.ownerDocument.querySelector<HTMLElement>(".proposal-review-dialog [data-reader-expand]")?.focus({ preventScroll: true }));
+  };
   const base = `/api/sessions/${sessionId}/proposals/${proposal.id}`;
   const closePolicyDetails = () => {
     if (!canSelectPolicy || !detailsOpen) return false;
@@ -120,20 +130,24 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
         className="question-action" onClick={() => {
           if (!create.isPending) create.reset();
           setSelection(undefined);
+          setReaderExpanded(false);
           setOpen(true);
         }}>{t(m, "viewProposal")}</Button>
     </div>
     {open && canSelectPolicy && <NativePickerEscape />}
     <Sheet open={open} onOpenChange={value => { if (value || !blockedClose()) setOpen(value); }} title={proposal.title} wide
-      className={`proposal-review-dialog${canSelectPolicy ? " proposal-handoff" : ""}${handoff.layer ? ` proposal-handoff-${handoff.layer}` : ""}`}
+      className={`proposal-review-dialog${canSelectPolicy ? " proposal-handoff" : ""}${handoff.layer ? ` proposal-handoff-${handoff.layer}` : ""}${readerExpanded ? " proposal-reader-fullscreen" : ""}`}
       onEscapeKeyDown={event => {
-        if (event.isComposing || event.keyCode === 229 || blockedClose() || closePolicyDetails() || handoff.back() || reader.current?.closeDirectory()) event.preventDefault();
+        if (event.isComposing || event.keyCode === 229 || blockedClose() || closePolicyDetails() || handoff.back() || prototypeControls.current?.closeTransient() || reader.current?.closeTransient()) event.preventDefault();
+        else if (readerExpanded) { event.preventDefault(); toggleExpanded(); }
         else if (prototype) { event.preventDefault(); returnFromPrototype(); }
       }}>
       <div className="proposal-workspace">
         <div className="proposal-reader-layer" data-obscured={!!handoff.layer || handoff.editPage} inert={!!handoff.layer || handoff.menu}>
-        <ChangeReader ref={reader} identity={`proposal:${sessionId}:${proposal.id}`}
-          directoryUrl={`${base}/change`} fileUrl={`${base}/file`}
+        <ChangeReader ref={reader} identity={`proposal:${sessionId}:${proposal.id}`} expanded={readerExpanded}
+          toolbarStart={readerExpanded && !prototype && <MaterialSwitcher value="change" options={options} onChange={value => setSelection(value === "change" ? undefined : Number(value))} />}
+          toolbarEnd={!prototype && <ReaderExpand expanded={readerExpanded} onClick={toggleExpanded} />}
+          directoryUrl={`${base}/change`} fileUrl={`${base}/file`} onDirectoryAvailabilityChange={setHasChange}
           onSelectFile={() => { setSelection(undefined); if (handoff.editPage) handoff.returnToReader(); }}
           back={prototype ? returnFromPrototype : undefined}
           notice={!pending && <><div className="proposal-history">{t(m, "proposalPastReadOnly")}</div>
@@ -141,8 +155,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
           directoryExtra={prototypes.length > 0 && <div className="proposal-prototypes">
             <h3>{t(m, "proposalPrototype")}</h3>
             {prototypes.map((item, index) => {
-              const version = /-v(\d+)\/$/.exec(item.path)?.[1];
-              const label = version ? `${item.title} · ${t(m, "version", { version })}` : item.title;
+              const label = labels[index]!;
               return <div className="proposal-prototype-row" key={item.path}>
                 <button type="button" className="proposal-prototype-button" aria-label={label} title={label}
                   aria-current={selection === index || undefined} onClick={event => {
@@ -154,7 +167,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
                     if (selection === index) reader.current?.closeDirectory();
                     else setSelection(index);
                   }}>
-                  <span>{item.title}{version && <small>{` · ${t(m, "version", { version })}`}</small>}</span>
+                  <span>{label}</span>
                   <Eye size={16} aria-hidden="true" />
                 </button>
               </div>;
@@ -162,17 +175,19 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
           </div>}
           extraSelection={prototype && {
             key: prototype.path, title: prototype.title,
-            content: <PrototypeAttachment key={prototype.path} item={prototype} inline detail
+            content: controls => <PrototypeAttachment key={prototype.path} item={prototype} inline detail controlsRef={prototypeControls}
+              toolbarStart={<>{controls}{readerExpanded && <MaterialSwitcher value={String(selection)} options={options} onChange={value => setSelection(value === "change" ? undefined : Number(value))} />}</>}
+              toolbarEnd={<ReaderExpand expanded={readerExpanded} onClick={toggleExpanded} />}
               reviewBase={`/api/prototypes/reviews/${sessionId}/${proposal.id}-${selection}`}
               frame={(source, onRetry) =>
                 <PreviewFrame key={source} source={source} title={prototype.title}
-                  onRetry={onRetry} onEscape={() => { if (!closePolicyDetails() && !handoff.back()) returnFromPrototype(); }} />} />,
+                  onRetry={onRetry} onEscape={() => { if (!closePolicyDetails() && !handoff.back() && !prototypeControls.current?.closeTransient() && !reader.current?.closeTransient()) { if (readerExpanded) toggleExpanded(); else returnFromPrototype(); } }} />} />,
           }} />
         </div>
         {!handoff.layer && handoff.dialogBody}
         {handoff.subpage}
       </div>
-      {!handoff.layer && handoff.teamToolbar}
+      {!handoff.layer && <div hidden={readerExpanded}>{handoff.teamToolbar}</div>}
       {pending && !handoff.layer && <footer inert={handoff.menu} className={canSelectPolicy ? "proposal-footer proposal-footer-inline" : "proposal-footer"}>
         {createError}
         <div className="proposal-actions">

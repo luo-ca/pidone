@@ -1,11 +1,12 @@
 import { projectApiPath, projectPage } from "../project-context";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { PrototypeReference, PrototypeInfo } from "../../shared/prototype";
 import { api, ApiError } from "../api";
 import { defineMessages, useI18n } from "../i18n";
 import { PreviewFrame } from "./preview-frame";
-import { Eye, FileCode2, RefreshCw, Download } from "lucide-react";
+import { Eye, FileCode2, RefreshCw, Download, MoreHorizontal } from "lucide-react";
+import { ReaderIcon, ReaderPopover, ReaderZoom, useReaderMenu, useReaderZoom } from "./reader-tools";
 
 const messages = defineMessages(
   {
@@ -22,6 +23,8 @@ const messages = defineMessages(
     file: "源文件",
     updated: "更新于 {date}",
     downloadError: "导出失败，请刷新后重试。",
+    more: "更多",
+    path: "完整路径",
   },
   {
     attachments: "Attachments",
@@ -37,6 +40,8 @@ const messages = defineMessages(
     file: "Source file",
     updated: "Updated {date}",
     downloadError: "Export failed. Refresh and try again.",
+    more: "More",
+    path: "Full path",
   },
 );
 
@@ -72,6 +77,9 @@ export function PrototypeAttachment({
   compact = false,
   detail = false,
   reviewBase,
+  toolbarStart,
+  toolbarEnd,
+  controlsRef,
 }: {
   item: PrototypeReference;
   inline?: boolean;
@@ -80,14 +88,22 @@ export function PrototypeAttachment({
   compact?: boolean;
   detail?: boolean;
   reviewBase?: string;
+  toolbarStart?: ReactNode;
+  toolbarEnd?: ReactNode;
+  controlsRef?: Ref<{ closeTransient: () => boolean; showCanvas: () => void }>;
 }) {
   const { t, locale } = useI18n();
   const [mode, setMode] = useState<"preview" | "source" | null>(
-    inline || detail ? "preview" : null,
+    inline || detail || compact ? "preview" : null,
   );
   const [file, setFile] = useState("index.html");
   const [epoch, refresh] = useState(0);
+  const [canvasEpoch, setCanvasEpoch] = useState(0);
   const [downloadError, setDownloadError] = useState(false);
+  const previewZoom = useReaderZoom();
+  const sourceZoom = useReaderZoom();
+  const menu = useReaderMenu();
+  useImperativeHandle(controlsRef, () => ({ closeTransient: menu.close, showCanvas: () => setMode("preview") }), [menu.close]);
   const [exporting, setExporting] = useState(false);
   const [owner, id, , name] = item.path.split("/");
   const base = reviewBase ?? `/api/prototypes/${owner}/${id}/${name}`;
@@ -101,6 +117,11 @@ export function PrototypeAttachment({
       api<PrototypeInfo>(base + "/info", undefined, { signal }),
   });
   const available = info.isSuccess && (!reviewBase || info.isFetchedAfterMount);
+  // Do not bootstrap a refreshed iframe behind the hidden source pane: its
+  // bridge requires visible content and cannot observe ancestor visibility.
+  useEffect(() => {
+    if (available && mode === "preview") setCanvasEpoch(epoch);
+  }, [available, mode, epoch]);
   const textFiles =
     info.data?.files.filter((path) => /\.(html|css|js|svg)$/.test(path)) ?? [];
   const selected = textFiles.includes(file) ? file : "index.html";
@@ -136,139 +157,45 @@ export function PrototypeAttachment({
     }
   }
   const url = projectApiPath(base + "/files/index.html?reload=" + epoch);
-  const version = /-v(\d+)\/$/.exec(item.path)?.[1];
   const retry = () => refresh((n) => n + 1);
-  // The two reader hosts own the visible title and return path. This compact
-  // variant only adds version/time/path metadata, mode switch and actions above
-  // a canvas that fills the remaining bounded height.
-  if (detail) return (
-    <section
-      className="prototype-attachment prototype-attachment-detail"
-      aria-label={item.title}
-    >
-      <div className="prototype-detail-bar">
-        <div className="prototype-detail-meta">
-          {version && (
-            <code className="prototype-path prototype-version">{`v${version}`}</code>
-          )}
-          {available && (
-            <time dateTime={info.data.updatedAt}>
-              {t(messages, "updated", {
-                date: new Date(info.data.updatedAt).toLocaleString(locale),
-              })}
-            </time>
-          )}
-          <code className="prototype-detail-path" title={item.path}>
-            {item.path}
-          </code>
-        </div>
+  // Keep the same canvas node in both layouts and while source is visible.
+  if (detail || compact) return (
+    <section className={detail ? "prototype-attachment prototype-attachment-detail" : "prototype-compact"} aria-label={item.title}>
+      {detail && <div className="prototype-detail-bar">
+        {toolbarStart}
         <div className="prototype-actions prototype-detail-tools">
-          <div
-            className="prototype-mode-toggle"
-            role="group"
-            aria-label={t(messages, "mode")}
-          >
-            {(["preview", "source"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                title={t(messages, tab)}
-                disabled={!available}
-                aria-pressed={mode === tab}
-                onClick={async () => {
-                  if ((await info.refetch()).isSuccess) setMode(tab);
-                }}
-              >
-                {tab === "preview" ? (
-                  <Eye size={15} aria-hidden="true" />
-                ) : (
-                  <FileCode2 size={15} aria-hidden="true" />
-                )}
-                <span>{t(messages, tab)}</span>
-              </button>
-            ))}
+          <div className="prototype-mode-toggle" role="group" aria-label={t(messages, "mode")}>
+            {(["preview", "source"] as const).map(tab => <ReaderIcon key={tab} label={t(messages, tab)} disabled={!available} aria-pressed={mode === tab} onClick={async () => { if ((await info.refetch()).isSuccess) setMode(tab); }}>
+              {tab === "preview" ? <Eye size={15} aria-hidden="true"/> : <FileCode2 size={15} aria-hidden="true"/>}
+            </ReaderIcon>)}
           </div>
-          <button
-            type="button"
-            className="prototype-icon-button"
-            aria-label={t(messages, "refresh")}
-            title={t(messages, "refresh")}
-            onClick={() => {
-              setDownloadError(false);
-              retry();
-            }}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="prototype-icon-button"
-            aria-label={t(messages, "download")}
-            title={t(messages, "download")}
-            disabled={!available || exporting}
-            onClick={() => void download()}
-          >
-            <Download size={16} aria-hidden="true" />
-          </button>
-          {linkTask && info.data?.taskId && (
-            <a href={projectPage() + "?task=" + id}>{t(messages, "task")}</a>
-          )}
+          <ReaderZoom menu={menu} zoom={mode === "source" ? sourceZoom.zoom : previewZoom.zoom} onChange={mode === "source" ? sourceZoom.setZoom : previewZoom.setZoom}/>
+          <ReaderIcon label={t(messages, "refresh")} onClick={() => { setDownloadError(false); retry(); }}><RefreshCw size={16}/></ReaderIcon>
+          <div className="prototype-more">
+            <ReaderIcon ref={menu.triggerRef} label={t(messages, "more")} aria-expanded={menu.open} onClick={() => menu.setOpen(!menu.open)}><MoreHorizontal size={16}/></ReaderIcon>
+            <ReaderPopover open={menu.open} triggerRef={menu.triggerRef} onClose={menu.close} className="prototype-more-panel">
+              <span>{t(messages, "path")}</span><code>{item.path}</code>
+              {available && <time dateTime={info.data.updatedAt}>{t(messages, "updated", { date: new Date(info.data.updatedAt).toLocaleString(locale) })}</time>}
+              <button type="button" disabled={!available || exporting} onClick={() => { menu.close(); void download(); }}><Download size={16}/>{t(messages, "download")}</button>
+              {linkTask && info.data?.taskId && <a href={projectPage() + "?task=" + id}>{t(messages, "task")}</a>}
+            </ReaderPopover>
+          </div>
         </div>
-      </div>
+        {toolbarEnd}
+      </div>}
       <div className="prototype-detail-body">
-        {!available && (
-          <div className="prototype-render-status" role="status">
-            <p>{readStatus(info.error)}</p>
+        {!available && <div className="prototype-render-status" role="status"><p>{readStatus(info.error)}</p>{info.isError && <button type="button" onClick={retry}>{t(messages, "refresh")}</button>}</div>}
+        {available && downloadError && <p className="prototype-detail-status" role="status">{t(messages, "downloadError")}</p>}
+        {available && (mode !== "source" || canvasEpoch === epoch) && <div className="prototype-canvas" hidden={detail && mode === "source"}>
+          <div className="prototype-canvas-scaled" style={{ width: `${10000 / previewZoom.zoom}%`, height: `${10000 / previewZoom.zoom}%`, transform: `scale(${previewZoom.zoom / 100})` }}>
+            {frame ? frame(url, retry) : <PreviewFrame key={url} source={url} title={item.title} onRetry={retry}/>}
           </div>
-        )}
-        {available && downloadError && (
-          <p className="prototype-detail-status" role="status">
-            {t(messages, "downloadError")}
-          </p>
-        )}
-        {available &&
-          mode === "preview" &&
-          (frame ? (
-            frame(url, retry)
-          ) : (
-            <PreviewFrame key={url} source={url} title={item.title} />
-          ))}
-        {available && mode === "source" && (
-          <>
-            <div
-              role="group"
-              aria-label={t(messages, "file")}
-              className="prototype-file-list"
-            >
-              {textFiles.map((path) => (
-                <button
-                  type="button"
-                  key={path}
-                  aria-pressed={selected === path}
-                  onClick={() => setFile(path)}
-                >
-                  {path}
-                </button>
-              ))}
-            </div>
-            {source.isSuccess ? (
-              <pre tabIndex={0}>{source.data.text}</pre>
-            ) : (
-              <p className="prototype-detail-status" role="status">
-                {readStatus(source.error)}
-              </p>
-            )}
-          </>
-        )}
+        </div>}
+        {detail && mode === "source" && <>
+          <div role="group" aria-label={t(messages, "file")} className="prototype-file-list">{textFiles.map(path => <button type="button" key={path} aria-pressed={selected === path} onClick={() => setFile(path)}>{path}</button>)}</div>
+          {source.isSuccess ? <pre tabIndex={0}><code style={{ zoom: sourceZoom.zoom / 100 }}>{source.data.text}</code></pre> : <p className="prototype-detail-status" role="status">{readStatus(source.error)}</p>}
+        </>}
       </div>
-    </section>
-  );
-  if (compact) return (
-    <section className="prototype-compact" aria-label={item.title}>
-      {!available ? <div className="prototype-compact-status" role="status">
-        {readStatus(info.error)}
-        {info.isError && <button type="button" onClick={() => refresh(n => n + 1)}>{t(messages, "refresh")}</button>}
-      </div> : frame ? frame(url, () => refresh(n => n + 1)) : <PreviewFrame key={url} source={url} title={item.title} onRetry={() => refresh(n => n + 1)} />}
     </section>
   );
   return (

@@ -17,6 +17,7 @@ import {
   ChevronRight,
   FileText,
   Folder,
+  List,
   RotateCw,
 } from "lucide-react";
 import { api, ApiError } from "../api";
@@ -25,6 +26,7 @@ import { changeReaderMessages as m } from "../i18n/change-reader.messages";
 import { presentError } from "../presentation";
 import type { ChangeDirectory, ChangeFile } from "../../shared/change-reader";
 import { ProposalMarkdown } from "./chat-markdown";
+import { ReaderIcon, ReaderPopover, ReaderZoom, useReaderMenu, useReaderZoom } from "./reader-tools";
 import "./change-reader.css";
 
 export type { ChangeDirectory, ChangeFile } from "../../shared/change-reader";
@@ -35,6 +37,7 @@ export type ChangeReaderSource = ChangeDirectory["source"];
 export type ChangeReaderHandle = {
   /** Close the on-demand directory on narrow layouts and restore focus to its toggle. */
   closeDirectory(): boolean;
+  closeTransient(): boolean;
 };
 
 export type ChangeReaderProps = {
@@ -49,12 +52,16 @@ export type ChangeReaderProps = {
   identity: string;
   /** When false, no new directory or file request is made; current state stays mounted. */
   active?: boolean;
+  expanded?: boolean;
+  toolbarStart?: ReactNode;
+  toolbarEnd?: ReactNode;
   back?: () => void;
   onBackLabel?: string;
   /** Extra entries such as reviewed prototypes, shown inside the source directory. */
   directoryExtra?: ReactNode;
   /** Non-file selection such as the inline prototype preview. */
-  extraSelection?: { key: string; title: string; content: ReactNode };
+  extraSelection?: { key: string; title: string; content: ReactNode | ((controls: ReactNode) => ReactNode) };
+  onDirectoryAvailabilityChange?: (available: boolean) => void;
   onSelectFile?: () => void;
   notice?: ReactNode;
   /** True only when the current file or extra selection has readable content. */
@@ -65,8 +72,10 @@ const SPLIT_MIN_WIDTH = 620;
 const MAX_REMEMBERED_SELECTIONS = 80;
 const MAX_REMEMBERED_SCROLLS = 240;
 const selectionBySource = new Map<string, string>();
-const scrollByFile = new Map<string, number>();
+const scrollByFile = new Map<string, { top: number; index: number; offset: number }>();
 const scrollByDirectory = new Map<string, number>();
+// Individual list items remain useful anchors even in lists spanning many screens.
+const SCROLL_ANCHORS = ".proposal-markdown > :not(ul):not(ol), .proposal-markdown > :is(ul, ol) > li";
 
 /** Remember recent view state without growing the module Maps forever. */
 function remember<Key, Value>(
@@ -309,6 +318,9 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       fileUrl,
       identity,
       active = true,
+      expanded = false,
+      toolbarStart,
+      toolbarEnd,
       back,
       onBackLabel,
       directoryExtra,
@@ -316,6 +328,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       onSelectFile,
       notice,
       onFileAvailabilityChange,
+      onDirectoryAvailabilityChange,
     },
     ref,
   ) {
@@ -326,7 +339,11 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
     const directoryNode = useRef<HTMLElement>(null);
     const toggle = useRef<HTMLButtonElement>(null);
     const directoryId = useId();
-    const [wide, setWide] = useState(true);
+    const [measuredWide, setWide] = useState(true);
+    const wide = measuredWide && !expanded;
+    const menu = useReaderMenu();
+    const { zoom, setZoom } = useReaderZoom();
+    const [chapters, setChapters] = useState<{ text: string; level: number }[]>([]);
     const [directoryOpen, setDirectoryOpen] = useState(false);
     const [selection, setSelection] = useState<{
       key: string;
@@ -345,6 +362,10 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       retry: false,
       refetchOnWindowFocus: false,
     });
+
+    useEffect(() => {
+      onDirectoryAvailabilityChange?.(!!directory.data);
+    }, [directory.data, onDirectoryAvailabilityChange]);
 
     const paths = useMemo(() => {
       const listed = normalizedFiles(directory.data?.files ?? []);
@@ -436,7 +457,8 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       return true;
     }, [directoryOpen, wide]);
 
-    useImperativeHandle(ref, () => ({ closeDirectory }), [closeDirectory]);
+    const closeTransient = useCallback(() => menu.close() || closeDirectory(), [menu.close, closeDirectory]);
+    useImperativeHandle(ref, () => ({ closeDirectory, closeTransient }), [closeDirectory, closeTransient]);
 
     useLayoutEffect(() => {
       const node = root.current;
@@ -494,23 +516,37 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
     }, [directoryOpen, sourceKey, wide]);
 
     useLayoutEffect(() => {
+      const nodes = body.current?.querySelectorAll<HTMLElement>("[data-change-file-kind=markdown] .proposal-markdown h1, [data-change-file-kind=markdown] .proposal-markdown h2, [data-change-file-kind=markdown] .proposal-markdown h3, [data-change-file-kind=markdown] .proposal-markdown h4, [data-change-file-kind=markdown] .proposal-markdown h5, [data-change-file-kind=markdown] .proposal-markdown h6");
+      setChapters(!showExtra && file.data?.kind === "markdown" && nodes ? Array.from(nodes, node => ({ text: node.textContent ?? "", level: Number(node.tagName[1]) })) : []);
+    }, [showExtra, file.data, currentScrollKey]);
+
+    useLayoutEffect(() => {
       if (!active || !contentReady || !currentScrollKey) return;
       // The body keeps its DOM while the narrow directory is open, but its
       // scroll box is hidden. Restore the saved anchor once it is visible again.
       if (!wide && directoryOpen) return;
       const node = body.current;
       if (!node) return;
-      node.scrollTop = scrollByFile.get(currentScrollKey) ?? 0;
-    }, [active, contentReady, currentScrollKey, directoryOpen, wide]);
+      const saved = scrollByFile.get(currentScrollKey);
+      const blocks = node.querySelectorAll<HTMLElement>(SCROLL_ANCHORS);
+      const anchor = saved && blocks[saved.index];
+      node.scrollTop = anchor ? anchor.getBoundingClientRect().top - node.getBoundingClientRect().top + node.scrollTop - saved.offset : saved?.top ?? 0;
+    }, [active, contentReady, currentScrollKey, directoryOpen, wide, zoom]);
 
     const saveScroll = () => {
       if (!currentScrollKey) return;
       // A hidden body no longer has a meaningful scroll position to save.
-      if (!wide && directoryOpen) return;
+      if (!active || !contentReady || (!wide && directoryOpen)) return;
+      const node = body.current;
+      if (!node || !node.getClientRects().length) return;
+      const blocks = Array.from(node.querySelectorAll<HTMLElement>(SCROLL_ANCHORS));
+      const top = node.getBoundingClientRect().top;
+      let index = blocks.findIndex(block => block.getBoundingClientRect().bottom > top);
+      if (index < 0) index = blocks.length - 1;
       remember(
         scrollByFile,
         currentScrollKey,
-        body.current?.scrollTop ?? 0,
+        { top: node.scrollTop, index, offset: blocks[index]?.getBoundingClientRect().top !== undefined ? blocks[index]!.getBoundingClientRect().top - top : 0 },
         MAX_REMEMBERED_SCROLLS,
       );
     };
@@ -686,15 +722,16 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
         data-directory-open={directoryOpen ? "true" : "false"}
         aria-label={t(m, "label")}
         onKeyDownCapture={(event) => {
-          if (event.key === "Escape" && closeDirectory()) {
+          if (event.key === "Escape" && closeTransient()) {
             event.preventDefault();
             event.stopPropagation();
           }
         }}
       >
-        <header className="change-reader-head">
+        {!showExtra && <header className="change-reader-head">
+          {toolbarStart}
           <div className="change-reader-context">
-            {back && (
+            {back && !wide && !expanded && (
               <button
                 type="button"
                 className="change-reader-icon-button change-reader-back"
@@ -747,8 +784,25 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
               <Folder size={17} aria-hidden="true" />
             </button>
           )}
-        </header>
+          {!showExtra && file.data?.kind === "markdown" && chapters.length > 0 && <>
+            <ReaderIcon ref={menu.triggerRef} label={t(m, "chapters")} aria-expanded={menu.active === "chapters"} onClick={() => menu.set(menu.active === "chapters" ? null : "chapters")}><List size={17} /></ReaderIcon>
+            <ReaderPopover open={menu.active === "chapters"} triggerRef={menu.triggerRef} onClose={menu.close} className="change-reader-chapters">
+              {chapters.map((chapter, index) => <button type="button" key={index} style={{ paddingInlineStart: `${8 + (chapter.level - 1) * 12}px` }} onClick={() => {
+                const nodes = body.current?.querySelectorAll<HTMLElement>("[data-change-file-kind=markdown] .proposal-markdown h1, [data-change-file-kind=markdown] .proposal-markdown h2, [data-change-file-kind=markdown] .proposal-markdown h3, [data-change-file-kind=markdown] .proposal-markdown h4, [data-change-file-kind=markdown] .proposal-markdown h5, [data-change-file-kind=markdown] .proposal-markdown h6");
+                const container = body.current;
+                const target = nodes?.[index];
+                if (container && target) {
+                  container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                }
+                menu.close();
+              }}>{chapter.text}</button>)}
+            </ReaderPopover>
+          </>}
+          {!showExtra && (file.data?.kind === "markdown" || file.data?.kind === "text") && <ReaderZoom zoom={zoom} menu={menu} onChange={value => { saveScroll(); setZoom(value); }} />}
+          {toolbarEnd}
+        </header>}
 
+        {showExtra && !wide && directoryOpen && <header className="change-reader-head"><button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, "hideDirectory")} title={t(m, "hideDirectory")} aria-expanded="true" aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button></header>}
         {directoryPanel}
 
         <div
@@ -768,7 +822,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
 
           {showExtra ? (
             <div className="change-reader-extra" data-change-extra={extraSelection.key}>
-              {extraSelection.content}
+              {typeof extraSelection.content === "function" ? extraSelection.content(!wide && <button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} title={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button>) : extraSelection.content}
             </div>
           ) : directory.isError ? (
             <article className="change-reader-document">
@@ -833,6 +887,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
             <article
               className="change-reader-document"
               data-change-file-kind="markdown"
+              style={{ zoom: zoom / 100 }}
             >
               <ProposalMarkdown>{file.data.content}</ProposalMarkdown>
             </article>
@@ -840,6 +895,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
             <article
               className="change-reader-document"
               data-change-file-kind="text"
+              style={{ zoom: zoom / 100 }}
             >
               <pre
                 className="change-reader-code"

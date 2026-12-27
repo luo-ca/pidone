@@ -2568,6 +2568,11 @@ details[open] > summary > .disclosure-icon,
 .task-detail-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .task-details-panels { position: relative; }
 .task-details-sheet.task-details-expanded { width: min(1120px, 100vw); }
+.task-details-sheet.task-reader-fullscreen { width: 100vw; max-width: none; padding: 0; }
+.task-reader-fullscreen .drawer-heading, .task-reader-fullscreen .drawer-context, .task-reader-fullscreen .task-detail-tabs, .task-reader-fullscreen .task-content-panel { display: none !important; }
+.task-reader-fullscreen .task-reading-pane { border: 0; padding: 0; }
+.material-switcher { min-width: 0; max-width: min(220px, 35vw); height: 32px; color: var(--aw-ink); background: var(--aw-canvas); border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md); }
+.material-switcher:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
 /* Keep wrapped task facts scrollable without letting them consume the reader. */
 .task-detail-layout[data-reader-active] .drawer-context { max-height: 23%; }
 @media (max-height: 720px) {
@@ -2621,6 +2626,8 @@ details[open] > summary > .disclosure-icon,
 @container (min-width: 740px) {
   .task-reading-layout[data-reading="true"] .task-content-panel { flex: 0 0 min(30%, 295px); padding-inline-end: 12px; }
   .task-reading-pane { border-inline-start: 1px solid var(--aw-line); padding-inline-start: 12px; }
+  .task-prototype-back, .task-reading-pane .change-reader-back { display: none; }
+  .task-reading-header:not(.task-reading-label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @container (width < 740px) {
   .task-reading-layout[data-reading="true"] .task-content-panel { display: none; }
