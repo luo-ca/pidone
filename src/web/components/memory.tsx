@@ -1,3 +1,4 @@
+import { useRemovalNotice } from "./toast";
 import { projectApiPath } from "../project-context";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,14 +11,14 @@ import { memoryCreateSchema, type MemoryCreate, type MemoryEntry, type MemorySum
 import type { Role } from "../../shared/contracts";
 import { api } from "../api";
 import { defineMessages, useI18n } from "../i18n";
-import { Button, Select, restoreDialogFocus } from "./ui";
+import { Button, ConfirmDialog, Select, restoreDialogFocus } from "./ui";
 import "./memory.css";
 
 export const memoryMessages = defineMessages({
   title: "记忆库", new: "新建记忆", roleNote: "你可以维护所有角色的记忆。预算内，本组偏好全文和其他条目标题会自动发给所选模型。项目记忆仅用于本项目，全局记忆跨项目共享。",
   search: "搜索标题或正文", allTypes: "全部类型", allScopes: "全部范围", type: "类型", scope: "范围", name: "标题", body: "正文",
   save: "保存", delete: "删除", back: "返回列表", select: "选择一条记忆或新建", discard: "放弃未保存的修改？",
-  confirmDelete: "删除“{title}”？此操作不可撤销。", failure: "操作失败，请重试或检查条目是否已被修改。",
+  cancel: "取消", confirmDelete: "删除“{title}”？此操作不可撤销。", failure: "操作失败，请重试或检查条目是否已被修改。",
   saveRejected: "未能保存“{title}”。请检查输入或条目是否已变更。", deleteRejected: "未能删除“{title}”。请检查条目是否已变更。",
   saveUnconfirmed: "无法确认“{title}”是否已保存。刷新列表并核对条目及筛选条件后，再决定是否保存。",
   deleteUnconfirmed: "无法确认“{title}”是否已删除。刷新列表并核对条目及筛选条件后，再决定是否删除。",
@@ -29,7 +30,7 @@ export const memoryMessages = defineMessages({
   title: "Memory library", new: "New memory", roleNote: "You can edit every role. Within budget, the selected model receives that role’s preferences in full and other titles automatically. Project entries stay in this project. Global entries apply across projects.",
   search: "Search title or content", allTypes: "All types", allScopes: "All scopes", type: "Type", scope: "Scope", name: "Title", body: "Content",
   save: "Save", delete: "Delete", back: "Back to list", select: "Select or create a memory", discard: "Discard unsaved changes?",
-  confirmDelete: "Delete “{title}”? This cannot be undone.", failure: "Operation failed. Retry or check whether the entry has changed.",
+  cancel: "Cancel", confirmDelete: "Delete “{title}”? This cannot be undone.", failure: "Operation failed. Retry or check whether the entry has changed.",
   saveRejected: "Could not save “{title}”. Check your input or whether the entry has changed.", deleteRejected: "Could not delete “{title}”. Check whether the entry has changed.",
   saveUnconfirmed: "Could not confirm that “{title}” was saved. Refresh the list and check the entries and filters before deciding whether to save again.",
   deleteUnconfirmed: "Could not confirm that “{title}” was deleted. Refresh the list and check the entries and filters before deciding whether to delete again.",
@@ -82,6 +83,8 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
   const [read, setRead] = useState<(ReadTarget & { status: "loading" | "failed" | "retrying" }) | null>(null);
   const [writeIssue, setWriteIssue] = useState<{ message: "saveRejected" | "deleteRejected" | "saveUnconfirmed" | "deleteUnconfirmed"; title: string; needsRefresh?: boolean } | null>(null);
   const [busy, setBusy] = useState<"saving" | "deleting" | null>(null);
+  const removedNotice = useRemovalNotice();
+  const [confirming, setConfirming] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
   const loading = useRef<{ id: string; controller: AbortController } | null>(null), writing = useRef(false);
   const retryListFocused = useRef(false);
@@ -196,7 +199,7 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
     } finally { writing.current = false; setBusy(null); }
   };
   const remove = async (source: HTMLButtonElement) => {
-    if (!original || writing.current || writeIssue?.needsRefresh || !window.confirm(t(memoryMessages, "confirmDelete", { title: original.title }))) return;
+    if (!original || writing.current || writeIssue?.needsRefresh || !confirming) return;
     cancelRead();
     writing.current = true;
     setBusy("deleting"); setWriteIssue(null);
@@ -204,7 +207,8 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
       await write(`/api/memory/${original.id}`, "DELETE", { expectedVersion: original.version });
       // Prevent an earlier list response from restoring the deleted entry.
       await client.cancelQueries({ queryKey: ["memory"] });
-      if (document.activeElement === source) {
+      removedNotice(original.title);
+      if (document.activeElement === source || source.closest("dialog")?.contains(document.activeElement)) {
         const rows = Array.from(results.current?.querySelectorAll<HTMLButtonElement>("[data-memory-entry]") ?? []);
         const index = rows.findIndex(row => row.dataset.memoryEntry === original.id);
         focusAfter.current = { area: "list", options: index < 0 ? undefined : [rows[index + 1] ?? null, rows[index - 1] ?? null], from: source };
@@ -216,7 +220,7 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
     } catch (error) {
       const rejected = error instanceof MemoryWriteRejected;
       setWriteIssue({ message: rejected ? "deleteRejected" : "deleteUnconfirmed", title: original.title, needsRefresh: !rejected });
-    } finally { writing.current = false; setBusy(null); }
+    } finally { writing.current = false; setBusy(null); setConfirming(false); }
   };
   const checkList = async () => {
     if (!writeIssue || list.isFetching || writing.current) return;
@@ -249,12 +253,17 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
           {busy === "saving" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
         </MemoryTool>
         <MemoryTool ref={deleteTool} label={t(memoryMessages, busy === "deleting" ? "deleting" : "delete")} disabled={!original}
-          aria-disabled={!!busy || !!writeIssue?.needsRefresh} onClick={event => void remove(event.currentTarget)}>
+          aria-disabled={!!busy || !!writeIssue?.needsRefresh} onClick={() => { if (!writing.current && !writeIssue?.needsRefresh) setConfirming(true); }}>
           {busy === "deleting" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
         </MemoryTool>
       </div>
       {read && read.status !== "failed" && <span className={read.title || read.status === "retrying" ? "sr-only" : "memory-read-progress"} role="status">{t(memoryMessages, "reading")}</span>}
     </header>
+    {confirming && original && <ConfirmDialog kind="memory" title={t(memoryMessages, "delete")}
+      cancel={t(memoryMessages, "cancel")} action={t(memoryMessages, "delete")} busy={busy === "deleting"}
+      pendingText={t(memoryMessages, "deleting")} onCancel={() => setConfirming(false)} onConfirm={button => void remove(button)}>
+      {t(memoryMessages, "confirmDelete", { title: original.title })}
+    </ConfirmDialog>}
     {read && read.status !== "loading" && <div className="memory-feedback"><span role="alert">{t(memoryMessages, "readFailure")}{read.title && ` ${read.title}`}</span>
       <MemoryTool label={retry} aria-disabled={read.status === "retrying"} onClick={event => {
         if (!loading.current && guard()) void open(read, event.currentTarget);
