@@ -13,12 +13,12 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Copy,
   History,
   Filter,
 } from "lucide-react";
 import { useTaskTeam } from "../task-team-query";
 import { MemberDuration, MemberStatus, useTeamRosterHint } from "./team-member";
+import { IdentityCopy } from "./identity-copy";
 import { useEvolutionActivitySession } from "../evolution-activity";
 import type { Execution, TaskEvent, TaskView } from "../../shared/contracts";
 import {
@@ -108,7 +108,6 @@ export function TaskTeam({
   const [filter, setFilter] = useState("all");
   const [bottom, setBottom] = useState(true);
   const [jump, setJump] = useState(0);
-  const [copyStatus, setCopyStatus] = useState("");
   const [range, setRange] = useState({ overflow: false, start: true, end: true, first: 0, last: 0 });
   const [localReading, setLocalReading] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -553,10 +552,7 @@ export function TaskTeam({
     navigated.current = direction < 0 ? "previous" : "next";
     setSelectedKey(next.key);
   };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(filter); setCopyStatus(t(m, "copied")); }
-    catch { setCopyStatus(t(m, "copyFailed")); }
-  };
+  const hasMemberFilter = filter !== "all" && filter !== "runtime" && task.executions.some(execution => execution.id === filter);
   const identity = selected?.identity;
   const selectedEvent = selected?.event;
   const actor = selectedEvent?.actorId
@@ -679,9 +675,10 @@ export function TaskTeam({
             </li>)}</ul>
           </details> : null}
           <div className="task-team-log-heading"><h2>{t(w, "executionLog")}</h2><Select aria-label={t(w, "filterActors")} value={filter} onChange={(event) => select(event.target.value)}><option value="all">{t(w, "allActors")}</option><option value="runtime">{t(m, "runtime")}</option>{task.executions.map((execution) => <option key={execution.id} value={execution.id}>{execution.name} · {execution.id.slice(0, 10)}</option>)}</Select>
-            {filter !== "all" && filter !== "runtime" && <button type="button" className="task-team-icon" aria-label={t(m, "copy")} title={t(m, "copy")} onClick={copy}><Copy size={16} /></button>}
+            {hasMemberFilter && <IdentityCopy value={filter} active={active && sourceVisible} size={16} label={t(m, "copy")}
+              success={t(m, "copied")} failure={t(m, "copyFailed", { name: filterName })} />}
             {(!bottom || activeWindow) && <button type="button" className="task-team-icon" aria-label={t(m, "latest")} title={t(m, "latest")} onClick={jumpToLatest}><ArrowDownToLine size={16} /></button>}
-          </div><div className="sr-only" role="status">{copyStatus}</div>
+          </div>
           {activeWindow && (!open || (!narrow && !sourceHidden)) && (
             <p className="task-team-old-window" role="status">
               <History size={14} aria-hidden="true" />{t(m, "olderWindow")}

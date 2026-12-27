@@ -111,6 +111,45 @@ pnpm test:e2e
 
 受控 SDK、HTTP 和浏览器夹具用于验证路由、暂停、目标更新、布局、交互及交付门槛，不作为真实模型自主交付的证据。
 
+### 工作台交互回归
+
+使用 Node 24、pnpm 10、Git 2.43+ 和匹配的 Playwright Chromium。在独立检出中构建实际工作台，使用隔离浏览器及临时 HOME（配置独立的 XDG 目录；若已安装浏览器，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向其绝对路径）。以下 `test:e2e` 命令各自分配回环端口和输出目录，服务使用临时 Git 项目、合成数据与受控 SDK／HTTP。不要接入日常仓库、密钥、MCP 服务器或付费模型；手动试用结束后停止本次服务。
+
+```sh
+pnpm typecheck
+pnpm exec vitest run tests/i18n.test.ts
+pnpm build
+pnpm test:e2e tests/browser/task-identifiers.spec.ts tests/browser/chat-session-copy.spec.ts tests/browser/task-detail-context.spec.ts tests/browser/trash.spec.ts --workers=1
+pnpm test:e2e tests/browser/interaction-toast.spec.ts tests/browser/first-run-skills.spec.ts tests/browser/global-model-settings.spec.ts tests/browser/model-settings.spec.ts tests/browser/agent-resources.spec.ts tests/browser/tasklead-thinking.spec.ts tests/browser/mcp-settings.spec.ts tests/browser/mcp-role-team.spec.ts tests/browser/task-execution-team.spec.ts --workers=1
+pnpm test:e2e tests/browser/chat-new-main.spec.ts tests/browser/workbench.spec.ts tests/browser/delivery-review.spec.ts tests/browser/message-center.spec.ts tests/browser/project-home-flow.spec.ts tests/browser/project-switcher.spec.ts tests/browser/model-usage.spec.ts tests/browser/memory.spec.ts --workers=1
+git diff --check
+```
+
+同时运行受影响的 Vitest 套件。若改动仍以 OpenSpec change 存在，用仓库自带 CLI 执行 `pnpm exec openspec validate <change-name> --strict`（将占位符换成实际变更名）。
+
+- 按[使用路径](usage.md#操作反馈与-id-复制)真实读取剪贴板并与完整原值比对；等待、拒绝和切换对象时不冒充已复制。设置应能从确认值读出普通成功；实际导入数、任务回收去向及团队应用组只通知一次。拒绝、首读失败、部分清理或丢回执留在原区域；核对只重读不重发。区分真实浏览器操作和受控故障（例如真实删除后替换回执不是制造磁盘故障），DOM 状态播报点不等于真实读屏验证。
+- 用相同项目样本、语言、窗口和布局分别采集改前、候选与整合正式版；每版单独构建，记录提交或补丁、浏览器版本和命令。覆盖双语长文本、桌面、360／390px、实际并排、键鼠和触控模拟。比较提示出现前／中／后的控件位置、遮挡、焦点和滚动，检查逐层 Escape 和组字键，无关草稿与附件不丢。保存隔离输出目录的截图和测量，手动合成的组字事件不等同于实测操作系统输入法。
+
+构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
+
+```sh
+pnpm test:e2e tests/browser/interaction-layout.spec.ts tests/browser/interaction-toast.spec.ts --workers=1
+pnpm test:e2e tests/browser/task-team.spec.ts --workers=1 --grep '42 executions stay compact'
+PIDONE_DETAIL_REAL_ZOOM=125 pnpm test:e2e tests/browser/interaction-layout.spec.ts --workers=1 --grep 'at browser zoom'
+PIDONE_DETAIL_REAL_ZOOM=150 pnpm test:e2e tests/browser/interaction-layout.spec.ts --workers=1 --grep 'at browser zoom'
+PIDONE_DETAIL_REAL_ZOOM=1 pnpm test:e2e tests/browser/task-detail-reflow.spec.ts --grep 'compact detail keeps its filtered log' --workers=1
+```
+
+[Chromium 缩放夹具](../tests/browser/task-detail-zoom.fixture.ts)在 1440px 浏览器窗口中用 `tabs.getZoom` 核对原生倍率，并验证 DPR（1.25／1.5）、CSS 视口宽度（1152／960px）及 `visualViewport.scale`（1）。125% 时实际并排运行，Chat 栏调至 320 CSS px；150% 时视口低于并排断点，验证独立 Chat。详情日志旧命令的 `1` 仍表示 150%。CSS `zoom` 或仅缩小 CSS 视口不能代替这项验证。
+
+**手动隔离试用：**构建后，在独立 shell 中将 `HOME`、`TMPDIR`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_CACHE_HOME`、`XDG_STATE_HOME` 和 `PI_CODING_AGENT_DIR` 指向新建的临时目录，保持 `TMPDIR` 路径短。使用全新的浏览器配置；不要复制日常配置、凭据或连接真实上游。确认端口空闲后运行：
+
+```sh
+HOST=127.0.0.1 PORT=4179 PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+打开 `http://127.0.0.1:4179/__test/task-execution-team/preview`，在「执行方案试用 · Task execution presets → 团队」查看「历史执行记录」，切换执行筛选并复制筛选项的完整 ID，与详情和剪贴板比对。关闭详情回到原卡，检查焦点；进入 Chat，试独立和并排切换、打开任务再返回，检查草稿、附件和阅读位置。再试全局设置的模型／Skills／MCP、项目设置的 Agent，以及将一项合成任务移入回收站后复制 ID 并恢复。需要制造失败或部分成功时用以上受控回归，不操作真实资源。每版从相同夹具种子启动、按相同视窗和步骤复测并记录；服务包含强权限测试接口，只能绑定回环。结束后停止服务，再清理临时目录。
+
 ### 资料与原型阅读器
 
 先运行 `pnpm build`，再运行任务与提案阅读器、相关 Chat 用例和执行设置回归。这些检查不代替实际浏览器走查。

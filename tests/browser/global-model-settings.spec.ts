@@ -351,8 +351,35 @@ test("pending and failed reads do not open setup; manually retry after repairing
   await expect(dialog.getByRole("alert")).toContainText("读取失败");
   await expect(setup(dialog)).toHaveCount(0);
   await rm(file);
-  await dialog.getByRole("button", { name: "重新读取", exact: true }).click();
+  const retry = dialog.getByRole("button", { name: "重新读取", exact: true });
+  await expect(retry).toHaveAttribute("data-tooltip", "重新读取");
+  await expect(retry).not.toHaveAttribute("title");
+  await expect(retry).toHaveText("");
+  await retry.hover();
+  await expect.poll(() => retry.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"重新读取"');
+  expect(await retry.boundingBox()).toMatchObject({ width: 36, height: 36 });
+  await page.setViewportSize({ width: 390, height: 720 });
+  await dialog.getByRole("tab", { name: "模型", exact: true }).hover();
+  await dialog.getByRole("tab", { name: "模型", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  await expect(retry).toBeFocused();
+  await expect.poll(() => retry.evaluate(el => getComputedStyle(el, "::after").content)).toBe('"重新读取"');
+  const before = await retry.boundingBox();
+  expect(before).toMatchObject({ width: 40, height: 40 });
+  let releaseRetry!: () => void;
+  const retryGate = new Promise<void>(resolve => { releaseRetry = resolve; });
+  let reads = 0;
+  await page.route(`**${settingsPath}`, async route => { reads++; await retryGate; await route.continue(); });
+  try {
+    await page.keyboard.press("Enter");
+    await expect(retry).toHaveAttribute("aria-busy", "true");
+    await expect(retry).toBeFocused();
+    expect(await retry.boundingBox()).toEqual(before);
+    await page.keyboard.press("Enter");
+  } finally { releaseRetry(); }
   await expect(setup(dialog)).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "接口类型" })).toBeFocused();
+  expect(reads).toBe(1);
   await later(dialog).click();
   await expect(connect(page)).toBeVisible();
   expect(service.starts).toEqual([]);
@@ -395,7 +422,9 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await saveDefault(first).click();
   await expect(first.getByRole("heading", { name: "加载全局 Skills" })).toBeVisible();
   await expect(first.getByRole("status").filter({ hasText: "模型已保存" })).toBeVisible();
+  await expect(page.locator(".settings-toast")).toHaveText("模型已保存");
   await finishFirstRun(first);
+  await expect(page.locator(".settings-toast")).toBeEmpty({ timeout: 5000 });
   const dialog = homeDialog(page);
   await expect(gear(page)).toBeFocused();
   const saved = await readModelSettings(request);
@@ -463,6 +492,7 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await modelId(aSettings).fill(edited);
   await aSettings.getByRole("button", { name: "保存模型", exact: true }).click();
   await expect(modelEntry(aSettings, edited)).toBeVisible();
+  await expect(aPage.locator(".settings-toast")).toBeEmpty();
 
   // The initial home document explicitly re-reads the project edit on reopening.
   const reread = modelRead(page);
@@ -482,7 +512,8 @@ test("saves without testing or opening a project, then shares edits, defaults an
   await expect(rolePicker(dialog, "Worker")).toHaveValue(saved.defaultModelId!);
   await expect(rolePicker(dialog, "Main")).toHaveValue("");
   await expect(rolePicker(dialog, "TaskLead")).toHaveValue("");
-  await expect(dialog.getByRole("tab")).toHaveCount(6);
+  await expect(page.locator(".settings-toast")).toBeEmpty();
+  await expect(dialog.getByRole("tab")).toHaveText(["模型", "Skills", "MCP", "通知", "语言", "服务日志", "关于"]);
   await page.screenshot({ path: info.outputPath("04-model-library-zh.png"), animations: "disabled" });
 
   const shared = await readModelSettings(request);
@@ -655,6 +686,67 @@ test("edits only the shared window and compaction policy without activating any 
 });
 
 
+test("assignment conflict reread returns focus to the selector unless the user has moved on", async ({ page, request, service }) => {
+  for (const model of [firstModel, secondModel]) {
+    const { revision } = await readModelSettings(request);
+    expect((await request.post(savePath, { data: { protocol: "anthropic", baseUrl: service.endpoint, modelId: model, apiKey, expectedRevision: revision } })).ok()).toBe(true);
+  }
+  await openHome(page);
+  await gear(page).click();
+  const dialog = homeDialog(page);
+  const worker = rolePicker(dialog, "Worker");
+  const retry = dialog.getByRole("button", { name: "重新读取", exact: true });
+  const { models } = await readModelSettings(request);
+  const conflictAssignment = async (defaultWindow: number) => {
+    const { revision } = await readModelSettings(request);
+    expect((await request.post(settingsPath, { data: { expectedRevision: revision, context: { defaultWindow } } })).ok()).toBe(true);
+    const conflict = page.waitForResponse(response => new URL(response.url()).pathname === settingsPath && response.status() === 409);
+    await worker.selectOption(models[1]!.id);
+    await conflict;
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(worker).toHaveValue("");
+    await expect(retry).toHaveAttribute("data-tooltip", "重新读取");
+    await expect(retry).toHaveText("");
+  };
+
+  await conflictAssignment(512000);
+  await page.route(`**${settingsPath}`, route => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE" } }), { times: 1 });
+  await retry.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("读取失败");
+  await expect(retry).toHaveCount(1);
+  await expect(retry).toBeFocused();
+  await retry.press("Enter");
+  await expect(retry).toHaveCount(0);
+  await expect(worker).toBeFocused();
+
+  await conflictAssignment(1024000);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**${settingsPath}`, async route => { await gate; await route.continue(); }, { times: 1 });
+  const language = dialog.getByRole("tab", { name: "语言" });
+  const english = homeDialog(page, "Global settings");
+  const received = modelRead(page);
+  try {
+    await retry.click();
+    await expect(retry).toHaveAttribute("aria-busy", "true");
+    await language.click();
+    const preference = dialog.getByRole("combobox", { name: "语言" });
+    await preference.selectOption("en");
+    await english.getByRole("combobox", { name: "Language" }).focus();
+  } finally { release(); }
+  await received;
+  // The re-read resolves the old conflict, not the new category, value or focus.
+  await expect(english.locator(".model-settings-assignment .model-settings-error")).toHaveCount(0);
+  await expect(english.getByRole("combobox", { name: "Language" })).toBeFocused();
+  await expect(english.getByRole("combobox", { name: "Language" })).toHaveValue("en");
+  await expect(english.getByRole("tab", { name: "Language" })).toHaveAttribute("aria-selected", "true");
+  await english.getByRole("tab", { name: "Models", exact: true }).click();
+  await english.getByRole("combobox", { name: /Worker/ }).selectOption(models[1]!.id);
+  await expect.poll(async () => (await readModelSettings(request)).roles.worker).toBe(models[1]!.id);
+  await expect(page.locator(".settings-toast")).toBeEmpty();
+  expect(service.calls).toEqual([]);
+});
+
 test("delete popover protects assignments, cancels by keyboard, and deletes only confirmed connection", async ({ page, request, service }, info) => {
   let response = await request.post(savePath, { data: { protocol: "anthropic", baseUrl: service.endpoint, modelId: firstModel, apiKey, expectedRevision: 0, assignTo: "default" } });
   expect(response.ok()).toBeTruthy();
@@ -675,10 +767,9 @@ test("delete popover protects assignments, cancels by keyboard, and deletes only
   await expect(dialog).toBeVisible();
   await expect(dialog.locator(".model-delete-popover")).toHaveCount(0);
   await second.click(); await dialog.getByRole("button", { name: "确认删除" }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "模型已删除" })).toHaveCount(1);
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toHaveCount(0, { timeout: 5000 });
   await expect(second).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: `编辑 ${firstModel}（${service.endpoint}）` })).toBeFocused();
+  await expect(page.locator(".settings-toast")).toBeEmpty();
   expect((await readModelSettings(request)).models.map(model => model.id)).toEqual([data.models[0]!.id]);
 });
 
@@ -731,8 +822,7 @@ test("delete conflict reload and duplicate prevention evidence", async ({ page, 
   page.on("request", req => { if (new URL(req.url()).pathname === "/api/models/delete" && req.method() === "POST") posts++; });
   await dialog.getByRole("button", { name: "确认删除" }).click();
   await expect(dialog.locator(".model-delete-popover [role=alert]")).toBeVisible();
-  await expect(page.locator(".settings-toast")).toHaveText("");
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toHaveCount(0);
+  await expect(page.locator(".settings-toast")).toBeEmpty();
   await page.route(`**${settingsPath}`, route => route.fulfill({ status: 503, json: { code: "MODEL_SETTINGS_UNAVAILABLE" } }), { times: 1 });
   await dialog.getByRole("button", { name: "重新读取后再次核对" }).click();
   await expect(dialog.locator(".model-delete-popover [role=alert]")).toContainText("无法读取");
@@ -745,15 +835,19 @@ test("delete conflict reload and duplicate prevention evidence", async ({ page, 
   await page.route("**/api/models/delete", async route => { started(); await gate; await route.continue(); }, { times: 1 });
   try {
     await dialog.getByRole("button", { name: "确认删除" }).click(); await pending;
-    await expect(dialog.getByRole("button", { name: "确认删除" })).toBeDisabled();
+    const confirm = dialog.getByRole("button", { name: "确认删除" });
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toBeFocused();
+    await expect(confirm).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Enter");
     expect(posts).toBe(2);
   } finally { release(); }
   await expect(trigger).toHaveCount(0);
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toBeVisible();
+  await expect(page.locator(".settings-toast")).toBeEmpty();
   expect(posts).toBe(2);
 });
 
-test("delete protections and toast do not shift settings", async ({ page, request, service }) => {
+test("delete protections and silent confirmations do not shift settings", async ({ page, request, service }) => {
   let response = await request.post(savePath, { data: { protocol: "anthropic", baseUrl: service.endpoint, modelId: firstModel, apiKey, expectedRevision: 0 } });
   let settings = await response.json() as ModelSettings;
   response = await request.post(savePath, { data: { protocol: "anthropic", baseUrl: service.endpoint + "/other", modelId: secondModel, apiKey, expectedRevision: settings.revision } });
@@ -777,19 +871,62 @@ test("delete protections and toast do not shift settings", async ({ page, reques
   const second = dialog.getByRole("button", { name: `删除 ${secondModel}（${service.endpoint}/other）` });
   await first.click(); await dialog.getByRole("button", { name: "确认删除" }).click();
   await expect(first).toHaveCount(0);
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toBeVisible();
-  const toast = page.locator(".settings-toast");
-  await expect(toast).toHaveText("模型已删除");
-  const toastBox = (await toast.boundingBox())!;
-  expect(Math.abs(toastBox.x + toastBox.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2);
-  await expect(dialog.getByRole("button", { name: "关闭设置" })).not.toBeFocused();
-  expect(await rectangles()).toEqual(before);
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toHaveCount(0, { timeout: 5000 });
-  await expect(toast).toHaveText("");
+  await expect(page.locator(".settings-toast")).toBeEmpty();
+  await expect(modelEntry(dialog, secondModel)).toBeFocused();
   expect(await rectangles()).toEqual(before);
   await second.click(); await expect(panel).toContainText("最后一条");
   await panel.getByRole("button", { name: "添加替代模型" }).click();
   await expect(modelId(dialog)).toBeVisible();
+});
+
+test("confirms a Key-only save once, without moving the library or focus", async ({ page, request, service }, info) => {
+  const seeded = await request.post(savePath, { data: { protocol: "anthropic", baseUrl: service.endpoint, modelId: firstModel, apiKey, expectedRevision: 0 } });
+  expect(seeded.ok()).toBeTruthy();
+  const baseline = await seeded.json() as ModelSettings;
+  await openHome(page); await gear(page).click();
+  const dialog = homeDialog(page), entry = modelEntry(dialog, firstModel);
+  await expect(entry).toBeVisible();
+  const rectangles = () => Promise.all([dialog, dialog.locator(".model-settings-heading"), dialog.locator(".model-settings-add"), dialog.locator(".model-settings-assignment"), entry].map(item => item.boundingBox()));
+  const before = await rectangles();
+  await entry.press("Enter");
+  await expect(keyInput(dialog)).toBeEmpty();
+  await keyInput(dialog).fill(otherKey);
+  const save = dialog.getByRole("button", { name: "保存模型", exact: true });
+  let writes = 0;
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void; const pending = new Promise<void>(resolve => { started = resolve; });
+  await page.route(`**${savePath}`, async route => { writes++; started(); await gate; await route.continue(); });
+  const toast = page.locator(".settings-toast"), status = dialog.getByRole("status").filter({ hasText: `已保存 ${firstModel} 的 API Key` });
+  try {
+    await save.press("Enter"); await pending;
+    const busy = dialog.getByRole("button", { name: "保存中…", exact: true });
+    await expect(busy).toBeFocused();
+    await expect(busy).toBeDisabled();
+    await page.keyboard.press("Enter");
+    await expect(toast).toBeEmpty();
+    expect((await readModelSettings(request)).revision).toBe(baseline.revision);
+  } finally { release(); }
+  await expect(status).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `已保存 ${firstModel} 的 API Key` })).toHaveCount(1);
+  await expect(toast).toHaveText(`已保存 ${firstModel} 的 API Key`);
+  const box = (await toast.boundingBox())!, bounds = (await dialog.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(2);
+  expect(box.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  await expect(entry).toBeFocused();
+  expect(await rectangles()).toEqual(before);
+  const changed = await readModelSettings(request);
+  expect(changed.revision).toBe(baseline.revision + 1);
+  expect(changed.models).toMatchObject(baseline.models);
+  expect(changed.roles).toEqual(baseline.roles);
+  expect(changed.defaultModelId).toBe(baseline.defaultModelId);
+  expect(writes).toBe(1);
+  expect(service.calls).toEqual([]);
+  await page.screenshot({ path: info.outputPath("key-only-save-feedback.png"), animations: "disabled" });
+  await expect(toast).toBeEmpty({ timeout: 5000 });
+  await expect(status).toHaveCount(0);
+  expect(await rectangles()).toEqual(before);
+  await entry.click(); await expect(keyInput(dialog)).toBeEmpty();
+  await expectNoStoredKeys(page);
 });
 
 test("delete in project is reflected at home", async ({ page, context, request, service }) => {
@@ -804,7 +941,8 @@ test("delete in project is reflected at home", async ({ page, context, request, 
   const dialog = await openProjectSettings(project);
   await dialog.getByRole("button", { name: `删除 ${secondModel}（${service.endpoint}/other）` }).click();
   await dialog.getByRole("button", { name: "确认删除" }).click();
-  await expect(dialog.getByRole("status").filter({ hasText: "模型已删除" })).toBeVisible();
+  await expect(modelEntry(dialog, secondModel)).toHaveCount(0);
+  await expect(project.locator(".settings-toast")).toBeEmpty();
   await gear(page).click(); await expect(modelEntry(homeDialog(page), secondModel)).toHaveCount(0);
   expect(await readModelSettings(request, projectSettingsPath(id))).toEqual(await readModelSettings(request));
 });

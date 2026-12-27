@@ -163,13 +163,130 @@ for (const locale of ["en-US", "zh-CN"] as const) for (const width of [360, 1280
       if (narrow) await button(detail, n.back).click();
       await expect(search).toHaveValue("group-");
       await expect(filter).toHaveValue("untested");
-      // The earlier import feedback is cleared when opening the editor, increasing the list viewport.
-      expect(await list.evaluate(el => el.scrollTop)).toBe(await list.evaluate((el, top) => Math.min(top, el.scrollHeight - el.clientHeight), listTop));
+      expect(await list.evaluate(el => el.scrollTop)).toBe(listTop);
       expect(service.starts).toEqual([]);
       expect(await (await request.get("/api/projects")).json()).toEqual([]);
     });
   });
 }
+
+test("MCP first read failure does not look empty and can be retried", async ({ page, service }) => {
+  await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void; const pending = new Promise<void>(resolve => { started = resolve; });
+  let reads = 0;
+  await page.route(`${service.url}/api/mcp`, async route => {
+    if (++reads === 1) await route.fulfill({ status: 503, json: { code: "MCP_LIBRARY_UNAVAILABLE" } });
+    else { started(); await gate; await route.continue(); }
+  });
+  await page.goto("/");
+  await button(page.getByRole("dialog", { name: "Welcome to PiDone" }), "Set up later").click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Global settings", exact: true });
+  await settings.getByRole("tab", { name: "MCP", exact: true }).click();
+  const panel = settings.getByRole("tabpanel", { name: "MCP" });
+  await expect(panel.getByRole("alert")).toContainText("Could not read or save the MCP library");
+  await expect(panel.getByText("No servers yet.", { exact: false })).toHaveCount(0);
+  await expect(panel.getByText("0 servers")).toHaveCount(0);
+  const reload = button(panel, "Reload");
+  try {
+    await reload.press("Enter"); await pending;
+    await expect(reload).toBeDisabled();
+    await expect(reload).toBeFocused();
+    await page.keyboard.press("Enter");
+  } finally { release(); }
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByText("No servers yet.", { exact: false })).toBeVisible();
+  await expect(panel.getByText("0 servers")).toBeVisible();
+  await expect(panel.getByRole("searchbox")).toBeFocused();
+  expect(reads).toBe(2);
+});
+
+test("keeps filtered MCP state, focus and geometry while applying confirmed writes", async ({ page, request, service }, info) => {
+  await page.setViewportSize({ width: 1280, height: 880 });
+  await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  const target = { url: "http://127.0.0.1:65530/mcp" };
+  const created = await request.post("/api/mcp/import", { data: { source: JSON.stringify({ mcpServers: { "kept-one": target, "kept-two": target } }) } });
+  expect(created.ok()).toBe(true);
+  const [first, second] = await created.json();
+  const enabledPath = (id: string) => `/api/mcp/${id}/enabled`;
+  for (const row of [first, second]) expect((await request.post(enabledPath(row.id), { data: { expectedVersion: row.version, enabled: false } })).ok()).toBe(true);
+  await page.goto("/");
+  await button(page.getByRole("dialog", { name: "Welcome to PiDone" }), "Set up later").click();
+  await page.getByRole("button", { name: "Global settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Global settings", exact: true });
+  await settings.getByRole("tab", { name: "MCP", exact: true }).click();
+  const panel = settings.getByRole("tabpanel", { name: "MCP" });
+  const search = panel.getByRole("searchbox"), list = panel.getByRole("list", { name: "MCP servers" });
+  const toolbar = panel.locator(".mcp-toolbar"), filter = panel.getByRole("combobox", { name: "Filter by test status" });
+  const toast = page.locator(".settings-toast");
+  const geometry = () => Promise.all([settings, toolbar, search, list].map(value => value.boundingBox()));
+  await search.fill("kept-");
+  const before = await geometry();
+  const fail = "**" + enabledPath(first.id);
+  await page.route(fail, route => route.fulfill({ status: 409, json: { code: "MCP_VERSION_CONFLICT" } }), { times: 1 });
+  const power = (label: string) => panel.getByRole("switch", { name: label });
+  await button(list, "kept-one").click();
+  await power("Enable kept-one").click();
+  await expect(panel.getByRole("alert")).toContainText("changed or deleted");
+  await expect(power("Enable kept-one")).not.toBeChecked();
+  await expect(toast).toBeEmpty();
+  await button(list, "kept-two").click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await button(list, "kept-one").click();
+  await button(panel, "Reload").click();
+  const enable = power("Enable kept-one");
+  await expect(enable).toBeEnabled();
+  await expect(enable).toBeFocused();
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  let started!: () => void; const pending = new Promise<void>(resolve => { started = resolve; });
+  let writes = 0;
+  await page.route(fail, async route => { writes++; started(); await gate; await route.continue(); });
+  try {
+    await enable.press("Enter"); await pending;
+    await expect(enable).toBeFocused();
+    await expect(enable).toBeDisabled();
+    await expect(enable).not.toBeChecked();
+    await page.keyboard.press("Enter");
+    await expect(toast).toBeEmpty();
+    expect(await geometry()).toEqual(before);
+    await search.focus();
+  } finally { release(); }
+  await expect(power("Disable kept-one")).toBeChecked();
+  await expect(search).toBeFocused();
+  await expect(toast).toBeEmpty();
+  expect(await geometry()).toEqual(before);
+  expect(writes).toBe(1);
+
+  const importerButton = button(panel, "Import JSON");
+  await importerButton.click();
+  const importer = page.getByRole("dialog", { name: "Import JSON", exact: true });
+  await importer.getByRole("textbox", { name: "mcpServers JSON" }).fill(JSON.stringify({ mcpServers: { "outside-search": target } }));
+  await button(importer, "Import servers").press("Enter");
+  await expect(importer).toHaveCount(0);
+  await expect(importerButton).toBeFocused();
+  const message = "Imported 1 server. No server was started.";
+  await expect(toast).toHaveText(message);
+  await expect(settings.getByRole("status").filter({ hasText: message })).toHaveCount(1);
+  await expect(button(list, "outside-search")).toHaveCount(0);
+  await expect(search).toHaveValue("kept-");
+  expect(await geometry()).toEqual(before);
+  await page.screenshot({ path: info.outputPath("mcp-filtered-import-feedback.png"), animations: "disabled" });
+  await expect(toast).toBeEmpty({ timeout: 5000 });
+  expect(await geometry()).toEqual(before);
+  const data = await (await request.get("/api/mcp")).json();
+  expect(data).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.id, enabled: true }), expect.objectContaining({ name: "outside-search" })]));
+
+  await filter.selectOption("off");
+  await button(list, "kept-two").click();
+  await power("Enable kept-two").press("Enter");
+  await expect(panel.getByText("No matching servers.")).toBeVisible();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("kept-");
+  await expect(filter).toHaveValue("off");
+  await expect(toast).toBeEmpty();
+  expect(service.starts).toEqual([]);
+});
 
 test.describe("English desktop", () => {
   test.use({ locale: "en-US", viewport: { width: 1280, height: 780 } });
@@ -230,7 +347,7 @@ test.describe("English desktop", () => {
       await expect(local.getByText("Continue only if you trust its source and purpose.", { exact: false })).toBeVisible();
       expect(existsSync(good)).toBe(false);
       await button(local, "Confirm and test").click();
-      await expect(local.getByRole("status")).toHaveText("Test passed. Read 3 tools and closed the connection.");
+      await expect(local.locator('.mcp-feedback[role="status"]')).toHaveText("Test passed. Read 3 tools and closed the connection.");
       await button(local, "View tool list").click();
       const tools = panel.getByRole("list", { name: "3 tools" });
       await expect(tools.getByRole("listitem")).toHaveCount(3);
@@ -256,7 +373,7 @@ test.describe("English desktop", () => {
       expect(methods(broken)).toEqual(["start", "initialize", "exit"]);
       const corrected = await preview(panel, "local-fail");
       await button(corrected, "Confirm and test").click();
-      await expect(corrected.getByRole("status")).toContainText("Read 3 tools");
+      await expect(corrected.locator('.mcp-feedback[role="status"]')).toContainText("Read 3 tools");
       await button(corrected, "View tool list").click();
       expect(methods(broken)).toEqual(["start", "initialize", "exit", ...handshake, "exit"]);
 
@@ -265,7 +382,7 @@ test.describe("English desktop", () => {
       await button(cancel, "Confirm and test").click();
       await expect.poll(() => methods(slow)).toContain("tools/list");
       await button(cancel, "Cancel test").press("Enter");
-      await expect(cancel.getByRole("status")).toHaveText("Test cancelled and the connection is closed.");
+      await expect(cancel.locator('.mcp-feedback[role="status"]')).toHaveText("Test cancelled and the connection is closed.");
       expect(methods(slow)).toEqual([...handshake, "exit"]);
       await button(cancel, "Done").click();
       await expect(panel.getByRole("region", { name: "Server details" })).toContainText("Test cancelled");
@@ -308,7 +425,7 @@ test.describe("English desktop", () => {
       expect(methods(http)).toEqual(["start"]);
       await page.screenshot({ path: info.outputPath("mcp-project-preview.png"), animations: "disabled" });
       await button(remote, "Confirm and test").click();
-      await expect(remote.getByRole("status")).toContainText("Read 3 tools");
+      await expect(remote.locator('.mcp-feedback[role="status"]')).toContainText("Read 3 tools");
       await button(remote, "View tool list").click();
       await expect(projectPanel.getByRole("list", { name: "3 tools" })).toContainText("fixture_read");
       expect(methods(http)).toEqual([...handshake, "http-delete"]);

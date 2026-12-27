@@ -24,13 +24,15 @@ test.afterEach(async ({ request }) => {
 for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
   test(`TaskLead seven levels and keyboard at ${width}px ${language}`, async ({ page, request }, info) => {
     await managed(request);
+    expect((await request.put('/api/projects/P-000000000001/tasklead/settings', { data: { thinkingLevel: 'high' } })).ok()).toBe(true);
     await page.setViewportSize({ width, height: 720 });
     const dialog = await open(page, language);
     const role = dialog.locator(".ar-team-role").filter({ has: page.getByRole("heading", { name: "TaskLead", exact: true }) });
     const setting = role.locator('[data-role="tasklead-thinking-setting"]');
     const trigger = setting.locator('[data-action="open-thinking"]');
     await expect(trigger).toBeEnabled();
-    expect(await role.locator('.ar-group-heading, .ar-agent-instructions, [data-role="tasklead-thinking-setting"]').evaluateAll(els => els.map(el => el.className))).toEqual(["ar-group-heading", "ar-agent-instructions", "ar-thinking"]);
+    await expect(role.getByRole('button', { name: /为 TaskLead 选择 Skills|Select Skills for TaskLead/ })).toBeVisible();
+    expect(await role.locator('.ar-agent-instructions, [data-role="tasklead-thinking-setting"]').evaluateAll(els => els.map(el => el.className))).toEqual(["ar-agent-instructions", "ar-thinking"]);
     await trigger.focus(); await page.keyboard.press("Enter");
     const menu = page.locator('[data-role="thinking-menu"]');
     await expect(menu.locator('[data-level]')).toHaveCount(7);
@@ -38,10 +40,32 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
     const box = (await menu.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(width);
     await page.keyboard.press("Escape"); await expect(trigger).toBeFocused();
+    const before = await setting.boundingBox();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let writes = 0;
+    await page.route('**/api/projects/P-000000000001/tasklead/settings', async route => {
+      if (route.request().method() === 'PUT') { writes += 1; await held; }
+      await route.continue();
+    });
     await trigger.focus(); await page.keyboard.press('Enter');
     await menu.locator('[data-level="max"]').focus(); await page.keyboard.press('Enter');
+    try {
+      await expect(trigger).toHaveAttribute('aria-busy', 'true');
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toContainText(language === 'zh' ? '高' : 'High');
+      await page.keyboard.press('Enter');
+      await expect(menu).toHaveCount(0);
+      expect((await (await request.get('/api/projects/P-000000000001/tasklead/settings')).json()).thinkingLevel).toBe('high');
+      expect(await setting.boundingBox()).toEqual(before);
+    } finally { release(); }
     await expect.poll(async () => (await (await request.get('/api/projects/P-000000000001/tasklead/settings')).json()).thinkingLevel).toBe('max');
     await expect(trigger).toContainText(language === 'zh' ? '最高' : 'Maximum');
+    await expect(trigger).toBeFocused();
+    await expect(setting.getByRole('status')).toHaveCount(0);
+    await expect(page.locator('.settings-toast')).toHaveText('');
+    expect(await setting.boundingBox()).toEqual(before);
+    expect(writes).toBe(1);
     await page.screenshot({ path: info.outputPath(`setting-${width}-${language}.png`) });
     await page.reload();
     await page.getByRole('button', { name: language === 'zh' ? '设置' : 'Settings', exact: true }).click();

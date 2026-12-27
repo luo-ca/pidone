@@ -166,6 +166,36 @@ test("notification failure stays local and cached list refetch can be retried", 
 });
 
 
+test("a superseded review target cannot place an error on a newer message", async ({ page, request }) => {
+  const api = "/api/projects/P-000000000001";
+  const session = (await (await request.get(`${api}/snapshot`)).json()).sessions.find((item: { target: string }) => item.target === "main");
+  const base = { sessionId: session.id, sessionName: "Main", createdAt: "2026-01-01T00:00:00Z", kind: "attention", pending: false };
+  const missingTask = "T-message-missing";
+  const attention = { taskId: missingTask, taskTitle: "失效版本", revision: 31, summary: "Unavailable review", keyEvidence: [] };
+  await page.route(`**${api}/message-center**`, route => route.fulfill({ json: { pending: [], history: [
+    { ...base, id: "old-review", summary: "失效版本", reviewAttention: attention },
+    { ...base, id: "new-message", summary: "新的无效目标", sessionId: "S-missing" },
+  ], nextCursor: null } }));
+  let hold!: () => void;
+  const gate = new Promise<void>(resolve => { hold = resolve; });
+  await page.route(`**${api}/tasks/${missingTask}**`, async route => {
+    await gate;
+    await route.fulfill({ status: 404, json: { message: "missing" } }).catch(() => {});
+  });
+  await page.goto("/projects/P-000000000001");
+  await page.locator(".message-trigger").click();
+  const panel = page.locator(".message-panel");
+  const pending = page.waitForRequest(req => req.url().endsWith(`/tasks/${missingTask}/deliveries`), { timeout: 5_000 });
+  await panel.getByRole("button", { name: /失效版本/ }).click();
+  await pending;
+  await panel.getByRole("button", { name: /新的无效目标/ }).click();
+  hold();
+  const newer = panel.locator("li").filter({ hasText: "新的无效目标" });
+  await expect(newer.getByRole("status")).toContainText("找不到这条原消息");
+  await expect(panel.locator("li").filter({ hasText: "失效版本" }).getByRole("status")).toHaveCount(0);
+  await expect(page.locator("[data-link-problem], .settings-toast[data-kind]")).toHaveCount(0);
+});
+
 test("SSE reconnect reconciles loaded history pages", async ({ page, request }) => {
   const snapshot = await (await request.get("/api/projects/P-000000000001/snapshot")).json();
   const session = snapshot.sessions.find((s: { target: string }) => s.target === "main");

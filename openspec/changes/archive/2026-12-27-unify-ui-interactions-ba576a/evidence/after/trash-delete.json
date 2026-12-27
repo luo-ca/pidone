@@ -1,0 +1,494 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon task-header-chat",
+      "name": "与 TaskLead 对话",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "board": {
+        "x": 74,
+        "y": 109,
+        "width": 1346,
+        "height": 877,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "sheet-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 877,
+          "width": 1346,
+          "clientHeight": 877,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "notice": null,
+      "header": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "回收站目标 1798340456907",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "delete": {
+        "x": 1360,
+        "y": 8,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon task-delete-trigger",
+        "name": "删除任务，移入回收站",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-trash2 lucide-trash-2",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-trash2 lucide-trash-2",
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "board": ".board",
+      "notice": ".settings-toast",
+      "header": ".task-details-sheet .drawer-heading",
+      "delete": ".task-delete-trigger"
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon task-delete-trigger",
+      "name": "删除任务，移入回收站",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "board": {
+        "x": 74,
+        "y": 109,
+        "width": 1346,
+        "height": 877,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "sheet-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 877,
+          "width": 1346,
+          "clientHeight": 877,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "notice": null,
+      "header": {
+        "x": 920,
+        "y": 0,
+        "width": 520,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header drawer-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "title": "回收站目标 1798340456907",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 69,
+          "width": 520,
+          "clientHeight": 48,
+          "clientWidth": 520
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "delete": {
+        "x": 1360,
+        "y": 8,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon task-delete-trigger",
+        "name": "删除任务，移入回收站",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-loader-circle task-request-spinner",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 61,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-loader-circle task-request-spinner",
+        "pressed": null,
+        "checked": null,
+        "busy": "true",
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "正在停止任务并移入回收站…",
+        "dialog": "sheet task-details-sheet"
+      }
+    ],
+    "selectors": {
+      "board": ".board",
+      "notice": ".settings-toast",
+      "header": ".task-details-sheet .drawer-heading",
+      "delete": ".task-delete-trigger"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "card-open",
+      "name": "查看任务 保留任务 1798340456907",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "board": {
+        "x": 74,
+        "y": 109,
+        "width": 1346,
+        "height": 877,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 877,
+          "width": 1346,
+          "clientHeight": 877,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "notice": {
+        "x": 530.7890625,
+        "y": 927,
+        "width": 378.421875,
+        "height": 57,
+        "tag": "div",
+        "className": "settings-toast",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 55,
+          "width": 376,
+          "clientHeight": 55,
+          "clientWidth": 376
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": "success"
+      },
+      "header": null,
+      "delete": null
+    },
+    "feedback": [
+      {
+        "x": 530.7890625,
+        "y": 927,
+        "width": 378.421875,
+        "height": 57,
+        "tag": "div",
+        "className": "settings-toast",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "「回收站目标 1798340456907」已移入回收站，可在项目设置 → 回收站中恢复。",
+        "overlap": [
+          {
+            "key": "board",
+            "width": 378.421875,
+            "height": 57
+          },
+          {
+            "key": "notice",
+            "width": 378.421875,
+            "height": 57
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "「回收站目标 1798340456907」已移入回收站，可在项目设置 → 回收站中恢复。",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "board": ".board",
+      "notice": ".settings-toast",
+      "header": ".task-details-sheet .drawer-heading",
+      "delete": ".task-delete-trigger"
+    },
+    "clip": {
+      "x": 520,
+      "y": 917,
+      "width": 400,
+      "height": 77
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "card-open",
+      "name": "查看任务 保留任务 1798340456907",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "board": {
+        "x": 74,
+        "y": 109,
+        "width": 1346,
+        "height": 877,
+        "tag": "div",
+        "className": "board",
+        "name": "任务看板",
+        "role": "region",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "board",
+          "name": "任务看板",
+          "role": "region",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 877,
+          "width": 1346,
+          "clientHeight": 877,
+          "clientWidth": 1346
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "notice": null,
+      "header": null,
+      "delete": null
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "board": ".board",
+      "notice": ".settings-toast",
+      "header": ".task-details-sheet .drawer-heading",
+      "delete": ".task-delete-trigger"
+    }
+  }
+}

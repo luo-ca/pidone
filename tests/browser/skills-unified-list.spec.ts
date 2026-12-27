@@ -308,7 +308,8 @@ test("production home maintenance works without a model, reading no project assi
   const picker = page.waitForEvent("filechooser");
   await panel.getByRole("button", { name: "选择 Skill 目录导入" }).click();
   await (await picker).setFiles(fixture.importDir);
-  await expect(panel.getByText("directory-import 已导入，未分配给角色。")).toBeVisible();
+  await expect(panel.getByRole("button", { name: /查看 directory-import/ })).toBeVisible();
+  await expect(page.locator(".settings-toast")).toHaveText("");
   await panel.getByRole("button", { name: "新建 Skill", exact: true }).click();
   await panel.getByRole("textbox", { name: "Skill 名称" }).fill("created-at-home");
   await panel.getByRole("textbox", { name: "Skill 描述" }).fill("Created without a model.");

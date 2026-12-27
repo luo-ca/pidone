@@ -1,0 +1,1194 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "id": "settings-tab-models",
+      "role": "tab",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "section",
+          "className": "model-settings-library",
+          "name": "模型库",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 282.09375,
+        "width": 350,
+        "height": 36,
+        "tag": "div",
+        "className": "model-settings-section-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-section-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 350,
+          "clientHeight": 36,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "add": {
+        "x": 769,
+        "y": 282.09375,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "model-settings-add model-icon-action",
+        "name": "添加模型",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 327.09375,
+        "width": 350,
+        "height": 79.5,
+        "tag": "div",
+        "className": "model-settings-library-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "title": "http://127.0.0.1:44873/v1",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 80,
+          "width": 350,
+          "clientHeight": 80,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "assignment": {
+        "x": 825,
+        "y": 282.09375,
+        "width": 350,
+        "height": 423.71875,
+        "tag": "section",
+        "className": "model-settings-assignment",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control aria-disabled:opacity-60",
+          "name": "TaskLead 模型",
+          "title": "使用默认模型",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 424,
+          "width": 350,
+          "clientHeight": 424,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "form": null,
+      "save": null,
+      "toast": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "small",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "角色选择后自动保存；后续新调用生效。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "title": ".model-settings-section-title",
+      "add": ".model-settings-add",
+      "list": ".model-settings-library-list",
+      "assignment": ".model-settings-assignment",
+      "form": ".model-settings-library form",
+      "save": ".model-settings-library button[type=\"submit\"]",
+      "toast": ".settings-toast",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "rejected": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "API Key",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": null,
+      "add": null,
+      "list": null,
+      "assignment": {
+        "x": 825,
+        "y": 282.09375,
+        "width": 350,
+        "height": 536.046875,
+        "tag": "section",
+        "className": "model-settings-assignment",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-assignment-row",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 536,
+          "width": 350,
+          "clientHeight": 536,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "form": {
+        "x": 455,
+        "y": 282.09375,
+        "width": 350,
+        "height": 536.046875,
+        "tag": "form",
+        "className": "model-settings-form",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "id": "_r_t_",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 536,
+          "width": 350,
+          "clientHeight": 536,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "save": {
+        "x": 537,
+        "y": 784.140625,
+        "width": 72,
+        "height": 34,
+        "tag": "button",
+        "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 70,
+          "clientHeight": 32,
+          "clientWidth": 70
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "model-settings-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "无法读取或保存模型配置，请检查配置目录及权限。",
+        "dialog": "model-settings-dialog"
+      },
+      {
+        "tag": "small",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "保存或取消模型后可修改分配。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "title": ".model-settings-section-title",
+      "add": ".model-settings-add",
+      "list": ".model-settings-library-list",
+      "assignment": ".model-settings-assignment",
+      "form": ".model-settings-library form",
+      "save": ".model-settings-library button[type=\"submit\"]",
+      "toast": ".settings-toast",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "API Key",
+          "focusVisible": false,
+          "disabled": true,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": null,
+      "add": null,
+      "list": null,
+      "assignment": {
+        "x": 825,
+        "y": 282.09375,
+        "width": 350,
+        "height": 522.90625,
+        "tag": "section",
+        "className": "model-settings-assignment",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control aria-disabled:opacity-60",
+          "name": "Worker 模型",
+          "title": "使用默认模型",
+          "focusVisible": false,
+          "disabled": true,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 523,
+          "width": 350,
+          "clientHeight": 523,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "form": {
+        "x": 455,
+        "y": 282.09375,
+        "width": 350,
+        "height": 481.453125,
+        "tag": "form",
+        "className": "model-settings-form",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "API Key",
+          "focusVisible": false,
+          "disabled": true,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 481,
+          "width": 350,
+          "clientHeight": 481,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "save": {
+        "x": 537,
+        "y": 729.546875,
+        "width": 68.796875,
+        "height": 34,
+        "tag": "button",
+        "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "btn btn-primary btn-small aria-disabled:opacity-60",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 67,
+          "clientHeight": 32,
+          "clientWidth": 67
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": "true",
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": true,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "small",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "保存或取消模型后可修改分配。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "title": ".model-settings-section-title",
+      "add": ".model-settings-add",
+      "list": ".model-settings-library-list",
+      "assignment": ".model-settings-assignment",
+      "form": ".model-settings-library form",
+      "save": ".model-settings-library button[type=\"submit\"]",
+      "toast": ".settings-toast",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "model-settings-add model-icon-action",
+      "name": "添加模型",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "section",
+          "className": "model-settings-library",
+          "name": "模型库",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 282.09375,
+        "width": 350,
+        "height": 36,
+        "tag": "div",
+        "className": "model-settings-section-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-section-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 350,
+          "clientHeight": 36,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "add": {
+        "x": 769,
+        "y": 282.09375,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "model-settings-add model-icon-action",
+        "name": "添加模型",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 327.09375,
+        "width": 350,
+        "height": 162,
+        "tag": "div",
+        "className": "model-settings-library-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-library-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 162,
+          "width": 350,
+          "clientHeight": 162,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "assignment": {
+        "x": 825,
+        "y": 282.09375,
+        "width": 350,
+        "height": 423.71875,
+        "tag": "section",
+        "className": "model-settings-assignment",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control aria-disabled:opacity-60",
+          "name": "TaskLead 模型",
+          "title": "使用默认模型",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 424,
+          "width": 350,
+          "clientHeight": 424,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "form": null,
+      "save": null,
+      "toast": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "small",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "角色选择后自动保存；后续新调用生效。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "title": ".model-settings-section-title",
+      "add": ".model-settings-add",
+      "list": ".model-settings-library-list",
+      "assignment": ".model-settings-assignment",
+      "form": ".model-settings-library form",
+      "save": ".model-settings-library button[type=\"submit\"]",
+      "toast": ".settings-toast",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "model-settings-add model-icon-action",
+      "name": "添加模型",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "settings": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "section",
+          "className": "model-settings-library",
+          "name": "模型库",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 282.09375,
+        "width": 350,
+        "height": 36,
+        "tag": "div",
+        "className": "model-settings-section-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-section-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 350,
+          "clientHeight": 36,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "add": {
+        "x": 769,
+        "y": 282.09375,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "model-settings-add model-icon-action",
+        "name": "添加模型",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-plus",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 327.09375,
+        "width": 350,
+        "height": 162,
+        "tag": "div",
+        "className": "model-settings-library-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-library-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 162,
+          "width": 350,
+          "clientHeight": 162,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "assignment": {
+        "x": 825,
+        "y": 282.09375,
+        "width": 350,
+        "height": 423.71875,
+        "tag": "section",
+        "className": "model-settings-assignment",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "select",
+          "className": "select-control aria-disabled:opacity-60",
+          "name": "TaskLead 模型",
+          "title": "使用默认模型",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 424,
+          "width": 350,
+          "clientHeight": 424,
+          "clientWidth": 350
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "form": null,
+      "save": null,
+      "toast": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "small",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "角色选择后自动保存；后续新调用生效。",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "settings": ".model-settings-dialog",
+      "title": ".model-settings-section-title",
+      "add": ".model-settings-add",
+      "list": ".model-settings-library-list",
+      "assignment": ".model-settings-assignment",
+      "form": ".model-settings-library form",
+      "save": ".model-settings-library button[type=\"submit\"]",
+      "toast": ".settings-toast",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    }
+  }
+}

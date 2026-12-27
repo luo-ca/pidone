@@ -189,5 +189,47 @@ test("loading, retry and refresh show the actual response", async ({ page }) => 
   await expect(panel.getByRole("button", { name: /model-a/ })).toBeVisible();
   await panel.getByRole("button", { name: "刷新" }).click();
   await expect(panel.getByRole("status")).toContainText("还没有用量记录");
+  await expect(panel.getByRole("button", { name: "刷新" })).toBeFocused();
+  expect(reads).toBe(3);
+});
+
+test("slow failed refresh preserves usage and runs only one read at a time", async ({ page }) => {
+  const longUsage = { ...usage, models: [{ ...usage.models[0]!, tasks: Array.from({ length: 30 }, (_, i) => ({ id: `task-${i}`, title: `Long task ${i}`, usage: usage.models[0]!.tasks[0]!.usage })) }] };
+  let reads = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/projects/P-000000000001/model-usage", async route => {
+    if (++reads === 2) { await gate; await route.fulfill({ status: 500, json: { message: "refresh failure" } }); }
+    else await route.fulfill({ json: longUsage });
+  });
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const panel = page.locator("#model-panel-usage");
+  const refresh = panel.getByRole("button", { name: "刷新" });
+  const row = panel.getByRole("button", { name: /model-a/ });
+  await row.click();
+  await page.mouse.move(1, 1);
+  await refresh.focus();
+  const initial = await row.boundingBox();
+  await refresh.press("Enter");
+  await expect(refresh).toBeDisabled();
+  await expect(refresh).toBeFocused();
+  await refresh.press("Enter");
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  expect(await row.boundingBox()).toEqual(initial);
+  expect(reads).toBe(2);
+  const scroll = await panel.evaluate(el => { el.scrollTop = 475; return el.scrollTop; });
+  expect(scroll).toBeGreaterThan(0);
+  release();
+  await expect(panel.getByRole("alert")).toContainText("无法刷新用量，仍显示上次读取的记录");
+  const retry = panel.getByRole("button", { name: "重试" });
+  await expect(retry).toBeFocused();
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  await expect(panel.getByRole("rowheader", { name: "Long task 29", exact: true })).toBeAttached();
+  expect(await panel.evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(scroll);
+  await retry.press("Enter");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  expect(await panel.evaluate(el => el.scrollTop)).toBe(scroll);
   expect(reads).toBe(3);
 });

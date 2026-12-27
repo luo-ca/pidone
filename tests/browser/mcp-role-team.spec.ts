@@ -176,11 +176,19 @@ for (const [locale, width] of contexts) {
     await expect(serverCheck).toHaveJSProperty("indeterminate", true);
     await page.screenshot({ path: info.outputPath("mcp-role-worker-selection.png"), animations: "disabled" });
     expect(writes).toHaveLength(0);
+    const authResult = locale === "en" ? "MCP grants saved for Worker." : "Worker 的 MCP 授权已保存。";
+    const toast = page.locator(".settings-toast"), announcer = page.locator("[data-toast-announcer]");
     await button(picker, n.save).press("Enter");
     await expect(picker).toHaveCount(0);
     await expect(worker).toBeFocused();
+    await expect(settings.locator("[data-toast-announcer]")).toHaveText(authResult);
+    await expect(announcer).toHaveCount(1);
+    await expect(toast).toHaveText(authResult);
     expect(writes).toEqual([{ roles: [changesFor("worker", 1, tested, "fixture_read", "fixture_echo")] }]);
     await worker.click();
+    await expect(picker.locator("[data-toast-announcer]")).toBeEmpty();
+    await expect(announcer).toHaveCount(1);
+    await expect(toast).toHaveText(authResult);
     await expect(check(serverList, n.server(name))).toHaveJSProperty("indeterminate", true);
     await check(serverList, n.server(name)).check();
     await button(picker, n.cancel).press("Enter");
@@ -606,6 +614,8 @@ for (const [locale, width, first] of [["zh-CN", 1280, "mcp"], ["en", 390, "plan"
     const firstResponse = await observeWrite(page, first === "mcp" ? mcpPath : planPath, button(picker, first === "mcp" ? w.applyMcp : w.applyOnlyPlan));
     expect(firstResponse.ok(), await firstResponse.text()).toBe(true);
     await expect(picker).toBeVisible();
+    await expect(picker.getByRole("status").filter({ hasText: first === "mcp" ? /模型与 Skills 保留为未提交草稿|Models and Skills remains an unapplied draft/ : /MCP remains an unapplied draft/ })).toHaveCount(1);
+    await expect(page.locator(".settings-toast")).toBeEmpty();
     const expectedMcp = { taskLead: [], worker: [scopeFor(server, [screenshotTool])] };
     if (first === "mcp") {
       expect(firstResponse.request().postDataJSON()).toEqual({ expectedVersion: null, mcp: expectedMcp });
@@ -620,7 +630,10 @@ for (const [locale, width, first] of [["zh-CN", 1280, "mcp"], ["en", 390, "plan"
     expect(secondResponse.ok(), await secondResponse.text()).toBe(true);
     await expect(picker).toHaveCount(0);
     await expect(trigger).toBeFocused();
-    await expect(sheet.locator(".ep-task-notice")).toBeVisible();
+    const result = first === "plan" ? /Updated this task’s MCP.*Removals block new calls immediately/ :
+      locale === "en" ? /Updated Models and Skills.*Running and queued work is unchanged/ : /本任务的模型与 Skills 已更新.*执行中和已排队的工作不变/;
+    await expect(page.locator(".settings-toast")).toHaveText(result);
+    await expect(sheet.locator("[data-toast-announcer]")).toHaveText(result);
     expect((await savedMcp(request, mcpPath)).mcp).toEqual(expectedMcp);
     expect(await savedModelTeam(request, planPath)).toMatchObject({ taskLead: { skillIds: [] }, worker: { skillIds: [skill.id] } });
     await trigger.click();

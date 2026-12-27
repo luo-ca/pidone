@@ -1,0 +1,1275 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制任务 ID T-1985db8e9b18",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "firstRow": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "restore": {
+        "x": 1105,
+        "y": 346.796875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-outline btn-icon",
+        "name": "恢复",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-rotate-ccw",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 30,
+          "clientHeight": 30,
+          "clientWidth": 30
+        },
+        "svg": "lucide lucide-rotate-ccw",
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 545.25,
+        "y": 395.1875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制任务 ID T-1985db8e9b18",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 346.796875,
+        "width": 636,
+        "height": 42.390625,
+        "tag": "button",
+        "className": "trash-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "trash-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 42,
+          "width": 636,
+          "clientHeight": 42,
+          "clientWidth": 636
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 456.203125,
+        "tag": "ul",
+        "className": "trash-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 456,
+          "width": 720,
+          "clientHeight": 456,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "row": ".trash-row:has(:focus-within)",
+      "firstRow": ".trash-row",
+      "restore": ".trash-row-actions button",
+      "copy": ".trash-row-id button",
+      "title": "[data-trash-title]",
+      "list": ".trash-list",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "pending": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制任务 ID T-1985db8e9b18",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "firstRow": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "restore": {
+        "x": 1105,
+        "y": 346.796875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-outline btn-icon",
+        "name": "恢复",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-rotate-ccw",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 30,
+          "clientHeight": 30,
+          "clientWidth": 30
+        },
+        "svg": "lucide lucide-rotate-ccw",
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 545.25,
+        "y": 395.1875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制任务 ID T-1985db8e9b18",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-loader-circle",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-loader-circle",
+        "pressed": null,
+        "checked": null,
+        "busy": "true",
+        "copyState": "pending",
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 346.796875,
+        "width": 636,
+        "height": 42.390625,
+        "tag": "button",
+        "className": "trash-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "trash-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 42,
+          "width": 636,
+          "clientHeight": 42,
+          "clientWidth": 636
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 456.203125,
+        "tag": "ul",
+        "className": "trash-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 456,
+          "width": 720,
+          "clientHeight": 456,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "row": ".trash-row:has(:focus-within)",
+      "firstRow": ".trash-row",
+      "restore": ".trash-row-actions button",
+      "copy": ".trash-row-id button",
+      "title": "[data-trash-title]",
+      "list": ".trash-list",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制任务 ID T-1985db8e9b18",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "firstRow": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 104,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "restore": {
+        "x": 1105,
+        "y": 346.796875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-outline btn-icon",
+        "name": "恢复",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-rotate-ccw",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 30,
+          "clientHeight": 30,
+          "clientWidth": 30
+        },
+        "svg": "lucide lucide-rotate-ccw",
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 545.25,
+        "y": 395.1875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制任务 ID T-1985db8e9b18",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-check",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-check",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": "success",
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 346.796875,
+        "width": 636,
+        "height": 42.390625,
+        "tag": "button",
+        "className": "trash-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "trash-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 42,
+          "width": 636,
+          "clientHeight": 42,
+          "clientWidth": 636
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 456.203125,
+        "tag": "ul",
+        "className": "trash-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 456,
+          "width": 720,
+          "clientHeight": 456,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 454,
+        "y": 410.6875,
+        "width": 1,
+        "height": 1,
+        "tag": "span",
+        "className": "identity-feedback sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": true,
+        "text": "已复制任务 ID",
+        "overlap": [
+          {
+            "key": "dialog",
+            "width": 1,
+            "height": 1
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "identity-feedback sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已复制任务 ID",
+        "dialog": "model-settings-dialog"
+      }
+    ],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "row": ".trash-row:has(:focus-within)",
+      "firstRow": ".trash-row",
+      "restore": ".trash-row-actions button",
+      "copy": ".trash-row-id button",
+      "title": "[data-trash-title]",
+      "list": ".trash-list",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 640
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button",
+      "name": "复制任务 ID T-1985db8e9b18",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "row": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 124,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "firstRow": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 105.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 124,
+          "width": 720,
+          "clientHeight": 104,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "restore": {
+        "x": 1105,
+        "y": 346.796875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-outline btn-icon",
+        "name": "恢复",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-rotate-ccw",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 30,
+          "width": 30,
+          "clientHeight": 30,
+          "clientWidth": 30
+        },
+        "svg": "lucide lucide-rotate-ccw",
+        "pressed": null,
+        "checked": null,
+        "busy": "false",
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 545.25,
+        "y": 395.1875,
+        "width": 32,
+        "height": 32,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button",
+        "name": "复制任务 ID T-1985db8e9b18",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 32,
+          "width": 32,
+          "clientHeight": 32,
+          "clientWidth": 32
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "title": {
+        "x": 455,
+        "y": 346.796875,
+        "width": 636,
+        "height": 42.390625,
+        "tag": "button",
+        "className": "trash-title",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "className": "trash-title",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 42,
+          "width": 636,
+          "clientHeight": 42,
+          "clientWidth": 636
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 455,
+        "y": 334.796875,
+        "width": 720,
+        "height": 456.203125,
+        "tag": "ul",
+        "className": "trash-list",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 456,
+          "width": 720,
+          "clientHeight": 456,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 488.25,
+        "y": 430.1875,
+        "width": 89,
+        "height": 29,
+        "tag": "span",
+        "className": "identity-tip",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "复制 Task ID",
+        "overlap": [
+          {
+            "key": "dialog",
+            "width": 89,
+            "height": 29
+          },
+          {
+            "key": "row",
+            "width": 89,
+            "height": 10
+          },
+          {
+            "key": "firstRow",
+            "width": 89,
+            "height": 10
+          },
+          {
+            "key": "list",
+            "width": 89,
+            "height": 29
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "row": ".trash-row:has(:focus-within)",
+      "firstRow": ".trash-row",
+      "restore": ".trash-row-actions button",
+      "copy": ".trash-row-id button",
+      "title": "[data-trash-title]",
+      "list": ".trash-list",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]"
+    }
+  }
+}

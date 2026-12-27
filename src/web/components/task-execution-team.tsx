@@ -16,7 +16,8 @@ import {
   postExecutionHandoff, presetChoice, PresetDetails, PresetForm, presetPath, presetsKey, roleName, sameChoice, sameModel, TeamRoles,
   type Choice, type IssueReport, type PresetFormTarget,
 } from "./execution-presets";
-import { Button, useNativeSelectEscape } from "./ui";
+import { Button, isComposingKey, restoreDialogFocus, useNativeSelectEscape } from "./ui";
+import { useToast } from "./toast";
 
 interface SavedTeam { team: ExecutionTeamSelection | null }
 type Source = "task" | "default" | ExecutionPreset;
@@ -29,32 +30,27 @@ export type TaskExecutionTeamHandle = { escape(): boolean };
 const from = (source: Source, base: Choice): Draft => ({ source, base, current: base });
 const stalePreset = (error: unknown) => error instanceof ApiError && error.code === "EXECUTION_PRESET_VERSION_CONFLICT";
 const focus = (target: HTMLElement | null | undefined) => target?.focus({ preventScroll: true });
+const appliedText = (t: ReturnType<typeof useI18n>["t"], group: ApplyGroup) => group === "mcp" ? t(matrix, "mcpApplied") : t(m, "taskApplied");
 
 export function TaskExecutionTeam({ taskId, active, controls }: { taskId: string; active: boolean; controls: Ref<TaskExecutionTeamHandle> }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState<ApplyGroup | null>(null);
+  const showToast = useToast();
   const anchor = useRef<HTMLButtonElement>(null);
   const surface = useRef<TaskExecutionTeamHandle>(null);
   const id = useId();
   useImperativeHandle(controls, () => ({ escape: () => surface.current?.escape() ?? false }), []);
   useEffect(() => { if (!active) setOpen(false); }, [active]);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 6000);
-    return () => clearTimeout(timer);
-  }, [notice]);
   const close = (saved: ApplyGroup | null) => {
     setOpen(false);
-    setNotice(saved);
-    requestAnimationFrame(() => focus(anchor.current));
+    if (saved) showToast(appliedText(t, saved));
+    requestAnimationFrame(() => restoreDialogFocus(anchor.current));
   };
   return <>
     <HandoffIcon ref={anchor} icon={SlidersHorizontal} label={t(m, "taskTrigger")} data-task-execution-team="trigger"
       aria-haspopup="dialog" aria-controls={open ? id : undefined} aria-expanded={open}
-      onClick={() => { setNotice(null); setOpen(true); }} />
+      onClick={() => setOpen(true)} />
     {open && active && <TeamPicker ref={surface} id={id} taskId={taskId} anchor={anchor} close={close} />}
-    {notice && <p className="ep-notice ep-task-notice" role="status"><Check size={16} aria-hidden="true" />{notice === "mcp" ? t(matrix, "mcpApplied") : t(m, "taskApplied")}</p>}
   </>;
 }
 
@@ -186,7 +182,7 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
     if (!otherDirty) close(group);
     else {
       setScope(null);
-      setNotice(t(matrix, "applied", { group: t(matrix, group) }));
+      setNotice(`${appliedText(t, group)} ${t(matrix, "held", { group: t(matrix, group === "mcp" ? "plan" : "mcp") })}`);
       go(() => dismiss.current);
     }
   };
@@ -338,7 +334,10 @@ function TeamPicker({ id, taskId, anchor, close, ref }: {
   const title = t(m, page === "adjust" ? "currentTeam" : page === "library" ? "manage" : "preset");
   const taskFailure = recovery?.failure ?? (apply.error instanceof ExecutionHandoffError && apply.error.issues.length ? null : apply.error);
   const onKeys = (event: KeyboardEvent<HTMLDialogElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isComposingKey(event.nativeEvent)) {
+      if (event.key === "Escape") event.preventDefault();
+      return;
+    }
     const root = event.currentTarget;
     if (event.key === "Tab") {
       const controls = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]'))

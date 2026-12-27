@@ -1,0 +1,642 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "deck-identity session-trigger",
+      "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称, Main",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "row": {
+        "x": 66,
+        "y": 262.34375,
+        "width": 295,
+        "height": 40,
+        "tag": "div",
+        "className": "session-row selected",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "session-row-name",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 40,
+          "width": 295,
+          "clientHeight": 40,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 246,
+        "y": 268.34375,
+        "width": 28,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button session-row-action session-row-copy",
+        "name": "复制 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称 的会话 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 26,
+          "clientHeight": 26,
+          "clientWidth": 26
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 66,
+        "y": 216.34375,
+        "width": 295,
+        "height": 517.65625,
+        "tag": "div",
+        "id": "session-picker-list",
+        "className": "session-picker-list",
+        "role": "tabpanel",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "session-picker-list",
+          "className": "session-picker-list",
+          "role": "tabpanel",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 518,
+          "width": 295,
+          "clientHeight": 518,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "search": {
+        "x": 95,
+        "y": 153.34375,
+        "width": 257,
+        "height": 18,
+        "tag": "input",
+        "name": "搜索会话",
+        "role": "searchbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索会话",
+          "role": "searchbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 257,
+          "clientHeight": 18,
+          "clientWidth": 257
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "heading": {
+        "x": 66,
+        "y": 112.34375,
+        "width": 295,
+        "height": 35,
+        "tag": "header",
+        "className": "session-picker-head tool-hint-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "header",
+          "className": "session-picker-head tool-hint-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 35,
+          "width": 295,
+          "clientHeight": 35,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "row": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"])",
+      "copy": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"]) .session-row-copy",
+      "list": ".session-picker-list",
+      "search": ".session-picker input",
+      "heading": ".session-picker-head"
+    },
+    "clip": {
+      "x": 56,
+      "y": 102,
+      "width": 315,
+      "height": 211
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button session-row-action session-row-copy",
+      "name": "复制 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称 的会话 ID",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "row": {
+        "x": 66,
+        "y": 262.34375,
+        "width": 295,
+        "height": 40,
+        "tag": "div",
+        "className": "session-row selected",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "session-row-name",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 40,
+          "width": 295,
+          "clientHeight": 40,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 246,
+        "y": 268.34375,
+        "width": 28,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button session-row-action session-row-copy",
+        "name": "复制 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称 的会话 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-check",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 26,
+          "clientHeight": 26,
+          "clientWidth": 26
+        },
+        "svg": "lucide lucide-check",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": "success",
+        "animate": null
+      },
+      "list": {
+        "x": 66,
+        "y": 216.34375,
+        "width": 295,
+        "height": 517.65625,
+        "tag": "div",
+        "id": "session-picker-list",
+        "className": "session-picker-list",
+        "role": "tabpanel",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "session-picker-list",
+          "className": "session-picker-list",
+          "role": "tabpanel",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 518,
+          "width": 295,
+          "clientHeight": 518,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "search": {
+        "x": 95,
+        "y": 153.34375,
+        "width": 257,
+        "height": 18,
+        "tag": "input",
+        "name": "搜索会话",
+        "role": "searchbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索会话",
+          "role": "searchbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 257,
+          "clientHeight": 18,
+          "clientWidth": 257
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "heading": {
+        "x": 66,
+        "y": 112.34375,
+        "width": 295,
+        "height": 35,
+        "tag": "header",
+        "className": "session-picker-head tool-hint-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "header",
+          "className": "session-picker-head tool-hint-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 35,
+          "width": 295,
+          "clientHeight": 35,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 65,
+        "y": 111.34375,
+        "width": 1,
+        "height": 1,
+        "tag": "span",
+        "className": "identity-feedback session-copy-status sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": true,
+        "text": "会话 ID 已复制",
+        "overlap": [],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "className": "identity-feedback session-copy-status sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "会话 ID 已复制",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "row": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"])",
+      "copy": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"]) .session-row-copy",
+      "list": ".session-picker-list",
+      "search": ".session-picker input",
+      "heading": ".session-picker-head"
+    },
+    "clip": {
+      "x": 56,
+      "y": 102,
+      "width": 315,
+      "height": 211
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon identity-copy-button session-row-action session-row-copy",
+      "name": "复制 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称 的会话 ID",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "row": {
+        "x": 66,
+        "y": 262.34375,
+        "width": 295,
+        "height": 40,
+        "tag": "div",
+        "className": "session-row selected",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "session-row-name",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 40,
+          "width": 295,
+          "clientHeight": 40,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "copy": {
+        "x": 246,
+        "y": 268.34375,
+        "width": 28,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon identity-copy-button session-row-action session-row-copy",
+        "name": "复制 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称 的会话 ID",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-copy",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 26,
+          "clientHeight": 26,
+          "clientWidth": 26
+        },
+        "svg": "lucide lucide-copy",
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "list": {
+        "x": 66,
+        "y": 216.34375,
+        "width": 295,
+        "height": 517.65625,
+        "tag": "div",
+        "id": "session-picker-list",
+        "className": "session-picker-list",
+        "role": "tabpanel",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "session-picker-list",
+          "className": "session-picker-list",
+          "role": "tabpanel",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 518,
+          "width": 295,
+          "clientHeight": 518,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "search": {
+        "x": 95,
+        "y": 153.34375,
+        "width": 257,
+        "height": 18,
+        "tag": "input",
+        "name": "搜索会话",
+        "role": "searchbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "搜索会话",
+          "role": "searchbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 18,
+          "width": 257,
+          "clientHeight": 18,
+          "clientWidth": 257
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "heading": {
+        "x": 66,
+        "y": 112.34375,
+        "width": 295,
+        "height": 35,
+        "tag": "header",
+        "className": "session-picker-head tool-hint-scope",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "header",
+          "className": "session-picker-head tool-hint-scope",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 35,
+          "width": 295,
+          "clientHeight": 35,
+          "clientWidth": 295
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "row": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"])",
+      "copy": ".session-row:has(.session-row-open[data-session-id=\"S-852a841cacff\"]) .session-row-copy",
+      "list": ".session-picker-list",
+      "search": ".session-picker input",
+      "heading": ".session-picker-head"
+    }
+  }
+}

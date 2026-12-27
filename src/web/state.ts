@@ -13,6 +13,8 @@ export interface QuestionDraft {
 }
 export type ChatError = { kind: "raw"; value: unknown } | { kind: "ambiguous"; value: string } | { kind: "fileRead"; value: string } | { kind: "key"; value: "uiThisCommandMustBeRun" | "uiTheCurrentModelCannotAdjust" } | { kind: "files"; value: Array<{ name: string; reason: "uiOnlyImagesUTF8Text" | "uiAtMost5AttachmentsPer" | "uiImagesMustNotExceed5" | "uiTextFilesMustNotExceed" | "uiTotalAttachmentSizeMustNot" }> };
 export type TaskReviewEntry = { taskId: string; revision: number | undefined };
+export type TaskRequest = "chat" | "delete" | "restore" | "purge";
+export type TaskWriteFailure = { action: Exclude<TaskRequest, "chat">; title: string; cause: unknown };
 interface UIState {
   view: "chat" | "board" | "evolution" | "files" | "memory";
   lastWork: "board" | "evolution" | "files" | "memory";
@@ -28,15 +30,14 @@ interface UIState {
   showSessions: boolean;
   selectedTask: string | null;
   reviewEntry: TaskReviewEntry | null;
+  taskRequests: Partial<Record<string, TaskRequest>>;
+  taskWriteFailures: Partial<Record<string, TaskWriteFailure>>;
   eventsConnected: boolean;
   streams: Record<string, string>;
   replyActivities: Record<string, ReplyActivity>;
   pendingReplyMessages: Record<string, Message | undefined>;
   activeWorkers: ActiveWorkersEvent | null;
-  /** Transient board feedback; never persisted with the UI state. */
-  notice: { id: number; text: string } | null;
   set(patch: Partial<UIState>): void;
-  notify(text: string): void;
   draft(id: string, value: string): void;
   editDraft(id: string, value: string, references: ChatReference[]): void;
   questionDraft(key: string, patch: Partial<QuestionDraft>): void;
@@ -52,6 +53,23 @@ export function withoutKeys<T>(record: Record<string, T>, ...keys: string[]) {
   const rest = { ...record };
   for (const key of keys) delete rest[key];
   return rest;
+}
+
+// A detail or settings panel can close while an operation is in flight.
+// Keep the lock by task, shared by both surfaces, until the request settles.
+export function setTaskWriteFailure(id: string, failure?: TaskWriteFailure) {
+  const state = useUI.getState();
+  state.set({ taskWriteFailures: failure ? { ...state.taskWriteFailures, [id]: failure } : withoutKeys(state.taskWriteFailures, id) });
+}
+
+export function beginTaskRequest(id: string, action: TaskRequest) {
+  const state = useUI.getState();
+  if (state.taskRequests[id]) return;
+  state.set({ taskRequests: { ...state.taskRequests, [id]: action } });
+  return () => {
+    const current = useUI.getState();
+    current.set({ taskRequests: withoutKeys(current.taskRequests, id) });
+  };
 }
 
 export function clearDeletedSession(id: string, next: string | null) {
@@ -116,14 +134,14 @@ export const useUI = create<UIState>()(
       showSessions: false,
       selectedTask: null,
       reviewEntry: null,
+      taskRequests: {},
+      taskWriteFailures: {},
       eventsConnected: false,
       streams: {},
       replyActivities: {},
       pendingReplyMessages: {},
       activeWorkers: null,
-      notice: null,
       set: (patch) => set("selectedTask" in patch ? { reviewEntry: null, ...patch } : patch),
-      notify: (text) => set({ notice: { id: Date.now(), text } }),
       draft: (id, value) =>
         set((state) => ({ drafts: { ...state.drafts, [id]: value } })),
       editDraft: (id, value, references) => set((state) => ({
@@ -192,6 +210,6 @@ export const useUI = create<UIState>()(
     },
   ),
 );
-// A malformed/non-readable persisted value must not make the first transient
-// notification write the default state. The adapter is synchronous.
+// A malformed/non-readable persisted value must not make the first
+// non-persisted update write the default state. The adapter is synchronous.
 lastSavedFields ??= persistedFields(useUI.getState());

@@ -197,7 +197,7 @@
 .ep-task-summary > p { padding: 5px 8px 0; color: var(--aw-muted); }
 .ep-task-disclosure { display: flex; align-items: center; gap: 5px; width: 100%; padding: 5px 8px; text-align: start; }
 .ep-task-disclosure:hover { background: var(--aw-hover); }
-.ep-task-disclosure > svg, .ep-task-notice > svg { flex: none; }
+.ep-task-disclosure > svg { flex: none; }
 .ep-task-disclosure[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .ep-task-disclosure .ep-members { flex-direction: column; align-items: stretch; gap: 2px; }
 .ep-task-disclosure .ep-role { width: 86px; }
@@ -218,7 +218,6 @@
 .ep-task-message:has(button) { padding-block: 0; }
 .ep-task-source { display: flex; align-items: baseline; gap: 7px; padding-block: 3px; }
 .ep-task-source > span { color: var(--aw-attention); }
-.ep-task-notice { position: fixed; inset-block-end: 22px; z-index: 8; pointer-events: none; }
 /* The capability sheet compares two roles without turning into role tabs at narrow widths. */
 .ep-models.ep-capability-models { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .ep-models.ep-capability-models > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }

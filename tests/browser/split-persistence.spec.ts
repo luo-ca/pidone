@@ -140,6 +140,7 @@ test("missing session falls back inside standalone Chat and split preference win
   await expect(rail.getByRole("button", { name: "Chat" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("pidone-ui:P-000000000001")!).state.sessionId)).not.toBe("missing-session");
+  await expect(page.locator('.workspace-chat [data-link-problem="chat"]').getByRole("status")).toContainText("missing-session");
   await page.evaluate(() => sessionStorage.setItem("seed-split", "1"));
   await page.addInitScript(() => {
     if (sessionStorage.getItem("seed-split")) {
@@ -150,4 +151,31 @@ test("missing session falls back inside standalone Chat and split preference win
   await page.reload();
   await expect(rail.getByRole("button", { name: "项目文件" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("separator", { name: "调整左侧 Chat 宽度" })).toBeVisible();
+});
+
+test("an explicit missing conversation link stays with Chat without editing the fallback draft", async ({ page, request }) => {
+  const project = "/projects/P-000000000001";
+  const snapshot = await (await request.get(`/api${project}/snapshot`)).json();
+  const main = snapshot.sessions.filter((row: { target: string }) => row.target === "main").sort((a: { updatedAt: string }, b: { updatedAt: string }) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  const lost = "S-missing-conversation";
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(id => {
+    localStorage.setItem("pidone.language", "en");
+    localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ version: 0, state: { sessionId: id, drafts: { [id]: "Keep this draft" } } }));
+  }, main.id);
+  await page.goto(`${project}?chat=${lost}`);
+  const notice = page.locator('.workspace-chat [data-link-problem="chat"]');
+  await expect(notice.getByRole("status")).toHaveText(`Conversation ${lost} could not be found. The current conversation is not the one requested.`);
+  await expect(notice).toBeInViewport();
+  await expect(page.locator(".settings-toast")).toBeHidden();
+  const composer = page.getByRole("textbox", { name: "Enter message" });
+  await expect(composer).toHaveText("Keep this draft");
+  await expect(composer).toBeInViewport();
+  await page.clock.fastForward(6_500);
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss link notice" }).press("Enter");
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator(".session-trigger")).toBeFocused();
+  await expect(composer).toHaveText("Keep this draft");
+  expect(new URL(page.url()).searchParams.has("chat")).toBe(false);
 });

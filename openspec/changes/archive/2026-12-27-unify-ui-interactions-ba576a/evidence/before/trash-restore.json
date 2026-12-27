@@ -1,0 +1,355 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "name": "复制任务 ID T-abd531b75428",
+      "title": "复制完整任务 ID",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "ul",
+          "className": "trash-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "notice": null,
+      "row": {
+        "x": 455,
+        "y": 326.796875,
+        "width": 720,
+        "height": 92.390625,
+        "tag": "li",
+        "className": "trash-row",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "small",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 91,
+          "width": 720,
+          "clientHeight": 91,
+          "clientWidth": 720
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "title": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null
+      },
+      "tab": {
+        "x": 251,
+        "y": 335,
+        "width": 170,
+        "height": 36,
+        "tag": "button",
+        "id": "settings-tab-trash",
+        "role": "tab",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "id": "settings-tab-trash",
+          "role": "tab",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 170,
+          "clientHeight": 36,
+          "clientWidth": 170
+        },
+        "svg": "lucide lucide-trash2 lucide-trash-2",
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [],
+    "statuses": [],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "notice": ".task-notice",
+      "row": ".trash-row",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]",
+      "tab": "[id=\"settings-tab-trash\"]"
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "div",
+      "id": "radix-_r_3_",
+      "className": "model-settings-dialog",
+      "role": "dialog",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 240,
+        "y": 190,
+        "width": 960,
+        "height": 620,
+        "tag": "div",
+        "id": "radix-_r_3_",
+        "className": "model-settings-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "trash-settings",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 618,
+          "width": 958,
+          "clientHeight": 618,
+          "clientWidth": 958
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "notice": {
+        "x": 599.5,
+        "y": 936.8125,
+        "width": 241,
+        "height": 39.1875,
+        "tag": "div",
+        "className": "task-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 239,
+          "clientHeight": 37,
+          "clientWidth": 239
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "row": null,
+      "close": {
+        "x": 1151,
+        "y": 197,
+        "width": 36,
+        "height": 36,
+        "tag": "button",
+        "className": "dialog-close",
+        "name": "关闭设置",
+        "title": "关闭设置",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "path",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 36,
+          "clientHeight": 36,
+          "clientWidth": 36
+        },
+        "svg": "lucide lucide-x",
+        "pressed": null,
+        "checked": null
+      },
+      "tab": {
+        "x": 251,
+        "y": 335,
+        "width": 170,
+        "height": 36,
+        "tag": "button",
+        "id": "settings-tab-trash",
+        "role": "tab",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "button",
+          "id": "settings-tab-trash",
+          "role": "tab",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 170,
+          "clientHeight": 36,
+          "clientWidth": 170
+        },
+        "svg": "lucide lucide-trash2 lucide-trash-2",
+        "pressed": null,
+        "checked": null
+      }
+    },
+    "feedback": [
+      {
+        "x": 599.5,
+        "y": 936.8125,
+        "width": 241,
+        "height": 39.1875,
+        "tag": "div",
+        "className": "task-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "fixed": true,
+        "text": "任务已恢复，仍保持原执行状态",
+        "overlap": [
+          {
+            "key": "notice",
+            "width": 241,
+            "height": 39.1875
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "task-notice",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "任务已恢复，仍保持原执行状态",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "dialog": ".model-settings-dialog",
+      "notice": ".task-notice",
+      "row": ".trash-row",
+      "close": ".model-settings-dialog button[aria-label=\"关闭设置\"]",
+      "tab": "[id=\"settings-tab-trash\"]"
+    },
+    "clip": {
+      "x": 230,
+      "y": 180,
+      "width": 980,
+      "height": 806
+    }
+  }
+}

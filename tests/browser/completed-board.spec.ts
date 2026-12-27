@@ -57,7 +57,8 @@ test("completed board folds delivery history without hiding filtered tasks", asy
   await card(oldest).getByRole("button", { name: "按标签筛选：历史标签" }).click();
   await expect(card(oldest)).toBeVisible();
   await expect(done.locator(".task-card")).toHaveCount(1);
-  await page.getByRole("button", { name: "清除搜索文字" }).click();
+  await page.getByRole("button", { name: "清空搜索", exact: true }).click();
+  await expect(search).toBeFocused();
   await expect(done.locator(".task-card")).toHaveCount(2);
   await expect(card(oldest)).toBeVisible();
   await expect(stats.nth(2)).toHaveText("6");

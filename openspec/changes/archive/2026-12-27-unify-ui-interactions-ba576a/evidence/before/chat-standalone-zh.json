@@ -1,0 +1,1180 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "输入消息",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1386,
+        "height": 852,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "聊天指挥台",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message-by",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 852,
+          "width": 1385,
+          "clientHeight": 852,
+          "clientWidth": 1385
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 370,
+        "y": 48,
+        "width": 1069,
+        "height": 52.34375,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 1069,
+          "clientHeight": 51,
+          "clientWidth": 1069
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 382,
+        "y": 55,
+        "width": 945,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 945,
+          "clientHeight": 37,
+          "clientWidth": 945
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1401,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "新建 Main 会话",
+        "title": "新建 Main 会话 · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1375,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "与任务看板并排",
+        "title": "与任务看板并排",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 382,
+        "y": 55,
+        "width": 945,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 945,
+          "clientHeight": 37,
+          "clientWidth": 945
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 370,
+        "y": 100.34375,
+        "width": 1069,
+        "height": 645.65625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "聊天消息",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message assistant ordinary-assistant",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 4982,
+          "height": 5628,
+          "width": 1049,
+          "clientHeight": 646,
+          "clientWidth": 1049
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:22Scroll A 40 · 在工作台查看会话记"
+      },
+      "composer": {
+        "x": 520.5,
+        "y": 746,
+        "width": 768,
+        "height": 142,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "form",
+          "className": "composer",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 140,
+          "width": 766,
+          "clientHeight": 140,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 529.5,
+        "y": 822,
+        "width": 750,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "输入消息",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "输入消息",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": {
+        "x": 531.5,
+        "y": 757,
+        "width": 218,
+        "height": 55,
+        "tag": "div",
+        "className": "draft-file",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "file-info",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 216,
+          "clientHeight": 53,
+          "clientWidth": 216
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "无法读取 MCP 操作。",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 360,
+      "y": 38,
+      "width": 1080,
+      "height": 73
+    }
+  },
+  "focused": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon new-main-button",
+      "name": "新建 Main 会话",
+      "title": "新建 Main 会话 · Ctrl + Alt + N",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1386,
+        "height": 852,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "聊天指挥台",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message-by",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 852,
+          "width": 1385,
+          "clientHeight": 852,
+          "clientWidth": 1385
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 370,
+        "y": 48,
+        "width": 1069,
+        "height": 71.140625,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "deck-meta",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 70,
+          "width": 1069,
+          "clientHeight": 70,
+          "clientWidth": 1069
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 382,
+        "y": 55,
+        "width": 961,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 961,
+          "clientHeight": 37,
+          "clientWidth": 961
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1401,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "新建 Main 会话",
+        "title": "新建 Main 会话 · Ctrl + Alt + N",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1375,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "与任务看板并排",
+        "title": "与任务看板并排",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 382,
+        "y": 55,
+        "width": 961,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 961,
+          "clientHeight": 37,
+          "clientWidth": 961
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": {
+        "x": 382,
+        "y": 94.34375,
+        "width": 1045,
+        "height": 16.796875,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "chat-focus-hint new-main-hint",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 1045,
+          "clientHeight": 17,
+          "clientWidth": 1045
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "messages": {
+        "x": 370,
+        "y": 119.140625,
+        "width": 1069,
+        "height": 626.859375,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "聊天消息",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "chat-thread",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 5001,
+          "height": 5628,
+          "width": 1049,
+          "clientHeight": 627,
+          "clientWidth": 1049
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:22Scroll A 40 · 在工作台查看会话记"
+      },
+      "composer": {
+        "x": 520.5,
+        "y": 746,
+        "width": 768,
+        "height": 142,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "form",
+          "className": "composer",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 140,
+          "width": 766,
+          "clientHeight": 140,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 529.5,
+        "y": 822,
+        "width": 750,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "输入消息",
+        "role": "textbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "输入消息",
+          "role": "textbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": {
+        "x": 531.5,
+        "y": 757,
+        "width": 218,
+        "height": 55,
+        "tag": "div",
+        "className": "draft-file",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "file-info",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 216,
+          "clientHeight": 53,
+          "clientWidth": 216
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [
+      {
+        "x": 382,
+        "y": 94.34375,
+        "width": 1045,
+        "height": 16.796875,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": false,
+        "text": "新建 Main 会话 · Ctrl + Alt + N",
+        "overlap": [
+          {
+            "key": "pane",
+            "width": 1045,
+            "height": 16.796875
+          },
+          {
+            "key": "head",
+            "width": 1045,
+            "height": 16.796875
+          },
+          {
+            "key": "hint",
+            "width": 1045,
+            "height": 16.796875
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "无法读取 MCP 操作。",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 360,
+      "y": 38,
+      "width": 1080,
+      "height": 92
+    }
+  },
+  "after": {
+    "window": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 900,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "输入消息",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1386,
+        "height": 852,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "聊天指挥台",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message-by",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 852,
+          "width": 1385,
+          "clientHeight": 852,
+          "clientWidth": 1385
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 370,
+        "y": 48,
+        "width": 1069,
+        "height": 52.34375,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 1069,
+          "clientHeight": 51,
+          "clientWidth": 1069
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 382,
+        "y": 55,
+        "width": 945,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 945,
+          "clientHeight": 37,
+          "clientWidth": 945
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1401,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "新建 Main 会话",
+        "title": "新建 Main 会话 · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1375,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "与任务看板并排",
+        "title": "与任务看板并排",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 382,
+        "y": 55,
+        "width": 945,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "会话列表: 并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称并排原会话的长标题需要保留完整名称",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 945,
+          "clientHeight": 37,
+          "clientWidth": 945
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 370,
+        "y": 100.34375,
+        "width": 1069,
+        "height": 645.65625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "聊天消息",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message assistant ordinary-assistant",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 4982,
+          "height": 5628,
+          "width": 1049,
+          "clientHeight": 646,
+          "clientWidth": 1049
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:22Scroll A 40 · 在工作台查看会话记"
+      },
+      "composer": {
+        "x": 520.5,
+        "y": 746,
+        "width": 768,
+        "height": 142,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "form",
+          "className": "composer",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 140,
+          "width": 766,
+          "clientHeight": 140,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 529.5,
+        "y": 822,
+        "width": 750,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "输入消息",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "输入消息",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": {
+        "x": 531.5,
+        "y": 757,
+        "width": 218,
+        "height": 55,
+        "tag": "div",
+        "className": "draft-file",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "file-info",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 53,
+          "width": 216,
+          "clientHeight": 53,
+          "clientWidth": 216
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "无法读取 MCP 操作。",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    }
+  }
+}

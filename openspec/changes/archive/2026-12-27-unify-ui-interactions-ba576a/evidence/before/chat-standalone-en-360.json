@@ -1,0 +1,997 @@
+{
+  "before": {
+    "window": {
+      "width": 360,
+      "height": 800,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 500,
+      "outerHeight": 800,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "Enter message",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 306,
+        "height": 752,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-temporary",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 752,
+          "width": 305,
+          "clientHeight": 752,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 54,
+        "y": 48,
+        "width": 305,
+        "height": 52.34375,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 305,
+          "clientHeight": 51,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 321,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": null,
+      "sessions": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 54,
+        "y": 100.34375,
+        "width": 305,
+        "height": 612.65625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 8403,
+          "height": 9016,
+          "width": 285,
+          "clientHeight": 613,
+          "clientWidth": 285
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:23 AMScroll A 42 · 在工作台查看"
+      },
+      "composer": {
+        "x": 65,
+        "y": 713,
+        "width": 283,
+        "height": 75,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 281,
+          "clientHeight": 73,
+          "clientWidth": 281
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 74,
+        "y": 722,
+        "width": 265,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 265,
+          "clientHeight": 24,
+          "clientWidth": 265
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 44,
+      "y": 38,
+      "width": 316,
+      "height": 73
+    }
+  },
+  "focused": {
+    "window": {
+      "width": 360,
+      "height": 800,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 500,
+      "outerHeight": 800,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon new-main-button",
+      "name": "New Main conversation",
+      "title": "New Main conversation · Ctrl + Alt + N",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 306,
+        "height": 752,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-temporary",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 752,
+          "width": 305,
+          "clientHeight": 752,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 54,
+        "y": 48,
+        "width": 305,
+        "height": 71.140625,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "deck-meta",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 70,
+          "width": 305,
+          "clientHeight": 70,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 321,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": null,
+      "sessions": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": {
+        "x": 66,
+        "y": 94.34375,
+        "width": 281,
+        "height": 16.796875,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "chat-focus-hint new-main-hint",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 281,
+          "clientHeight": 17,
+          "clientWidth": 281
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "messages": {
+        "x": 54,
+        "y": 119.140625,
+        "width": 305,
+        "height": 593.859375,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 8422,
+          "height": 9016,
+          "width": 285,
+          "clientHeight": 594,
+          "clientWidth": 285
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:23 AMScroll A 42 · 在工作台查看"
+      },
+      "composer": {
+        "x": 65,
+        "y": 713,
+        "width": 283,
+        "height": 75,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 281,
+          "clientHeight": 73,
+          "clientWidth": 281
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 74,
+        "y": 722,
+        "width": 265,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 265,
+          "clientHeight": 24,
+          "clientWidth": 265
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [
+      {
+        "x": 66,
+        "y": 94.34375,
+        "width": 281,
+        "height": 16.796875,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": false,
+        "text": "New Main conversation · Ctrl + Alt + N",
+        "overlap": [
+          {
+            "key": "pane",
+            "width": 281,
+            "height": 16.796875
+          },
+          {
+            "key": "head",
+            "width": 281,
+            "height": 16.796875
+          },
+          {
+            "key": "hint",
+            "width": 281,
+            "height": 16.796875
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 44,
+      "y": 38,
+      "width": 316,
+      "height": 92
+    }
+  },
+  "after": {
+    "window": {
+      "width": 360,
+      "height": 800,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 500,
+      "outerHeight": 800,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "Enter message",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 306,
+        "height": 752,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-temporary",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 752,
+          "width": 305,
+          "clientHeight": 752,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 54,
+        "y": 48,
+        "width": 305,
+        "height": 52.34375,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 305,
+          "clientHeight": 51,
+          "clientWidth": 305
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 321,
+        "y": 59.671875,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": null,
+      "sessions": {
+        "x": 66,
+        "y": 55,
+        "width": 223,
+        "height": 37.34375,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "A long conversation title to verify truncation and keyboard hints in the PiDone workbench",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 223,
+          "clientHeight": 37,
+          "clientWidth": 223
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 54,
+        "y": 100.34375,
+        "width": 305,
+        "height": 612.65625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 8403,
+          "height": 9016,
+          "width": 285,
+          "clientHeight": 613,
+          "clientWidth": 285
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "Main08:23 AMScroll A 42 · 在工作台查看"
+      },
+      "composer": {
+        "x": 65,
+        "y": 713,
+        "width": 283,
+        "height": 75,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 281,
+          "clientHeight": 73,
+          "clientWidth": 281
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 74,
+        "y": 722,
+        "width": 265,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 265,
+          "clientHeight": 24,
+          "clientWidth": 265
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    }
+  }
+}

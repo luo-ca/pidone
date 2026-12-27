@@ -1,0 +1,588 @@
+{
+  "before": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "input",
+      "name": "API Key",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 400,
+        "y": 185,
+        "width": 640,
+        "height": 630,
+        "tag": "div",
+        "id": "radix-_r_b_",
+        "className": "model-settings-dialog first-run-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "input",
+          "name": "API 地址",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 628,
+          "width": 638,
+          "clientHeight": 628,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "header": {
+        "x": 401,
+        "y": 186,
+        "width": 638,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header model-settings-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "id": "radix-_r_c_",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 638,
+          "clientHeight": 48,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "tabBar": {
+        "x": 401,
+        "y": 234,
+        "width": 638,
+        "height": 45,
+        "tag": "div",
+        "className": "first-run-tabs",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "first-run-tabs",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 44,
+          "width": 638,
+          "clientHeight": 44,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "main": {
+        "x": 401,
+        "y": 279,
+        "width": 638,
+        "height": 535,
+        "tag": "div",
+        "className": "first-run-body",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "label",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 535,
+          "width": 638,
+          "clientHeight": 535,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "p",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "text": "尚未连接模型。可以先添加项目，对话前再设置。",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "dialog": ".first-run-dialog",
+      "header": ".first-run-dialog .model-settings-heading",
+      "tabBar": ".first-run-tabs",
+      "main": ".first-run-body",
+      "toast": ".settings-toast"
+    },
+    "clip": {
+      "x": 390,
+      "y": 175,
+      "width": 660,
+      "height": 650
+    }
+  },
+  "confirmed": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 400,
+        "y": 185,
+        "width": 640,
+        "height": 630,
+        "tag": "div",
+        "id": "radix-_r_b_",
+        "className": "model-settings-dialog first-run-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "gsl-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 628,
+          "width": 638,
+          "clientHeight": 628,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "header": {
+        "x": 401,
+        "y": 186,
+        "width": 638,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header model-settings-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "id": "radix-_r_c_",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 638,
+          "clientHeight": 48,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "tabBar": {
+        "x": 401,
+        "y": 234,
+        "width": 638,
+        "height": 45,
+        "tag": "div",
+        "className": "first-run-tabs",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "first-run-tabs",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 44,
+          "width": 638,
+          "clientHeight": 44,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "main": {
+        "x": 401,
+        "y": 279,
+        "width": 638,
+        "height": 535,
+        "tag": "div",
+        "className": "first-run-body",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "gsl-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 535,
+          "width": 638,
+          "clientHeight": 535,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": {
+        "x": 664.5,
+        "y": 946.5,
+        "width": 111,
+        "height": 37.5,
+        "tag": "div",
+        "className": "settings-toast",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": false,
+        "hit": {
+          "tag": "div",
+          "className": "model-settings-overlay",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 36,
+          "width": 109,
+          "clientHeight": 36,
+          "clientWidth": 109
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": "success"
+      }
+    },
+    "feedback": [
+      {
+        "x": 664.5,
+        "y": 946.5,
+        "width": 111,
+        "height": 37.5,
+        "tag": "div",
+        "className": "settings-toast",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": true,
+        "text": "模型已保存",
+        "overlap": [
+          {
+            "key": "toast",
+            "width": 111,
+            "height": 37.5
+          }
+        ],
+        "pointerEvents": "none"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "span",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已选 0 项",
+        "dialog": "model-settings-dialog first-run-dialog"
+      },
+      {
+        "tag": "div",
+        "className": "sr-only",
+        "role": "status",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "模型已保存",
+        "dialog": "model-settings-dialog first-run-dialog"
+      }
+    ],
+    "selectors": {
+      "dialog": ".first-run-dialog",
+      "header": ".first-run-dialog .model-settings-heading",
+      "tabBar": ".first-run-tabs",
+      "main": ".first-run-body",
+      "toast": ".settings-toast"
+    },
+    "clip": {
+      "x": 390,
+      "y": 175,
+      "width": 660,
+      "height": 819
+    }
+  },
+  "settled": {
+    "window": {
+      "width": 1440,
+      "height": 1000,
+      "dpr": 1,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "zh-CN",
+    "focus": {
+      "tag": "button",
+      "focusVisible": false,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "dialog": {
+        "x": 400,
+        "y": 185,
+        "width": 640,
+        "height": 630,
+        "tag": "div",
+        "id": "radix-_r_b_",
+        "className": "model-settings-dialog first-run-dialog",
+        "role": "dialog",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "gsl-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 628,
+          "width": 638,
+          "clientHeight": 628,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "header": {
+        "x": 401,
+        "y": 186,
+        "width": 638,
+        "height": 48,
+        "tag": "header",
+        "className": "dialog-header model-settings-heading",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "h2",
+          "id": "radix-_r_c_",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 48,
+          "width": 638,
+          "clientHeight": 48,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "tabBar": {
+        "x": 401,
+        "y": 234,
+        "width": 638,
+        "height": 45,
+        "tag": "div",
+        "className": "first-run-tabs",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "first-run-tabs",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 44,
+          "width": 638,
+          "clientHeight": 44,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "main": {
+        "x": 401,
+        "y": 279,
+        "width": 638,
+        "height": 535,
+        "tag": "div",
+        "className": "first-run-body",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "gsl-list",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 535,
+          "width": 638,
+          "clientHeight": 535,
+          "clientWidth": 638
+        },
+        "pressed": null,
+        "checked": null,
+        "busy": null,
+        "copyState": null,
+        "animate": null
+      },
+      "toast": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "span",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "已选 0 项",
+        "dialog": "model-settings-dialog first-run-dialog"
+      }
+    ],
+    "selectors": {
+      "dialog": ".first-run-dialog",
+      "header": ".first-run-dialog .model-settings-heading",
+      "tabBar": ".first-run-tabs",
+      "main": ".first-run-body",
+      "toast": ".settings-toast"
+    }
+  }
+}

@@ -46,7 +46,8 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     const closeName = locale === "en" ? "Close settings" : "关闭设置";
     await expect(page.locator("[data-model-settings-trigger]")).toHaveAttribute("title", settingsName);
     const close = dialog.getByRole("button", { name: closeName });
-    await expect(close).toHaveAttribute("title", closeName);
+    await expect(close).not.toHaveAttribute("title", /.+/);
+    await expect(close).toHaveAttribute("data-tooltip", closeName);
     await expect(close.locator("svg")).toHaveCount(1);
     await expect(close).toHaveText("");
     const nav = dialog.getByRole("tablist", { name: locale === "en" ? "Settings categories" : "设置分类" });
@@ -88,12 +89,20 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await page.keyboard.press("Tab");
     await expect(dialog.locator(":focus-visible")).toHaveCount(1);
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.locator(":focus-visible").dispatchEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true });
+    await expect(dialog).toBeVisible();
     await page.keyboard.press("Escape");
     trigger = page.getByRole("button", { name: locale === "en" ? "Settings" : "设置", exact: true });
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Space");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: closeName }).click();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(dialog).toBeVisible();
+    const backdrop = page.locator(".model-settings-overlay");
+    await backdrop.click({ position: { x: 2, y: 2 } });
+    await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
   });
 

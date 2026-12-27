@@ -1,0 +1,28 @@
+{
+  "baseHeadNotBuildCommit": "9fdda65da1bcc7bf81bac775768dd625dcb04941",
+  "sourceManifestSha256": "031bb8666e7e865f85428fc17462d711b7b4e84550b7da8e9e054664633f4556",
+  "productDiffVsHEAD": " M src/web/components/agent-resources.css\n M src/web/components/agent-resources.tsx\n M src/web/components/chat.tsx\n M src/web/components/execution-presets.css\n M src/web/components/first-run-setup.tsx\n M src/web/components/global-skill-loading.css\n M src/web/components/global-skill-loading.tsx\n M src/web/components/mcp-role-settings.tsx\n M src/web/components/mcp-settings.css\n M src/web/components/mcp-settings.tsx\n M src/web/components/mcp-split.tsx\n M src/web/components/memory-proposals.tsx\n M src/web/components/memory.css\n M src/web/components/memory.tsx\n M src/web/components/model-configuration.tsx\n M src/web/components/model-settings.css\n M src/web/components/model-settings.tsx\n M src/web/components/model-usage.tsx\n M src/web/components/project-manager.css\n M src/web/components/project-manager.tsx\n M src/web/components/skill-role-assignment.tsx\n M src/web/components/skills-settings-controls.tsx\n M src/web/components/task-execution-team.tsx\n M src/web/components/task-team.css\n M src/web/components/task-team.tsx\n M src/web/components/toast.css\n M src/web/components/toast.tsx\n M src/web/components/trash-settings.tsx\n M src/web/components/ui.tsx\n M src/web/components/workspace-header.tsx\n M src/web/i18n/agent-resources.messages.ts\n M src/web/i18n/board.messages.ts\n M src/web/i18n/chat-ui.messages.ts\n M src/web/i18n/delivery-review-shell.messages.ts\n M src/web/i18n/execution-presets.messages.ts\n M src/web/i18n/global-skill-loading.messages.ts\n M src/web/i18n/mcp-settings.messages.ts\n M src/web/i18n/model-ui.messages.ts\n M src/web/i18n/projects.messages.ts\n M src/web/i18n/task-team.messages.ts\n M src/web/i18n/team-matrix.messages.ts\n M src/web/i18n/trash-settings.messages.ts\n M src/web/i18n/workspace.messages.ts\n M src/web/main.tsx\n M src/web/state.ts\n M src/web/styles.css\n M src/web/workspace.css\n M tests/browser/agent-resources.spec.ts\n M tests/browser/chat-new-main.spec.ts\n M tests/browser/chat-session-actions-v5.spec.ts\n M tests/browser/chat-session-copy.spec.ts\n M tests/browser/chat-session-rename.spec.ts\n M tests/browser/chat-sessions-v3.spec.ts\n M tests/browser/completed-board.spec.ts\n M tests/browser/delivery-review.spec.ts\n M tests/browser/first-run-skills.spec.ts\n M tests/browser/global-model-settings.spec.ts\n M tests/browser/mcp-role-team.spec.ts\n M tests/browser/mcp-settings.spec.ts\n M tests/browser/memory.spec.ts\n M tests/browser/message-center.spec.ts\n M tests/browser/model-settings.spec.ts\n M tests/browser/model-usage.spec.ts\n M tests/browser/multi-project.spec.ts\n M tests/browser/project-home-flow.spec.ts\n M tests/browser/project-switcher.spec.ts\n M tests/browser/settings-language.spec.ts\n M tests/browser/settings-layout.spec.ts\n M tests/browser/skills-unified-list.spec.ts\n M tests/browser/split-persistence.spec.ts\n M tests/browser/task-detail-zoom.fixture.ts\n M tests/browser/task-details-reader.spec.ts\n M tests/browser/task-execution-team.spec.ts\n M tests/browser/task-identifiers.spec.ts\n M tests/browser/task-team.spec.ts\n M tests/browser/tasklead-thinking.spec.ts\n M tests/browser/trash.spec.ts\n M tests/browser/workbench-updates.spec.ts\n M tests/browser/workbench.spec.ts\n M tests/browser/z-chat.spec.ts\n?? src/web/components/identity-copy.css\n?? src/web/components/identity-copy.tsx\n?? tests/browser/interaction-layout.spec.ts\n?? tests/browser/interaction-toast.spec.ts\n",
+  "node": "v24.20.0",
+  "pnpm": "10.29.2",
+  "git": "git version 2.52.0",
+  "platform": "linux/x64",
+  "browser": "158.0.8127.18",
+  "loadedAssets": [
+    "/assets/index-BIPMLlKt.css",
+    "/assets/index-jEXrdCAJ.js",
+    "/assets/pidone-logo-Dg9pUPWD.png"
+  ],
+  "loadedAssetSha256": {
+    "/assets/index-BIPMLlKt.css": "50c525550e5df16736990200f0d8304f5a2096367f74817595d9480f1f73b972",
+    "/assets/index-jEXrdCAJ.js": "310d7bc2b8a07e93c29bc226ca9fbdc0b1fdfca9bf2ee6c603b4f568bdf84859"
+  },
+  "playwright": "Version 1.65.0",
+  "inputs": {
+    "package.json": "6c0eb50e7b0721faf98cc44e2baf44e14a958685ec6a47344a2ba6d455d87dd4",
+    "pnpm-lock.yaml": "dfe3c8a604e9b3a0087f58ad5ae095d2dccd22b8bb4f390533617a4631c25a2f",
+    "dist/web/index.html": "802ef3a6f49e5816632e64fddee05ff8a38e9af8b1546c7fa1038225f4480140",
+    "dist/server/cli.js": "9faa808a1c495d4513e834530da8ffc7ba80b580ae0f290875b0306d3ec40ea1",
+    "dist/web/assets/index-BIPMLlKt.css": "50c525550e5df16736990200f0d8304f5a2096367f74817595d9480f1f73b972",
+    "dist/web/assets/index-jEXrdCAJ.js": "310d7bc2b8a07e93c29bc226ca9fbdc0b1fdfca9bf2ee6c603b4f568bdf84859"
+  }
+}

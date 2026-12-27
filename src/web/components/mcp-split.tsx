@@ -13,6 +13,12 @@ export function McpIconButton({ label, className, ...props }: IconButtonProps) {
   return <Button type="button" className={cn("mcp-icon", className)} aria-label={label} data-tooltip={label} {...props} />;
 }
 
+export function mcpMatchesSearch(server: McpSplitServer, search: string) {
+  const query = search.trim().toLowerCase();
+  return !query || [server.name, ...(server.inventory?.tools.flatMap(tool => [tool.name, tool.description ?? ""]) ?? [])]
+    .some(text => text.toLowerCase().includes(query));
+}
+
 export function mcpTestStatus(test: McpLastTest | null) {
   if (!test) return "untested";
   if (test.status !== "success") return test.status;
@@ -37,9 +43,7 @@ export function McpSplit<T extends McpSplitServer>({ servers, selectedId, readin
   const [focus, setFocus] = useState<"list" | "detail" | null>(null);
   const list = useRef<HTMLUListElement>(null), back = useRef<HTMLButtonElement>(null), searchBox = useRef<HTMLInputElement>(null);
   const headingId = useId();
-  const query = search.trim().toLowerCase();
-  const matches = servers.filter(server => (!filter || filter.matches(server)) && (!query ||
-    [server.name, ...(server.inventory?.tools.flatMap(tool => [tool.name, tool.description ?? ""]) ?? [])].some(text => text.toLowerCase().includes(query))));
+  const matches = servers.filter(server => (!filter || filter.matches(server)) && mcpMatchesSearch(server, search));
   const current = matches.find(server => server.id === selectedId) ?? matches[0];
   const showDetail = !!current && reading;
 
@@ -54,7 +58,7 @@ export function McpSplit<T extends McpSplitServer>({ servers, selectedId, readin
 
   return <div className="mcp-split" data-reading={showDetail}>
     <div className="mcp-toolbar">
-      <label className="mcp-search"><Search size={15} aria-hidden="true" /><input ref={searchBox} type="search" aria-label={t(m, "search")} placeholder={t(m, "search")} value={search} onChange={event => { setSearch(event.target.value); onBack(); }} /></label>
+      <label className="mcp-search"><Search size={15} aria-hidden="true" /><input ref={searchBox} data-mcp-search type="search" aria-label={t(m, "search")} placeholder={t(m, "search")} value={search} onChange={event => { setSearch(event.target.value); onBack(); }} /></label>
       {filter?.control}{actions && <div className="mcp-actions">{actions}</div>}
     </div>
     <div className="mcp-columns" data-empty={!current}>

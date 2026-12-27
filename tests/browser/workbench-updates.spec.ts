@@ -101,8 +101,12 @@ function gate() {
   return { open, wait, reached: (message: string) => expect.poll(() => isOpen, { message }).toBe(true) };
 }
 
-function assertChatReads(paths: string[]) {
-  const ordinary = new Set(["/snapshot", "/message-center", "/main/settings", "/tasklead/settings", "/agent-resources", "/model-settings", "/memory"]);
+function assertChatReads(paths: string[], currentMainId: string) {
+  const ordinary = new Set([
+    "/snapshot", "/message-center", "/main/settings", "/tasklead/settings", "/agent-resources", "/model-settings", "/memory",
+    `/sessions/${encodeURIComponent(currentMainId)}/skill-actions`,
+    `/sessions/${encodeURIComponent(currentMainId)}/mcp-actions`,
+  ]);
   expect(paths.filter(path => !ordinary.has(path) && !/^\/sessions\/[^/]+\/(messages|memory-proposals)$/.test(path)), "no detail, identity fan-out or replacement endpoint in Chat").toEqual([]);
 }
 
@@ -152,7 +156,7 @@ test("cold standalone Chat uses one snapshot identity source across rows, search
   await expect(search).toHaveValue(lateSession.name);
   await expect(row(page, lateSession.id)).toHaveAttribute("aria-current", "true");
   await reads.settle();
-  assertChatReads(reads.reads.map(read => read.path));
+  assertChatReads(reads.reads.map(read => read.path), data.current);
 });
 
 test("visible board and explicit detail share one in-flight read and one necessary tail; real reconnect rejects the old read", async ({ page, request }) => {

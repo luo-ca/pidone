@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { ChatSession, Snapshot, Task } from "../../src/shared/contracts.js";
 import { trackChatFixtureTasks } from "./chat-task.fixture";
+import { atBottom, openScroll, paint, position, readHistory, seedScroll } from "./chat-scroll.fixture";
 
 
 async function ensureSessions(page: import("@playwright/test").Page) {
@@ -11,6 +12,17 @@ const trackChatTask = trackChatFixtureTasks();
 
 const input = (page: Page) => page.locator("#chat-draft");
 const newMainButton = (page: Page) => page.locator(".deck-controls .new-main-button");
+const newMainHint = (page: Page) => newMainButton(page).locator(".tool-hint");
+
+async function headerGeometry(page: Page) {
+  return page.locator(".command-deck").evaluate(deck => Object.fromEntries(
+    [".deck-head", ".deck-identity", ".deck-controls", ".messages", ".composer"].map(selector => {
+      const node = deck.querySelector(selector)!;
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return [selector, { x, y, width, height, scrollTop: node.scrollTop }];
+    }),
+  ));
+}
 const listCreateButton = (page: Page) =>
   page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" });
 const stopButton = (page: Page) =>
@@ -490,7 +502,7 @@ test("shortcut from split Chat keeps 320px width and the focused right-hand view
 
   const title = page.locator(".deck-context b");
   await expect(title).toHaveText(name);
-  await expect(title).toHaveAttribute("title", name);
+  await expect(page.locator(".session-trigger")).toHaveAccessibleName(`会话列表: ${name}, Main`);
   const titleMetrics = await title.evaluate((element) => ({
     overflow: element.scrollWidth > element.clientWidth,
     ellipsis: getComputedStyle(element).textOverflow,
@@ -532,7 +544,10 @@ test("shortcut from split Chat keeps 320px width and the focused right-hand view
   await expect(split).toHaveAttribute("aria-valuenow", "320");
   await expect(page.locator(".board")).toBeVisible();
   await expect(search).toHaveValue("保留的右侧搜索词");
-  const hint = page.locator(".deck-head .new-main-hint");
+  await editor.focus();
+  await page.mouse.move(0, 0);
+  const geometry = await headerGeometry(page);
+  const hint = newMainHint(page);
   await expect(hint).toBeHidden();
   await page.keyboard.press("Tab");
   await newMainButton(page).focus();
@@ -546,7 +561,8 @@ test("shortcut from split Chat keeps 320px width and the focused right-hand view
   expect(focusedButton.y + focusedButton.height).toBeLessThanOrEqual(
     identity.y + identity.height + 0.5,
   );
-  expect(hintBox.y).toBeGreaterThanOrEqual(identity.y + identity.height - 0.5);
+  expect(hintBox.y).toBeGreaterThanOrEqual(geometry[".deck-head"]!.y + geometry[".deck-head"]!.height);
+  expect(await headerGeometry(page)).toEqual(geometry);
   expect(focusedButton.x).toBeGreaterThanOrEqual(focusedDeck.x);
   expect(focusedButton.x + focusedButton.width).toBeLessThanOrEqual(
     focusedDeck.x + focusedDeck.width + 0.5,
@@ -560,13 +576,115 @@ test("shortcut from split Chat keeps 320px width and the focused right-hand view
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await newMainButton(page).hover();
-  await expect(newMainButton(page)).toHaveAttribute(
-    "title",
-    "新建 Main 会话 · Ctrl + Alt + N",
-  );
   await page.screenshot({ path: info.outputPath("new-main-split-320.png") });
+  await editor.focus();
+  await newMainButton(page).hover();
+  await expect(hint).toBeVisible();
+  await expect(page.locator(".tool-hint:visible")).toHaveCount(1);
+  await expect(newMainButton(page)).not.toHaveAttribute("title");
+  expect(await headerGeometry(page)).toEqual(geometry);
+  await page.mouse.move(0, 0);
+  await expect(hint).toBeHidden();
+  expect(await headerGeometry(page)).toEqual(geometry);
 });
+
+test("split Chat keeps its reading anchor, draft and attachment when a board task is opened and closed", async ({ page, request }) => {
+  const seed = await seedScroll(request);
+  await openScroll(page, seed.main, true);
+  const editor = input(page);
+  await editor.fill("并排阅读原草稿");
+  await choose(page, [file("并排阅读附件.txt")]);
+  await atBottom(page);
+  await readHistory(page);
+  await paint(page);
+  const reading = await position(page);
+  const opener = page.locator(`.task-card[data-task-id="${seed.taskId}"] .card-open`);
+  await opener.focus();
+  await opener.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Task 详情" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Task 详情" })).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await position(page)).toEqual(reading);
+  await expect(editor).toHaveText("并排阅读原草稿");
+  await expect(page.locator(".draft-files")).toContainText("并排阅读附件.txt");
+  expect(await currentSessionId(page)).toBe(seed.main);
+});
+
+for (const kind of ["stop", "pause"] as const) {
+  test(`${kind} is single-flight, retries a rejected write and leaves newer session choices alone`, async ({ page, request }) => {
+    const foreground = await createMain(request, `Other conversation for ${kind}`);
+    let origin: ChatSession;
+    let task: Task | undefined;
+    if (kind === "pause") {
+      const setup = await (await request.post("/__test/live/setup")).json();
+      task = setup.task as Task;
+      trackChatTask(task.id);
+      origin = await (await request.post("/api/projects/P-000000000001/sessions", { data: { taskId: task.id } })).json();
+    } else origin = await createMain(request, "Reply being stopped");
+    await openStored(page, origin);
+    if (kind === "stop") {
+      const accepted = await request.post(`/api/projects/P-000000000001/sessions/${origin.id}/messages`, { data: { content: "fixture:chat:slow" } });
+      expect(accepted.ok()).toBe(true);
+    }
+    const control = page.getByRole("button", { name: kind === "pause" ? "暂停任务" : "停止生成", exact: true });
+    const path = `/api/projects/P-000000000001/${task ? `tasks/${task.id}/pause` : `sessions/${origin.id}/stop`}`;
+    const holds: Array<() => void> = [];
+    let writes = 0;
+    await page.route(`**${path}`, async route => {
+      const attempt = ++writes;
+      await new Promise<void>(resolve => holds.push(resolve));
+      if (attempt === 1) await route.fulfill({ status: 409, json: { message: "Fixture rejected this attempt" } });
+      else await route.continue();
+    });
+    const release = async (attempt: number) => {
+      await expect.poll(() => holds.length).toBe(attempt);
+      const response = page.waitForResponse(res => new URL(res.url()).pathname === path);
+      holds[attempt - 1]!();
+      return response;
+    };
+    const error = page.locator(".stop-error [role=alert]");
+    try {
+      await expect(control).toBeVisible();
+      const before = await headerGeometry(page);
+      const buttonBox = await control.boundingBox();
+      await control.dblclick();
+      await expect(control).toHaveAttribute("aria-busy", "true");
+      await expect(control).toBeDisabled();
+      await expect(control.locator(".lucide-loader-circle")).toBeVisible();
+      expect(await control.boundingBox()).toEqual(buttonBox);
+      expect(await headerGeometry(page)).toEqual(before);
+      expect(writes).toBe(1);
+      await selectFromList(page, foreground.id);
+      await input(page).fill("另一对话的草稿不能被覆盖");
+      expect((await release(1)).status()).toBe(409);
+      await expect(error).toHaveCount(0);
+      expect(await currentSessionId(page)).toBe(foreground.id);
+      await expect(input(page)).toHaveText("另一对话的草稿不能被覆盖");
+      await selectFromList(page, origin.id, task ? "task" : "main");
+      await expect(error).toContainText("Fixture rejected this attempt");
+      await expect(control).toBeEnabled();
+      await control.click();
+      await expect(control).toHaveAttribute("aria-busy", "true");
+      await selectFromList(page, foreground.id);
+      await selectFromList(page, origin.id, task ? "task" : "main");
+      await expect(control).toHaveAttribute("aria-busy", "true");
+      await page.keyboard.press("Tab");
+      await control.focus();
+      expect((await release(2)).status()).toBe(202);
+      await expect(control).toHaveCount(0);
+      await expect(input(page)).toBeFocused();
+      await expect(error).toHaveCount(0);
+      expect(await currentSessionId(page)).toBe(origin.id);
+      expect(writes).toBe(2);
+      if (task) await expect.poll(async () => (await (await request.get(`/api/projects/P-000000000001/tasks/${task!.id}`)).json()).status).toBe("paused");
+      else await expect.poll(async () => (await snapshot(request)).busySessionIds).not.toContain(origin.id);
+    } finally {
+      holds.forEach(allow => allow());
+      if (!task) await request.post(path);
+    }
+  });
+}
 
 test("360px standalone Chat keeps the entry reachable, hints visible and the long title truncated", async ({
   page,
@@ -577,7 +695,11 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
   await openStored(page, original, { viewport: { width: 360, height: 720 } });
   const title = page.locator(".deck-context b");
   await expect(title).toHaveText(name);
-  await expect(title).toHaveAttribute("title", name);
+  await expect(page.locator(".session-trigger")).toHaveAccessibleName(`会话列表: ${name}, Main`);
+  await page.locator(".session-trigger").hover();
+  await expect(page.locator(".session-trigger .tool-hint")).toHaveText(`会话列表: ${name}`);
+  await expect(page.locator(".session-trigger .tool-hint")).toBeVisible();
+  await page.mouse.move(0, 0);
   const titleMetrics = await title.evaluate((element) => ({
     overflow: element.scrollWidth > element.clientWidth,
     ellipsis: getComputedStyle(element).textOverflow,
@@ -592,11 +714,9 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
   const button = newMainButton(page);
   const list = page.locator(".session-trigger");
   await expect(button).toHaveAccessibleName("新建 Main 会话");
-  await expect(button).toHaveAttribute(
-    "title",
-    "新建 Main 会话 · Ctrl + Alt + N",
-  );
+  await expect(button).not.toHaveAttribute("title");
   await expect(button).toHaveAttribute("aria-keyshortcuts", "Control+Alt+N");
+  const geometry = await headerGeometry(page);
   const entryBox = (await button.boundingBox())!;
   const listBox = (await list.boundingBox())!;
   expect(listBox.x + listBox.width).toBeLessThanOrEqual(entryBox.x + 0.5);
@@ -611,8 +731,9 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
       (element) => getComputedStyle(element).outlineStyle,
     ),
   ).not.toBe("none");
-  const hint = page.locator(".deck-head .new-main-hint");
+  const hint = newMainHint(page);
   await expect(hint).toBeVisible();
+  expect(await headerGeometry(page)).toEqual(geometry);
   await expect(hint).toHaveText("新建 Main 会话 · Ctrl + Alt + N");
   const hintBox = (await hint.boundingBox())!;
   expect(hintBox.x).toBeGreaterThanOrEqual(0);
@@ -624,10 +745,7 @@ test("360px standalone Chat keeps the entry reachable, hints visible and the lon
   ).toBe(true);
 
   await button.hover();
-  await expect(button).toHaveAttribute(
-    "title",
-    "新建 Main 会话 · Ctrl + Alt + N",
-  );
+  await expect(page.locator(".tool-hint:visible")).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("new-main-360.png") });
   await page.keyboard.press("Space");
   const createdId = await waitForNewSession(page, original.id);
@@ -748,7 +866,8 @@ test("a delayed failure keeps one request in flight and the source draft, then a
   expect(writes.filter((path) => path === "/api/projects/P-000000000001/sessions")).toHaveLength(1);
 
   release();
-  await expect(page.getByRole("alert")).toContainText("受控创建失败");
+  const composerAlert = page.locator(".command-deck > .chat-error").and(page.getByRole("alert"));
+  await expect(composerAlert).toContainText("受控创建失败");
   expect(await currentSessionId(page)).toBe(original.id);
   await expect(editor).toHaveText("失败时保留的草稿");
   await expect(page.locator(".draft-file")).toContainText("失败时保留.txt");
@@ -760,6 +879,7 @@ test("a delayed failure keeps one request in flight and the source draft, then a
   await newMainButton(page).click();
   const createdId = await waitForNewSession(page, original.id);
   await assertBlankMain(page, request, createdId);
+  await expect(composerAlert).toHaveCount(0);
   expect(writes.filter((path) => path === "/api/projects/P-000000000001/sessions")).toHaveLength(2);
   expect(writes.filter((path) => /\/sessions\/[^/]+\/messages$/.test(path))).toEqual(
     [],
@@ -964,15 +1084,46 @@ for (const locale of ["zh", "en"] as const) {
     page,
     request,
   }, info) => {
-    const original = await createMain(request, `Hint ${locale}`);
-    await openStored(page, original, { language: locale });
+    const original = await createMain(request, locale === "en" ? "A long session title with full details on focus ".repeat(2).trim() : "长会话名称仍可在键盘聚焦时查看".repeat(6));
+    await openStored(page, original, { language: locale, viewport: locale === "en" ? { width: 390, height: 800 } : undefined });
     const label = locale === "zh" ? "新建 Main 会话" : "New Main conversation";
     const hint = `${label} · Ctrl + Alt + N`;
     const button = newMainButton(page);
+    const trigger = page.locator(".session-trigger");
+    const context = trigger.locator(".deck-context");
+    const avatar = trigger.locator(".session-avatar");
+    const sessionHint = trigger.locator(".tool-hint");
+    const visibleHints = page.locator(".tool-hint:visible");
+    const listLabel = `${locale === "zh" ? "会话列表" : "Session list"}: ${original.name}`;
+    await expect(trigger).toHaveAccessibleName(`${listLabel}, Main`);
+    await expect(trigger).not.toHaveAttribute("title");
+    await expect(avatar).toHaveAttribute("title", "Main");
     await expect(button).toHaveAccessibleName(label);
-    await expect(button).toHaveAttribute("title", hint);
+    await expect(button).not.toHaveAttribute("title");
     await expect(button).toHaveAttribute("aria-keyshortcuts", "Control+Alt+N");
+    const geometry = await headerGeometry(page);
+    await context.hover();
+    await expect(sessionHint).toHaveText(listLabel);
+    await expect(sessionHint).toBeVisible();
+    await expect(visibleHints).toHaveCount(1);
+    await avatar.hover();
+    // Chromium's native tooltip lives outside the page. Assert its actual hit target
+    // and that no in-page hint can overlap it.
+    await expect(trigger.locator(".session-avatar[title]:hover")).toHaveCount(1);
+    await expect(visibleHints).toHaveCount(0);
+    await page.mouse.move(0, 0);
     await page.keyboard.press("Tab");
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await expect(sessionHint).toBeVisible();
+    await button.hover();
+    await expect(sessionHint).toBeVisible();
+    await expect(visibleHints).toHaveCount(1);
+    await avatar.hover();
+    await expect(trigger).toBeFocused();
+    await expect(visibleHints).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(sessionHint).toBeVisible();
     await button.focus();
     await expect(button).toBeFocused();
     expect(
@@ -980,10 +1131,19 @@ for (const locale of ["zh", "en"] as const) {
         (element) => getComputedStyle(element).outlineStyle,
       ),
     ).not.toBe("none");
-    await expect(page.locator(".deck-head .new-main-hint")).toBeVisible();
-    await expect(page.locator(".deck-head .new-main-hint")).toHaveText(hint);
-    await button.hover();
-    await expect(button).toHaveAttribute("title", hint);
+    await expect(newMainHint(page)).toBeVisible();
+    await expect(newMainHint(page)).toHaveText(hint);
+    expect(await headerGeometry(page)).toEqual(geometry);
+    // Hovering a neighbour while the keyboard hint still owns focus must not stack hints.
+    await context.hover();
+    await expect(visibleHints).toHaveCount(1);
+    await expect(newMainHint(page)).toBeVisible();
+    await avatar.hover();
+    await expect(button).toBeFocused();
+    await expect(visibleHints).toHaveCount(0);
+    await context.hover();
+    await expect(newMainHint(page)).toBeVisible();
+    await expect(visibleHints).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`new-main-hint-${locale}.png`) });
   });
 }
@@ -996,16 +1156,12 @@ test("macOS simulation uses Meta+Alt+N and rejects the Windows/Linux combination
   await openStored(page, original, { language: "en", mac: true });
   const button = newMainButton(page);
   await expect(button).toHaveAccessibleName("New Main conversation");
-  await expect(button).toHaveAttribute(
-    "title",
-    "New Main conversation · ⌘ + ⌥ + N",
-  );
+  await expect(button).not.toHaveAttribute("title");
   await expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+Alt+N");
   await page.keyboard.press("Tab");
   await button.focus();
-  await expect(page.locator(".deck-head .new-main-hint")).toHaveText(
-    "New Main conversation · ⌘ + ⌥ + N",
-  );
+  await expect(newMainHint(page)).toHaveText("New Main conversation · ⌘ + ⌥ + N");
+  await expect(newMainHint(page)).toBeVisible();
   const writes = trackWrites(page);
   const sessions = () => writes.filter((path) => path === "/api/projects/P-000000000001/sessions");
 

@@ -23,7 +23,7 @@ export const projectMessages = defineMessages({
   removedHelp: "项目已移除登记或无法访问。请从控制面板选择项目。",
   invalidLink: "链接缺少有效的项目身份。", home: "项目首页", objectUnavailable: "此项目中找不到该会话或任务。",
   discardAttachments: "离开此页面将丢失未发送的附件。可取消并在新标签页打开其他项目。仍要切换吗？",
-  readingFailed: "无法读取项目列表", directoryFailed: "无法读取目录", operationFailed: "操作未完成",
+  readingFailed: "无法读取项目列表", refreshFailed: "刷新项目列表失败，仍显示上次结果", directoryFailed: "无法读取目录", operationFailed: "操作未完成", removing: "正在移除…",
 }, {
   homeTitle: "Home", projectsTitle: "Projects", homeSearch: "Search by name or path", homeAdd: "Add local project", homeName: "Name", homePath: "Repository path", homeStatus: "Status", homeTasks: "Active tasks", homeOpen: "Open in this tab", homeStart: "Start project", homeStop: "Stop project", homeMore: "More actions", homeRemove: "Remove from list", homeRunning: "{count} running", homeTaskSummary: "{count} active tasks", homeNoTasks: "No active tasks", homeEmpty: "No projects yet. Select + to add a local Git repository.", homeNoMatches: "No projects match “{search}”.", homeTaskOne: "{count} active task", clearSearch: "Clear search", homeRunningStatus: "Running", taskUnavailable: "Task count unavailable", homeTaskCount: "{count} active tasks",
   title: "Project control panel", openPanel: "Open project control panel", all: "All projects",
@@ -47,5 +47,5 @@ export const projectMessages = defineMessages({
   removedHelp: "This project was removed or cannot be accessed. Select a project from the control panel.",
   invalidLink: "This link does not specify a valid project.", home: "Project home", objectUnavailable: "The conversation or task is unavailable in this project.",
   discardAttachments: "Leaving this page will discard unsent attachments. Cancel to open another project in a new tab instead. Continue switching?",
-  readingFailed: "Could not read projects", directoryFailed: "Could not read directory", operationFailed: "Operation could not be completed",
+  readingFailed: "Could not read projects", refreshFailed: "Could not refresh projects. Showing previous results", directoryFailed: "Could not read directory", operationFailed: "Operation could not be completed", removing: "Removing…",
 });

@@ -1,0 +1,1092 @@
+{
+  "before": {
+    "window": {
+      "width": 1152,
+      "height": 730,
+      "dpr": 1.25,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "Enter message",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1098,
+        "height": 682.4000244140625,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 682,
+          "width": 1097,
+          "clientHeight": 682,
+          "clientWidth": 1097
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 330.4750061035156,
+        "y": 48,
+        "width": 820.7250366210938,
+        "height": 52.150001525878906,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "deck-head",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 821,
+          "clientHeight": 51,
+          "clientWidth": 821
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 167.4250030517578,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 167,
+          "clientHeight": 37,
+          "clientWidth": 167
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1113.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1087.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "Split with task board",
+        "title": "Split with task board",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 167.4250030517578,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 167,
+          "clientHeight": 37,
+          "clientWidth": 167
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 330.4750061035156,
+        "y": 100.1500015258789,
+        "width": 820.7250366210938,
+        "height": 543.6500244140625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message-by",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 5084.7998046875,
+          "height": 5629,
+          "width": 805,
+          "clientHeight": 544,
+          "clientWidth": 805
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "You08:25 AMScroll A 41 · 在工作台查看会"
+      },
+      "composer": {
+        "x": 356.8374938964844,
+        "y": 643.7999877929688,
+        "width": 768,
+        "height": 74.5999984741211,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 766,
+          "clientHeight": 73,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 365.63751220703125,
+        "y": 652.6000366210938,
+        "width": 750.4000244140625,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 320,
+      "y": 38,
+      "width": 832,
+      "height": 73
+    }
+  },
+  "focused": {
+    "window": {
+      "width": 1152,
+      "height": 730,
+      "dpr": 1.25,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "button",
+      "className": "btn btn-ghost btn-icon new-main-button",
+      "name": "New Main conversation",
+      "title": "New Main conversation · Ctrl + Alt + N",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1098,
+        "height": 682.4000244140625,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 682,
+          "width": 1097,
+          "clientHeight": 682,
+          "clientWidth": 1097
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 330.4750061035156,
+        "y": 48,
+        "width": 820.7250366210938,
+        "height": 70.95000457763672,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "deck-meta",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 70,
+          "width": 821,
+          "clientHeight": 70,
+          "clientWidth": 821
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 712.7250366210938,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 713,
+          "clientHeight": 37,
+          "clientWidth": 713
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1113.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1087.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "Split with task board",
+        "title": "Split with task board",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 712.7250366210938,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 713,
+          "clientHeight": 37,
+          "clientWidth": 713
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": {
+        "x": 342.4750061035156,
+        "y": 94.3499984741211,
+        "width": 796.7250366210938,
+        "height": 16.80000114440918,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "hitSelf": true,
+        "hit": {
+          "tag": "span",
+          "className": "chat-focus-hint new-main-hint",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 17,
+          "width": 797,
+          "clientHeight": 17,
+          "clientWidth": 797
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "messages": {
+        "x": 330.4750061035156,
+        "y": 118.95000457763672,
+        "width": 820.7250366210938,
+        "height": 524.8500366210938,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 5104,
+          "height": 5629,
+          "width": 805,
+          "clientHeight": 525,
+          "clientWidth": 805
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "You08:25 AMScroll A 41 · 在工作台查看会"
+      },
+      "composer": {
+        "x": 356.8374938964844,
+        "y": 643.7999877929688,
+        "width": 768,
+        "height": 74.5999984741211,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 766,
+          "clientHeight": 73,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 365.63751220703125,
+        "y": 652.6000366210938,
+        "width": 750.4000244140625,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [
+      {
+        "x": 342.4750061035156,
+        "y": 94.3499984741211,
+        "width": 796.7250366210938,
+        "height": 16.80000114440918,
+        "tag": "span",
+        "className": "chat-focus-hint new-main-hint",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": true,
+        "fixed": false,
+        "text": "New Main conversation · Ctrl + Alt + N",
+        "overlap": [
+          {
+            "key": "pane",
+            "width": 796.7250366210938,
+            "height": 16.80000114440918
+          },
+          {
+            "key": "head",
+            "width": 796.7250366210938,
+            "height": 16.80000114440918
+          },
+          {
+            "key": "hint",
+            "width": 796.7250366210938,
+            "height": 16.80000114440918
+          }
+        ],
+        "pointerEvents": "auto"
+      }
+    ],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    },
+    "clip": {
+      "x": 320,
+      "y": 38,
+      "width": 832,
+      "height": 91
+    }
+  },
+  "after": {
+    "window": {
+      "width": 1152,
+      "height": 730,
+      "dpr": 1.25,
+      "scale": 1,
+      "outerWidth": 1440,
+      "outerHeight": 1000,
+      "scrollX": 0,
+      "scrollY": 0
+    },
+    "lang": "en",
+    "focus": {
+      "tag": "div",
+      "id": "chat-draft",
+      "className": "chat-editor",
+      "name": "Enter message",
+      "role": "textbox",
+      "focusVisible": true,
+      "disabled": false,
+      "ariaHidden": false
+    },
+    "nodes": {
+      "pane": {
+        "x": 54,
+        "y": 48,
+        "width": 1098,
+        "height": 682.4000244140625,
+        "tag": "section",
+        "className": "command-deck docked-chat sessions-open",
+        "name": "Chat console",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "p",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 682,
+          "width": 1097,
+          "clientHeight": 682,
+          "clientWidth": 1097
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "head": {
+        "x": 330.4750061035156,
+        "y": 48,
+        "width": 820.7250366210938,
+        "height": 52.150001525878906,
+        "tag": "div",
+        "className": "deck-head",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "deck-head",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 51,
+          "width": 821,
+          "clientHeight": 51,
+          "clientWidth": 821
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "identity": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 167.4250030517578,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 167,
+          "clientHeight": 37,
+          "clientWidth": 167
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "newMain": {
+        "x": 1113.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon new-main-button",
+        "name": "New Main conversation",
+        "title": "New Main conversation · Ctrl + Alt + N",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-square-pen",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-square-pen",
+        "pressed": null,
+        "checked": null
+      },
+      "split": {
+        "x": 1087.2000732421875,
+        "y": 59.67499923706055,
+        "width": 26,
+        "height": 28,
+        "tag": "button",
+        "className": "btn btn-ghost btn-icon split-toggle",
+        "name": "Split with task board",
+        "title": "Split with task board",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "svg",
+          "className": "lucide lucide-panel-left-open",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": true
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 26,
+          "width": 24,
+          "clientHeight": 26,
+          "clientWidth": 24
+        },
+        "svg": "lucide lucide-panel-left-open",
+        "pressed": null,
+        "checked": null
+      },
+      "sessions": {
+        "x": 342.4750061035156,
+        "y": 55,
+        "width": 167.4250030517578,
+        "height": 37.35000228881836,
+        "tag": "button",
+        "className": "deck-identity session-trigger",
+        "name": "Session list: 滚动验收 A · Main",
+        "title": "滚动验收 A · Main",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "b",
+          "title": "滚动验收 A · Main",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 37,
+          "width": 167,
+          "clientHeight": 37,
+          "clientWidth": 167
+        },
+        "svg": null,
+        "pressed": null,
+        "checked": null
+      },
+      "hint": null,
+      "messages": {
+        "x": 330.4750061035156,
+        "y": 100.1500015258789,
+        "width": 820.7250366210938,
+        "height": 543.6500244140625,
+        "tag": "div",
+        "className": "messages workbench-messages",
+        "name": "Chat messages",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "message-by",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 5084.7998046875,
+          "height": 5629,
+          "width": 805,
+          "clientHeight": 544,
+          "clientWidth": 805
+        },
+        "pressed": null,
+        "checked": null,
+        "firstVisibleMessage": "You08:25 AMScroll A 41 · 在工作台查看会"
+      },
+      "composer": {
+        "x": 356.8374938964844,
+        "y": 643.7999877929688,
+        "width": 768,
+        "height": 74.5999984741211,
+        "tag": "form",
+        "className": "composer",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "className": "composer-tools",
+          "focusVisible": false,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 73,
+          "width": 766,
+          "clientHeight": 73,
+          "clientWidth": 766
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "draft": {
+        "x": 365.63751220703125,
+        "y": 652.6000366210938,
+        "width": 750.4000244140625,
+        "height": 24,
+        "tag": "div",
+        "id": "chat-draft",
+        "className": "chat-editor",
+        "name": "Enter message",
+        "role": "textbox",
+        "focusVisible": true,
+        "disabled": false,
+        "ariaHidden": false,
+        "hitSelf": true,
+        "hit": {
+          "tag": "div",
+          "id": "chat-draft",
+          "className": "chat-editor",
+          "name": "Enter message",
+          "role": "textbox",
+          "focusVisible": true,
+          "disabled": false,
+          "ariaHidden": false
+        },
+        "scroll": {
+          "left": 0,
+          "top": 0,
+          "height": 24,
+          "width": 750,
+          "clientHeight": 24,
+          "clientWidth": 750
+        },
+        "pressed": null,
+        "checked": null
+      },
+      "attachment": null,
+      "board": null,
+      "search": null,
+      "detail": null
+    },
+    "feedback": [],
+    "statuses": [
+      {
+        "tag": "div",
+        "className": "chat-notice main-mcp-read-error",
+        "role": "alert",
+        "focusVisible": false,
+        "disabled": false,
+        "ariaHidden": false,
+        "text": "Could not read MCP actions.",
+        "dialog": null
+      }
+    ],
+    "selectors": {
+      "pane": ".command-deck",
+      "head": ".deck-head",
+      "identity": ".deck-identity",
+      "newMain": ".deck-controls .new-main-button",
+      "split": ".deck-controls .split-toggle",
+      "sessions": ".session-trigger",
+      "hint": ".deck-head .new-main-hint",
+      "messages": ".messages",
+      "composer": ".composer",
+      "draft": "#chat-draft",
+      "attachment": ".draft-file",
+      "board": ".board",
+      "search": ".task-search input",
+      "detail": ".task-details-sheet"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "sha": "8ef6486b2026e490a17863fea786bcfe4dabaec6",
+  "productDiffVsHEAD": "",
+  "node": "v24.20.0",
+  "pnpm": "10.29.2",
+  "git": "git version 2.52.0",
+  "platform": "linux/x64",
+  "browser": "158.0.8127.18",
+  "loadedAssets": [
+    "/assets/index-DpnqxqkJ.js",
+    "/assets/index-Bb1NfhtT.css",
+    "/assets/pidone-logo-Dg9pUPWD.png",
+    "/assets/pidone-logo-Dg9pUPWD.png",
+    "/assets/pidone-logo-Dg9pUPWD.png"
+  ],
+  "inputs": {
+    "package.json": "6c0eb50e7b0721faf98cc44e2baf44e14a958685ec6a47344a2ba6d455d87dd4",
+    "pnpm-lock.yaml": "dfe3c8a604e9b3a0087f58ad5ae095d2dccd22b8bb4f390533617a4631c25a2f",
+    "dist/server/cli.js": "9faa808a1c495d4513e834530da8ffc7ba80b580ae0f290875b0306d3ec40ea1",
+    "dist/web/assets/index-Bb1NfhtT.css": "0babf48899b8453940c69ebe762ae2b3fe690a096fcb076caa8c64e3cc86b8f4",
+    "dist/web/assets/index-DpnqxqkJ.js": "e722cf2efebb42433101a934bd58eb3fc10da1819907355ec272391a88762d01"
+  }
+}
