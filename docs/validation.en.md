@@ -29,6 +29,25 @@ pnpm test:e2e
 
 The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port to Playwright and the [controlled server](../tests/e2e-server.ts), verifies its run ID and uses independent `test-results/<run-id>/<attempt>/` directories. `--https` also selects a TLS port; explicitly set `PIDONE_E2E_PORT` and `PIDONE_E2E_HTTPS_PORT` take precedence and fail if occupied. Automatic ports retry binding races up to three times. Direct `pnpm exec playwright test` defaults to port 4410. The server serves the existing build; screenshots and traces go into the test output directory. Tests resetting shared fixtures should use `--workers=1` within a run; separate isolated runs can run concurrently.
 
+### Materials and prototype reader
+
+After `pnpm build`, run the task and proposal reader tests and the relevant Chat and execution-preset cases. These tests do not replace a browser walkthrough.
+
+```sh
+pnpm test:e2e tests/browser/task-details-reader.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/change-reader-chapters.spec.ts tests/browser/prototype-reader-layout.spec.ts --workers=1
+pnpm test:e2e tests/browser/z-chat.spec.ts --workers=1 --grep 'proposal reading|docked Chat fills|directory preview|Main previews|HTML preview dialog|historical single-file|English 390px preview|single picture|the chosen prototype|no prototype requests|expanded history'
+pnpm test:e2e tests/browser/execution-presets.spec.ts --workers=1
+PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --workers=1
+```
+
+The last command looks up the sample IDs using the isolated preview service, visits all three entry points, and saves screenshots in the Playwright output directory. For isolated manual exploration, use a temporary project and controlled replies, without external models or paid services. After building, start on an available managed loopback port:
+
+```sh
+HOST=127.0.0.1 PORT=<available-port> PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+Request `GET /__test/prototype-reader/preview` from that service for the current sample identifiers. Open `/projects/P-000000000001?task=<task.id>` and `/projects/P-000000000001?chat=<session.id>`; send `fixture:visual-preview` in a new isolated Main to inspect the message card. Check task materials, proposals and the card in both languages, desktop and 360/390px, standalone and side-by-side Chat; check layered exit and focus, heading resume, prototype input across enlargement and scaling, source and ZIP, failure recovery and the new window. The service exposes powerful test endpoints: bind loopback only and never expose it externally. Do not use everyday sessions or credentials; stop it after use. Build and verify candidate and merged versions separately and record actual results.
+
 <a id="native-mcp-validation"></a>
 
 ### Native MCP validation

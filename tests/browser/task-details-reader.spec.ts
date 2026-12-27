@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 for (const width of [1440, 360, 390]) {
-  test(`Task materials read the registered sources and return at ${width}px`, async ({ page, request }) => {
+  test(`Task materials read the registered sources and return at ${width}px`, async ({ page, request }, info) => {
     const setup = await request.post("/__test/change/setup");
     expect(setup.ok()).toBeTruthy();
     const { worktree, archive, empty, markers, removablePath } = await setup.json();
@@ -48,6 +48,7 @@ for (const width of [1440, 360, 390]) {
       };
       const card = page.locator(`.task-card[data-task-id="${worktree.task.id}"]`);
       await card.click();
+      expect((await detail.boundingBox())!.width).toBe(Math.min(520, width));
       await expect(todoList.locator(".todo span")).toHaveText(markers.worktree.todos);
       await expect(todoList.locator(".todo.done")).toHaveCount(2);
       expect(prototypeRequests).toEqual([]);
@@ -84,10 +85,45 @@ for (const width of [1440, 360, 390]) {
         expect(await source.evaluate(node => node.scrollTop)).toBe(activatedScroll);
         await page.setViewportSize({ width, height: 800 });
       }
+      if (width === 1440) {
+        for (const activation of ["click", "Enter", "Space"] as const) {
+          await openChange.click();
+          await expect(reader).toBeVisible();
+          expect((await detail.boundingBox())!.width).toBe(1120);
+          await expect(reader.locator("[data-change-reader-back]")).toHaveCount(0);
+          const source = detail.locator(".task-content-panel");
+          const scroll = await source.evaluate(node => node.scrollTop);
+          if (activation === "click") await openChange.click();
+          else { await openChange.focus(); await page.keyboard.press(activation); }
+          await expect(reader).toHaveCount(0);
+          await expect(detail).toBeVisible();
+          await expect(openChange).toBeFocused();
+          expect(await source.evaluate(node => node.scrollTop)).toBe(scroll);
+          expect((await detail.boundingBox())!.width).toBe(520);
+        }
+      }
       await openChange.focus();
       await page.keyboard.press("Enter");
       if (width === 1440) await expect(openChange).toHaveAttribute("aria-current", "true");
       await expect(reader).toHaveAttribute("data-layout", width < 740 ? "focus" : "split");
+      if (width < 740) await expect(reader.locator("[data-change-reader-back]")).toBeVisible();
+      if (width === 1440) {
+        await detail.getByRole("button", { name: "放大阅读" }).click();
+        const materials = detail.getByRole("combobox", { name: "阅读资料" });
+        await expect(materials.locator("option")).toHaveCount(2);
+        await materials.selectOption({ label: `${markers.prototype.title} · v1` });
+        const expandedPrototype = detail.locator(".prototype-attachment");
+        await page.screenshot({ path: info.outputPath("task-material-expanded.png") });
+        await expandedPrototype.getByRole("button", { name: "只读源码" }).click({ timeout: 10000 });
+        await expandedPrototype.getByRole("button", { name: "app.js" }).click();
+        await expect(expandedPrototype.locator("pre")).toContainText("reader-toggle");
+        await detail.getByRole("button", { name: "还原阅读" }).click();
+        await expect(expandedPrototype.locator("pre")).toContainText("reader-toggle");
+        await expect(detail.getByRole("button", { name: `试用原型：${markers.prototype.title}` })).toHaveAttribute("aria-current", "true");
+        await expect(openChange).not.toHaveAttribute("aria-current", "true");
+        await page.screenshot({ path: info.outputPath("task-material-restore.png") });
+        await openChange.click();
+      }
       await expect(body).toContainText(markers.worktree.todos[0]);
       await showDirectory();
       await expect(directory.locator('[data-change-file-path=".openspec.yaml"]')).toBeVisible();
@@ -133,7 +169,10 @@ for (const width of [1440, 360, 390]) {
         await expect(openChange).not.toHaveAttribute("aria-current", "true");
       }
       const attachment = detail.locator(".prototype-attachment");
-      await expect(attachment.locator(".prototype-path")).toHaveText("v1");
+      await attachment.getByRole("button", { name: "更多" }).click();
+      await expect(attachment.locator(".prototype-more-panel code")).toBeVisible();
+      await expect(attachment.locator(".prototype-more-panel time")).toBeVisible();
+      await attachment.getByRole("button", { name: "更多" }).click();
       await expect(attachment.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
       const frame = attachment.frameLocator("iframe");
       await frame.getByRole("button", { name: markers.prototype.interaction }).click();
@@ -143,6 +182,7 @@ for (const width of [1440, 360, 390]) {
       await expect(attachment.locator("pre")).toContainText("reader-toggle");
       await roundTrip();
       await expect(attachment.locator("pre")).toContainText("reader-toggle");
+      await attachment.getByRole("button", { name: "更多" }).click();
       const download = page.waitForEvent("download");
       await attachment.getByRole("button", { name: "导出 ZIP" }).click();
       expect((await download).suggestedFilename()).toBe("task-reader-v1.zip");
@@ -157,6 +197,9 @@ for (const width of [1440, 360, 390]) {
       await expect(todoList.locator(".todo.done span")).toHaveText(markers.archive.todos);
       await expect(detail.getByRole("button", { name: /试用原型/ })).toHaveCount(0);
       await openChange.click();
+      await detail.getByRole("button", { name: "放大阅读" }).click();
+      await expect(detail.getByRole("combobox", { name: "阅读资料" })).toHaveCount(0);
+      await detail.getByRole("button", { name: "还原阅读" }).click();
       await expect(body).toContainText(markers.archive.todos[0]);
       await select("proposal.md");
       await expect(body).toContainText(markers.archive.proposal);
