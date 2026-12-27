@@ -27,7 +27,7 @@ async function openDelete(page: Page, id: string) {
   const bar = await openMainToolbar(row(page, id));
   await bar.locator('.session-delete-button').click();
   await expect(bar).toHaveCount(0);
-  await expect(row(page, id).getByRole('alert')).toContainText('无法恢复');
+  await expect(page.getByRole('alertdialog')).toContainText('无法恢复');
   await expect(cancel(page)).toBeFocused();
 }
 
@@ -64,7 +64,7 @@ async function tabToMore(page: Page, id: string) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
-test('bound inline confirmation cancels and handles busy; only one real request deletes the selected chat', async ({ page, request }, info) => {
+test('modal confirmation cancels and handles busy; only one real request deletes the selected chat', async ({ page, request }, info) => {
   const adjacent = await add(request, 'V5 adjacent draft');
   const current = await add(request, 'V5 selected deletion');
   await page.goto(`${project}?chat=${adjacent.id}`);
@@ -77,7 +77,7 @@ test('bound inline confirmation cancels and handles busy; only one real request 
   let requests = 0;
   page.on('request', req => { if (req.method() === 'POST' && new URL(req.url()).pathname === del(current.id)) requests++; });
   await openDelete(page, current.id);
-  await page.screenshot({ path: info.outputPath('delete-inline-cancel-focused.png') });
+  await page.screenshot({ path: info.outputPath('delete-modal-cancel-focused.png') });
   await page.keyboard.press('Escape');
   await expect(more(row(page, current.id))).toBeFocused();
   await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
@@ -86,16 +86,14 @@ test('bound inline confirmation cancels and handles busy; only one real request 
   await expect(more(row(page, current.id))).toBeFocused();
   await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
   await openDelete(page, current.id);
-  await search(page).click();
-  await expect(search(page)).toBeFocused();
-  await expect(cancel(page)).toBeVisible();
-  const cancelFocus = await watchFocus(page);
+  await expect(row(page, current.id).getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveJSProperty('open', true);
+  await search(page).focus();
+  await expect(cancel(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(cancel(page)).toHaveCount(0);
   await expect(more(row(page, current.id))).toHaveAttribute('aria-expanded', 'false');
-  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expect(search(page)).toBeFocused();
-  expect(await cancelFocus.jsonValue()).toEqual([]);
+  await expect(more(row(page, current.id))).toBeFocused();
   await expect(search(page)).toHaveValue(current.name);
   expect(requests).toBe(0);
 
@@ -105,7 +103,7 @@ test('bound inline confirmation cancels and handles busy; only one real request 
   expect(slow.ok()).toBe(true);
   await expect.poll(async () => (await snapshot(request)).busySessionIds).toContain(current.id);
   await confirm(page).click();
-  await expect(row(page, current.id).getByRole('alert').last()).toContainText('此会话正在处理输入或回复');
+  await expect(page.getByRole('alertdialog').getByRole('alert')).toContainText('此会话正在处理输入或回复');
   await expect(cancel(page)).toBeFocused();
   await expect(chat(page)).toContainText(current.name);
   await expect(composer(page)).toHaveText('remove only this draft');
@@ -199,7 +197,7 @@ test('an unanswered prototype survives feedback, refusal and cancellation, then 
   const protectedDelete = deletionResponse(page, neighbor.id);
   await confirm(page).click();
   expect((await protectedDelete).status()).toBe(409);
-  await expect(row(page, neighbor.id).getByRole('alert').last()).toContainText('待确认事项或问题');
+  await expect(page.getByRole('alertdialog').getByRole('alert')).toContainText('待确认事项或问题');
   await expect(pendingCard()).toContainText('是否创建这个任务？');
   await expect(pendingCard().getByRole('button', { name: '暂不创建' })).toBeEnabled();
   await expect(composer(page)).toHaveText('保留相邻会话的草稿');
@@ -241,7 +239,7 @@ test('an unanswered prototype survives feedback, refusal and cancellation, then 
   const busyDelete = deletionResponse(page, target.id);
   await confirm(page).click();
   expect((await busyDelete).status()).toBe(409);
-  await expect(row(page, target.id).getByRole('alert').last()).toContainText('此会话正在处理输入或回复');
+  await expect(page.getByRole('alertdialog').getByRole('alert')).toContainText('此会话正在处理输入或回复');
   await checkUnanswered();
   await expect(composer(page)).toHaveText(draft);
   await page.screenshot({ path: info.outputPath('prototype-busy-deletion-refused.png') });
@@ -252,7 +250,7 @@ test('an unanswered prototype survives feedback, refusal and cancellation, then 
   await checkUnanswered();
 
   await openDelete(page, target.id);
-  await page.screenshot({ path: info.outputPath('prototype-idle-inline-confirmation.png') });
+  await page.screenshot({ path: info.outputPath('prototype-idle-modal-confirmation.png') });
   await page.keyboard.press('Escape');
   await expect(more(row(page, target.id))).toBeFocused();
   await checkUnanswered();
@@ -350,7 +348,7 @@ test('SSE first: deleting a middle row in a scrolled list focuses the next title
     const finished = deletionResponse(page, target.id);
     response.open();
     expect((await finished).ok()).toBe(true);
-    await expect(picker(page).getByText('会话已删除。', { exact: true })).toHaveText('会话已删除。');
+    await expect(page.locator('.settings-toast')).toHaveText('会话已删除。');
     await expect(page.locator('body')).toBeFocused();
     await expect(chat(page)).toContainText(current.name);
     const transitions = await focus.jsonValue();
@@ -416,14 +414,17 @@ for (const move of ['other control', 'then blur', 'close list'] as const) {
     const pending = gate();
     const sent = gate();
     await page.route(`**${del(target.id)}`, async route => {
+      // SSE can dismiss the modal before the HTTP receipt arrives.
+      const result = await route.fetch();
       sent.open();
       await pending.waiting;
-      await route.continue();
+      await route.fulfill({ response: result });
     });
     try {
       await confirm(page).click();
       await sent.waiting;
-      await expect(confirm(page)).toHaveAttribute('aria-disabled', 'true');
+      await expect(row(page, target.id)).toHaveCount(0);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
       if (move === 'close list') {
         await picker(page).getByRole('button', { name: '关闭会话列表' }).click();
         await expect(chat(page)).toBeFocused();
@@ -449,7 +450,7 @@ for (const move of ['other control', 'then blur', 'close list'] as const) {
         await expect(clearSearch(page)).toBeVisible();
       } else {
         await expect(row(page, target.id)).toHaveCount(0);
-        await expect(picker(page).getByText('会话已删除。', { exact: true })).toHaveText('会话已删除。');
+        await expect(page.locator('.settings-toast')).toHaveText('会话已删除。');
         await expect(move === 'then blur' ? page.locator('body') : composer(page)).toBeFocused();
         expect(await focus.jsonValue()).toEqual([]);
         await expect(search(page)).toHaveValue(target.name);
@@ -472,7 +473,7 @@ test('narrow touch: timestamp, trash and check keep the list open on the next ti
     const bar = await openMainToolbar(row(page, target.id), true);
     await bar.locator('.session-delete-button').tap();
     await expect(cancel(page)).toBeFocused();
-    await expect(row(page, target.id).getByRole('alert')).toContainText('无法恢复');
+    await expect(page.getByRole('alertdialog')).toContainText('无法恢复');
     const focus = await watchFocus(page);
     await confirm(page).tap();
     await expect(row(page, target.id)).toHaveCount(0);

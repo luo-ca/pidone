@@ -26,12 +26,12 @@ for (const narrow of [false, true]) test(`memory editing and filters (${narrow ?
   await page.getByRole("tab", { name: "Worker" }).click();
   if (narrow) await entry.click();
   await expect(page.getByLabel("标题", { exact: true })).toHaveValue("changed draft");
-  page.once("dialog", async dialog => {
-    expect(dialog.message()).toContain(`预览 ${narrow ? "mobile" : "desktop"}`);
-    expect(dialog.message()).toContain("不可撤销");
-    await dialog.accept();
-  });
   await page.getByRole("button", { name: "删除", exact: true }).click();
+  const decision = page.getByRole("alertdialog");
+  await expect(decision).toContainText(`预览 ${narrow ? "mobile" : "desktop"}`);
+  await expect(decision).toContainText("不可撤销");
+  await decision.getByRole("button", { name: "删除" }).click();
+  await expect(page.locator(".settings-toast")).toContainText("已删除");
   await expect(entry).toHaveCount(0);
   await expect(page.getByRole("button", { name: "删除", exact: true })).toBeDisabled();
   await expect(page.locator(".memory-results :focus").or(page.getByRole("searchbox").and(page.locator(":focus")))).toHaveCount(1);
@@ -141,11 +141,11 @@ for (const narrow of [false, true]) test(`toolbar stays fixed and preserves fail
   if (narrow) await page.getByRole("button", { name: "返回列表" }).click();
   await expect(page.getByRole("searchbox", { name: "搜索标题或正文" })).toHaveValue("filter");
   await expect(page.getByLabel("类型", { exact: true }).first()).toHaveValue("preference");
-  page.once("dialog", d => d.dismiss());
   await buttons[2]!.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
   await expect(buttons[2]!).toBeEnabled();
-  page.once("dialog", d => d.accept());
   await buttons[2]!.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "删除" }).click();
   await expect(buttons[2]!).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -237,11 +237,10 @@ test("a lost create or delete receipt can be checked by reading the list without
   expect(entryReads).toBe(1);
   expect(updates).toBe(1);
   const remove = library.getByRole("button", { name: "Delete", exact: true });
-  page.once("dialog", async dialog => {
-    expect(dialog.message()).toBe(`Delete “${name}”? This cannot be undone.`);
-    await dialog.accept();
-  });
   await remove.press("Enter");
+  const decision = page.getByRole("alertdialog");
+  await expect(decision).toContainText(`Delete “${name}”? This cannot be undone.`);
+  await decision.getByRole("button", { name: "Delete" }).click();
   await expect(alert).toContainText(`Could not confirm that “${name}” was deleted.`);
   await expect(library.locator(".memory-editor-head [role=status]")).toHaveText("Result unconfirmed");
   await expect(remove).toBeFocused();
@@ -282,6 +281,52 @@ test("saving locks the draft until the request completes", async ({ page }) => {
   await expect(page.locator(".memory-editor-head [role=status]")).toHaveText("已保存");
   await expect(title).toBeEnabled();
   await expect(body).toHaveText("original draft");
+});
+
+test("a slow memory selection cannot retarget an open delete confirmation", async ({ page, request }) => {
+  const path = "/api/projects/P-000000000001/memory";
+  const add = async (title: string) => {
+    const response = await request.post(path, { data: { title, role: "main", scope: "project", type: "fact", content: title } });
+    expect(response.ok()).toBe(true);
+    return await response.json() as MemoryEntry;
+  };
+  const a = await add("Selected A"), b = await add("Pending B");
+  const deleted: string[] = [];
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let held = false;
+  await page.route(`**${path}/*`, async route => {
+    const req = route.request();
+    if (req.method() === "DELETE") deleted.push(new URL(req.url()).pathname);
+    if (req.method() !== "GET" || !req.url().endsWith("/" + b.id)) return route.continue();
+    const response = await route.fetch();
+    held = true;
+    await pending;
+    await route.fulfill({ response }).catch(() => {}); // The selection may already be aborted.
+  });
+  try {
+    await page.goto("/projects/P-000000000001");
+    await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "记忆库" }).click();
+    const library = page.getByRole("region", { name: "记忆库" });
+    await library.locator(`[data-memory-entry="${a.id}"]`).click();
+    await expect(library.getByLabel("标题", { exact: true })).toHaveValue(a.title);
+    await library.locator(`[data-memory-entry="${b.id}"]`).click();
+    await expect.poll(() => held).toBe(true);
+    await library.getByRole("button", { name: "删除", exact: true }).click();
+    const dialog = library.getByRole("alertdialog");
+    await expect(dialog).toContainText(a.title);
+    release();
+    await expect(library.locator(`[data-memory-entry="${b.id}"]`)).not.toHaveAttribute("aria-busy", "true");
+    await expect(dialog).toContainText(a.title);
+    await dialog.getByRole("button", { name: "删除", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(deleted).toEqual([`${path}/${a.id}`]);
+    expect((await request.get(`${path}/${a.id}`)).status()).toBe(404);
+    expect((await request.get(`${path}/${b.id}`)).ok()).toBe(true);
+  } finally {
+    release();
+    for (const entry of [a, b]) await request.delete(`${path}/${entry.id}`, { data: { expectedVersion: entry.version } });
+  }
 });
 
 test("the memory library discards late reads in favor of the newest selection, editor input, or role", async ({ page, request }) => {

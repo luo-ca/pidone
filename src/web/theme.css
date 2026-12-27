@@ -30,6 +30,10 @@
   --aw-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --aw-text-body: 14px;
   --aw-text-section: 17px;
+  --aw-text-meta: 13px;
+  --aw-text-caption: 12px;
+  --aw-text-compact: 11px;
+  --aw-radius-sm: 4px;
   --aw-radius-md: 7px;
   --aw-hover-in: 180ms;
   --aw-hover-out: 140ms;
@@ -38,7 +42,18 @@
   --aw-radius-lg: 12px;
   --aw-field-height: 32px;
   --aw-field-inset: 10px;
+  --aw-settings-control: 36px;
+  --aw-workspace-header: 56px;
+  --aw-workspace-inset: 16px;
+  --aw-feedback-padding: 8px 10px;
   --aw-dialog-inset: 16px;
   --aw-dialog-header-height: 36px;
   --aw-float: 0 6px 24px rgb(38 48 71 / 12%);
+}
+
+@media (max-width: 600px) {
+  :root { --aw-workspace-inset: 12px; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  :root { --aw-settings-control: 40px; }
 }

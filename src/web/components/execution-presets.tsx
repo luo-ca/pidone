@@ -1,3 +1,4 @@
+import { useToast } from "./toast";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, BookmarkPlus, Check, ChevronDown, Folder, Plus, Pencil, RotateCcw, Save, Search, Settings, SlidersHorizontal, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
@@ -14,7 +15,7 @@ import { useI18n } from "../i18n";
 import { executionPresetMessages as m } from "../i18n/execution-presets.messages";
 import { presentError } from "../presentation";
 import { currentProjectId, projectApiPath, refreshProjectStatus } from "../project-context";
-import { Avatar, Button, Select } from "./ui";
+import { ConfirmDialog, Avatar, Button, Select } from "./ui";
 import { useModelConfiguration } from "./model-settings";
 import "./execution-presets.css";
 
@@ -429,6 +430,7 @@ export function PresetForm({ form, initial, data, models, skills, search, setSea
 export function useExecutionHandoff({ proposalId, active, open, creating, mcpReview, onConfigure }: {
   proposalId: string; active: boolean; open: boolean; creating: boolean; mcpReview?: ExecutionMcpReview; onConfigure(anchor: HTMLElement): void;
 }) {
+  const showToast = useToast();
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const settings = useModelConfiguration();
@@ -466,7 +468,6 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
   const saveAs = useRef<HTMLButtonElement>(null);
   const teamBack = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
-  const cancelDelete = useRef<HTMLButtonElement>(null);
   const matrix = useRef<HTMLElement>(null);
   const activeWrite = useRef(false);
   const candidates = useQuery({ queryKey: ["execution-team-candidates", currentProjectId, proposalId], enabled: active && open,
@@ -527,7 +528,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
   const remove = useMutation({
     mutationFn: (preset: ExecutionPreset) => postExecutionHandoff(`${presetPath}/${preset.id}/delete`, { expectedVersion: preset.version, confirmed: true }),
     onSuccess: (_, preset) => {
-      setConfirmDelete(null); setNotice({ text: t(m, "deleted", { name: preset.name }) });
+      setConfirmDelete(null); setNotice(null); showToast(t(m, "deleted", { name: preset.name }));
       void invalidateLibrary(); focus(() => add.current);
     },
     onError: error => {
@@ -657,22 +658,22 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
         {presets.map(preset => <section className="ep-library-row" key={preset.id}>
           <div className="ep-library-row-head"><strong>{preset.name}</strong><div className="ep-tools">
             <HandoffIcon label={t(m, "editNamed", { name: preset.name })} icon={Pencil} disabled={busy || !!confirmDelete} onClick={event => { save.reset(); setFormSearch(""); setForm({ kind: "edit", record: preset, origin: event.currentTarget }); }} />
-            <HandoffIcon label={t(m, "deleteNamed", { name: preset.name })} icon={Trash2} disabled={busy || !!confirmDelete} onClick={event => { remove.reset(); setConfirmDelete({ preset, origin: event.currentTarget }); focus(() => cancelDelete.current); }} />
+            <HandoffIcon label={t(m, "deleteNamed", { name: preset.name })} icon={Trash2} disabled={busy || !!confirmDelete} onClick={event => { remove.reset(); setConfirmDelete({ preset, origin: event.currentTarget }); }} />
             <HandoffIcon label={t(m, "applyNamed", { name: preset.name })} icon={ArrowRight} disabled={busy || !!confirmDelete} onClick={() => apply(preset)} />
           </div></div>
-          {confirmDelete?.preset.id === preset.id && <div className="ep-delete">
-            <p>{t(m, "deleteQuestion", { name: preset.name })}</p>
-            <HandoffIcon ref={cancelDelete} label={t(m, "cancelDelete")} icon={X} disabled={busy} onClick={cancelRemoval} />
-            <HandoffIcon label={t(m, "confirmDelete")} icon={Check} disabled={busy} onClick={() => {
-              if (activeWrite.current) return;
-              activeWrite.current = true; remove.mutate(confirmDelete.preset);
-            }} />
-          </div>}
-          {confirmDelete?.preset.id !== preset.id && <PresetDetails choice={presetChoice(preset)} modelsOnly={!preset.skills} models={models} skills={skills} />}
+          <PresetDetails choice={presetChoice(preset)} modelsOnly={!preset.skills} models={models} skills={skills} />
         </section>)}
-        {confirmDelete && !presets.some(preset => preset.id === confirmDelete.preset.id) && <HandoffIcon label={t(m, "cancelDelete")} icon={X} disabled={busy} onClick={cancelRemoval} />}
-        {remove.isPending && <p role="status">{t(m, "deleting")}</p>}
-        {remove.isError && <p className="ep-danger" role="alert">{presentError(locale, remove.error)}</p>}
+        {confirmDelete && <ConfirmDialog kind="preset" title={t(m, "deleteNamed", { name: confirmDelete.preset.name })}
+          cancel={t(m, "cancelDelete")} action={t(m, "confirmDelete")} onCancel={cancelRemoval}
+          busy={busy} pendingText={t(m, "deleting")}
+          error={remove.isError && presentError(locale, remove.error)}
+          onConfirm={() => {
+            if (activeWrite.current) return;
+            activeWrite.current = true;
+            remove.mutate(confirmDelete.preset);
+          }}>
+          {t(m, "deleteQuestion", { name: confirmDelete.preset.name })}
+        </ConfirmDialog>}
         {notice && !form && <p className="ep-hint" role="status">{notice.text}</p>}
       </div>
     </section>}

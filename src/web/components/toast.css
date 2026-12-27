@@ -7,17 +7,17 @@
   max-width: min(54ch, calc(var(--toast-width, 100vw) - 32px));
   pointer-events: none;
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 8px 12px;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
   border: 1px solid var(--aw-line);
-  border-radius: var(--aw-radius-md);
+  border-radius: var(--aw-radius-lg);
   box-shadow: var(--aw-float);
   background: var(--aw-canvas);
   color: var(--aw-ink);
-  font: var(--aw-text-meta)/1.45 var(--aw-sans);
+  font: 500 var(--aw-text-meta)/1.6 var(--aw-sans);
   overflow-wrap: anywhere;
 }
 .settings-toast:empty { display: none; }
-.settings-toast svg { flex: none; margin-block-start: 2px; color: var(--aw-accent); }
+.settings-toast svg { flex: none; color: var(--aw-accent); }
 .settings-toast[data-kind="success"] svg { color: var(--aw-success); }

@@ -11,8 +11,13 @@
 .memory-tool-slot .memory-save:enabled:not([aria-disabled="true"]) { color: var(--aw-accent); background: var(--aw-selected); }
 .memory-tip { visibility: hidden; position: absolute; top: calc(100% + 5px); right: 0; z-index: 3; width: max-content; max-width: min(190px, 65vw); padding: 4px 8px; border-radius: 4px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 12px; pointer-events: none; }
 .memory-back .memory-tip { left: 0; right: auto; }
-.memory-feedback { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--aw-danger); font-size: 13px; }
-.memory-library > .memory-feedback { position: relative; z-index: 1; justify-content: space-between; }
+.memory-feedback {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 16px; color: var(--aw-danger);
+  font-size: var(--aw-text-caption); line-height: 1.6; overflow-wrap: anywhere;
+}
+.memory-feedback > [role="alert"] { min-width: 0; }
+.memory-library > .memory-feedback { position: relative; z-index: 1; }
 .memory-write-feedback [role="alert"] { overflow-wrap: anywhere; }
 .memory-feedback .memory-tip, .memory-list .memory-tip { z-index: 4; }
 .memory-read-progress:not(.sr-only) { position: absolute; z-index: 3; top: 100%; left: 16px; padding: 4px 8px; border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md); background: var(--aw-canvas); color: var(--aw-muted); }

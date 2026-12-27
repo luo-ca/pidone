@@ -76,6 +76,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
   const skillsPanel = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const active = last[scope], categories = scope === "global" ? globalCategories : projectCategories;
+  const categoryTitle = (id: Category) => id === "language" ? t(commonMessages, "language") : id === "mcp" ? t(mcpCategoryMessages, "mcp") : t(s, id);
   const modelsVisible = scope === "global" && active === "models";
   const mcpVisible = scope === "global" && active === "mcp";
   const select = (id: Category) => {
@@ -109,8 +110,6 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
     <Dialog.Overlay className="model-settings-overlay" onMouseDown={e => keepModelListBackdropFocus(e, dialog.current)} />
     <Dialog.Content ref={dialog} className="model-settings-dialog" data-active-category={active} onPointerDownOutside={e => dismissModelListOnBackdrop(e, dialog.current)} onEscapeKeyDown={e => {
       if (isComposingKey(e)) { e.preventDefault(); return; }
-      const deleteCancel = dialog.current?.querySelector<HTMLButtonElement>(".model-delete-popover [data-delete-cancel]");
-      if (deleteCancel) { e.preventDefault(); if (!deleteCancel.disabled) deleteCancel.click(); return; }
       if (modelsVisible && dismissModelListOnEscape(e, dialog.current)) return;
       if (pending) { e.preventDefault(); return; }
       if (mcpVisible && dismissMcpDetailOnEscape(e, dialog.current)) return;
@@ -122,6 +121,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
       if (!restoreDialogFocus(opener.current)) restoreDialogFocus(document.querySelector<HTMLElement>("[data-model-settings-trigger]"));
     }}>
       <DialogHeader className="model-settings-heading" title={<Dialog.Title>{t(s, project ? "settings" : "globalSettings")}</Dialog.Title>}>
+        <span className="settings-current" aria-hidden="true">{categoryTitle(active)}</span>
         {project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
           {(["project", "global"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}>{t(s, value === "project" ? "projectSettings" : "globalSettings")}</button>)}
         </div>}
@@ -145,7 +145,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
               else nav.scrollLeft += item.left < viewport.left ? item.left - viewport.left : Math.max(0, item.right - viewport.right);
             });
           }
-        }}><category.icon size={15} aria-hidden="true" /><span>{category.id === "language" ? t(commonMessages, "language") : category.id === "mcp" ? t(mcpCategoryMessages, "mcp") : t(s, category.id)}</span></button>)}
+        }}><category.icon size={15} aria-hidden="true" /><span>{categoryTitle(category.id)}</span></button>)}
       </nav><div className="settings-content">
         <section role="tabpanel" className="settings-panel global-settings-panel" id="settings-panel-models" aria-labelledby="settings-tab-models" hidden={!modelsVisible}><ModelConfiguration scope="global" visible={open && modelsVisible} query={query} pending={pending} setPending={setPending} onClose={onClose} homeSetup={!project} onFirstSaved={project ? undefined : onClose} />{onModelSaved && <ModelRefresh revision={query.data?.revision} onChange={onModelSaved} />}</section>
         <section role="tabpanel" className="settings-panel settings-skills" ref={skillsPanel} id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings projectName={projectName} enabled={scope === "global" && active === "skills"} />}</section>

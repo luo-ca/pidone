@@ -424,7 +424,8 @@ svg.lucide {
   gap: 9px;
 }
 .column-head > small {
-  font-size: 10px;
+  font-size: var(--aw-text-caption);
+  font-variant-numeric: tabular-nums;
   color: #a0a4ad;
 }
 .status-dot {
@@ -1365,7 +1366,7 @@ svg.lucide {
   user-select: none;
   -webkit-touch-callout: none;
 }
-.session-row-actions, .session-delete-actions {
+.session-row-actions {
   display: flex;
   align-items: center;
 }
@@ -1436,11 +1437,6 @@ svg.lucide {
   pointer-events: none;
 }
 .session-row-more:is(:hover, :focus-visible, [aria-expanded="true"]):has(.session-more-icon) { background: var(--aw-selected); }
-.session-delete-confirm { grid-template-columns: var(--session-avatar-size) minmax(0, 1fr) auto; gap: var(--session-row-gap); }
-.session-delete-target { min-width: 0; }
-.session-delete-target .session-row-name { display: block; }
-.session-delete-target p { color: var(--aw-danger); font-size: 11px; font-weight: 400; }
-.session-delete-confirm .session-delete-button,
 :is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
   color: var(--aw-danger);
   background: var(--aw-danger-bg);
@@ -1567,8 +1563,15 @@ svg.lucide {
   overflow-wrap: anywhere;
 }
 .chat-error .btn {
-  align-self: flex-start;
+  align-self: center;
 }
+.chat-notice[role="alert"] {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-width: 0; padding: var(--aw-feedback-padding);
+  border-radius: var(--aw-radius-md); overflow-wrap: anywhere;
+}
+.chat-notice[role="alert"] > .btn { flex: none; min-height: var(--aw-field-height); }
+.evolution-notice[role="alert"] { overflow-wrap: anywhere; }
 .chat-notice {
   margin: auto;
   color: var(--aw-secondary);
@@ -2563,8 +2566,6 @@ details[open] > summary > .disclosure-icon,
 .detail-actions .btn { width: 32px; height: 32px; }
 .detail-actions .tool-hint { inset-inline: 0 auto; }
 .task-details-sheet button[aria-disabled="true"] { opacity: .6; cursor: default; }
-.trash-confirm-indicator { width: 14px; }
-.trash-confirm-indicator .task-request-spinner { color: currentColor; }
 .task-request-spinner { color: var(--aw-accent); }
 @media (prefers-reduced-motion: no-preference) {
   .task-request-spinner { animation: spin 1s linear infinite; }
@@ -2572,22 +2573,69 @@ details[open] > summary > .disclosure-icon,
 @media (max-width: 600px), (pointer: coarse) {
   .detail-actions .btn { width: 40px; height: 40px; }
 }
-.trash-confirm {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-left: 2px solid #c89474;
-  background: #fff6f3;
-  color: #7c5b45;
+/* One decision surface for rows, sheets and nested pickers. */
+.decision-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(432px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  background: var(--aw-canvas);
+  color: var(--aw-ink);
+  border: 1px solid var(--aw-line);
+  border-radius: var(--aw-radius-lg);
+  box-shadow: 0 16px 60px var(--aw-scrim), var(--aw-float);
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  overflow: auto;
+  text-align: start;
+  white-space: normal;
 }
-.trash-confirm p {
-  margin: 0 0 8px !important;
-  color: #7c5b45 !important;
-  overflow-wrap: anywhere;
+.decision-dialog[open] { display: flex; flex-direction: column; }
+.decision-dialog::backdrop { background: var(--aw-scrim); }
+.decision-body { display: flex; align-items: flex-start; gap: 14px; padding: 22px; min-height: 64px; overflow: auto; }
+.decision-icon {
+  flex: none;
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: 50%;
+  color: var(--aw-danger);
+  background: var(--aw-danger-bg);
 }
-.trash-confirm > div {
+.decision-copy { min-width: 0; overflow-wrap: anywhere; font: 400 var(--aw-text-body)/1.65 var(--aw-sans); color: var(--aw-secondary); }
+.decision-copy h2 { margin: 3px 0 8px; font: 650 var(--aw-text-section)/1.4 var(--aw-sans); color: var(--aw-ink); }
+.decision-copy p { margin: 0; }
+.decision-copy p + p { margin-top: 8px; }
+.decision-copy strong { color: var(--aw-ink); }
+.decision-error { margin-top: 12px; background: var(--aw-danger-bg); color: var(--aw-danger); }
+.decision-actions {
+  flex: none;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--aw-line);
+  background: var(--aw-workspace);
+}
+.decision-actions .btn {
+  width: auto;
+  min-width: 72px;
+  min-height: var(--aw-settings-control);
+  padding: 6px 14px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--aw-text-meta);
+}
+.decision-actions .btn[data-danger] { color: var(--aw-on-accent); border-color: transparent; background: var(--aw-danger); }
+.decision-actions .btn[data-danger]:hover:not([aria-disabled=true]) { background: color-mix(in srgb, var(--aw-danger) 84%, var(--aw-ink)); }
+.decision-actions .btn[aria-disabled=true] { opacity: .6; }
+@media (max-width: 440px) {
+  .decision-body { padding: 16px; gap: 10px; }
+  .decision-actions { padding: 12px 16px; }
 }
 
 .workbench-project-heading { grid-column: 1 / -1; grid-row: 1; }
@@ -2805,7 +2853,6 @@ details[open] > summary > .disclosure-icon,
 .task-goal h3 { font-size: 13px; margin: 0 0 6px; }
 .task-goal p { margin: 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-task-id { font-family: var(--aw-mono); color: var(--aw-muted); }
-.task-detail-layout .trash-confirm button { min-width: 32px; min-height: 32px; }
 .task-detail-tabs { display: flex; flex: none; border-bottom: 1px solid var(--aw-line); }
 .task-detail-tabs button { flex: 1; min-height: 40px; border-bottom: 2px solid transparent; color: var(--aw-secondary); }
 .task-detail-tabs button[aria-selected="true"] { color: var(--aw-accent); border-color: var(--aw-accent); font-weight: 650; }
@@ -3058,3 +3105,42 @@ details[open] > summary > .disclosure-icon,
 .reply-activity-list { margin: 2px 0 5px 2px; border-left: 1px solid var(--aw-line); padding: 1px 0 2px 10px; max-height: 92px; overflow: auto; overflow-anchor: none; list-style: none; scrollbar-width: thin; color: var(--aw-secondary); font-size: 12px; }
 .reply-activity-list li { padding: 3px 0; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .reply-activity-old { display: none; } .reply-activity-new { animation: none; } }
+
+/* Keep actionable errors visible in the owning view. These are not receipts. */
+:is(.settings-panel, .mcp-dialog, .decision-dialog, .task-details-sheet, .ep-menu, .memory-library)
+:is(.ar-state.error, .model-settings-error, .mcp-feedback[data-tone="error"], .decision-error, .ep-health, .memory-write-feedback) {
+  position: relative;
+  background: var(--aw-danger-bg);
+  color: var(--aw-danger);
+  padding: 12px 14px 12px 40px;
+  border: 1px solid color-mix(in srgb, var(--aw-danger) 20%, var(--aw-danger-bg));
+  border-radius: var(--aw-radius-md);
+  font-size: var(--aw-text-meta);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+:is(.settings-panel, .mcp-dialog, .decision-dialog, .task-details-sheet, .ep-menu, .memory-library)
+:is(.ar-state.error, .model-settings-error, .mcp-feedback[data-tone="error"], .decision-error, .ep-health, .memory-write-feedback)::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 8v4m0 4h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.ar-state.error > .ar-skill-icon.btn, .model-settings-error-action > .model-icon-action {
+  background: var(--aw-canvas);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.decision-error .btn { margin-top: 8px; white-space: normal; height: auto; }
+:is(.ar-delete-dialog, .project-confirm-dialog) .decision-actions {
+  margin: 20px -20px -20px;
+  padding: 14px 20px;
+}
+.ar-delete-dialog footer.decision-actions {
+  margin: 18px calc(-1 * var(--resource-dialog-padding)) calc(-1 * var(--resource-dialog-padding));
+}
+:is(.ar-delete-dialog, .project-confirm-dialog) .decision-actions .btn { min-height: var(--aw-settings-control); }

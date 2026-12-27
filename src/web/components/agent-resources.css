@@ -10,11 +10,11 @@
 .ar-project-skills input[type=checkbox],.ar-agent-page input[type=checkbox] { appearance:auto; display:block; flex:0 0 14px; width:14px; height:14px; min-height:0; padding:0; margin:0; border:0; border-radius:2px; accent-color:var(--aw-accent); cursor:pointer; }
 .ar-page-header { flex-shrink:0; min-width:0; padding:10px var(--settings-content-inset) 12px; border-bottom:1px solid var(--aw-line); }
 .ar-page-toolbar { display:flex; align-items:center; gap:10px; min-height:28px; }
-.ar-page-scope { margin:4px 0 0; color:#708696; font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
-.ar-migration-warnings { flex:0 1 auto; min-height:0; max-height:25%; overflow:auto; padding:9px 16px; background:var(--aw-hover); border-bottom:1px solid #dfe6eb; color:#61798b; font-size:11px; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap; }
+.ar-page-scope { margin:4px 0 0; color:#708696; font-size:var(--aw-text-caption); line-height:1.6; overflow-wrap:anywhere; }
+.ar-migration-warnings { flex:0 1 auto; min-height:0; max-height:25%; overflow:auto; padding:9px 16px; background:var(--aw-hover); border-bottom:1px solid #dfe6eb; color:#61798b; font-size:var(--aw-text-caption); line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
 .ar-migration-warnings p { margin:0; }
 .ar-migration-warnings p + p { margin-top:6px; }
-.ar-page-toolbar h3 { flex:1; min-width:0; font-size:14px; font-weight:550; line-height:1.7; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ar-page-toolbar h3 { flex:1; min-width:0; font-size:var(--aw-text-section); font-weight:650; line-height:1.5; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ar-page-toolbar > span { font-size:11px; color:var(--aw-muted); }
 .ar-page-toolbar > button { color:var(--aw-accent); font-size:11px; }
 .ar-draft-dot { display:block; width:4px; height:4px; border-radius:50%; background:#648ba6; flex-shrink:0; }
@@ -26,7 +26,7 @@
 .ar-team-role > header .pixel-avatar { width:20px; height:20px; }
 .ar-team-role > header .pixel-avatar svg { width:16px; height:16px; }
 .ar-group-heading { display:flex; align-items:center; justify-content:space-between; min-height:28px; gap:10px; }
-.ar-group-heading strong { font-size:11px; font-weight:500; color:#8495a1; }
+.ar-group-heading strong { font-size:var(--aw-text-caption); font-weight:550; color:#8495a1; }
 .ar-group-heading > button { font-size:11px; color:var(--aw-accent); }
 .ar-role-skills { height:110px; min-height:110px; overflow:auto; padding-bottom:8px; }
 .ar-role-skills > button { display:block; width:100%; min-width:0; padding:7px 0; color:#526f84; text-align:left; font-size:11px; line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -150,11 +150,14 @@
 .ar-delete-dialog .btn { min-height:31px; padding:6px 11px; font-size:12px; }
 .ar-delete-dialog .ar-delete-action { border-color:#ac5b53; background:#ac5b53; color:#fff; }
 .ar-state { padding:18px 20px; color:var(--aw-muted); font-size:12px; line-height:1.8; }
-.ar-state.error { color:var(--aw-danger); background:#fff5f3; }
-.ar-state.error > button { margin-left:8px; color:inherit; text-decoration:underline; }
+.ar-state.error { padding:var(--aw-feedback-padding); color:var(--aw-danger); background:#fff5f3; border-radius:var(--aw-radius-md); line-height:1.6; overflow-wrap:anywhere; }
+/* The status text is an anonymous flex item. Keep retry in the trailing column. */
+:is(.settings-agent, .ar-agent-page, .ar-project-skills) > .ar-state.error { margin:10px var(--settings-content-inset); }
+.ar-state.error:has(> .ar-skill-icon) { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ar-state.error > .ar-skill-icon.btn { flex:none; color:inherit; width:var(--aw-settings-control); height:var(--aw-settings-control); }
 @media (max-width:700px) {
   .ar-migration-warnings { padding:9px 12px; }
-  .ar-page-toolbar h3 { font-size:13px; }
+  .ar-page-toolbar h3 { font-size:15px; }
   .ar-team-columns { display:flex; margin:0 3px; }
   .ar-team-role { flex:0 0 205px; padding:17px 12px; }
   .ar-file-tree { padding-left:16px; font-size:11px; }
@@ -189,8 +192,9 @@
 .ar-list-toolbar { display:flex; align-items:center; gap:8px; padding:8px var(--settings-content-inset); flex-wrap:wrap; flex:none; }
 .ar-matrix-filters,.ar-list-actions { display:flex; align-items:center; gap:4px; min-width:0; }
 .ar-matrix-filters { flex:0 1 auto; }
-.ar-matrix-filters .select-control { width:auto; min-width:0; max-width:104px; font-size:11px; }
+.ar-matrix-filters .select-control { width:auto; min-width:0; max-width:108px; min-height:var(--aw-field-height); font-size:var(--aw-text-caption); }
 .ar-list-actions { margin-left:auto; }
+.ar-list-actions .ar-skill-icon.btn { width:var(--aw-settings-control); height:var(--aw-settings-control); }
 .ar-skill-icon.btn { position:relative; width:34px; min-width:34px; height:34px; min-height:34px; padding:0; flex:none; color:var(--aw-secondary); }
 .ar-skill-icon[aria-expanded=true],.ar-skill-icon:hover:not(:disabled):not([aria-disabled=true]) { color:var(--aw-accent); background:var(--aw-selected); }
 .ar-skill-icon[aria-disabled=true] { opacity:.65; cursor:default; }

@@ -212,9 +212,11 @@ test("a late TaskLead chat POST cannot replace a later task or a manually select
 test("deleting the current task chat returns to Main without mixing drafts", async ({ page, request }) => {
   const { first, session } = await setup(request);
   const snapshot = (await (await request.get("/api/projects/P-000000000001/snapshot")).json()) as Snapshot;
-  const main = snapshot.sessions.find((row) => row.target === "main")!;
-  await page.goto("/projects/P-000000000001");
-  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
+  // The most recently updated Main may differ from this task's origin if
+  // earlier tests created other sessions. Seed the draft in the actual origin.
+  const main = snapshot.sessions.find(row => row.target === "main" && row.id === first.originMainSessionId)!;
+  expect(main).toBeDefined();
+  await page.goto(`/projects/P-000000000001?chat=${main.id}`);
   await page.getByRole("button", { name: "与任务看板并排" }).click();
   const input = page.getByRole("textbox", { name: "输入消息" });
   await input.fill("Main 草稿");
@@ -336,9 +338,12 @@ test("settings recycle bin inspects, copies, restores and confirms permanent del
   await deleteFirst(page, first);
   await openTrash(page);
   const deleted = page.locator(".trash-row", { hasText: first.title });
+  const beforeDecision = await deleted.boundingBox();
   await deleted.getByRole("button", { name: /彻底删除/ }).click();
-  const confirm = deleted.getByRole("group", { name: "永久删除确认" });
+  const confirm = page.getByRole("alertdialog", { name: "永久删除确认" });
   await expect(confirm).toContainText("无法恢复");
+  expect(await confirm.evaluate(node => node.matches(":modal"))).toBe(true);
+  expect(await deleted.boundingBox()).toEqual(beforeDecision);
   await expect(confirm).toContainText(first.title);
   await expect(confirm.getByRole("button", { name: "取消" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -346,13 +351,16 @@ test("settings recycle bin inspects, copies, restores and confirms permanent del
   await expect(deleted.getByRole("button", { name: "彻底删除" })).toBeFocused();
   await expect(deleted).toBeVisible();
   await deleted.getByRole("button", { name: /彻底删除/ }).click();
+  await expect(deleted.locator("dialog")).toHaveCount(0);
+  await expect(confirm).toHaveJSProperty("open", true);
+  await confirm.getByRole("button", { name: "取消" }).click();
   await deleted.locator(titleButton).click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole("button", { name: "关闭详情" }).click();
   await expect(confirm).toHaveCount(0);
   await expect(deleted.locator(titleButton)).toBeFocused();
   await deleted.getByRole("button", { name: /彻底删除/ }).click();
-  await deleted.getByRole("button", { name: "永久删除", exact: true }).click();
+  await confirm.getByRole("button", { name: "永久删除", exact: true }).click();
   await expect(deleted).toHaveCount(0);
   await expect(toast(page)).toContainText(`「${first.title}」的任务管理记录已永久删除`);
   expect((await request.get(`/api/projects/P-000000000001/tasks/${first.id}`)).status()).toBe(404);
@@ -528,8 +536,11 @@ test("an unknown restore outcome re-reads without replay; newer settings focus s
   await openTrash(page);
   const row = page.locator(`[data-trash-row="${first.id}"]`), restore = row.getByRole("button", { name: "恢复" });
   await restore.click();
-  await expect(row.getByRole("alert")).toContainText("未能确认操作结果");
-  await expect(row.getByRole("alert")).toContainText("夹具：结果未知");
+  await expect(row.getByRole("alert")).toHaveCount(0);
+  const problem = settings(page).locator(".trash-write-problem").getByRole("alert");
+  await expect(problem).toContainText(first.title);
+  await expect(problem).toContainText("未能确认操作结果");
+  await expect(problem).toContainText("夹具：结果未知");
   await expect(toast(page)).toHaveCount(0);
   expect(writes).toBe(1);
   expect(reads).toBeGreaterThanOrEqual(2);
@@ -574,7 +585,7 @@ test("a lost purge receipt reconciles a real removal without a false success or 
   await openTrash(page);
   const row = page.locator(`[data-trash-row="${first.id}"]`);
   await row.getByRole("button", { name: "彻底删除" }).press("Enter");
-  await row.getByRole("button", { name: "永久删除", exact: true }).press("Enter");
+  await page.getByRole("alertdialog").getByRole("button", { name: "永久删除", exact: true }).press("Enter");
   await expect(row).toHaveCount(0);
   const problem = settings(page).locator(".trash-write-problem");
   await expect(problem.getByRole("alert")).toContainText(first.title);

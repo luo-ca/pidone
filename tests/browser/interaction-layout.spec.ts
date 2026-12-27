@@ -111,7 +111,7 @@ test("a delayed restore toast does not cover a different row's active confirmati
     await restore.click();
     await expect(restore).toHaveAttribute("aria-busy", "true");
     await row(other.id).getByRole("button", { name: "彻底删除", exact: true }).click();
-    const confirm = row(other.id).getByRole("group", { name: "永久删除确认" });
+    const confirm = page.getByRole("alertdialog", { name: "永久删除确认" });
     const cancel = confirm.getByRole("button", { name: "取消", exact: true });
     const purge = confirm.getByRole("button", { name: "永久删除", exact: true });
     await expect(confirm).toContainText(other.title);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, availableMain, useTrash } from "../api";
@@ -8,7 +8,7 @@ import { localizedStatus } from "../task-status";
 import { useI18n, type Locale } from "../i18n";
 import { trashMessages as m } from "../i18n/trash-settings.messages";
 import { presentError } from "../presentation";
-import { Button, isComposingKey, restoreDialogFocus } from "./ui";
+import { ConfirmDialog, Button, restoreDialogFocus } from "./ui";
 import { useToast } from "./toast";
 import { IdentityCopy } from "./identity-copy";
 import { boardMessages } from "../i18n/board.messages";
@@ -100,22 +100,13 @@ export function TrashSettings({ enabled }: { enabled: boolean }) {
   const panel = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const focusedRow = useRef<{ id: string; index: number } | null>(null);
   const retryUsed = useRef<HTMLButtonElement | null>(null);
-  const confirmFocus = useRef<{ id: string; opening: boolean } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const tasks = trash.data ?? [];
   const requests = useUI(state => state.taskRequests);
   const errors = useUI(state => state.taskWriteFailures);
   const detailId = useUI(state => state.selectedTask);
-  const findRow = (id: string) => Array.from(panel.current?.querySelectorAll<HTMLElement>("[data-trash-row]") ?? []).find(row => row.dataset.trashRow === id);
-  const confirm = (id: string, opening: boolean) => {
-    confirmFocus.current = { id, opening };
-    setConfirming(opening ? id : null);
-  };
-  useLayoutEffect(() => {
-    const focus = confirmFocus.current;
-    confirmFocus.current = null;
-    if (enabled && focus) restoreDialogFocus(findRow(focus.id)?.querySelector<HTMLElement>(focus.opening ? "[data-trash-cancel]" : "[data-trash-delete]"));
-  }, [confirming, enabled]);
+  const target = enabled && !detailId ? tasks.find(task => task.id === confirming) : undefined;
+  const purgeFailure = target && errors[target.id];
   // Dialogs restore their own opener. If a row disappears, restore only lost
   // focus, after the sheet releases its trap, using the row's old position.
   useLayoutEffect(() => {
@@ -149,31 +140,16 @@ export function TrashSettings({ enabled }: { enabled: boolean }) {
     if (!trash.data) retryUsed.current = button;
     void trash.refetch({ cancelRefetch: false });
   };
-  // Radix handles Escape on the document before a panel's bubbling handler.
-  // Consume it only for the active inline confirmation in this settings layer.
-  useEffect(() => {
-    if (!enabled || detailId || !confirming) return;
-    const closeConfirmation = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !panel.current?.closest("[data-state=open]")?.contains(event.target as Node)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!isComposingKey(event) && !useUI.getState().taskRequests[confirming]) confirm(confirming, false);
-    };
-    window.addEventListener("keydown", closeConfirmation, true);
-    return () => window.removeEventListener("keydown", closeConfirmation, true);
-  }, [enabled, detailId, confirming]);
   return (
-    <div className="trash-settings" ref={panel} onPointerDownCapture={event => {
-      // An outside click within Trash cancels the inline decision, never the
-      // write. Keep a second row's independently clicked action intact.
-      if (confirming && !(event.target as Element).closest(".trash-row-confirm") && !useUI.getState().taskRequests[confirming]) setConfirming(null);
-    }} onFocusCapture={event => {
+    <div className="trash-settings" ref={panel} onFocusCapture={event => {
+      if ((event.target as HTMLElement).closest(".decision-dialog")) return;
       const id = (event.target as HTMLElement).closest<HTMLElement>("[data-trash-row]")?.dataset.trashRow;
       focusedRow.current = id ? { id, index: tasks.findIndex(task => task.id === id) } : null;
     }}>
       <div className="trash-settings-heading tool-hint-scope">
-        <h3 ref={heading} tabIndex={-1}>
-          {t(m, "title")}
+        <h3 ref={heading} tabIndex={-1} aria-label={t(m, "title")}>
+          <span className="trash-section-title">{t(m, "title")}</span>
+          <span className="trash-list-title">{t(m, "deleted")}</span>
         </h3>
         {trash.data && <span data-trash-count>{tasks.length.toLocaleString(locale)}</span>}
         {(trash.error || trash.data || retryUsed.current) && <Button className="trash-retry" type="button"
@@ -187,7 +163,7 @@ export function TrashSettings({ enabled }: { enabled: boolean }) {
       {trash.error && <p className="model-settings-error" role="alert">
         {t(m, "readFailed")}{presentError(locale, trash.error)}
       </p>}
-      {Object.entries(errors).map(([id, failure]) => failure && failure.action !== "delete" && !tasks.some(task => task.id === id) &&
+      {Object.entries(errors).map(([id, failure]) => failure && failure.action !== "delete" && target?.id !== id &&
         <div className="model-settings-error trash-write-problem tool-hint-scope" key={id}>
           <p role="alert">{failure.title} · {taskOutcomeUncertain(failure.cause) && `${t(m, "unknown")} `}{presentError(locale, failure.cause)}</p>
           <Button type="button" aria-label={t(m, "dismissError")} onClick={() => { heading.current?.focus({ preventScroll: true }); setTaskWriteFailure(id); }}>
@@ -199,7 +175,7 @@ export function TrashSettings({ enabled }: { enabled: boolean }) {
       ) : (
         <ul className="trash-list">
           {tasks.map((task) => {
-            const pending = requests[task.id], failure = errors[task.id];
+            const pending = requests[task.id];
             return <li className="trash-row" data-trash-row={task.id} key={task.id}>
               <button
                 type="button"
@@ -219,43 +195,30 @@ export function TrashSettings({ enabled }: { enabled: boolean }) {
                   success={t(boardMessages, "identityCopied")} failure={t(boardMessages, "identityCopyFailed")} />
               </div>
               <div className="trash-row-actions tool-hint-scope">
-                {confirming === task.id ? (
-                  <div className="trash-row-confirm" role="group" aria-label={t(m, "confirm")}>
-                    <p>{t(m, "warning", { title: task.title })}</p>
-                    <Button type="button" size="small" data-trash-cancel disabled={!!pending} onClick={() => confirm(task.id, false)}>
-                      {t(m, "cancel")}
-                    </Button>
-                    <Button type="button" variant="primary" size="small" aria-disabled={!!pending} aria-busy={pending === "purge"}
-                      onClick={() => void write(task, "purge")}>
-                      <span className="trash-confirm-indicator" aria-hidden="true">{pending === "purge" && <LoaderCircle className="task-request-spinner" size={14} />}</span>
-                      {t(m, "purge")}
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <Button type="button" variant="outline" aria-disabled={!!pending} aria-busy={pending === "restore"}
-                      aria-label={t(m, "restore")} onClick={() => void write(task, "restore")}>
-                      {pending === "restore" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
-                      <span className="tool-hint" aria-hidden="true">{t(m, pending === "restore" ? "restoring" : "restore")}</span>
-                    </Button>
-                    <Button type="button" variant="outline" data-trash-delete aria-disabled={!!pending} aria-busy={pending === "purge"}
-                      aria-label={t(m, "delete")} onClick={() => {
-                        if (!useUI.getState().taskRequests[task.id]) confirm(task.id, true);
-                      }}>
-                      {pending === "purge" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
-                      <span className="tool-hint" aria-hidden="true">{t(m, pending === "purge" ? "deleting" : "delete")}</span>
-                    </Button>
-                  </>
-                )}
+                <Button type="button" variant="outline" aria-disabled={!!pending} aria-busy={pending === "restore"}
+                  aria-label={t(m, "restore")} onClick={() => void write(task, "restore")}>
+                  {pending === "restore" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
+                  <span className="tool-hint" aria-hidden="true">{t(m, pending === "restore" ? "restoring" : "restore")}</span>
+                </Button>
+                <Button type="button" variant="outline" data-trash-delete aria-disabled={!!pending} aria-busy={pending === "purge"}
+                  aria-label={t(m, "delete")} onClick={() => {
+                    if (!useUI.getState().taskRequests[task.id]) setConfirming(task.id);
+                  }}>
+                  {pending === "purge" ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <Trash2 size={16} aria-hidden="true" />}
+                  <span className="tool-hint" aria-hidden="true">{t(m, pending === "purge" ? "deleting" : "delete")}</span>
+                </Button>
                 <span className="sr-only" role="status">{pending === "restore" ? t(m, "restoring") : pending === "purge" ? t(m, "deleting") : ""}</span>
               </div>
-              {failure && <p className="trash-row-error" role="alert">
-                {taskOutcomeUncertain(failure.cause) && `${t(m, "unknown")} `}{presentError(locale, failure.cause)}
-              </p>}
             </li>;
           })}
         </ul>
       )}
+      {target && <ConfirmDialog kind="trash" title={t(m, "confirm")} action={t(m, "purge")} cancel={t(m, "cancel")}
+        busy={!!requests[target.id]} pendingText={t(m, "deleting")}
+        error={purgeFailure?.action === "purge" && <>{taskOutcomeUncertain(purgeFailure.cause) && t(m, "unknown")} {presentError(locale, purgeFailure.cause)}</>}
+        onCancel={() => setConfirming(null)} onConfirm={() => void write(target, "purge")}>
+        {t(m, "warning", { title: target.title })}
+      </ConfirmDialog>}
     </div>
   );
 }

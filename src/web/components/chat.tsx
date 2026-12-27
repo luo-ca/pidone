@@ -1,3 +1,4 @@
+import { useToast } from "./toast";
 import { currentProjectId, projectApiPath } from "../project-context";
 import React, { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -35,7 +36,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Button, DialogCloseButton, DialogHeader, cn, isComposingKey, restoreDialogFocus } from "./ui";
+import { ConfirmDialog, Button, DialogCloseButton, DialogHeader, cn, isComposingKey, restoreDialogFocus } from "./ui";
 import { placeSessionToolbar, sessionToolbarId, useSessionRowInteraction } from "./session-row-interaction";
 import { IdentityCopyButton, IdentityCopyFeedback, useIdentityCopy } from "./identity-copy";
 import { SessionAvatar } from "./session-avatar";
@@ -413,10 +414,9 @@ const SessionPicker = memo(function SessionPicker({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>();
-  const [deletedNotice, setDeletedNotice] = useState(false);
+  const showToast = useToast();
   const deletionRequest = useRef<string | null>(null);
   const deletionFocus = useRef<{ origin: HTMLElement; neighbors: string[]; restore: boolean } | null>(null);
-  const cancelDeleteButton = useRef<HTMLButtonElement>(null);
   const interaction = useSessionRowInteraction(listRef, visible, !!editing || !!confirming);
   const resetInteraction = useEffectEvent(interaction.close);
   useLayoutEffect(() => { if (!visible) resetInteraction(); }, [visible]);
@@ -577,18 +577,11 @@ const SessionPicker = memo(function SessionPicker({
     clearSuggestion();
     interaction.close();
     setDeleteError(undefined);
-    setDeletedNotice(false);
     setConfirming(id);
   };
-  useLayoutEffect(() => {
-    if (confirming) {
-      cancelDeleteButton.current?.focus({ preventScroll: true });
-      cancelDeleteButton.current?.closest("[data-session-row]")?.scrollIntoView({ block: "nearest" });
-    }
-  }, [confirming]);
   const cancelDelete = (fromButton = false) => {
     if (!confirming || deletionRequest.current) return;
-    const previous = cancelFocusOrigin(".session-delete-confirm", fromButton);
+    const previous = cancelFocusOrigin('[data-confirm="session"]', fromButton);
     deletionFocus.current = null;
     setConfirming(null);
     setDeleteError(undefined);
@@ -597,7 +590,7 @@ const SessionPicker = memo(function SessionPicker({
   const confirmDelete = async (id: string, trigger: HTMLButtonElement) => {
     if (confirming !== id || deletionRequest.current) return;
     const previous = document.activeElement;
-    const origin = trigger.closest<HTMLElement>(".session-delete-confirm")!;
+    const origin = trigger.closest<HTMLElement>('[data-confirm="session"]')!;
     const position = rows.findIndex(row => row.id === id);
     deletionFocus.current = {
       origin,
@@ -611,12 +604,10 @@ const SessionPicker = memo(function SessionPicker({
       const result = await api<SessionDeletionResult>(`/api/sessions/${encodeURIComponent(id)}/delete`, { confirmed: true });
       if (result.deletedSessionId !== id || !result.nextMainSessionId) throw new Error();
       applySessionDeletion(queryClient, result);
-      setDeletedNotice(true);
+      showToast(t(uiMessages, "uiSessionDeleted"));
     } catch (error) {
       if (!isDeletedSession(queryClient, id)) {
         setDeleteError(error);
-        const intent = deletionFocus.current;
-        focusIfUnchanged(previous, () => intent?.restore && deletionFocus.current === intent ? cancelDeleteButton.current : null);
         void queryClient.invalidateQueries({ queryKey: ["snapshot"] });
       }
     } finally {
@@ -737,6 +728,7 @@ const SessionPicker = memo(function SessionPicker({
   const renameRow = useCurrentCallback((row: ChatSession) => startEdit(row.id, row.name, "rename", true));
   const suggestRow = useCurrentCallback(suggestName);
   const deleteRow = useCurrentCallback(startDelete);
+  const deletingSession = visible && confirming ? rows.find(row => row.id === confirming) : undefined;
   return (
     <aside
       id="chat-sessions"
@@ -862,23 +854,7 @@ const SessionPicker = memo(function SessionPicker({
             <React.Fragment key={row.id}>
               {query && (index === 0 || rows[index - 1]!.target !== row.target) && <h3 className="session-result-heading">{row.target === "main" ? t(uiMessages, "uiMainConversations") : t(uiMessages, "uiTaskSessions")}</h3>}
               <div className={cn("session-row", current && "selected")} data-session-row={row.id} data-expanded={expanded || undefined} data-action-modality={expanded ? interaction.owner?.input : undefined}>
-                {confirming === row.id ? <>
-                  <div className="session-row-line session-delete-confirm" role="group" aria-label={t(uiMessages, "uiDeleteSession", { name: row.name })} aria-busy={deleting}>
-                    <SessionAvatar session={row} />
-                    <div className="session-delete-target">
-                      <span className="session-row-name" title={`${row.name} · ${dateFormats.full.format(new Date(row.updatedAt))}`}>{row.name}</span>
-                      <p id={`delete-warning-${row.id}`} role="alert">{t(uiMessages, "uiDeleteWarning")}</p>
-                    </div>
-                    <div className="session-delete-actions">
-                      <SessionRowAction className="session-delete-button" label={t(uiMessages, "uiConfirmDelete", { name: row.name })}
-                        hint={t(uiMessages, "uiConfirmDeleteHint")} aria-disabled={deleting} aria-describedby={`delete-warning-${row.id}`}
-                        onClick={(event) => void confirmDelete(row.id, event.currentTarget)}><Check size={14} aria-hidden="true" /></SessionRowAction>
-                      <SessionRowAction ref={cancelDeleteButton} label={t(uiMessages, "uiCancelDelete", { name: row.name })}
-                        hint={t(uiMessages, "uiCancelDeleteHint")} aria-disabled={deleting} onClick={() => cancelDelete(true)}><X size={14} aria-hidden="true" /></SessionRowAction>
-                    </div>
-                  </div>
-                  {!!deleteError && <p className="session-row-feedback" role="alert">{deleteReason ? t(uiMessages, deleteReason) : t(uiMessages, "uiDeleteFailed", { error: presentError(locale, deleteError) })}</p>}
-                </> : editing?.id === row.id ? <>
+                {editing?.id === row.id ? <>
                   <div className="session-row-line session-rename-editor">
                     <SessionAvatar session={row} />
                     <div className="session-rename-field" data-invalid={!!renameError}>
@@ -915,13 +891,22 @@ const SessionPicker = memo(function SessionPicker({
           </p>
         )}
       </div>
+      {deletingSession && <ConfirmDialog kind="session"
+        title={t(uiMessages, "uiDeleteSession", { name: deletingSession.name })}
+        cancel={t(uiMessages, "uiCancelDeleteHint")} action={t(uiMessages, "uiConfirmDeleteHint")}
+        actionLabel={t(uiMessages, "uiConfirmDelete", { name: deletingSession.name })}
+        cancelLabel={t(uiMessages, "uiCancelDelete", { name: deletingSession.name })}
+        busy={deleting} onCancel={() => cancelDelete(true)}
+        onConfirm={button => void confirmDelete(deletingSession.id, button)}
+        error={!!deleteError && (deleteReason ? t(uiMessages, deleteReason) : t(uiMessages, "uiDeleteFailed", { error: presentError(locale, deleteError) }))}>
+        {t(uiMessages, "uiDeleteWarning")}
+      </ConfirmDialog>}
       <div className="sr-only" role="status">
         {pendingSuggestionId ? t(uiMessages, "uiSuggestingNameHint") : ""}
       </div>
       <IdentityCopyFeedback className="session-copy-status" feedback={copyFeedback}
         success={t(uiMessages, "uiSessionIdCopied")}
         failure={t(uiMessages, "uiSessionIdCopyFailed", { name: sessions.find(row => row.id === copyFeedback?.value)?.name ?? "" })} />
-      <div className="sr-only" role="status">{deletedNotice ? t(uiMessages, "uiSessionDeleted") : ""}</div>
       {interaction.tip && createPortal(<div className="session-details-tip" aria-hidden="true" data-hover-tip-mode={interaction.tip.mode}
         style={{ top: interaction.tip.top, left: interaction.tip.left, right: interaction.tip.right, maxWidth: interaction.tip.maxWidth,
           transform: interaction.tip.lift ? `translateY(${interaction.tip.lift})` : undefined }}>{interaction.tip.text}</div>, document.body)}

@@ -1,3 +1,4 @@
+import { useRemovalNotice } from "./toast";
 import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { createPortal } from "react-dom";
@@ -121,6 +122,7 @@ function ProjectPathDetails({project,error}:{project:ProjectSummary;error:unknow
 
 export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:boolean;onClose?:()=>void;notice?:ReactNode}) {
   const { t,locale }=useI18n();
+  const removedNotice = useRemovalNotice();
   const list=useQuery({queryKey:projectsKey,queryFn:({signal})=>serviceApi<ProjectSummary[]>("/api/projects",undefined,{signal}),
     refetchInterval:1500,retry:false},serviceClient);
   const [search,setSearch]=useState(""),[pending,setPending]=useState<string|null>(null),
@@ -147,6 +149,7 @@ export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:
         const adjacent=index<0?null:rows[index+1]??rows[index-1];
         removedNeighbor.current=adjacent?.querySelector(".project-row-actions .btn")??null;
         opener.current=null;
+        removedNotice(project.name, "removed");
         serviceClient.setQueryData<ProjectSummary[]>(projectsKey,rows=>rows?.filter(row=>row.id!==project.id));
       }else if(updated){
         serviceClient.setQueryData<ProjectSummary[]>(projectsKey,rows=>rows?.map(row=>row.id===project.id?updated:row));
@@ -227,8 +230,8 @@ export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:
             <Dialog.Close asChild><DialogCloseButton label={t(m,"close")} disabled={!!pending}/></Dialog.Close></DialogHeader>
             <div className="project-confirm-body"><strong>{confirm.project.name}</strong><p className="project-row-path">{confirm.project.path}</p>
               <Dialog.Description>{t(m,confirm.kind==="stop"?(dialog?"stopEffect":"homeStopEffect"):confirm.project.status==="running"?(dialog?"stopFirst":"homeStopFirst"):"removeEffect")}</Dialog.Description>
-              <div className="project-modal-actions"><Dialog.Close asChild><Button type="button" variant="outline" size="default" disabled={!!pending}>{t(m,"cancel")}</Button></Dialog.Close>
-                <Button variant="primary" size="default" aria-disabled={!!pending} onClick={()=>{
+              <div className="project-modal-actions decision-actions"><Dialog.Close asChild><Button autoFocus type="button" variant="outline" size="default" disabled={!!pending}>{t(m,"cancel")}</Button></Dialog.Close>
+                <Button variant="primary" size="default" data-danger="true" aria-disabled={!!pending} onClick={()=>{
                   if(writing.current)return;
                   if(confirm.kind==="remove" && confirm.project.status==="running"){setConfirm({kind:"stop",project:confirm.project});return}
                   void act(confirm.project,confirm.kind,true);

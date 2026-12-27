@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, Cable, Check, CircleCheck, Cpu, KeyRound, LoaderCircle, LockKeyhole, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from "lucide-react";
-import { createPortal } from "react-dom";
-import { useToast } from "./toast";
+import { Cable, CircleCheck, Cpu, KeyRound, LoaderCircle, LockKeyhole, Pencil, Plus, RotateCcw, Trash2, TriangleAlert, X } from "lucide-react";
+import { useRemovalNotice, useToast } from "./toast";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError, globalModelSettingsKey, serviceApi } from "../api";
 import { useI18n } from "../i18n";
@@ -13,7 +12,7 @@ import { formatToken } from "../tokens";
 import { presentError } from "../presentation";
 import { modelListSchema, type ModelAssignments, type ModelConnection, type ModelSave, type ModelSettings, type ModelTest } from "../../shared/model-settings";
 import type { Role } from "../../shared/contracts";
-import { Avatar, Button, isComposingKey, restoreDialogFocus, Select } from "./ui";
+import { ConfirmDialog, Avatar, Button, isComposingKey, restoreDialogFocus, Select } from "./ui";
 import { ModelIdField, useProviderModelList, type ModelListKeyFailure } from "./model-list";
 
 const roles = [
@@ -72,12 +71,11 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   const { t, locale } = useI18n();
   const client = useQueryClient();
   const toast = useToast();
+  const removedNotice = useRemovalNotice();
   const settings = query.data;
   const [deleting, setDeleting] = useState<{ model: ModelConnection; revision: number; anchor: HTMLButtonElement } | null>(null);
   const [deleteError, setDeleteError] = useState<unknown>(null);
   const deleteBusy = useRef(false);
-  const deletePanel = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: 0, top: 0 });
   const restoreInside = (target?: HTMLElement | null) => {
     const dialog = target?.closest<HTMLElement>('[role="dialog"]');
     if (dialog && document.activeElement === dialog && target?.getClientRects().length && !target.matches(":disabled")) {
@@ -87,42 +85,6 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
     return restoreDialogFocus(target);
   };
   const cancelDelete = (focus = true) => { const anchor = deleting?.anchor; setDeleting(null); setDeleteError(null); if (focus) requestAnimationFrame(() => restoreInside(anchor)); };
-  useEffect(() => {
-    if (!deleting) return;
-    const update = () => {
-      const dialog = deleting.anchor.closest<HTMLElement>('.model-settings-dialog'), panel = deletePanel.current;
-      if (!dialog || !panel) return;
-      const a = deleting.anchor.getBoundingClientRect(), d = dialog.getBoundingClientRect();
-      const left = Math.max(8, Math.min(d.width - panel.offsetWidth - 8, a.right - d.left - panel.offsetWidth + 12));
-      const below = a.bottom - d.top + 8;
-      setPosition({ left, top: below + panel.offsetHeight > d.height - 8 ? Math.max(8, a.top - d.top - panel.offsetHeight - 8) : below });
-    };
-    update(); window.addEventListener('resize', update); window.addEventListener('scroll', update, true);
-    return () => { window.removeEventListener('resize', update); window.removeEventListener('scroll', update, true); };
-  }, [deleting, deleteError]);
-  useLayoutEffect(() => { deletePanel.current?.focus({ preventScroll: true }); }, [deleting]);
-  useLayoutEffect(() => {
-    if (!deleting) return;
-    const outside = (target: EventTarget | null) => target instanceof Node && !deletePanel.current?.contains(target) && !deleting.anchor.contains(target);
-    // Keep focus and native controls unchanged until this gesture's click is consumed.
-    const pointer = (event: PointerEvent) => { if (outside(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); } };
-    const click = (event: MouseEvent) => {
-      if (!outside(event.target)) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (!deleteBusy.current) cancelDelete();
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      const dialog = deleting.anchor.closest('[role="dialog"]');
-      if (Array.from(document.querySelectorAll('[role="dialog"]')).at(-1) !== dialog) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (!isComposingKey(event) && !deleteBusy.current) cancelDelete();
-    };
-    document.addEventListener('pointerdown', pointer, true);
-    document.addEventListener('click', click, true);
-    document.addEventListener('keydown', keydown, true);
-    return () => { document.removeEventListener('pointerdown', pointer, true); document.removeEventListener('click', click, true); document.removeEventListener('keydown', keydown, true); };
-  }, [deleting]);
   useEffect(() => { if (!visible) { setDeleting(null); setDeleteError(null); } }, [visible]);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [policyDraft, setPolicyDraft] = useState<ModelSettings | null>(null);
@@ -285,6 +247,16 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
   };
   const assigned = deleting && settings ? [ ...(settings.defaultModelId === deleting.model.id ? [{ id: 'default', name: t(m, 'defaultModel') }] : []), ...roles.filter(role => settings.roles[role.id] === deleting.model.id).map(role => ({ id: role.id, name: role.name })) ] : [];
   const last = settings?.models.length === 1;
+  const blocked = last || assigned.length > 0;
+  const resolveDependency = () => {
+    const assignment = assigned[0];
+    const target = last
+      ? library.current?.querySelector<HTMLElement>(".model-settings-add")
+      : assignment && document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(assignment.id === "default" ? t(m, "defaultModel") : t(m, "roleModel", { role: assignment.name }))}"]`);
+    cancelDelete(false);
+    if (last && target) begin(target);
+    else requestAnimationFrame(() => target?.focus());
+  };
   const confirmDelete = async () => {
     if (!deleting || !settings || assigned.length || last || deleteError || !beginWrite("delete")) return;
     deleteBusy.current = true;
@@ -292,6 +264,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
       const index = settings.models.findIndex(model => model.id === deleting.model.id);
       const result = await accept(await serviceApi<ModelSettings>("/api/models/delete", { id: deleting.model.id, expectedRevision: deleting.revision }));
       setDeleting(null);
+      removedNotice(deleting.model.modelId);
       focusLibrary(null, result.models[Math.min(Math.max(index, 0), result.models.length - 1)]?.id);
     } catch (error) { setDeleteError(error); }
     finally { deleteBusy.current = false; endWrite(); }
@@ -352,11 +325,20 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
           </footer>}
         </section>
       </div>}
-    {deleting && deleting.anchor.closest('.model-settings-dialog') && createPortal(<div ref={deletePanel} tabIndex={-1} className="model-delete-popover" style={{ left: position.left, top: position.top }} role="group" aria-label={t(m, assigned.length || last ? 'deleteBlocked' : 'deleteTitle', { model: deleting.model.modelId })}>
-      <div className="model-delete-heading"><strong>{t(m, assigned.length || last ? 'deleteBlocked' : 'deleteTitle', { model: deleting.model.modelId })}</strong><button type="button" className="model-icon-action" data-delete-cancel aria-label={t(m, 'deleteCancel')} data-tooltip={t(m, 'deleteCancel')} disabled={!!pending} onClick={() => { if (!deleteBusy.current) cancelDelete(); }}><X size={16}/></button>{assigned.length || last ? <button type="button" className="model-icon-action model-delete-jump" aria-label={t(m, last ? 'deleteAdd' : 'deleteJump')} data-tooltip={t(m, last ? 'deleteAdd' : 'deleteJump')} onClick={() => { const target = last ? library.current?.querySelector<HTMLElement>('.model-settings-add') : document.querySelector<HTMLElement>(`[aria-label="${CSS.escape(assigned[0]!.id === 'default' ? t(m, 'defaultModel') : t(m, 'roleModel', { role: assigned[0]!.name }))}"]`); cancelDelete(false); if (last && target) begin(target); else requestAnimationFrame(() => target?.focus()); }}><ArrowRight size={16}/></button> : <button type="button" className="model-icon-action model-delete-confirm aria-disabled:opacity-60" aria-label={t(m, 'deleteConfirm')} data-tooltip={t(m, 'deleteConfirm')} aria-disabled={!!pending || !!deleteError} aria-busy={pending === "delete"} onClick={() => void confirmDelete()}>{pending === "delete" ? <LoaderCircle size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}</button>}</div>
-      <p className="model-delete-address">{deleting.model.baseUrl}</p><p className="model-delete-impact">{last ? <>{t(m, 'deleteLast')}{assigned.length > 0 && <> {t(m, 'deleteAssigned', { roles: assigned.map(role => role.name).join('、') })}</>}</> : assigned.length ? t(m, 'deleteAssigned', { roles: assigned.map(role => role.name).join('、') }) : t(m, 'deleteImpact')}</p>
-      {deleteError != null && <div className="model-settings-error" role="alert">{presentError(locale, deleteError)} <button type="button" aria-disabled={query.isFetching} onClick={() => void reloadDelete()}>{t(m, 'deleteReload')}</button></div>}
-    </div>, deleting.anchor.closest('.model-settings-dialog')!)}
+    {deleting && visible && <ConfirmDialog kind="model"
+      title={t(m, blocked ? "deleteBlocked" : "deleteTitle", { model: deleting.model.modelId })}
+      cancel={t(m, "deleteCancel")} action={t(m, blocked ? (last ? "deleteAdd" : "deleteJump") : "deleteConfirm")}
+      blocked={blocked} busy={!!pending} disabled={!blocked && !!deleteError}
+      onCancel={() => { if (!deleteBusy.current) cancelDelete(); }}
+      onConfirm={() => { if (blocked) resolveDependency(); else void confirmDelete(); }}
+      error={deleteError != null && <>{presentError(locale, deleteError)}
+        <Button type="button" size="small" aria-disabled={query.isFetching} onClick={() => void reloadDelete()}>{t(m, "deleteReload")}</Button>
+      </>}>
+      <p className="model-delete-address">{deleting.model.baseUrl}</p>
+      {last && <p>{t(m, "deleteLast")}</p>}
+      {!!assigned.length && <p>{t(m, "deleteAssigned", { roles: assigned.map(role => role.name).join("、") })}</p>}
+      {!blocked && <p>{t(m, "deleteImpact")}</p>}
+    </ConfirmDialog>}
     {settings && !editor && <section className="context-settings" aria-label={t(c, "title")}>
       <div className="context-heading"><h3>{t(c, "title")}</h3>
         {!policyDraft && <Button variant="ghost" size="small" ref={policyOpener} disabled={!!pending || !!query.error || assignmentConflict}
