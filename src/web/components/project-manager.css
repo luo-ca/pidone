@@ -67,7 +67,8 @@
 .project-directory-entries > button:hover { background:var(--aw-hover); }
 .project-directory-entries > button:focus-visible { outline-offset:-2px; }
 .project-modal-actions .btn, .project-status-actions .btn { min-height:var(--aw-field-height); padding-inline:10px; }
-.project-modal-actions { display:flex; gap:7px; justify-content:flex-end; margin-top:10px; }
+.project-modal-actions { display:flex; align-items:center; gap:8px; justify-content:flex-end; margin-top:10px; }
+.project-confirm-body .project-modal-actions .btn { min-height:var(--aw-settings-control); }
 .project-confirm-body { padding:15px 20px 20px; font-size:13px; overflow:auto; }
 .project-confirm-body strong { font-size:var(--aw-text-section); }
 .project-confirm-body [data-state] { margin-top:8px; }
