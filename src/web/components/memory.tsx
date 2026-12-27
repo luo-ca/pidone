@@ -217,7 +217,12 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
       if (document.activeElement === source || source.closest("dialog")?.contains(document.activeElement)) {
         const rows = Array.from(results.current?.querySelectorAll<HTMLButtonElement>("[data-memory-entry]") ?? []);
         const index = rows.findIndex(row => row.dataset.memoryEntry === original.id);
-        focusAfter.current = { area: "list", options: index < 0 ? undefined : [rows[index + 1] ?? null, rows[index - 1] ?? null], from: source };
+        // Closing the native dialog can return focus to its opener before the list takes focus.
+        focusAfter.current = {
+          area: "list",
+          options: index < 0 ? undefined : [rows[index + 1] ?? null, rows[index - 1] ?? null],
+          from: deleteTool.current ?? source,
+        };
       }
       // Keep a confirmed removal reflected even if the following list refresh fails.
       client.setQueriesData<MemorySummary[]>({ queryKey: ["memory"] }, entries => entries?.filter(entry => entry.id !== original.id));
