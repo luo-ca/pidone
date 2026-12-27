@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, Info } from "lucide-react";
+import { CircleCheck, Info } from "lucide-react";
+import { defineMessages, useI18n } from "../i18n";
 import "./toast.css";
 
 type Options = { kind?: "success" | "info"; id?: string };
@@ -8,6 +9,20 @@ type ShowToast = (text: string, options?: Options) => void;
 type Notice = { text: string; kind: NonNullable<Options["kind"]> };
 const ToastContext = createContext<ShowToast>(() => {});
 export const useToast = () => useContext(ToastContext);
+
+const removalMessages = defineMessages({
+  deleted: "已删除「{name}」。", removed: "已从列表移除项目「{name}」。",
+}, {
+  deleted: "Deleted “{name}”.", removed: "Removed project “{name}” from the list.",
+});
+
+// Call only after a confirmed receipt. Partial cleanup and uncertain writes
+// need persistent, actionable feedback in the owning view.
+export function useRemovalNotice() {
+  const { t } = useI18n();
+  const show = useToast();
+  return (name: string, kind: "deleted" | "removed" = "deleted") => show(t(removalMessages, kind, { name }));
+}
 
 const accessible = (element: HTMLElement) =>
   !element.closest('[aria-hidden="true"], [inert], [hidden]') && element.getClientRects().length > 0;
@@ -22,8 +37,8 @@ function activeLayer() {
 
 const protectedControls = [
   ".composer", "input:not([type=checkbox], [type=radio], [type=hidden])", "textarea", "select", '[contenteditable="true"]',
-  "footer", ".dialog-header", '[role="listbox"]', '[role="menu"]', ".model-delete-popover", ".trash-row-confirm", ".trash-confirm",
-  ".ep-delete", ".model-settings-form-actions", ".first-run-done", ".question-footer", ":focus-visible",
+  "footer", ".dialog-header", '[role="listbox"]', '[role="menu"]',
+  ".model-settings-form-actions", ".first-run-done", ".question-footer", ":focus-visible",
 ].join(",");
 
 const intersectsX = (box: DOMRect, other: { left: number; right: number }) =>
@@ -176,10 +191,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, [announcer, notice, visualHost]);
 
-  const Icon = notice?.kind === "info" ? Info : Check;
+  const Icon = notice?.kind === "info" ? Info : CircleCheck;
   return <ToastContext.Provider value={show}>{children}{createPortal(
     <div ref={toast} className="settings-toast" data-kind={notice?.kind} aria-hidden="true">
-      {notice && <><Icon size={14} aria-hidden="true" /><span>{notice.text}</span></>}
+      {notice && <><Icon size={18} aria-hidden="true" /><span>{notice.text}</span></>}
     </div>, visualHost,
   )}</ToastContext.Provider>;
 }
