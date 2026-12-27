@@ -18,7 +18,6 @@
 }
 @keyframes identity-copy-wait { to { transform: rotate(1turn); } }
 .identity-tip {
-  display: none;
   position: absolute;
   z-index: 10;
   inset: calc(100% + 3px) 0 auto auto;
@@ -31,7 +30,7 @@
   font: var(--aw-text-meta)/1.5 var(--aw-sans);
   pointer-events: none;
 }
-.identity-copy-button:not([data-copy-state]):is(:hover, :focus-visible) + .identity-tip { display: block; }
+.identity-copy-button[data-copy-state] + .identity-tip { visibility: hidden; opacity: 0; }
 .identity-feedback:not(.sr-only) {
   display: block;
   grid-column: 1 / -1;

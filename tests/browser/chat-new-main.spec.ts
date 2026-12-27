@@ -233,6 +233,7 @@ async function expectSharedGhostStyling(
   await page.mouse.move(1, 1);
   await expect(button).not.toBeFocused();
 
+  await page.waitForTimeout(200);
   const base = await controlStyle(button);
   const icon = await iconStyle(button);
   expect(base.backgroundColor).toBe("rgba(0, 0, 0, 0)");
@@ -1117,13 +1118,14 @@ for (const locale of ["zh", "en"] as const) {
     await expect(trigger).toBeFocused();
     await expect(sessionHint).toBeVisible();
     await button.hover();
-    await expect(sessionHint).toBeVisible();
+    await expect(sessionHint).toBeHidden();
+    await expect(newMainHint(page)).toBeVisible();
     await expect(visibleHints).toHaveCount(1);
     await avatar.hover();
     await expect(trigger).toBeFocused();
     await expect(visibleHints).toHaveCount(0);
     await page.mouse.move(0, 0);
-    await expect(sessionHint).toBeVisible();
+    await expect(sessionHint).toBeHidden();
     await button.focus();
     await expect(button).toBeFocused();
     expect(
@@ -1134,15 +1136,16 @@ for (const locale of ["zh", "en"] as const) {
     await expect(newMainHint(page)).toBeVisible();
     await expect(newMainHint(page)).toHaveText(hint);
     expect(await headerGeometry(page)).toEqual(geometry);
-    // Hovering a neighbour while the keyboard hint still owns focus must not stack hints.
+    // A pointer target replaces the keyboard hint after its own dwell, without stacking.
     await context.hover();
+    await expect(newMainHint(page)).toBeHidden();
+    await expect(sessionHint).toBeVisible();
     await expect(visibleHints).toHaveCount(1);
-    await expect(newMainHint(page)).toBeVisible();
     await avatar.hover();
     await expect(button).toBeFocused();
     await expect(visibleHints).toHaveCount(0);
     await context.hover();
-    await expect(newMainHint(page)).toBeVisible();
+    await expect(sessionHint).toBeVisible();
     await expect(visibleHints).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`new-main-hint-${locale}.png`) });
   });

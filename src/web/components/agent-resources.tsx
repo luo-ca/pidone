@@ -109,6 +109,8 @@ function SkillActions({ target, label, onDelete, busy }: { target: DeleteTarget;
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content className="ar-context-menu" data-skill-menu aria-label={t(m, "skillActions")}
+        onPointerMoveCapture={event => { if (event.pointerType === "mouse") event.currentTarget.dataset.inputMode = "pointer"; }}
+        onKeyDownCapture={event => { event.currentTarget.dataset.inputMode = "keyboard"; }}
         align="end" sideOffset={4} collisionPadding={12} onCloseAutoFocus={(event) => {
           if (openingDialog.current) { event.preventDefault(); openingDialog.current = false; }
         }}>
@@ -763,6 +765,8 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="ar-thinking-menu" data-role="thinking-menu" align="start" sideOffset={5} collisionPadding={8}
+          onPointerMoveCapture={event => { if (event.pointerType === "mouse") event.currentTarget.dataset.inputMode = "pointer"; }}
+          onKeyDownCapture={event => { event.currentTarget.dataset.inputMode = "keyboard"; }}
           onCloseAutoFocus={event => {
             const active = document.activeElement;
             const parent = trigger.current?.closest('[role="dialog"]');

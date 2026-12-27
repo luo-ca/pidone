@@ -1,0 +1,67 @@
+import { test, expect } from '@playwright/test';
+
+test('settings close surface and hint honor pointer, keyboard and reduced motion', async ({ page }) => {
+  await page.goto('/projects/P-000000000001');
+  await page.locator('[data-model-settings-trigger]').click();
+  const close = page.locator('.model-settings-heading .dialog-close');
+  await expect(close).toBeVisible();
+  const surface = () => close.evaluate(el => ({ radius: getComputedStyle(el).borderRadius, color: getComputedStyle(el).backgroundColor, duration: getComputedStyle(el).transitionDuration }));
+  const tip = () => close.evaluate(el => ({ opacity: Number(getComputedStyle(el, '::after').opacity), duration: getComputedStyle(el, '::after').transitionDuration }));
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(180);
+  const before = await surface();
+  expect(before.radius).toBe('7px');
+  await close.hover();
+  await page.waitForTimeout(65);
+  const middle = await surface();
+  await page.waitForTimeout(150);
+  const end = await surface();
+  expect(middle.duration).toBe('0.18s');
+  expect(middle.color).not.toBe(before.color);
+  expect(middle.color).not.toBe(end.color);
+  expect((await tip()).opacity).toBe(0);
+  await page.waitForFunction(() => document.querySelector('.model-settings-heading .dialog-close')?.getAttribute('data-hover-intent') === 'pointer', null, { polling: 'raf' });
+  await page.waitForTimeout(45);
+  const fading = await tip();
+  expect(fading.duration).toBe('0.16s');
+  expect(fading.opacity).toBeGreaterThan(0);
+  expect(fading.opacity).toBeLessThan(1);
+  await page.mouse.move(0, 0);
+  expect((await surface()).duration).toBe('0.14s');
+  expect((await tip()).opacity).toBe(0);
+  await page.keyboard.press('Tab');
+  await close.focus();
+  await expect(close).toHaveAttribute('data-hover-intent', 'keyboard');
+  expect((await surface()).duration).toBe('0s');
+  expect(await tip()).toEqual({ opacity: 1, duration: '0s' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(0, 0);
+  await close.hover();
+  expect((await surface()).duration).toBe('0s');
+  await expect(close).toHaveAttribute('data-hover-intent', 'pointer');
+  expect(await tip()).toEqual({ opacity: 1, duration: '0s' });
+  console.log({ before, middle, end, fading });
+});
+
+test('narrow settings close hint clears category labels and stays inside dialog', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto('/projects/P-000000000001');
+  await page.locator('[data-model-settings-trigger]').click();
+  const close = page.locator('.model-settings-heading .dialog-close');
+  await close.hover();
+  await expect(close).toHaveAttribute('data-hover-intent', 'pointer');
+  const geometry = await close.evaluate(el => {
+    const s = getComputedStyle(el, '::after'), r = el.getBoundingClientRect();
+    const tip = { left: r.right - parseFloat(s.right) - parseFloat(s.width) - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), top: r.top + parseFloat(s.top), width: parseFloat(s.width) + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight), height: parseFloat(s.height) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom) };
+    const dialog = el.closest('.model-settings-dialog')!.getBoundingClientRect();
+    const labels = [...document.querySelectorAll('.settings-nav > button')].map(e => e.getBoundingClientRect().toJSON());
+    return { tip, dialog: dialog.toJSON(), labels, pointerEvents: s.pointerEvents };
+  });
+  const { tip, dialog, labels } = geometry;
+  expect(geometry.pointerEvents).toBe('none');
+  expect(tip.left).toBeGreaterThanOrEqual(dialog.left);
+  expect(tip.left + tip.width).toBeLessThanOrEqual(dialog.right);
+  expect(tip.top).toBeGreaterThanOrEqual(dialog.top);
+  expect(tip.top + tip.height).toBeLessThanOrEqual(dialog.bottom);
+  for (const label of labels) expect(tip.top >= label.bottom || tip.top + tip.height <= label.top || tip.left >= label.right || tip.left + tip.width <= label.left).toBe(true);
+});

@@ -31,6 +31,10 @@
   --aw-text-body: 14px;
   --aw-text-section: 17px;
   --aw-radius-md: 7px;
+  --aw-hover-in: 180ms;
+  --aw-hover-out: 140ms;
+  --aw-tip-in: 160ms;
+  --aw-hover-ease: cubic-bezier(.22, .35, .32, 1);
   --aw-radius-lg: 12px;
   --aw-field-height: 32px;
   --aw-field-inset: 10px;

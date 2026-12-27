@@ -1,4 +1,5 @@
-import { useState, useRef, useLayoutEffect, type ReactNode, type SyntheticEvent } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from "react";
+import { subscribeHoverIntent, type HoverIntentMode } from "../hover-intent";
 import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -197,7 +198,10 @@ export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:
               {busy?<LoaderCircle size={15} className="motion-safe:animate-spin" aria-hidden="true"/>:running?<Square size={15} aria-hidden="true"/>:<Play size={15} aria-hidden="true"/>}
             </Button>
             <Menu.Root><Menu.Trigger asChild><Button size="icon" disabled={busy||!!pending} aria-label={t(m,"homeMore")} data-tooltip={t(m,"homeMore")} onFocus={e=>{opener.current=e.currentTarget}} onPointerDown={e=>{opener.current=e.currentTarget}}><MoreHorizontal size={16} aria-hidden="true"/></Button></Menu.Trigger>
-              <Menu.Portal><Menu.Content className="project-context-menu" align="end" sideOffset={5} onCloseAutoFocus={event=>{
+              <Menu.Portal><Menu.Content className="project-context-menu" align="end" sideOffset={5}
+                onPointerMoveCapture={event=>{if(event.pointerType === "mouse") event.currentTarget.dataset.inputMode="pointer"}}
+                onKeyDownCapture={event=>{event.currentTarget.dataset.inputMode="keyboard"}}
+                onCloseAutoFocus={event=>{
                 if(menuDecision.current){menuDecision.current=false;event.preventDefault()}
               }}>
                 <Menu.Item onSelect={()=>{if(!writing.current){menuDecision.current=true;removal(project)}}}><Trash2 size={14} aria-hidden="true"/>{t(m,dialog?"remove":"homeRemove")}</Menu.Item>
@@ -239,24 +243,38 @@ export function ProjectManagerContent({ dialog=false,onClose,notice }: {dialog?:
 export function ProjectSwitcher({name,path}:{name:string;path?:string}) {
   const { t }=useI18n();
   const [open,setOpen]=useState(false);
-  const [tip,setTip]=useState<{text:string;left:number;top:number;below:boolean;alignLeft:boolean}|null>(null);
-  const showTip=(event:SyntheticEvent)=>{
-    const target=(event.target as Element).closest<HTMLElement>("[data-tooltip]");
-    if(!target || !(event.currentTarget as Element).contains(target) || target.matches(':disabled,[aria-disabled="true"],[data-state="open"]')) return;
+  const [tip,setTip]=useState<{text:string;left:number;top:number;below:boolean;alignLeft:boolean;mode:HoverIntentMode}|null>(null);
+  const [dialog,setDialog]=useState<HTMLDivElement|null>(null);
+  const showTip=(target:HTMLElement, mode:HoverIntentMode)=>{
+    if(target.matches(':disabled,[aria-disabled="true"],[data-state="open"]')) return;
     const rect=target.getBoundingClientRect();
     const below=rect.top<45, alignLeft=rect.right<228;
     const left=alignLeft ? Math.max(8,Math.min(window.innerWidth-228,rect.left)) : Math.min(window.innerWidth-8,rect.right);
-    setTip({text:target.dataset.tooltip!,left,top:below?rect.bottom:rect.top,below,alignLeft});
+    setTip({text:target.dataset.tooltip!,left,top:below?rect.bottom:rect.top,below,alignLeft,mode});
   };
+  useEffect(()=>{
+    if(!open || !dialog)return;
+    const subscriptions=new Map<HTMLElement,()=>void>();
+    const sync=()=>{
+      for(const [target,unsubscribe] of subscriptions) if(!dialog.contains(target)){unsubscribe();subscriptions.delete(target)}
+      dialog.querySelectorAll<HTMLElement>("[data-tooltip]").forEach(target=>{
+        if(!subscriptions.has(target)) subscriptions.set(target,subscribeHoverIntent(target,mode=>{if(mode)showTip(target,mode);else setTip(null)}));
+      });
+    };
+    sync();
+    const observer=new MutationObserver(sync);
+    observer.observe(dialog,{childList:true,subtree:true});
+    return ()=>{observer.disconnect();subscriptions.forEach(unsubscribe=>unsubscribe())};
+  },[open,dialog]);
   return <Dialog.Root open={open} onOpenChange={next=>{setOpen(next);setTip(null)}}>
     <Dialog.Trigger asChild><button type="button" className="current-project project-switcher" title={path??name} aria-label={t(m,"openPanel")+" · "+name}>
       <Folder size={13} aria-hidden="true"/><span>{name}</span><ChevronDown size={13} aria-hidden="true"/>
     </button></Dialog.Trigger>
-    <Dialog.Portal><Dialog.Overlay className="project-modal-overlay"/><Dialog.Content className="project-modal project-manager-dialog" onMouseOver={showTip} onFocus={e=>{if((e.target as HTMLElement).matches(':focus-visible'))showTip(e)}} onMouseOut={()=>setTip(null)} onBlur={()=>setTip(null)} onClickCapture={()=>setTip(null)} onScrollCapture={()=>setTip(null)}>
+    <Dialog.Portal><Dialog.Overlay className="project-modal-overlay"/><Dialog.Content ref={setDialog} className="project-modal project-manager-dialog" onScrollCapture={()=>setTip(null)}>
       <DialogHeader title={<Dialog.Title>{t(m,"title")}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton label={t(m,"close")} title="" data-tooltip={t(m,"close")}/></Dialog.Close></DialogHeader>
       <Dialog.Description className="sr-only">{t(m,"description")}</Dialog.Description>
       <ProjectManagerContent dialog onClose={()=>setOpen(false)}/>
     </Dialog.Content></Dialog.Portal>
-    {open&&tip&&createPortal(<div className="project-switcher-tip" aria-hidden="true" style={{left:tip.left,top:tip.top,transform:`translate(${tip.alignLeft ? '0' : '-100%'}, ${tip.below ? '5px' : 'calc(-100% - 5px)'})`}}>{tip.text}</div>,document.body)}
+    {open&&tip&&createPortal(<div className="project-switcher-tip" data-hover-tip-mode={tip.mode} aria-hidden="true" style={{left:tip.left,top:tip.top,transform:`translate(${tip.alignLeft ? '0' : '-100%'}, ${tip.below ? '5px' : 'calc(-100% - 5px)'})`}}>{tip.text}</div>,document.body)}
   </Dialog.Root>;
 }
