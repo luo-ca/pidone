@@ -3267,7 +3267,7 @@ app.post<{ Body: { tags?: string[] } }>("/__test/proposal", async (request) => {
 });
 // Downgrade a just-published proposal to the older saved-file shape. The
 // reader must show only its recorded files and never rescan live drafts.
-app.post<{ Body: { sessionId: string; proposalId: string } }>(
+app.post<{ Body: { sessionId: string; proposalId: string; emptyFiles?: boolean } }>(
   "/__test/proposal/legacy",
   async (request) => {
     const session = store.session(request.body.sessionId);
@@ -3281,6 +3281,7 @@ app.post<{ Body: { sessionId: string; proposalId: string } }>(
       review: NonNullable<Proposal["review"]> & { preview?: unknown };
     };
     delete legacy.review.preview;
+    if (request.body.emptyFiles) legacy.review.files = [];
     const row = store.raw
       .prepare(
         `SELECT id FROM messages WHERE sessionId = ? AND role = 'assistant'

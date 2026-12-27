@@ -584,6 +584,8 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       saveScroll();
       setDirectoryOpen(true);
       requestAnimationFrame(() => {
+        // Do not override a file the user has already focused while opening.
+        if (directoryNode.current?.contains(document.activeElement)) return;
         const current =
           directoryNode.current?.querySelector<HTMLElement>(
             '.change-reader-file[aria-current="true"]',

@@ -90,7 +90,11 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
   const prototypes = proposal.prototypes ?? [];
   const prototype = selection === undefined ? undefined : prototypes[selection];
   const labels = prototypeMaterialLabels(prototypes);
-  const options = [...(hasChange || proposal.review?.changeName ? [{ value: "change", label: "OpenSpec" }] : []), ...prototypes.map((item, index) => ({ value: String(index), label: labels[index]! }))];
+  // Published reviews can only read their recorded files, never the live change
+  // identified by changeName. An empty directory response is not a material.
+  const reviewFiles = proposal.review?.preview?.files ?? proposal.review?.files;
+  const hasReviewFiles = reviewFiles?.some(file => file.path && (proposal.review?.preview || file.path !== ".openspec.yaml")) ?? false;
+  const options = [...((reviewFiles ? hasReviewFiles : hasChange) ? [{ value: "change", label: "OpenSpec" }] : []), ...prototypes.map((item, index) => ({ value: String(index), label: labels[index]! }))];
   const toggleExpanded = () => {
     setReaderExpanded(value => !value);
     requestAnimationFrame(() => card.current?.ownerDocument.querySelector<HTMLElement>(".proposal-review-dialog [data-reader-expand]")?.focus({ preventScroll: true }));

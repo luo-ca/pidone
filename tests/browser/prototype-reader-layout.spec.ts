@@ -881,6 +881,41 @@ test("nine production reader cases fill the bounded canvas and source with after
 });
 
 
+test("legacy review with empty saved files exposes only its real prototype", async ({ page, request }) => {
+  const setup = await request.post("/__test/prototype-reader/setup");
+  expect(setup.ok()).toBeTruthy();
+  const fixture = await setup.json() as Fixture;
+  try {
+    const downgrade = await request.post("/__test/proposal/legacy", { data: {
+      sessionId: fixture.session.id, proposalId: fixture.history.proposalId, emptyFiles: true,
+    } });
+    expect(downgrade.ok()).toBeTruthy();
+    const saved = await downgrade.json();
+    expect(saved.proposal.review.changeName).toBeTruthy();
+    expect(saved.proposal.review.files).toEqual([]);
+    expect(saved.change.files).toEqual([]);
+    const file = await request.get(`${fixtureApi}/sessions/${fixture.session.id}/proposals/${fixture.history.proposalId}/file?path=proposal.md`);
+    expect(file.status()).toBe(404);
+    await seedSession(page, fixture, false);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const { dialog } = await openProposal(page, fixture, "history", false);
+    await expect(dialog.locator(".change-reader-file")).toHaveCount(0);
+    const attachment = await openPrototypeInProposal(page, dialog, fixture.history.prototype.title);
+    await expect(attachment.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
+    await dialog.locator("[data-reader-expand]").click();
+    await expect(dialog.getByRole("combobox", { name: "阅读资料" })).toHaveCount(0);
+    await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
+    await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
+    const frame = attachment.frameLocator("iframe");
+    await frame.locator("#reader-input").fill("历史原型可操作");
+    await frame.locator("#reader-toggle").click();
+    await expect(frame.locator("#reader-view")).toHaveAttribute("data-view", "details");
+    await expect(frame.locator("#reader-input")).toHaveValue("历史原型可操作");
+  } finally {
+    await request.post("/__test/prototype-reader/cleanup");
+  }
+});
+
 test("proposal expanded material switch preserves selection and layered exits", async ({ page, request }, testInfo) => {
   const setup = await request.post("/__test/prototype-reader/setup", { data: { extended: true } });
   expect(setup.ok()).toBeTruthy();
