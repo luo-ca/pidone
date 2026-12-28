@@ -44,14 +44,16 @@
   outline: 2px solid var(--aw-focus);
   outline-offset: 0;
 }
-.task-monitor-dialog > .dialog-header {
-  padding-inline-start: var(--task-monitor-inset);
-}
-.task-monitor-description {
-  padding: 7px var(--task-monitor-inset);
-  font-size: 11px;
-  color: var(--aw-muted);
-  line-height: 16px;
+.task-monitor-dialog > .dialog-header { padding-inline-start: var(--task-monitor-inset); }
+.run-details-dialog { --task-monitor-inset: 12px; }
+.run-details-dialog .task-monitor-secondary > summary { padding-inline: var(--task-monitor-inset); }
+.run-details-dialog .task-monitor-secondary-content { padding-inline: var(--task-monitor-inset); }
+.run-details-dialog .dialog-close:focus-visible { outline-offset: 1px; }
+.run-details-dialog .task-monitor-description {
+  padding: 4px var(--task-monitor-inset) 5px;
+  font-size: 13px;
+  color: var(--aw-secondary);
+  line-height: 19px;
   overflow-wrap: anywhere;
 }
 .task-monitor-scroll {
@@ -582,6 +584,7 @@
 
 @media (max-width: 700px) {
   .task-monitor-dialog { --task-monitor-inset: 17px; }
+  .run-details-dialog { --task-monitor-inset: 12px; }
   .task-monitor-dialog {
     width: 100%;
     height: calc(100dvh - 2 * var(--aw-dialog-inset));
@@ -737,6 +740,7 @@
 
 .task-monitor-tabs { display:flex; flex:none; gap:20px; padding:0 var(--task-monitor-inset); border-bottom:1px solid var(--aw-line); }
 .task-monitor-tabs button { border:0; border-bottom:2px solid transparent; background:transparent; padding:10px 2px; color:var(--aw-muted); font-size:13px; }
+.run-details-dialog .task-monitor-tabs button { padding-inline: 0; }
 .task-monitor-tabs button[aria-selected=true] { color:var(--aw-accent); border-color:var(--aw-accent); font-weight:600; }
 .task-monitor-resources, .task-monitor-log { padding:13px var(--task-monitor-inset) 20px; font-size:13px; color:var(--aw-secondary); overflow-wrap:anywhere; }
 .task-monitor-resources > p, .task-monitor-resources section > p { color:var(--aw-muted); margin:4px 0 10px; }
@@ -769,4 +773,9 @@
   white-space: nowrap;
   pointer-events: none;
 }
-@media (max-width:700px) { .task-monitor-tabs { gap:12px; } .task-monitor-tabs button { flex:1; padding-inline:0; } }
+@media (max-width:700px) {
+  .task-monitor-tabs { gap:12px; }
+  .task-monitor-tabs button { flex:1; padding-inline:0; }
+  .run-details-dialog .task-monitor-tabs button:first-child { text-align:left; }
+  .run-details-dialog .task-monitor-tabs button:last-child { text-align:right; }
+}

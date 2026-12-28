@@ -554,7 +554,7 @@ export function TaskMonitor({ task, onOpenMemory, selectedExecution, onCloseExec
           <Dialog.Overlay className="task-monitor-overlay" />
           <div className="task-monitor-stage">
             <Dialog.Content
-              className="task-monitor-dialog"
+              className="task-monitor-dialog run-details-dialog"
               aria-describedby="task-monitor-description"
               onCloseAutoFocus={event => { if (executionOrigin.current) { event.preventDefault(); const origin = executionOrigin.current; executionOrigin.current = null; requestAnimationFrame(() => origin.isConnected && origin.focus({ preventScroll: true })); } }}
             >
