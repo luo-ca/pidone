@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, Button, DialogCloseButton, DialogHeader, cn, isComposingKey, restoreDialogFocus } from "./ui";
 import { placeSessionToolbar, sessionToolbarId, useSessionRowInteraction } from "./session-row-interaction";
+import { focusWithKeyboardHint } from "../hover-intent";
 import { IdentityCopyButton, IdentityCopyFeedback, useIdentityCopy } from "./identity-copy";
 import { SessionAvatar } from "./session-avatar";
 import { ChatEditor } from "./chat-editor";
@@ -959,7 +960,9 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [toolbar, toolbarIndex, listRef]);
   useLayoutEffect(() => {
-    if (toolbar?.keyboard) toolbarRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    if (!toolbar?.keyboard) return;
+    const first = toolbarRef.current?.querySelector("button");
+    if (first) focusWithKeyboardHint(first, { preventScroll: true });
   }, [toolbar]);
   const actions = (!main && expanded || toolbar) && <div ref={toolbarRef} className={cn("session-row-actions", main && "session-main-toolbar")}
     id={main ? sessionToolbarId(id) : undefined} data-session-toolbar={main ? "" : undefined}

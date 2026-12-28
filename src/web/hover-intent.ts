@@ -3,6 +3,18 @@ type Listener = (mode: HoverIntentMode | null) => void;
 
 const listeners = new Map<Element, Set<Listener>>();
 const installations = new WeakMap<Document, () => void>();
+let keyboardFocusTarget: HTMLElement | null = null;
+
+/** Focus a destination deliberately entered by keyboard activation, not a return-focus anchor. */
+export function focusWithKeyboardHint(target: HTMLElement, options?: FocusOptions) {
+  const previous = keyboardFocusTarget;
+  keyboardFocusTarget = target;
+  try {
+    target.focus(options);
+  } finally {
+    keyboardFocusTarget = previous;
+  }
+}
 
 /** Subscribe a positioning implementation to the same arbitration as CSS tips. */
 export function subscribeHoverIntent(trigger: Element, callback: Listener): () => void {
@@ -177,8 +189,9 @@ export function installHoverIntent(doc: Document): () => void {
   const leave = () => controller.pointer(null);
   const focus = (event: FocusEvent) => {
     const element = event.target instanceof doc.defaultView!.Element ? event.target : null;
-    if (keyboardInput) controller.keyboard(element?.matches(":focus-visible") ? target(element) : null);
-    else controller.cancel();
+    if (keyboardInput || (element && element === keyboardFocusTarget)) {
+      controller.keyboard(element?.matches(":focus-visible") ? target(element) : null);
+    } else controller.cancel();
   };
   const blur = () => { if (keyboardInput) controller.keyboard(null); };
   const cancel = () => controller.cancel();

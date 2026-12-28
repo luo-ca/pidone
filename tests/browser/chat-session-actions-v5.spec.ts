@@ -105,6 +105,8 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(hint).toHaveText('更多会话操作');
     await expect(hint).toHaveAttribute('data-hover-tip-mode', 'keyboard');
     await expect(hint).toHaveCSS('animation-name', 'none');
+    await page.keyboard.press('Control');
+    await expect(hint).toHaveText('更多会话操作');
     await expect(page.getByRole('toolbar')).toHaveCount(0);
     await page.keyboard.press('Enter');
     const actions = bar(first).getByRole('button');
@@ -114,6 +116,7 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
       await expect(action).toBeFocused();
       await expect(action).toHaveAccessibleName(new RegExp(`^${label}`));
       await expect(action).toHaveCSS('outline-style', 'solid');
+      expect(await hint.isVisible()).toBe(true);
       await expect(hint).toHaveText(['复制会话 ID', '重命名', '自动命名', '删除会话'][index]!);
       await expect(hint).toHaveAttribute('data-hover-tip-mode', 'keyboard');
       await expect(hint).toHaveCSS('animation-name', 'none');
@@ -124,9 +127,13 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await page.keyboard.press('Escape');
     await expect(entry(first)).toBeFocused();
     await expect(page.getByRole('toolbar')).toHaveCount(0);
+    await expect(hint).toHaveCount(0);
     await expect(picker).toBeVisible();
     await page.keyboard.press('Space');
     await expect(actions.first()).toBeFocused();
+    expect(await hint.isVisible()).toBe(true);
+    await expect(hint).toHaveText('复制会话 ID');
+    await expect(hint).toHaveCSS('animation-name', 'none');
     await page.keyboard.press('Shift+Tab');
     await expect(entry(first)).toBeFocused();
     await expect(page.getByRole('toolbar')).toHaveCount(0);
@@ -135,7 +142,13 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await expect(entry(first)).toBeFocused();
     await expect(page.getByRole('toolbar')).toHaveCount(0);
+    // Chromium does not activate a native button with Ctrl+Enter.
+    await page.keyboard.press('Control+Enter');
+    await expect(entry(first)).toBeFocused();
+    await expect(page.getByRole('toolbar')).toHaveCount(0);
     await page.keyboard.press('Space');
+    await expect(actions.first()).toBeFocused();
+    await expect(hint).toHaveText('复制会话 ID');
     for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
     await expect(open(page, second)).toBeFocused();
     await owner(second);
@@ -214,13 +227,13 @@ test('first and last Main toolbars are hit-testable at actual panel widths and s
         const side = await toolbar.getAttribute('data-side');
         if (!mode.startsWith('short')) expect(side).toBe(end === 'first' ? 'below' : 'above');
         else if (mode === 'short-desktop' && end === 'first') expect(side, JSON.stringify({ anchor, toolbar: await toolbar.boundingBox() })).toBe('beside');
-        // In a short viewport the trigger's normal hint can sit on the bar.
-        // Only an action's own hint should be shown while the bar is open.
-        if (!touch) {
-          await trigger.hover();
-          await expect(trigger).toHaveAttribute('data-hover-intent', 'pointer');
-          await expect(page.locator('.session-details-tip')).toHaveCount(0);
-        }
+        // Move inside the same hot zone after opening, without leaving it.
+        // Even past the dwell threshold, neither the click nor a tap leaves a hint over the toolbar.
+        const hint = page.locator('.session-details-tip');
+        if (!touch) await page.mouse.move(anchor.x + anchor.width / 2 + 1, anchor.y + anchor.height / 2);
+        await expect(hint).toBeHidden();
+        await page.waitForTimeout(500);
+        await expect(hint).toBeHidden();
         const actionTips = ['复制会话 ID', '重命名', '自动命名', '删除会话'];
         const buttons = await actions.evaluateAll(items => items.map(button => {
           const rect = button.getBoundingClientRect();
@@ -239,8 +252,8 @@ test('first and last Main toolbars are hit-testable at actual panel widths and s
           if (touch) await action.tap({ trial: true });
           else {
             await action.hover();
-            const hint = page.locator('.session-details-tip');
             await expect(hint).toHaveText(actionTips[index]!);
+            await expect(hint).toBeVisible();
             const tipBox = (await hint.boundingBox())!;
             expect(tipBox.x).toBeGreaterThanOrEqual(0);
             expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(width);
