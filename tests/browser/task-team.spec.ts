@@ -1942,19 +1942,30 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
 
     const selected = page.locator('.task-team-log-open[aria-current="true"]');
     await expect(selected).toHaveCount(1);
-    await expect.poll(() => selected.evaluate((node) => getComputedStyle(node, "::before").opacity)).toBe("1");
+    expect(await selected.evaluate((node) => getComputedStyle(node, "::after").opacity)).toBe("1");
     expect(await selected.evaluate((node) => node.closest(".log-entry")?.getAttribute("data-key"))).toBe("long-command");
     const selectedStyle = await selected.evaluate((element) => {
-      const before = getComputedStyle(element, "::before");
-      const after = getComputedStyle(element, "::after");
+      const surface = getComputedStyle(element, "::after");
+      const row = element.getBoundingClientRect();
+      const stream = element.closest(".log-stream")!.getBoundingClientRect();
+      const paint = {
+        left: row.left + parseFloat(surface.left), right: row.right - parseFloat(surface.right),
+        top: row.top + parseFloat(surface.top), bottom: row.bottom - parseFloat(surface.bottom),
+      };
+      const children = [...element.querySelectorAll(".log-meta, .log-text, .log-output")].map(node => node.getBoundingClientRect());
       return {
-        background: before.backgroundColor,
-        opacity: before.opacity,
-        markerContent: after.content,
-        markerWidth: after.width,
-        markerTop: after.top,
-        markerBottom: after.bottom,
-        markerColor: after.backgroundColor,
+        background: surface.backgroundColor,
+        opacity: surface.opacity,
+        radius: surface.borderRadius,
+        immediate: surface.transitionDuration,
+        shadows: [getComputedStyle(element).boxShadow, surface.boxShadow],
+        borders: [getComputedStyle(element).borderLeftWidth, surface.borderLeftWidth],
+        pointerEvents: surface.pointerEvents,
+        coversContent: children.length === 3 && children.every(r => r.left > paint.left && r.right < paint.right && r.top > paint.top && r.bottom < paint.bottom),
+        insideScroller: paint.left >= stream.left && paint.right <= stream.right && paint.top > row.top && paint.bottom < row.bottom,
+        bleed: paint.left < row.left && paint.right > row.right,
+        actor: getComputedStyle(element.querySelector(".log-actor")!).color,
+        chevron: getComputedStyle(element.querySelector(".task-team-log-chevron")!).color,
       };
     });
     const tokens = await page.evaluate(() => {
@@ -1962,18 +1973,18 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
       probe.style.backgroundColor = "var(--aw-selected)";
       document.body.append(probe);
       const selectedBackground = getComputedStyle(probe).backgroundColor;
-      probe.style.backgroundColor = "var(--aw-focus)";
-      const focusColor = getComputedStyle(probe).backgroundColor;
+      probe.style.color = "var(--aw-accent)";
+      const accent = getComputedStyle(probe).color;
+      probe.style.backgroundColor = "color-mix(in srgb, var(--aw-hover) 65%, var(--aw-canvas))";
+      const hoverBackground = getComputedStyle(probe).backgroundColor;
       probe.remove();
-      return { selectedBackground, focusColor };
+      return { selectedBackground, accent, hoverBackground };
     });
     expect(selectedStyle.background).toBe(tokens.selectedBackground);
     expect(selectedStyle.opacity).toBe("1");
-    expect(selectedStyle.markerContent).toBe('""');
-    expect(selectedStyle.markerWidth).toBe("2px");
-    expect(selectedStyle.markerTop).toBe("10px");
-    expect(selectedStyle.markerBottom).toBe("10px");
-    expect(selectedStyle.markerColor).toBe(tokens.focusColor);
+    expect(selectedStyle).toMatchObject({ shadows: ["none", "none"], borders: ["0px", "0px"], radius: "7px", immediate: "0s", pointerEvents: "none", coversContent: true, insideScroller: true, bleed: true, actor: tokens.accent, chevron: tokens.accent });
+    await selected.hover();
+    expect(await selected.evaluate(node => getComputedStyle(node, "::after").backgroundColor)).toBe(tokens.selectedBackground);
     await page.mouse.move(0, 0);
     expect(await shortOpener.evaluate((node) => node.matches(":hover"))).toBe(false);
     expect(await shortOpener.evaluate((node) => getComputedStyle(node, "::before").transitionDuration)).toBe("0.14s");
@@ -1986,19 +1997,18 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
       expect(await opener.evaluate((node) => node.matches(":hover"))).toBe(true);
       expect(await opener.evaluate((node) => getComputedStyle(node, "::before").transitionDuration)).toBe("0.18s");
       await expect.poll(() => opener.evaluate((node) => getComputedStyle(node, "::before").opacity)).toBe("1");
-      await page.waitForTimeout(220);
       const after = await rowGeometry(logs, key);
       expectStableGeometry(before, after);
       const hover = await opener.evaluate((node) => ({
         current: node.getAttribute("aria-current"),
-        markerContent: getComputedStyle(node, "::after").content,
         background: getComputedStyle(node, "::before").backgroundColor,
         tooltipTitles: node.querySelectorAll("[title]").length,
         outputTitle: node.querySelector(".log-output")?.getAttribute("title") ?? null,
       }));
       expect(hover.current).toBeNull();
-      expect(hover.markerContent).toBe("none");
+      expect(hover.background).toBe(tokens.hoverBackground);
       expect(hover.background).not.toBe(tokens.selectedBackground);
+      expect(await selected.evaluate(node => getComputedStyle(node, "::after").backgroundColor)).toBe(tokens.selectedBackground);
       expect(hover.tooltipTitles).toBe(0);
       expect(hover.outputTitle).toBeNull();
       await expect(reader.locator(".task-team-reader-document > header h2")).toHaveText("执行命令");
@@ -2036,6 +2046,64 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
   }
 });
 
+test("filtered log selection tracks short and error records without moving the opener", async ({ page, request }) => {
+  const seed = await (await request.post("/__test/soft-row-selection/setup")).json();
+  const detail = await openTeam(page, seed.taskId);
+  const logs = detail.getByRole("log");
+  const filter = detail.getByLabel("筛选执行成员");
+  await filter.selectOption(seed.lead);
+  const row = (key: string) => logs.locator(`[data-key="sample-${key}"] .task-team-log-open`);
+  const current = logs.locator('[aria-current="true"]');
+  await row("long").click();
+  const reader = detail.getByRole("region", { name: "日志详情" });
+  const next = reader.getByRole("button", { name: "下一条日志" });
+  const previous = reader.getByRole("button", { name: "上一条日志" });
+  await expect(row("long")).toHaveAttribute("aria-current", "true");
+  const geometry = await rowGeometry(logs, "sample-short");
+  const op = await row("short").boundingBox();
+  const text = await row("short").locator(".log-output").boundingBox();
+  await page.mouse.move(0, 0);
+  const oldRow = await row("long").evaluateHandle(el => ({
+    firstFrame: new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        if (el.hasAttribute("aria-current")) return;
+        observer.disconnect();
+        requestAnimationFrame(() => {
+          resolve({
+            hovered: el.matches(":hover"),
+            focused: el.matches(":focus-visible"),
+            painted: ["::before", "::after"].flatMap(pseudo => {
+              const style = getComputedStyle(el, pseudo);
+              return style.content !== "none" && Number(style.opacity) > 0 && style.backgroundColor !== "rgba(0, 0, 0, 0)"
+                ? [{ pseudo, opacity: style.opacity }] : [];
+            }),
+          });
+        });
+      });
+      observer.observe(el, { attributes: true, attributeFilter: ["aria-current"] });
+    }),
+  }));
+  await next.click();
+  await expect(row("short")).toHaveAttribute("aria-current", "true");
+  expect(await oldRow.evaluate(probe => probe.firstFrame)).toEqual({ hovered: false, focused: false, painted: [] });
+  await oldRow.dispose();
+  await expect(current).toHaveCount(1);
+  expectStableGeometry(geometry, await rowGeometry(logs, "sample-short"));
+  expect(await row("short").boundingBox()).toEqual(op);
+  expect(await row("short").locator(".log-output").boundingBox()).toEqual(text);
+  await next.click();
+  await expect(row("error")).toHaveAttribute("aria-current", "true");
+  await expect(row("error").locator(".log-status")).toContainText("失败");
+  expect(await row("error").evaluate(el => getComputedStyle(el.querySelector(".log-status")!).color)).not.toBe(await row("long").evaluate(el => getComputedStyle(el.querySelector(".log-status")!).color));
+  await expect(reader.locator(".log-full-output")).toContainText("受控错误");
+  await previous.click();
+  await expect(row("short")).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("Escape");
+  await expect(reader).toHaveCount(0);
+  await expect(row("long")).toBeFocused();
+  await expect(filter).toHaveValue(seed.lead);
+});
+
 test("reduced motion removes the row hover transition and keeps keyboard focus", async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { task } = await (await request.post("/__test/live/merged")).json();
@@ -2058,7 +2126,8 @@ test("reduced motion removes the row hover transition and keeps keyboard focus",
     }
     expect(keyboardRow).not.toBeNull();
     expect(await keyboardRow!.evaluate((node) => node.matches(":focus-visible"))).toBe(true);
-    expect(await keyboardRow!.evaluate((node) => getComputedStyle(node, "::before").opacity)).toBe("1");
+    expect(await keyboardRow!.evaluate((node) => getComputedStyle(node, "::after").opacity)).toBe("1");
+    expect(await keyboardRow!.evaluate((node) => ({ row: getComputedStyle(node).outlineStyle, hover: getComputedStyle(node, "::before").outlineStyle, surface: getComputedStyle(node, "::after").outlineWidth }))).toEqual({ row: "none", hover: "none", surface: "2px" });
     const seq = await keyboardRow!.getAttribute("data-open-seq");
     await page.keyboard.press("Enter");
     const reader = detail.getByRole("region", { name: "日志详情" });
