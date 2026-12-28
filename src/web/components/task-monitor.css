@@ -42,7 +42,7 @@
 }
 .task-monitor-dialog :is(button, summary):focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 3px;
+  outline-offset: 0;
 }
 .task-monitor-dialog > .dialog-header { padding-inline-start: var(--task-monitor-inset); }
 .run-details-dialog { --task-monitor-inset: 12px; }

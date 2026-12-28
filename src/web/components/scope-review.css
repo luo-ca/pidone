@@ -40,7 +40,7 @@
   color: var(--aw-secondary);
 }
 .scope-action.btn-icon { width: var(--scope-control); height: var(--scope-control); }
-.scope-action:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.scope-action:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .scope-action[aria-disabled="true"] { opacity: .55; cursor: default; }
 .scope-action-tip {
   position: fixed;

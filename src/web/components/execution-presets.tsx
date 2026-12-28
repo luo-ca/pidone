@@ -207,7 +207,7 @@ export function Matrix({ data, knownModels, knownSkills, choice, base, update, p
     {!modelsOnly && <>
       <div className={`ep-subhead${capability ? " ep-capability-filter" : ""}`}>
         {!capability && <strong>{t(m, personal ? "sharedSkills" : "availableSkills")}</strong>}
-        <div className="ep-search"><Search size={15} aria-hidden="true" />
+        <div className="search-field ep-search"><Search size={15} aria-hidden="true" />
           <input ref={searchInput} type="search" value={search} aria-label={searchLabel} placeholder={searchLabel} disabled={disabled}
             onChange={event => setSearch(event.currentTarget.value)} />
           {search && <HandoffIcon label={t(m, "clearSearch")} icon={X} onClick={clearSearch} disabled={disabled} />}

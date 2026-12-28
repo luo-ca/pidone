@@ -364,7 +364,7 @@
 .prototype-attachment-detail .prototype-mode-toggle button:focus-visible,
 .prototype-icon-button:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 .prototype-detail-body {
   display: flex;

@@ -1,0 +1,44 @@
+/* Shared editing perimeter: the editor, not its sibling actions, owns focus. */
+:root { --editing-focus-soft: color-mix(in srgb, var(--aw-focus) 18%, transparent); }
+.search-field {
+  display: flex; align-items: center; gap: 7px; min-width: 0;
+  min-height: var(--aw-field-height); padding: 0 var(--aw-field-inset);
+  border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md);
+  background: var(--aw-canvas); color: var(--aw-muted);
+}
+.search-field > svg { width: 14px; height: 14px; flex: none; }
+.search-field > input {
+  flex: 1; width: 0; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; outline: none;
+  background: transparent; color: var(--aw-ink); font-size: var(--aw-text-meta);
+}
+.search-field > input::placeholder { color: var(--aw-muted); opacity: 1; }
+.task-export-search > input::-webkit-search-cancel-button { display: none; }
+/* The first-run filter has a legacy form rule of equal specificity. */
+.gsl-filters .search-field > input { height: 100%; padding: 0; border: 0; }
+.session-search { height: var(--aw-field-height); }
+@media (pointer: coarse) { .session-search { height: 36px; } }
+.memory-filters .memory-search { grid-column: span 2; }
+.gsl-filters .skills-settings-search { flex: 1; }
+@media (max-width: 500px) { .gsl-filters .skills-settings-search { flex-basis: 100%; } }
+:is(.search-field, .session-rename-field):has(> input:focus),
+.composer:has(.chat-editor:focus), :is(.supplement, .answer-field):has(textarea:focus),
+.memory-code:has(.cm-content:focus),
+input:not([type="checkbox"]):not([type="radio"]):not(:is(.search-field, .session-rename-field) > input):focus,
+textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus {
+  border-color: var(--aw-focus); outline: 2px solid var(--editing-focus-soft); outline-offset: -1px; box-shadow: none;
+}
+:root:not([data-focus-input="pointer"]) :is(.search-field, .session-rename-field):has(> input:focus),
+:root:not([data-focus-input="pointer"]) :is(.composer:has(.chat-editor:focus), .supplement:has(textarea:focus), .answer-field:has(textarea:focus), .memory-code:has(.cm-content:focus)),
+:root:not([data-focus-input="pointer"]) input:not([type="checkbox"]):not([type="radio"]):not(:is(.search-field, .session-rename-field) > input):focus,
+:root:not([data-focus-input="pointer"]) textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus { outline-color: var(--aw-focus); }
+.session-rename-field[data-invalid="true"]:has(> input:focus) { border-color: var(--aw-danger); }
+.memory-code .cm-editor.cm-focused { outline: none; }
+.card-open:focus-visible { outline: none; }
+.task-tag-filter:focus-visible, .task-tags-more:focus-visible { outline-offset: 0; }
+@media (forced-colors: active) {
+  :is(.search-field, .session-rename-field):has(> input:focus),
+  :is(.composer:has(.chat-editor:focus), .supplement:has(textarea:focus), .answer-field:has(textarea:focus), .memory-code:has(.cm-content:focus)),
+  input:not(:is(.search-field, .session-rename-field) > input):focus,
+  textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus { outline-color: Highlight; }
+  .task-tag-filter.selected { text-decoration: underline; border-color: Highlight; }
+}

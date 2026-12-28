@@ -7,9 +7,8 @@
 .mcp-caption,.mcp-note { line-height:1.55; }
 .mcp-toolbar { flex:none; margin-bottom:10px; }
 .mcp-actions { flex:none; gap:2px; }
-.mcp-search { height:var(--aw-settings-control); display:flex; flex:1; min-width:0; align-items:center; gap:8px; padding:0 var(--aw-field-inset); border:1px solid var(--aw-line-strong); border-radius:var(--aw-radius-md); color:var(--aw-muted); }
-.mcp-search > input[type="search"] { width:0; flex:1; min-width:0; padding:3px 0; border:0; outline:none; background:transparent; color:var(--aw-ink); font-size:13px; min-height:0; height:100%; }
-.mcp-search:focus-within { outline:2px solid var(--aw-focus); outline-offset:1px; }
+.mcp-search { height: var(--aw-field-height); flex: 1; }
+@media (pointer: coarse) { .mcp-search { height: var(--aw-settings-control); } }
 .mcp-toolbar .mcp-filter { min-height:var(--aw-settings-control); width:145px; max-width:40%; font-size:12px; }
 .mcp-icon.btn { position:relative; display:grid; place-items:center; flex:none; width:var(--aw-settings-control); height:var(--aw-settings-control); padding:0; border-radius:var(--aw-radius-md); }
 .mcp-icon:focus-visible,.mcp-dialog .dialog-close:focus-visible { outline:2px solid var(--aw-focus); outline-offset:-2px; }
