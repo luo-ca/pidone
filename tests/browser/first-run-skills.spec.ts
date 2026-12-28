@@ -97,6 +97,7 @@ test("first run filters and bulk selection preserve choices across sources witho
   const pathTool = dialog.getByRole("button", { name: "查看 alpha-kit 路径" });
   const tip = dialog.locator(".positioned-tool-hint");
   const box = await pathTool.boundingBox();
+  expect(box).toMatchObject({ width: 32, height: 32 });
   const outline = () => pathTool.evaluate(el => {
     const style = getComputedStyle(el);
     return [style.outlineStyle, style.outlineWidth, style.outlineOffset];
@@ -108,12 +109,14 @@ test("first run filters and bulk selection preserve choices across sources witho
   await expect(pathTool).toBeFocused();
   await expect(tip).toBeVisible();
   await expect(tip).toHaveText("展开路径");
-  expect(await outline()).toEqual(["solid", "2px", "3px"]);
+  // Keep the shared inset keyboard focus ring used by the original path control.
+  expect(await outline()).toEqual(["solid", "2px", "-2px"]);
   await page.keyboard.press("Shift+Tab");
   await pathTool.hover();
   await expect(pathTool).toHaveCSS("border-radius", "7px");
   const duration = () => pathTool.evaluate(el => getComputedStyle(el).transitionDuration.split(",")[0]);
   expect(await duration()).toBe("0.18s");
+  await expect(tip).toBeVisible();
   await expect(tip).toHaveText("展开路径");
   const hoverBackground = await pathTool.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.mouse.move(0, 0);
