@@ -100,17 +100,16 @@ function MaterialMedia({ item, image, zoom }: { item: ReaderItem; image: boolean
   const img = <img className="dr-image" src={item.url} alt={item.title} loading={zoom ? "lazy" : "eager"} draggable={false}
     onError={() => setFailed(true)} />;
   const label = t(m, "zoom", { title: item.title });
-  return zoom ? <button type="button" className="dr-image-button" data-hover-tip onClick={(event) => zoom(item, event.currentTarget)}
-    aria-label={label} title="">
+  return zoom ? <button type="button" className="dr-image-button" data-action-hint={label} onClick={(event) => zoom(item, event.currentTarget)}
+    aria-label={label}>
     {img}<span className="dr-zoom-icon" aria-hidden="true"><Maximize2 size={16} /></span>
-    <span className="dr-tooltip" aria-hidden="true">{label}</span>
   </button> : img;
 }
 
 function DownloadLink({ item, label }: { item: ReaderItem; label: string }) {
   return <Button asChild variant="ghost" className="dr-icon">
-    <a href={item.url} download={item.material.name} data-hover-tip aria-label={label}>
-      <Download size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
+    <a href={item.url} download={item.material.name} data-action-hint={label} aria-label={label}>
+      <Download size={16} aria-hidden="true" />
     </a>
   </Button>;
 }
@@ -133,9 +132,9 @@ function MaterialRow({ item, open }: { item: ReaderItem; open: OpenReader }) {
         {description && <p className="dr-original dr-muted">{description}</p>}
         {!material.available && <p className="dr-muted">{t(m, "materialUnavailable")}</p>}
       </div>
-      {material.available && reader && mode !== "image" && <Button type="button" className="dr-icon" data-hover-tip aria-label={label} title=""
+      {material.available && reader && mode !== "image" && <Button type="button" className="dr-icon" data-action-hint={label} aria-label={label}
         onClick={(event) => open(item, event.currentTarget)}>
-        <Eye size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
+        <Eye size={16} aria-hidden="true" />
       </Button>}
       {material.available && <DownloadLink item={item} label={t(m, "download", { title })} />}
     </div>
@@ -235,8 +234,8 @@ function DisplayEvidence({ evidence, version, open, live }: {
 
 function RunLink({ url, label }: { url: string; label: string }) {
   return <Button asChild variant="outline" className="dr-icon">
-    <a href={url} target="_blank" rel="noopener noreferrer" data-hover-tip aria-label={label}>
-      <ArrowUpRight size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{label}</span>
+    <a href={url} target="_blank" rel="noopener noreferrer" data-action-hint={label} aria-label={label}>
+      <ArrowUpRight size={16} aria-hidden="true" />
     </a>
   </Button>;
 }
@@ -549,15 +548,15 @@ function TaskDeliveryReview({ task, revision, connected, visible = true, besideC
         <time dateTime={version.submittedAt}>{t(m, "submitted", { date: new Date(version.submittedAt).toLocaleString(locale) })}</time>
       </div>}
       {(canOpenMaterial || primary || showRun) && <div className="dr-toolbar-actions">
-        {canOpenMaterial && <Button type="button" variant="outline" className="dr-icon" data-hover-tip
-          aria-label={t(m, "openResult")} title="" onClick={() => scrollTo(document.getElementById(evidenceHeadingId))}>
-          <FileText size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{t(m, "openResult")}</span>
+        {canOpenMaterial && <Button type="button" variant="outline" className="dr-icon" data-action-hint={t(m, "openResult")}
+          aria-label={t(m, "openResult")} onClick={() => scrollTo(document.getElementById(evidenceHeadingId))}>
+          <FileText size={16} aria-hidden="true" />
         </Button>}
         {primary && <RunLink url={primary} label={t(m, official ? "openOfficial" : "openRun")} />}
         {showRun &&
-          <Button type="button" className="dr-icon" variant="outline" data-hover-tip aria-label={t(m, "run")} title=""
+          <Button type="button" className="dr-icon" variant="outline" data-action-hint={t(m, "run")} aria-label={t(m, "run")}
             aria-disabled={!canRequest} onClick={(event) => void perform("run", event.currentTarget)}>
-            <Play size={16} aria-hidden="true" /><span className="dr-tooltip" aria-hidden="true">{t(m, "run")}</span>
+            <Play size={16} aria-hidden="true" />
           </Button>}
       </div>}
     </header>}

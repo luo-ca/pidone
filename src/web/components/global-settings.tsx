@@ -24,7 +24,7 @@ export function GlobalSettings({ children }: { children: (props: { gear: ReactNo
   const dismissFirstRun = () => { markFirstRunComplete(); setFirstRun(false); };
   const title = t(m, "globalSettings");
   return <>{children({
-    gear: <Button ref={gear} type="button" className="model-settings-trigger global-settings-trigger" data-model-settings-trigger aria-label={title} title={title} aria-haspopup="dialog" aria-expanded={open} onClick={e => show(e.currentTarget)}><Settings size={18} aria-hidden="true" /></Button>,
+    gear: <Button ref={gear} type="button" className="model-settings-trigger global-settings-trigger" data-model-settings-trigger aria-label={title} data-action-hint={title} aria-haspopup="dialog" aria-expanded={open} onClick={e => show(e.currentTarget)}><Settings size={18} aria-hidden="true" /></Button>,
     notice: unconfigured && <div className="global-model-notice"><Cpu size={16} aria-hidden="true" /><p role="status">{t(m, "homeSetupNotice")}</p><Button type="button" size="small" aria-haspopup="dialog" onClick={e => show(e.currentTarget)}>{t(m, "connectModel")}</Button></div>,
     keepProjectFocus: () => { skipAutoOpen.current = true; },
   })}<SettingsDialog open={open} onClose={dismiss} opener={opener} query={query} />{firstRun && <FirstRunSetup open onClose={dismissFirstRun} onCompleted={markFirstRunComplete} query={query} />}</>;

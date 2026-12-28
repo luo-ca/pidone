@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { ConfirmDialog, Button, DialogCloseButton, DialogHeader, cn, isComposingKey, restoreDialogFocus } from "./ui";
 import { placeSessionToolbar, sessionToolbarId, useSessionRowInteraction } from "./session-row-interaction";
+import { focusWithKeyboardHint } from "../hover-intent";
 import { IdentityCopyButton, IdentityCopyFeedback, useIdentityCopy } from "./identity-copy";
 import { SessionAvatar } from "./session-avatar";
 import { ChatEditor } from "./chat-editor";
@@ -959,7 +960,9 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
     return () => { observer.disconnect(); window.removeEventListener("resize", place); };
   }, [toolbar, toolbarIndex, listRef]);
   useLayoutEffect(() => {
-    if (toolbar?.keyboard) toolbarRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    if (!toolbar?.keyboard) return;
+    const first = toolbarRef.current?.querySelector("button");
+    if (first) focusWithKeyboardHint(first, { preventScroll: true });
   }, [toolbar]);
   const actions = (!main && expanded || toolbar) && <div ref={toolbarRef} className={cn("session-row-actions", main && "session-main-toolbar")}
     id={main ? sessionToolbarId(id) : undefined} data-session-toolbar={main ? "" : undefined}
@@ -1098,7 +1101,7 @@ function DraftPreview({
       <Button
         type="button"
         aria-label={`${t(uiMessages, "uiRemoveAttachment")} ${item.file.name}`}
-        title={t(uiMessages, "uiRemoveAttachment")}
+        data-action-hint={t(uiMessages, "uiRemoveAttachment")} data-hint-side="above"
         onClick={onRemove}
       >
         <X size={14} />
@@ -1746,7 +1749,8 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
               type="button"
               className="attach-button"
               aria-label={t(uiMessages, "uiChooseFiles")}
-              title={t(uiMessages, "uiUpTo5AttachmentsImages")}
+              data-action-hint={`${t(uiMessages, "uiChooseFiles")} · ${t(uiMessages, "uiUpTo5AttachmentsImages")}`} data-hint-side="above"
+              aria-description={t(uiMessages, "uiUpTo5AttachmentsImages")}
               disabled={creatingMain}
               onClick={() => fileInput.current?.click()}
             >
@@ -1904,7 +1908,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
               {t(uiMessages, "uiConfigureModel") }
             </Button>
           )}
-          <Button aria-label={t(uiMessages, "uiDismissError")} onClick={() => setError("")}>
+          <Button aria-label={t(uiMessages, "uiDismissError")} data-action-hint={t(uiMessages, "uiDismissError")} data-hint-side="above" onClick={() => setError("")}>
             <X size={14} />
           </Button>
         </div>
@@ -1938,8 +1942,9 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
         </p>}
         <div className="review-chat-send">
           <p className="task-review-chat-status" role="status">{t(reviewMessages, hasRichDraft ? "attachedDraft" : review.canRequest ? "messageHint" : "requestUnavailable")}</p>
-          <Button type="submit" variant="primary" aria-label={t(uiMessages, "uiSendMessage")} title={t(uiMessages, "uiEnterToSendShiftEnter")}
-            disabled={!review.canRequest || reviewSending || hasRichDraft || !draft.trim() || draft.trim().length > 50_000}><ArrowUp size={16} aria-hidden="true" /></Button>
+          <Button type="submit" variant="primary" aria-label={t(uiMessages, "uiSendMessage")}
+            data-action-hint={`${t(uiMessages, "uiSendMessage")} · ${t(uiMessages, "uiEnterToSendShiftEnter")}`} data-hint-side="above" data-hint-when-disabled
+            aria-description={t(uiMessages, "uiEnterToSendShiftEnter")} disabled={!review.canRequest || reviewSending || hasRichDraft || !draft.trim() || draft.trim().length > 50_000}><ArrowUp size={16} aria-hidden="true" /></Button>
         </div>
       </form> : <p className="task-review-chat-status review-chat-readonly">{t(reviewMessages, "readOnly")}</p>) : task?.status === "pending_review" ?
         <div className="chat-notice review-chat-entry"><Button type="button" variant="outline" size="default" onClick={openTaskReview}>{t(reviewMessages, "openFromChat")}</Button></div> : <form
@@ -1978,7 +1983,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
             <Button
               type="button"
               aria-label={inputExpanded ? t(uiMessages, "uiCollapseMultilineInput") : t(uiMessages, "uiExpandMultilineInput")}
-              title={inputExpanded ? t(uiMessages, "uiCollapseMultilineInput") : t(uiMessages, "uiExpandMultilineInput")}
+              data-action-hint={t(uiMessages, inputExpanded ? "uiCollapseMultilineInput" : "uiExpandMultilineInput")} data-hint-side="above"
               aria-expanded={inputExpanded}
               aria-controls="chat-draft"
               disabled={creatingMain}
@@ -2008,7 +2013,8 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
               type="submit"
               variant="primary"
               aria-label={t(uiMessages, "uiSendMessage")}
-              title={t(uiMessages, "uiEnterToSendShiftEnter")}
+              data-action-hint={`${t(uiMessages, "uiSendMessage")} · ${t(uiMessages, "uiEnterToSendShiftEnter")}`} data-hint-side="above" data-hint-when-disabled
+              aria-description={t(uiMessages, "uiEnterToSendShiftEnter")}
               disabled={
                 creatingMain ||
                 sending.has(session.id) ||
@@ -2249,7 +2255,7 @@ function ChatMessageBody({
                 className="question-action"
                 variant="outline"
                 aria-label={proposal.taskId ? t(m, "deferChange") : t(m, "deferCreate")}
-                title={proposal.taskId ? t(m, "deferChange") : t(m, "deferCreate")}
+                data-action-hint={t(m, proposal.taskId ? "deferChange" : "deferCreate")}
                 onClick={() => void confirm("reject")}
                 disabled={!pending || confirming !== null}
               >
@@ -2261,7 +2267,7 @@ function ChatMessageBody({
                 className="question-action"
                 variant="primary"
                 aria-label={t(m, "confirmGoal")}
-                title={t(m, "confirmGoal")}
+                data-action-hint={t(m, "confirmGoal")}
                 onClick={() => void confirm("confirm")}
                 disabled={!proposal.taskId || !pending || confirming !== null}
               >
@@ -2331,7 +2337,7 @@ function DeliveryView({
       <small>{t(m, "checks", { count: delivery.checks.length.toLocaleString(locale) })}</small>
       {taskId && (
         <Button
-          title={t(m, "viewTask")}
+          data-action-hint={t(m, "viewTask")}
           aria-label={t(m, "viewDelivery")}
           onClick={() => useUI.getState().set({ selectedTask: taskId, reviewEntry: { taskId, revision: delivery.deliveryRevision } })}
         >

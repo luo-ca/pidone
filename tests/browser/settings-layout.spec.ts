@@ -31,7 +31,7 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await page.goto("/projects/P-000000000001");
     // Set language through the real control; storage keys are intentionally not assumed.
     let trigger = page.getByRole("button", { name: /^(设置|Settings)$/ });
-    await expect(trigger).toHaveAttribute("title", "设置");
+    await expect(trigger).not.toHaveAttribute("title");
     await expect(trigger.locator("svg")).toHaveCount(1);
     await expect(trigger).toHaveText("");
     await trigger.focus();
@@ -44,10 +44,8 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await dialog.getByRole("combobox").selectOption(locale === "en" ? "en" : "zh-CN");
     const settingsName = locale === "en" ? "Settings" : "设置";
     const closeName = locale === "en" ? "Close settings" : "关闭设置";
-    await expect(page.locator("[data-model-settings-trigger]")).toHaveAttribute("title", settingsName);
     const close = dialog.getByRole("button", { name: closeName });
     await expect(close).not.toHaveAttribute("title", /.+/);
-    await expect(close).toHaveAttribute("data-tooltip", closeName);
     await expect(close.locator("svg")).toHaveCount(1);
     await expect(close).toHaveText("");
     const nav = dialog.getByRole("tablist", { name: locale === "en" ? "Settings categories" : "设置分类" });
@@ -61,7 +59,9 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     expect(scopeBox.x + scopeBox.width).toBeLessThanOrEqual(closeBox.x + 1);
     expect(closeBox.width).toBeGreaterThanOrEqual(36);
     await close.hover();
-    await expect.poll(() => close.evaluate(el => getComputedStyle(el, '::after').content)).not.toBe('none');
+    const hint = dialog.locator(".positioned-tool-hint");
+    await expect(hint).toHaveText(closeName);
+    await expect(hint).toBeVisible();
     await close.focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');

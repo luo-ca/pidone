@@ -49,7 +49,7 @@ export function ExportSettings() {
       <input ref={searchInput} type="search" aria-label={t(workspaceMessages, "searchTasks")}
         placeholder={t(workspaceMessages, "searchPlaceholder")} value={search}
         onChange={event => setSearch(event.target.value)} />
-      {search && <Button type="button" aria-label={t(workspaceMessages, "clearSearch")}
+      {search && <Button type="button" aria-label={t(workspaceMessages, "clearSearch")} data-action-hint={t(workspaceMessages, "clearSearch")}
         onClick={() => { setSearch(""); searchInput.current?.focus(); }}>
         <X size={13} aria-hidden="true" />
       </Button>}

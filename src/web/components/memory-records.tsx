@@ -143,7 +143,7 @@ export function SessionMemory({ sessionId, name }: { sessionId: string; name: st
   return (
     <Dialog.Root>
       <Dialog.Trigger asChild>
-        <Button type="button" aria-label={title} title={title} className="session-memory-button">
+        <Button type="button" aria-label={title} data-action-hint={title} className="session-memory-button">
           <BookOpenText size={16} aria-hidden="true" />
         </Button>
       </Dialog.Trigger>

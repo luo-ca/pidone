@@ -6,7 +6,13 @@
 .project-files-root-label { display: flex; align-items: center; gap: 4px; padding: 10px 16px 0; color: var(--aw-muted); font-size: 12px; }
 .project-files-search { width: 100%; }
 .project-files-search input::-webkit-search-cancel-button { display: none; }
-.project-files-search button { border: 0; background: transparent; color: inherit; padding: 3px; cursor: pointer; }
+.project-files-search button { border: 0; border-radius: var(--aw-radius-md); background: transparent; color: inherit; padding: 3px; cursor: pointer; }
+.project-files-search button:hover { background: var(--aw-hover); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .project-files-search button { transition: background-color var(--aw-hover-out) var(--aw-hover-ease); }
+  .project-files-search button:hover { transition-duration: var(--aw-hover-in); }
+  .project-files-search button:is(:focus-visible, :active) { transition: none; }
+}
 .project-files-result { min-height: 47px; align-items: flex-start; }
 .project-files-result > svg { margin-top: 3px; }
 .project-files-result-copy { min-width: 0; display: flex; flex-direction: column; }
@@ -29,7 +35,6 @@
 .project-files-reader-head h2 { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-files-back { display: none; position: relative; flex: none; }
 .project-files-back .btn { width: 32px; height: 38px; }
-.project-files-head .project-files-back-tip { visibility: hidden; position: absolute; top: calc(100% + 5px); left: 0; z-index: 3; width: max-content; padding: 4px 8px; border-radius: 4px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 12px; pointer-events: none; }
 
 .project-files-placeholder { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; color: var(--aw-muted); text-align: center; padding: 24px; }
 .project-files-placeholder strong { color: var(--aw-secondary); }

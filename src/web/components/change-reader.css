@@ -97,9 +97,14 @@
   background: transparent;
   color: var(--aw-secondary);
 }
-.change-reader-icon-button:hover {
+.change-reader-icon-button:hover:not(:disabled) {
   background: var(--aw-hover);
   color: var(--aw-accent);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .change-reader-icon-button { transition: background-color var(--aw-hover-out) var(--aw-hover-ease), color var(--aw-hover-out) var(--aw-hover-ease); }
+  .change-reader-icon-button:hover:not(:disabled) { transition-duration: var(--aw-hover-in); }
+  .change-reader-icon-button:is(:focus-visible, :active) { transition: none; }
 }
 .change-reader-icon-button:focus-visible {
   outline: 2px solid var(--aw-focus);

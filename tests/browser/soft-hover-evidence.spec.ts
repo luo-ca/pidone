@@ -47,7 +47,7 @@ async function sample(page: Page, target: Locator, label: string, reset = true, 
         const now = performance.now();
         // Only descendants and the two known portals; portal text and geometry are
         // retained so an unrelated or stale portal is distinguishable from the target.
-        const tips = [...el.querySelectorAll('.tool-hint, .ep-tooltip, [role="tooltip"]'), ...(el.parentElement?.querySelectorAll(':scope > .workspace-rail-tip') ?? []), ...document.querySelectorAll('.session-details-tip, .task-team-hint')].map(tip => ({ node: describe(tip), text: tip.textContent?.trim(), ...style(tip) }));
+        const tips = [...el.querySelectorAll('.tool-hint, .ep-tooltip, [role="tooltip"]'), ...(el.parentElement?.querySelectorAll(':scope > .workspace-rail-tip') ?? []), ...document.querySelectorAll('.session-details-tip, .task-team-hint, .positioned-tool-hint')].map(tip => ({ node: describe(tip), text: tip.textContent?.trim(), ...style(tip) }));
         const pointer = phase === 'enter' ? { x, y } : { x: 0, y: 0 };
         frames.push({ t: +(now - start).toFixed(2), surface: style(el), before: style(el, '::before'), after: style(el, '::after'), tips, target: describe(el), previous: describe(el.previousElementSibling), next: describe(el.nextElementSibling), focus: describe(document.activeElement), pointer, pointerHit: describe(document.elementFromPoint(pointer.x, pointer.y)), hitAtTargetCenter: describe(document.elementFromPoint(x, y)), scrollports: scrollports(), windowScroll: { x: scrollX, y: scrollY } });
         if (now - start < 850) requestAnimationFrame(tick);
@@ -130,7 +130,7 @@ for (const [name, width, split, locale] of [['desktop-zh',1440,false,'zh'], ['sp
     const settings = page.locator('[data-model-settings-trigger]');
     await settings.click();
     const dialog = page.getByRole('dialog');
-    const close = dialog.locator('[data-tooltip]').first();
+    const close = dialog.locator('.dialog-close');
     await expect(close).toBeVisible();
     report.push(await sample(page, close, 'settings-close', true, name === 'narrow-en' ? `${name}-settings` : undefined));
     await page.screenshot({ path: `${out}/${name}-settings.png` });

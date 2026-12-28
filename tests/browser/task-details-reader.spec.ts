@@ -113,7 +113,17 @@ for (const width of [1440, 360, 390]) {
       await page.keyboard.press("Enter");
       if (width === 1440) await expect(openChange).toHaveAttribute("aria-current", "true");
       await expect(reader).toHaveAttribute("data-layout", width < 740 ? "focus" : "split");
-      if (width < 740) await expect(reader.locator("[data-change-reader-back]")).toBeVisible();
+      if (width < 740) {
+        const back = reader.locator("[data-change-reader-back]");
+        await expect(back).toBeVisible();
+        const hint = page.locator(".positioned-tool-hint");
+        for (const action of [back, toggle]) {
+          await action.hover();
+          await expect(hint).toHaveText((await action.getAttribute("aria-label"))!);
+          await expect(hint).toBeVisible();
+          await expect(hint).toBeInViewport({ ratio: 1 });
+        }
+      }
       if (width === 1440) {
         await detail.getByRole("button", { name: "放大阅读" }).click();
         const modal = page.getByRole("dialog", { name: "OpenSpec Change" });
@@ -266,6 +276,18 @@ test("narrow reader returns to an available control without replacing newer focu
     const opener = detail.getByRole("button", { name: "查看全文", includeHidden: true });
     const back = detail.getByRole("button", { name: "返回任务" });
     await opener.click();
+    const idle = await back.evaluate(el => {
+      const s = getComputedStyle(el);
+      return [s.borderRadius, s.transitionDuration.split(",")[0], s.backgroundColor];
+    });
+    await back.hover();
+    await expect(detail.locator(".positioned-tool-hint")).toHaveText("返回任务");
+    const hover = await back.evaluate(el => {
+      const s = getComputedStyle(el);
+      return [s.transitionDuration.split(",")[0], s.backgroundColor];
+    });
+    expect([idle[0], idle[1], hover[0]]).toEqual(["7px", "0.14s", "0.18s"]);
+    expect(hover[1]).not.toBe(idle[2]);
     await opener.evaluate((button: HTMLButtonElement) => { button.disabled = true; });
     await back.click();
     await expect(detail.locator(".task-content-panel")).toBeFocused();

@@ -194,7 +194,7 @@ function McpDialog({ title, description, closeLabel, busy = false, onClose, onCl
     <Dialog.Content className="mcp-dialog" onCloseAutoFocus={onCloseAutoFocus} onOpenAutoFocus={event => {
       if (initialFocus?.current) { event.preventDefault(); initialFocus.current.focus(); }
     }} onInteractOutside={e => e.preventDefault()} onEscapeKeyDown={e => { if (busy || isComposingKey(e)) e.preventDefault(); }}>
-      <DialogHeader title={<Dialog.Title title={title}>{title}</Dialog.Title>}><DialogCloseButton data-tooltip={closeLabel} label={closeLabel} title="" disabled={busy} onClick={onClose} /></DialogHeader>
+      <DialogHeader title={<Dialog.Title title={title}>{title}</Dialog.Title>}><DialogCloseButton label={closeLabel} disabled={busy} onClick={onClose} /></DialogHeader>
       <Dialog.Description className="sr-only">{description}</Dialog.Description>{children}
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>;

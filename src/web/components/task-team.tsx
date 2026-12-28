@@ -677,7 +677,7 @@ export function TaskTeam({
           <div className="task-team-log-heading"><h2>{t(w, "executionLog")}</h2><Select aria-label={t(w, "filterActors")} value={filter} onChange={(event) => select(event.target.value)}><option value="all">{t(w, "allActors")}</option><option value="runtime">{t(m, "runtime")}</option>{task.executions.map((execution) => <option key={execution.id} value={execution.id}>{execution.name} · {execution.id.slice(0, 10)}</option>)}</Select>
             {hasMemberFilter && <IdentityCopy value={filter} active={active && sourceVisible} size={16} label={t(m, "copy")}
               success={t(m, "copied")} failure={t(m, "copyFailed", { name: filterName })} />}
-            {(!bottom || activeWindow) && <button type="button" className="task-team-icon" aria-label={t(m, "latest")} title={t(m, "latest")} onClick={jumpToLatest}><ArrowDownToLine size={16} /></button>}
+            {(!bottom || activeWindow) && <button type="button" className="task-team-icon" aria-label={t(m, "latest")} data-action-hint={t(m, "latest")} onClick={jumpToLatest}><ArrowDownToLine size={16} /></button>}
           </div>
           {activeWindow && (!open || (!narrow && !sourceHidden)) && (
             <p className="task-team-old-window" role="status">
@@ -692,12 +692,12 @@ export function TaskTeam({
         <section className="task-team-reader" role="region" aria-label={t(m, "logDetails")} data-form={selected.form} data-settled={selected.settled} data-pending={selected.pending ? "true" : undefined}>
           <header className="task-team-reader-header">
             <div className="task-team-reader-title">
-              <button ref={backButton} type="button" className="task-team-reader-back" aria-label={t(m, "backToLog")} title={t(m, "backToLog")} onClick={closeReader}><ChevronLeft size={18} /></button>
+              <button ref={backButton} type="button" className="task-team-reader-back" aria-label={t(m, "backToLog")} data-action-hint={t(m, "backToLog")} onClick={closeReader}><ChevronLeft size={18} /></button>
               <h2 ref={readerHeading} tabIndex={-1}>{t(m, "logDetails")}</h2>
               <div className="task-team-reader-sequence">
-                <button ref={previousButton} type="button" aria-label={t(m, "previousLog")} title={t(m, "previousLog")} disabled={selectedIndex <= 0} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+                <button ref={previousButton} type="button" aria-label={t(m, "previousLog")} data-action-hint={t(m, "previousLog")} disabled={selectedIndex <= 0} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
                 <span>{selectedIndex + 1} / {records.length}</span>
-                <button ref={nextButton} type="button" aria-label={t(m, "nextLog")} title={t(m, "nextLog")} disabled={selectedIndex >= records.length - 1} onClick={() => move(1)}><ChevronRight size={16} /></button>
+                <button ref={nextButton} type="button" aria-label={t(m, "nextLog")} data-action-hint={t(m, "nextLog")} disabled={selectedIndex >= records.length - 1} onClick={() => move(1)}><ChevronRight size={16} /></button>
               </div>
             </div>
             <div className="task-team-reader-context">{t(m, "filterScope", { name: filterName })}</div>

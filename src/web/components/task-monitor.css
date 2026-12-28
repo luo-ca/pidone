@@ -759,20 +759,6 @@
 .memory-index-item small, .monitor-record.memory-body small { display: block; font-size: 12px; color: var(--aw-muted); }
 .session-memory-dialog h3 { font-weight: 600; color: var(--aw-ink); }
 .monitor-record summary > span { min-width: 0; }
-.session-memory-button { position: relative; }
-.session-memory-button:focus-visible::after {
-  content: attr(aria-label);
-  position: absolute;
-  top: 100%;
-  z-index: 3;
-  padding: 4px 8px;
-  border-radius: var(--aw-radius-sm);
-  background: var(--aw-ink);
-  color: var(--aw-canvas);
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
-}
 @media (max-width:700px) {
   .task-monitor-tabs { gap:12px; }
   .task-monitor-tabs button { flex:1; padding-inline:0; }

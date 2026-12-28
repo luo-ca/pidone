@@ -61,7 +61,7 @@ export function ReaderZoom({ zoom, onChange, menu }: { zoom: number; onChange: (
   const state = menu ?? local;
   const { t } = useI18n();
   return <div className="reader-zoom">
-    <button ref={state.zoomTriggerRef} type="button" className="reader-zoom-trigger" aria-label={t(messages, "zoom")} data-tooltip={t(messages, "zoom")} aria-expanded={state.active === "zoom"} onClick={() => state.set(state.active === "zoom" ? null : "zoom")}>{zoom}%</button>
+    <button ref={state.zoomTriggerRef} type="button" className="reader-zoom-trigger" aria-label={t(messages, "zoom")} data-action-hint={t(messages, "zoom")} data-hint-collapsed-only aria-expanded={state.active === "zoom"} onClick={() => state.set(state.active === "zoom" ? null : "zoom")}>{zoom}%</button>
     <ReaderPopover open={state.active === "zoom"} triggerRef={state.zoomTriggerRef} onClose={state.close} className="reader-zoom-panel">
       {READER_ZOOM_LEVELS.map(value => <button type="button" key={value} aria-pressed={zoom === value} onClick={() => { onChange(value); state.close(); }}>{value}%</button>)}
       <button type="button" onClick={() => { onChange(100); state.close(); }}>{t(messages, "reset")}</button>
@@ -69,8 +69,8 @@ export function ReaderZoom({ zoom, onChange, menu }: { zoom: number; onChange: (
   </div>;
 }
 export function ReaderIcon({ label, children, ...props }: { label: string; children: ReactNode } & Omit<React.ComponentPropsWithRef<"button">, "children">) {
-  return <button type="button" {...props} className={`reader-icon ${props.className ?? ""}`} aria-label={label} data-tooltip={label}>{children}</button>;
+  return <button type="button" data-hint-collapsed-only {...props} className={`reader-icon ${props.className ?? ""}`} aria-label={label} data-action-hint={label}>{children}</button>;
 }
 export function ReaderLink({ label, children, ...props }: { label: string; children: ReactNode; href: string } & Omit<React.ComponentPropsWithRef<"a">, "children" | "target" | "rel">) {
-  return <a {...props} target="_blank" rel="noopener noreferrer" className={`reader-icon ${props.className ?? ""}`} aria-label={label} data-tooltip={label}>{children}</a>;
+  return <a {...props} target="_blank" rel="noopener noreferrer" className={`reader-icon ${props.className ?? ""}`} aria-label={label} data-action-hint={label}>{children}</a>;
 }

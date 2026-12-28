@@ -274,7 +274,7 @@ export function ProjectSwitcher({name,path}:{name:string;path?:string}) {
       <Folder size={13} aria-hidden="true"/><span>{name}</span><ChevronDown size={13} aria-hidden="true"/>
     </button></Dialog.Trigger>
     <Dialog.Portal><Dialog.Overlay className="project-modal-overlay"/><Dialog.Content ref={setDialog} className="project-modal project-manager-dialog" onScrollCapture={()=>setTip(null)}>
-      <DialogHeader title={<Dialog.Title>{t(m,"title")}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton label={t(m,"close")} title="" data-tooltip={t(m,"close")}/></Dialog.Close></DialogHeader>
+      <DialogHeader title={<Dialog.Title>{t(m,"title")}</Dialog.Title>}><Dialog.Close asChild><DialogCloseButton label={t(m,"close")}/></Dialog.Close></DialogHeader>
       <Dialog.Description className="sr-only">{t(m,"description")}</Dialog.Description>
       <ProjectManagerContent dialog onClose={()=>setOpen(false)}/>
     </Dialog.Content></Dialog.Portal>

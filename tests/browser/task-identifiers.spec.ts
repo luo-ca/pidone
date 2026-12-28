@@ -257,17 +257,21 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
       await page.screenshot({ path: process.env.PIDONE_DELIVERY_OUTPUT_DIR ? join(process.env.PIDONE_DELIVERY_OUTPUT_DIR, `task-header-short-${locale}-${width}.png`) : info.outputPath(`task-header-short-${locale}-${width}.png`), animations: "disabled" });
       for (const action of await detail.locator(".drawer-heading").locator(".task-header-chat, .task-delete-trigger, .sheet-close").all()) {
         await expect(action).not.toHaveAttribute("title", /.+/);
-        const tip = await action.getAttribute("data-tooltip");
-        expect(tip).toBeTruthy();
+        const hint = detail.locator(".positioned-tool-hint");
         await action.hover();
-        expect(await action.evaluate(el => getComputedStyle(el, "::after").content)).toContain(tip);
+        await expect(hint).toBeVisible();
+        await expect(hint).toHaveText(zh ? /与 TaskLead 对话|移入回收站|关闭/ : /TaskLead|Move to trash|Close/i);
         const hoverColor = await action.evaluate(el => getComputedStyle(el).color);
         await page.mouse.move(0, 0);
         await action.focus();
-        const state = await action.evaluate(el => ({ focus: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle, color: getComputedStyle(el).color, danger: getComputedStyle(el).getPropertyValue("--aw-danger").trim(), tip: getComputedStyle(el, "::after").content }));
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+        await expect(action).toBeFocused();
+        const state = await action.evaluate(el => ({ focus: el.matches(":focus-visible"), outline: getComputedStyle(el).outlineStyle, color: getComputedStyle(el).color }));
         expect(state.focus).toBe(true);
         expect(state.outline).not.toBe("none");
-        expect(state.tip).toContain(tip);
+        await expect(hint).toBeVisible();
+        await expect(hint).toHaveCSS("opacity", "1");
         const dangerColor = await action.evaluate(el => { const probe = document.createElement("span"); probe.style.color = "var(--aw-danger)"; el.appendChild(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; });
         if (await action.evaluate(el => el.classList.contains("task-delete-trigger"))) {
           expect(state.color).toBe(dangerColor);

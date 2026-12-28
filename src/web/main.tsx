@@ -767,12 +767,11 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
       heading={task?.title}
       headerClassName="drawer-heading"
       headerActionsBeforeClose
-      closeTooltip
       onCloseAutoFocus={event => {
         if (selectedTask && (gone.current || toChat.current) && onReturnFocus(selectedTask, toChat.current)) event.preventDefault();
       }}
       headerActions={task && <>
-        <Button ref={headerChat} className="task-header-chat" aria-label={chatLabel} data-tooltip={chatPending ? t(boardMessages, "openingChat") : chatLabel}
+        <Button ref={headerChat} className="task-header-chat" aria-label={chatLabel} data-action-hint={chatPending ? t(boardMessages, "openingChat") : chatLabel}
           aria-expanded={tab === "review" ? chatVisible : undefined}
           aria-controls={tab === "review" && reviewConversation !== "unopened" ? "task-review-conversation" : undefined}
           disabled={!!task.deletedAt} aria-disabled={!!task.deletedAt || (tab !== "review" && !!pending)} aria-busy={chatPending} onClick={() => {
@@ -781,7 +780,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
             else showReviewChat();
           }}>{chatPending ? <LoaderCircle className="task-request-spinner" size={16} aria-hidden="true" /> : <MessageSquare size={16} aria-hidden="true" />}</Button>
         {!task.deletedAt && <Button className="task-delete-trigger" aria-label={t(boardMessages, "deleteTask")}
-          data-tooltip={t(boardMessages, pending === "delete" ? "deleting" : "moveTrash")}
+          data-action-hint={t(boardMessages, pending === "delete" ? "deleting" : "moveTrash")}
           aria-disabled={!!pending} aria-busy={pending === "delete"} onClick={() => void writeTask("delete")}>
           {pending === "delete" ? <LoaderCircle className="task-request-spinner" size={15} aria-hidden="true" /> : <Trash2 size={15} aria-hidden="true" />}
         </Button>}
@@ -893,7 +892,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
                 const label = t(boardMessages, "openPrototype", { title: item.title });
                 const current = typeof reading === "object" && reading?.path === item.path;
                 return <div className="task-material-row task-material-row-prototype" key={item.path}>
-                  <button type="button" className="task-material-button" data-material-path={item.path} aria-label={label} title={label}
+                  <button type="button" className="task-material-button" data-material-path={item.path} aria-label={label} data-action-hint={label}
                     aria-describedby={version ? `${prototypeVersionId}-${index}` : undefined} aria-current={current || undefined} onClick={event => read(item, event.currentTarget)}>
                     <PanelsTopLeft size={16} aria-hidden="true" />
                     <span>{item.title}{version && <small id={`${prototypeVersionId}-${index}`}>{version}</small>}</span>
@@ -902,7 +901,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
                 </div>;
               })}
               {(task.changeName || task.changeRoot) && <div className="task-material-row">
-                <button type="button" className="task-material-button" data-material-change aria-label={t(boardMessages, "openChange")} title={t(boardMessages, "openChange")}
+                <button type="button" className="task-material-button" data-material-change aria-label={t(boardMessages, "openChange")} data-action-hint={t(boardMessages, "openChange")}
                   aria-current={reading === "change" || undefined} onClick={event => read("change", event.currentTarget)}>
                   <FileText size={16} aria-hidden="true" />
                   <span>{t(boardMessages, "changeMaterial")}</span>
@@ -942,7 +941,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
             </div>
             {reading === "goal" && <section className="task-reading-pane" aria-labelledby="task-reading-heading">
               <header className="task-reading-header">
-                <button type="button" aria-label={t(boardMessages, "backToTask")} title={t(boardMessages, "backToTask")} onClick={closeReading}><ArrowLeft size={16} aria-hidden="true" /></button>
+                <button type="button" aria-label={t(boardMessages, "backToTask")} data-action-hint={t(boardMessages, "backToTask")} onClick={closeReading}><ArrowLeft size={16} aria-hidden="true" /></button>
                 <h3 id="task-reading-heading" ref={readingHeading} tabIndex={-1}>{t(boardMessages, "taskGoal")}</h3>
               </header>
               <div className="task-reading-document"><p className="task-goal-full" data-task-goal-full>{task.confirmedGoal}</p></div>
@@ -973,7 +972,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
                 onReviewContextChange={updateReviewContext} />}
               {reviewConversation !== "unopened" && <aside id="task-review-conversation" ref={reviewChat} className="task-review-chat" data-task-review-chat tabIndex={-1} aria-label={t(reviewMessages, "conversation")} hidden={!chatVisible}>
                 {compactChat && <div className="task-review-chat-back"><Button ref={reviewBack} data-review-back type="button" onClick={backToEvidence}
-                  aria-label={t(reviewMessages, "back")} title={t(reviewMessages, "back")}><ArrowLeft size={16} aria-hidden="true" /></Button></div>}
+                  aria-label={t(reviewMessages, "back")} data-action-hint={t(reviewMessages, "back")}><ArrowLeft size={16} aria-hidden="true" /></Button></div>}
                 {taskSession ? <Chat key={taskSession.id} data={data} visible={chatVisible} review={{
                   sessionId: taskSession.id, taskId: task.id, revision: reviewContext.revision,
                   canRequest: currentReview && reviewContext.canRequest && chatVisible && eventsConnected,

@@ -253,7 +253,7 @@ function Failure({
         className="change-reader-icon-button"
         data-change-retry
         aria-label={retryLabel}
-        title={retryLabel}
+        data-action-hint={retryLabel}
         onClick={retry}
       >
         <RotateCw size={15} aria-hidden="true" />
@@ -297,7 +297,7 @@ function Unavailable({
           className="change-reader-icon-button"
           data-change-retry
           aria-label={t(m, "retryFile")}
-          title={t(m, "retryFile")}
+          data-action-hint={t(m, "retryFile")}
           onClick={retry}
         >
           <RotateCw size={15} aria-hidden="true" />
@@ -771,7 +771,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
                 className="change-reader-icon-button change-reader-back"
                 data-change-reader-back
                 aria-label={backLabel}
-                title={backLabel}
+                data-action-hint={backLabel}
                 onClick={() => {
                   // The directory is one step above the body on narrow layouts.
                   if (!closeDirectory()) back?.();
@@ -824,7 +824,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
                 m,
                 directoryOpen ? "hideDirectory" : "showDirectory",
               )}
-              title={t(m, directoryOpen ? "hideDirectory" : "showDirectory")}
+              data-action-hint={t(m, directoryOpen ? "hideDirectory" : "showDirectory")}
               aria-expanded={directoryOpen}
               aria-controls={directoryId}
               onClick={openDirectory}
@@ -850,7 +850,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
           {toolbarEnd}
         </header>}
 
-        {showExtra && !wide && directoryOpen && <header className="change-reader-head"><button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, "hideDirectory")} title={t(m, "hideDirectory")} aria-expanded="true" aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button></header>}
+        {showExtra && !wide && directoryOpen && <header className="change-reader-head"><button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, "hideDirectory")} data-action-hint={t(m, "hideDirectory")} aria-expanded="true" aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button></header>}
         {directoryPanel}
 
         <div
@@ -870,7 +870,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
 
           {showExtra ? (
             <div className="change-reader-extra" data-change-extra={extraSelection.key}>
-              {typeof extraSelection.content === "function" ? extraSelection.content(!wide && <button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} title={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button>) : extraSelection.content}
+              {typeof extraSelection.content === "function" ? extraSelection.content(!wide && <button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} data-action-hint={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button>) : extraSelection.content}
             </div>
           ) : directory.isError ? (
             <article className="change-reader-document">

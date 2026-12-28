@@ -134,14 +134,18 @@ git diff --check
 - 按[使用路径](usage.md#操作反馈与-id-复制)真实读取剪贴板并与完整原值比对；等待、拒绝和切换对象时不冒充已复制。设置应能从确认值读出普通成功；实际导入数、任务回收去向及团队应用组只通知一次。拒绝、首读失败、部分清理或丢回执留在原区域；核对只重读不重发。区分真实浏览器操作和受控故障（例如真实删除后替换回执不是制造磁盘故障），DOM 状态播报点不等于真实读屏验证。
 - 用相同项目样本、语言、窗口和布局分别采集改前、候选与整合正式版；每版单独构建，记录提交或补丁、浏览器版本和命令。覆盖双语长文本、桌面、360／390px、实际并排、键鼠和触控模拟。比较提示出现前／中／后的控件位置、遮挡、焦点和滚动，检查逐层 Escape 和组字键，无关草稿与附件不丢。保存隔离输出目录的截图和测量，手动合成的组字事件不等同于实测操作系统输入法。
 
-悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
+迁移入口、保留例外和历史证据见[按模块的操作提示盘点](workbench-action-hints-audit.md)。悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
-pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-team.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-actions.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/message-center.spec.ts tests/browser/settings-layout.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-details-reader.spec.ts tests/browser/task-team.spec.ts --workers=1
+PIDONE_MAIN_SKILL_ACTIONS_PREVIEW=1 pnpm test:e2e tests/browser/main-skill-actions.spec.ts --workers=1
 ```
 
-在隔离试用入口依次快速划过导航、会话行和工具图标，停留、换目标、Tab、点击和触屏点按；再对照设置和团队筛选。检查减少动态效果、长按详情、单行展开和滚动位置。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
+`soft-hover-handoff` 还检查点击消息后在同一按钮内移动不会重新计时，以及隐藏或移除工具时定位提示会消失。
+
+手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例 Main Chat 对照消息、设置、会话记忆与相邻的并排和新建 Main。快速划过再停留，换目标后重新计时，Tab 即时显示；打开面板后旧提示消失，关闭后回到入口。再检查附件长文案、资料工具、演进图、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
 
 构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
 

@@ -502,6 +502,12 @@ test("back to latest explicitly reframes the same work endpoint", async ({ page,
   await page.getByRole("button", { name: "缩小演进图" }).click();
   const moved = await canvasView(page);
   expect(moved.zoom).not.toBe(initial.zoom);
+  const latest = sheet.getByRole("button", { name: "回到最新" });
+  const background = await latest.evaluate(el => getComputedStyle(el).backgroundColor);
+  await latest.hover();
+  await expect(latest).toHaveCSS("border-radius", "7px");
+  await expect(page.locator(".positioned-tool-hint")).toHaveText("回到最新");
+  expect(await latest.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(background);
   await armFirstVisibleFrame(page, '[aria-label="回到最新"]');
   const frame = await firstVisibleFrame(page);
   expectFrameShowsWork(frame);
@@ -608,7 +614,17 @@ test("toolbar and wheel share zoom limits and keep the toolbar zoom centered", a
   const viewport = (await canvas.boundingBox())!;
   const x = viewport.x + viewport.width / 2, y = viewport.y + viewport.height / 2;
   const before = (await world.boundingBox())!;
-  await page.getByRole("button", { name: "放大演进图" }).click();
+  const tip = page.locator(".positioned-tool-hint");
+  const zoomIn = page.getByRole("button", { name: "放大演进图" });
+  const controls = page.getByRole("group", { name: "画布缩放" }).getByRole("button");
+  await expect(controls).toHaveCount(3);
+  for (const control of await controls.all()) {
+    await control.hover();
+    await expect(tip).toHaveText((await control.getAttribute("aria-label"))!);
+    await expect(tip).toBeVisible();
+  }
+  await zoomIn.click();
+  await expect(tip).toHaveCount(0);
   const after = (await world.boundingBox())!;
   const ratio = after.width / before.width;
   expect(Math.abs((x - before.x) * ratio - (x - after.x))).toBeLessThan(2);

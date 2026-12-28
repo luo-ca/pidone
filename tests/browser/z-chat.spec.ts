@@ -1615,6 +1615,15 @@ test("file selection, clipboard, drop, removal and drafts work across Main and T
   request,
 }) => {
   const a = await openMain(page, request);
+  const hint = page.locator('.positioned-tool-hint');
+  const send = page.getByRole('button', { name: '发送消息', exact: true });
+  await expect(send).toBeDisabled();
+  await send.hover();
+  await expect(hint).toHaveText(/Enter 发送 · Shift \+ Enter 换行/);
+  const attach = page.getByRole('button', { name: '选择文件', exact: true });
+  await attach.hover();
+  await expect(hint).toHaveText('选择文件 · 最多 5 个附件；图片 5 MiB，文本 1 MiB，总计 10 MiB');
+  await expect(hint).toBeInViewport({ ratio: 1 });
   await choose(page, [file("reference.md")]);
   await page
     .getByRole("textbox", { name: "输入消息" })

@@ -58,7 +58,7 @@
 .model-icon-action { position:relative; display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:var(--aw-radius-md); color:var(--aw-accent); }
 .model-icon-action:hover:enabled { background:var(--aw-hover); }
 .model-icon-action:focus-visible { outline:2px solid var(--aw-focus); outline-offset:1px; }
-:is(.model-icon-action,.model-settings-heading .dialog-close)[data-tooltip]::after { content:attr(data-tooltip); position:absolute; z-index:5; right:var(--model-tip-right, 0); top:var(--model-tip-top, 100%); bottom:var(--model-tip-bottom, auto); width:max-content; max-width:var(--model-tip-width, 220px); overflow-wrap:anywhere; padding:5px 8px; border-radius:5px; background:var(--aw-ink); color:var(--aw-canvas); font-size:12px; font-weight:400; pointer-events:none; }
+.model-icon-action[data-tooltip]::after { content:attr(data-tooltip); position:absolute; z-index:5; right:var(--model-tip-right, 0); top:var(--model-tip-top, 100%); bottom:var(--model-tip-bottom, auto); width:max-content; max-width:var(--model-tip-width, 220px); overflow-wrap:anywhere; padding:5px 8px; border-radius:5px; background:var(--aw-ink); color:var(--aw-canvas); font-size:12px; font-weight:400; pointer-events:none; }
 .model-settings-library-list strong { display:block; font-size:var(--aw-text-body); font-weight:550; overflow-wrap:anywhere; }
 .model-settings-library-list small { display:block; font-size:var(--aw-text-caption); color:var(--aw-muted); margin-top:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @supports (appearance: base-select) {
@@ -210,7 +210,7 @@
   .model-settings-dialog { --settings-content-inset:16px; }
   .model-settings-dialog .model-settings-heading { padding-inline:8px; }
   /* Keep the close hint below the horizontally scrolling category labels. */
-  .model-settings-heading .dialog-close[data-tooltip]::after { top:calc(100% + 46px); }
+  .model-settings-heading .dialog-close { --action-hint-gap: 46; }
   .settings-scope-control button { padding-inline:6px; font-size:12px; }
   .model-icon-action { width:40px; height:40px; }
   .settings-body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }

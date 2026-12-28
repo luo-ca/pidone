@@ -53,7 +53,7 @@ export function ModelSettingsProvider({ children, projectName }: { children: Rea
 }
 export function ModelSettingsButton() {
   const { openProject } = useModelConfiguration(); const { t } = useI18n();
-  return <Button type="button" className="model-settings-trigger" data-model-settings-trigger aria-label={t(s, "settings")} title={t(s, "settings")} aria-haspopup="dialog" onClick={e => openProject(e.currentTarget)}><Settings size={16} aria-hidden="true" /></Button>;
+  return <Button type="button" className="model-settings-trigger" data-model-settings-trigger aria-label={t(s, "settings")} data-action-hint={t(s, "settings")} aria-haspopup="dialog" onClick={e => openProject(e.currentTarget)}><Settings size={16} aria-hidden="true" /></Button>;
 }
 export function ModelSetupNotice() {
   const { query, openSettings } = useModelConfiguration(); const { t, locale } = useI18n();
@@ -125,7 +125,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
         {project && <div className="settings-scope-control" role="group" aria-label={t(s, "scope")}>
           {(["project", "global"] as const).map(value => <button key={value} type="button" aria-pressed={scope === value} onClick={() => setScope(value)}>{t(s, value === "project" ? "projectSettings" : "globalSettings")}</button>)}
         </div>}
-        <Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} title="" data-tooltip={t(s, "closeSettings")} /></Dialog.Close>
+        <Dialog.Close asChild><DialogCloseButton disabled={!!pending} label={t(s, "closeSettings")} /></Dialog.Close>
       </DialogHeader>
       <Dialog.Description className="sr-only">{t(s, "description")}</Dialog.Description>
       <div className="settings-body"><nav className="settings-nav" role="tablist" aria-label={t(s, "categories")} aria-orientation={vertical ? "vertical" : "horizontal"}>

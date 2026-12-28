@@ -34,7 +34,7 @@ export function NotificationSettings() {
       <div><strong>{t(m, "alerts")}</strong><p>{t(m, "description")}</p></div>
       <div className="notification-switch-value"><span className={`notification-summary is-${tone}`} role="status">{summary}</span>
         <button type="button" role="switch" aria-label={t(m, "alerts")} aria-checked={alerts.enabled} aria-busy={alerts.preparing}
-          disabled={alerts.preparing} className="notification-toggle" title={t(m, alerts.enabled ? "disable" : "enable")}
+          disabled={alerts.preparing} className="notification-toggle" data-action-hint={t(m, alerts.enabled ? "disable" : "enable")}
           onClick={() => { if (alerts.enabled) disableAlerts(); else void enableAlerts(); }}><i /></button>
       </div>
     </div>
@@ -49,7 +49,7 @@ export function NotificationSettings() {
     {recoverable && (!alerts.preparing || alerts.sound !== "unknown") && <div className="notification-recovery">
       <p>{t(m, alerts.preparing ? "trying" : !notificationReady && !soundReady ? "none" : "remaining")}</p>
       <Button variant="outline" size="small" type="button" disabled={alerts.preparing} onClick={() => void enableAlerts()}
-        title={t(m, "retryTitle")}>{t(m, alerts.preparing ? "retrying" : "retry")}</Button>
+        data-action-hint={t(m, "retryTitle")}>{t(m, alerts.preparing ? "retrying" : "retry")}</Button>
     </div>}
     {alerts.storageError && <p className="notification-storage" role="status">
       {t(m, alerts.storageError === "read" ? "readError" : "writeError")}
