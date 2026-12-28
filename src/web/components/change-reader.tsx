@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -39,7 +40,8 @@ export type ChangeReaderHandle = {
   /** Close the on-demand directory on narrow layouts and restore focus to its toggle. */
   closeDirectory(): boolean;
   closeTransient(): boolean;
-  /** Capture the current paragraph before the task reader changes geometry. */
+  dismissTools(): void;
+  /** Capture the current paragraph before the host changes reader geometry. */
   rememberLayout(): void;
 };
 
@@ -60,6 +62,8 @@ export type ChangeReaderProps = {
   taskZoom?: { zoom: number; setZoom: (value: number) => void };
   toolbarStart?: ReactNode;
   toolbarEnd?: ReactNode;
+  /** A proposal hosts the tools separately without moving the document or canvas. */
+  headerTarget?: HTMLElement | null;
   back?: () => void;
   onBackLabel?: string;
   /** Extra entries such as reviewed prototypes, shown inside the source directory. */
@@ -68,7 +72,6 @@ export type ChangeReaderProps = {
   extraSelection?: { key: string; title: string; content: ReactNode | ((controls: ReactNode) => ReactNode) };
   onDirectoryAvailabilityChange?: (available: boolean) => void;
   onSelectFile?: () => void;
-  notice?: ReactNode;
   /** True only when the current file or extra selection has readable content. */
   onFileAvailabilityChange?: (available: boolean) => void;
 };
@@ -328,12 +331,12 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       taskZoom,
       toolbarStart,
       toolbarEnd,
+      headerTarget,
       back,
       onBackLabel,
       directoryExtra,
       extraSelection,
       onSelectFile,
-      notice,
       onFileAvailabilityChange,
       onDirectoryAvailabilityChange,
     },
@@ -348,6 +351,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
     const directoryId = useId();
     const [measuredWide, setWide] = useState(true);
     const wide = measuredWide && (!expanded || !!taskZoom);
+    const combinedHeader = headerTarget !== undefined;
     const menu = useReaderMenu();
     const sourceTrigger = useRef<HTMLButtonElement>(null);
     const localZoom = useReaderZoom();
@@ -514,9 +518,12 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       }
       if (previousExtra.current === key) return;
       previousExtra.current = key;
-      if (!wide) setDirectoryOpen(false);
-      focusHeading();
-    }, [extraSelection?.key, focusHeading, wide]);
+      if (!wide) {
+        setDirectoryOpen(false);
+        if (combinedHeader) requestAnimationFrame(() => toggle.current?.focus({ preventScroll: true }));
+      }
+      if (!combinedHeader) focusHeading();
+    }, [combinedHeader, extraSelection?.key, focusHeading, wide]);
 
     useLayoutEffect(() => {
       const node = directoryNode.current;
@@ -573,9 +580,14 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       );
     };
 
+    useLayoutEffect(() => {
+      if (combinedHeader && showExtra) menu.close(false);
+    }, [combinedHeader, showExtra, menu.close]);
+
     useImperativeHandle(ref, () => ({
       closeDirectory,
       closeTransient,
+      dismissTools: () => { menu.close(false); },
       rememberLayout() {
         saveScroll();
         const position = scrollByFile.get(currentScrollKey);
@@ -622,11 +634,13 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
           directoryNode.current?.querySelector<HTMLElement>(
             '.change-reader-file[aria-current="true"]',
           );
-        const first =
-          directoryNode.current?.querySelector<HTMLElement>(
-            ".change-reader-file",
-          );
-        (current ?? first ?? directoryNode.current)?.focus({
+        const extra = combinedHeader ? directoryNode.current?.querySelector<HTMLElement>(
+          '[data-change-directory-extra] button[aria-current="true"]',
+        ) : undefined;
+        const first = directoryNode.current?.querySelector<HTMLElement>(
+          combinedHeader ? ".change-reader-file, [data-change-directory-extra] button" : ".change-reader-file",
+        );
+        (current ?? extra ?? first ?? directoryNode.current)?.focus({
           preventScroll: true,
         });
       });
@@ -742,28 +756,12 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
       </nav>
     );
 
-    return (
-      <section
-        ref={root}
-        className="change-reader"
-        data-change-reader
-        data-identity={identity}
-        data-change-active={active ? "true" : "false"}
-        data-change-source={directory.data?.source}
-        data-change-version={directory.data?.version}
-        data-change-file-path={selectedPath ?? undefined}
-        data-layout={wide ? "split" : "focus"}
-        data-directory-open={directoryOpen ? "true" : "false"}
-        aria-label={t(m, "label")}
-        onKeyDownCapture={(event) => {
-          if (event.key === "Escape" && closeTransient()) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
-      >
-        {!showExtra && <header className="change-reader-head">
-          {!taskZoom && toolbarStart}
+    const directoryToggle = !wide && <ReaderIcon ref={toggle} className="change-reader-directory-toggle" data-change-directory-toggle
+      label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}>
+      <Folder size={16} aria-hidden="true" />
+    </ReaderIcon>;
+    const fileToolbar = !showExtra && <div className="change-reader-head">
+          {!taskZoom && !combinedHeader && toolbarStart}
           <div className="change-reader-context">
             {back && !wide && !expanded && (
               <button
@@ -780,10 +778,8 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
                 <ArrowLeft size={17} aria-hidden="true" />
               </button>
             )}
-            {taskZoom && !wide && <ReaderIcon ref={toggle} className="change-reader-directory-toggle" data-change-directory-toggle
-              label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}>
-              <Folder size={16} aria-hidden="true" />
-            </ReaderIcon>}
+            {(taskZoom || combinedHeader) && directoryToggle}
+            {combinedHeader && toolbarStart}
             <div className="change-reader-heading">
               <h2
                 ref={heading}
@@ -795,18 +791,18 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
                     : undefined
                 }
               >
-                {taskZoom ? currentTitle.split("/").at(-1) : currentTitle}
+                {taskZoom || combinedHeader ? currentTitle.split("/").at(-1) : currentTitle}
               </h2>
-              <p className="change-reader-meta">
+              {!combinedHeader && <p className="change-reader-meta">
                 {sourceName && <span>{sourceName}</span>}
                 {sourceName && <span aria-hidden="true"> · </span>}
                 <span>{t(m, "readonly")}</span>
-              </p>
+              </p>}
             </div>
-            {taskZoom && directory.data && <>
+            {(taskZoom || combinedHeader) && directory.data && <>
               <ReaderIcon ref={sourceTrigger} label={t(m, "sourceDetails")} aria-expanded={menu.active === "source"}
                 onClick={event => menu.set(menu.active === "source" ? null : "source", event.currentTarget)}><Info size={15} aria-hidden="true" /></ReaderIcon>
-              <ReaderPopover open={menu.active === "source"} triggerRef={sourceTrigger} onClose={menu.close} className="change-reader-source-details">
+              <ReaderPopover open={menu.active === "source"} triggerRef={sourceTrigger} onClose={menu.close} className="change-reader-source-details" dismissOutside={combinedHeader}>
                 <p>{sourceName} · {t(m, "readonly")}</p>
                 <p>{t(m, "version", { version: directory.data.version })}</p>
                 {selectedPath && <code>{selectedPath}</code>}
@@ -814,7 +810,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
             </>}
             {taskZoom && toolbarStart}
           </div>
-          {!taskZoom && !wide && (
+          {!taskZoom && !combinedHeader && !wide && (
             <button
               ref={toggle}
               type="button"
@@ -834,7 +830,7 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
           )}
           {!showExtra && file.data?.kind === "markdown" && chapters.length > 0 && <>
             <ReaderIcon ref={menu.triggerRef} label={t(m, "chapters")} aria-expanded={menu.active === "chapters"} onClick={() => menu.set(menu.active === "chapters" ? null : "chapters")}><List size={16} aria-hidden="true" /></ReaderIcon>
-            <ReaderPopover open={menu.active === "chapters"} triggerRef={menu.triggerRef} onClose={menu.close} className="change-reader-chapters">
+            <ReaderPopover open={menu.active === "chapters"} triggerRef={menu.triggerRef} onClose={menu.close} className="change-reader-chapters" dismissOutside={combinedHeader}>
               {chapters.map((chapter, index) => <button type="button" key={index} style={{ paddingInlineStart: `${8 + (chapter.level - 1) * 12}px` }} onClick={() => {
                 const nodes = body.current?.querySelectorAll<HTMLElement>("[data-change-file-kind=markdown] .proposal-markdown h1, [data-change-file-kind=markdown] .proposal-markdown h2, [data-change-file-kind=markdown] .proposal-markdown h3, [data-change-file-kind=markdown] .proposal-markdown h4, [data-change-file-kind=markdown] .proposal-markdown h5, [data-change-file-kind=markdown] .proposal-markdown h6");
                 const container = body.current;
@@ -846,11 +842,33 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
               }}>{chapter.text}</button>)}
             </ReaderPopover>
           </>}
-          {!showExtra && (file.data?.kind === "markdown" || file.data?.kind === "text") && <ReaderZoom zoom={zoom} menu={menu} onChange={value => { saveScroll(); setZoom(value); }} />}
+          {(file.data?.kind === "markdown" || file.data?.kind === "text") && <ReaderZoom zoom={zoom} menu={menu} dismissOutside={combinedHeader} onChange={value => { saveScroll(); setZoom(value); }} />}
           {toolbarEnd}
-        </header>}
+        </div>;
 
-        {showExtra && !wide && directoryOpen && <header className="change-reader-head"><button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, "hideDirectory")} data-action-hint={t(m, "hideDirectory")} aria-expanded="true" aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button></header>}
+    return (
+      <section
+        ref={root}
+        className="change-reader"
+        data-change-reader
+        data-change-combined-header={combinedHeader || undefined}
+        data-identity={identity}
+        data-change-active={active ? "true" : "false"}
+        data-change-source={directory.data?.source}
+        data-change-version={directory.data?.version}
+        data-change-file-path={selectedPath ?? undefined}
+        data-layout={wide ? "split" : "focus"}
+        data-directory-open={directoryOpen ? "true" : "false"}
+        aria-label={t(m, "label")}
+        onKeyDownCapture={(event) => {
+          if (!combinedHeader && event.key === "Escape" && closeTransient()) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {combinedHeader ? headerTarget && createPortal(fileToolbar, headerTarget) : fileToolbar}
+        {!combinedHeader && showExtra && !wide && directoryOpen && <header className="change-reader-head">{directoryToggle}</header>}
         {directoryPanel}
 
         <div
@@ -861,16 +879,12 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
           hidden={!wide && directoryOpen}
           onScroll={saveScroll}
         >
-          <div className="change-reader-body-notices">{directoryNotes}</div>
-          {notice && (
-            <div className="change-reader-notice" data-change-notice>
-              {notice}
-            </div>
-          )}
+          {(!combinedHeader || directory.data?.legacy || directory.data?.limited || trackedMissing) &&
+            <div className="change-reader-body-notices">{directoryNotes}</div>}
 
           {showExtra ? (
             <div className="change-reader-extra" data-change-extra={extraSelection.key}>
-              {typeof extraSelection.content === "function" ? extraSelection.content(!wide && <button ref={toggle} type="button" className="change-reader-icon-button change-reader-directory-toggle" data-change-directory-toggle aria-label={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} data-action-hint={t(m, directoryOpen ? "hideDirectory" : "showDirectory")} aria-expanded={directoryOpen} aria-controls={directoryId} onClick={openDirectory}><Folder size={17} aria-hidden="true" /></button>) : extraSelection.content}
+              {typeof extraSelection.content === "function" ? extraSelection.content(combinedHeader || !directoryOpen ? directoryToggle : null) : extraSelection.content}
             </div>
           ) : directory.isError ? (
             <article className="change-reader-document">

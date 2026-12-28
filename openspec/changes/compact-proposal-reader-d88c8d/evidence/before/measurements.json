@@ -1,0 +1,410 @@
+{
+  "baseline": "eea7c6c26504ba0dfbf9b6c0508837eccdb774a9",
+  "source": "git archive of fixed SHA in an independent temporary directory",
+  "commands": [
+    "pnpm install --frozen-lockfile",
+    "pnpm build",
+    "HOST=127.0.0.1 PORT=46583 PIDONE_PROTOTYPE_READER_PREVIEW=1 node --import tsx tests/e2e-server.ts"
+  ],
+  "reproduction": [
+    "将固定 SHA 的 git archive 解压到不在 Task 工作树中的独立临时目录，按 commands 安装、构建并启动。使用独立 HOME、TMPDIR、XDG 目录，测试服务在 TMPDIR 内创建 Git 项目与数据；禁用 OpenSpec 遥测。端口仅在 127.0.0.1 使用，冲突时另选。",
+    "GET /__test/prototype-reader/preview；每次用当次 seed 的 session.id 打开 /projects/P-000000000001?chat=<session.id>。分别用干净的 Chromium 上下文进入独立 Chat，按 seed 的 pending.proposalId 或 history.proposalId 找到卡片，点击「查看提案」。",
+    "两场景均使用简中、浅色、1440×900 CSS px、DPR 1、桌面细指针、无触控、reducedMotion: reduce、100%。初始不触碰目录，待 tasks.md 正文出现后截图。然后点击目录第一原型行，等待 .prototype-render[data-state=ready]、沙箱 iframe 可见且内部显示受控标题、概览和空白输入，再截图；不放大、不改选择。",
+    "两次截图均将指针移至 (0,0)，等待 document.fonts.ready 和两个动画帧，以相同视口截取整页可视区。Playwright 从 PLAYWRIGHT_BROWSERS_PATH=/home/p/.cache/ms-playwright 读取已安装的 Chromium。seed 标识为本次运行示例，停服后不可重用。"
+  ],
+  "measurementProtocol": {
+    "rects": "可见 DOM 元素的 getBoundingClientRect()；x/y 相对顶层视口左上角，width/height 为边框盒，单位 CSS px，四舍五入至 0.01。null 表示该状态无可见元素。",
+    "sheet": ".proposal-review-dialog；sheetHeader/Title/Close 分别是 .dialog-header、.dialog-header h2、.sheet-close。",
+    "toolsAndNotice": "fileToolbar/prototypeToolbar 分别是 .change-reader-head/.prototype-detail-bar；historyNotice 只测 [data-change-notice] 灰框，不含外部间距。",
+    "content": "readingPane 是 [data-change-reader-body]，包含灰框或原型工具时不能当纯正文/画布高度；markdown 是 .proposal-markdown 正文容器，iframe 是 .prototype-render iframe 的外盒。",
+    "type": "正文取 .proposal-markdown 第一条 p 或 li（此样例为 li）；画布取 iframe 内「真实目录原型 · 受控阅读基线」段落。有效字号 = getComputedStyle(fontSize) × currentCSSZoom；frame 内文字盒坐标以 iframe 视口为原点。"
+  },
+  "environment": {
+    "node": "v24.2.0",
+    "pnpm": "10.29.2",
+    "git": "2.52.0",
+    "playwright": "1.65.0",
+    "chromium": "158.0.8127.18",
+    "chromiumRevision": "1254",
+    "os": "linux 6.18.5-100.fc42.x86_64 (x64)",
+    "mode": "Chromium headless shell, desktop, light, reduced motion, 100% zoom",
+    "browserNetworkOrigins": [
+      "http://127.0.0.1:46583"
+    ]
+  },
+  "seed": {
+    "origin": "http://127.0.0.1:46583",
+    "endpoint": "/__test/prototype-reader/preview",
+    "entry": "/projects/P-000000000001?chat=S-02926267cc6c",
+    "pendingProposalId": "P-eedce9a1e5db",
+    "historyProposalId": "P-4e1ba6b77a73"
+  },
+  "shots": {
+    "pending-tasks.png": {
+      "proposalTitle": "原型阅读 · 待确认提案",
+      "file": "tasks.md",
+      "bodyScrollTop": 0,
+      "sheet": {
+        "x": 271,
+        "y": 160,
+        "width": 898,
+        "height": 580
+      },
+      "sheetHeader": {
+        "x": 272,
+        "y": 161,
+        "width": 896,
+        "height": 36
+      },
+      "sheetTitle": {
+        "x": 284,
+        "y": 169,
+        "width": 838,
+        "height": 20
+      },
+      "sheetClose": {
+        "x": 1130,
+        "y": 166,
+        "width": 26,
+        "height": 26
+      },
+      "fileToolbar": {
+        "x": 468,
+        "y": 198,
+        "width": 700,
+        "height": 48.64
+      },
+      "fileTitle": {
+        "x": 486,
+        "y": 203,
+        "width": 84.61,
+        "height": 18.84
+      },
+      "fileMetadata": {
+        "x": 486,
+        "y": 223.84,
+        "width": 84.61,
+        "height": 16.8
+      },
+      "prototypeToolbar": null,
+      "historyNotice": null,
+      "readingPane": {
+        "x": 468,
+        "y": 246.64,
+        "width": 700,
+        "height": 398.36
+      },
+      "markdown": {
+        "x": 585.2,
+        "y": 262.64,
+        "width": 450.58,
+        "height": 55.75
+      },
+      "prototypeRender": null,
+      "iframe": null,
+      "actionFooter": {
+        "x": 272,
+        "y": 694,
+        "width": 896,
+        "height": 45
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "finePointer": true,
+        "hover": true,
+        "touchPoints": 0,
+        "lang": "zh-CN"
+      },
+      "text": {
+        "text": "Verify the implementation",
+        "tag": "li",
+        "fontFamily": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", sans-serif",
+        "fontSize": "14px",
+        "cssZoom": 1,
+        "effectiveFontSize": 14,
+        "lineHeight": "22.12px",
+        "box": {
+          "x": 605.2,
+          "y": 296.28,
+          "width": 430.58,
+          "height": 22.11
+        }
+      }
+    },
+    "pending-preview.png": {
+      "proposalTitle": "原型阅读 · 待确认提案",
+      "prototypeTitle": "待确认阅读原型",
+      "prototypePath": "sessions/S-02926267cc6c/attachments/prototype-reader-pending-v1/",
+      "frameReady": true,
+      "frameTextBoxRelativeToIframe": true,
+      "sheet": {
+        "x": 271,
+        "y": 160,
+        "width": 898,
+        "height": 580
+      },
+      "sheetHeader": {
+        "x": 272,
+        "y": 161,
+        "width": 896,
+        "height": 36
+      },
+      "sheetTitle": {
+        "x": 284,
+        "y": 169,
+        "width": 838,
+        "height": 20
+      },
+      "sheetClose": {
+        "x": 1130,
+        "y": 166,
+        "width": 26,
+        "height": 26
+      },
+      "fileToolbar": null,
+      "fileTitle": null,
+      "fileMetadata": null,
+      "prototypeToolbar": {
+        "x": 468,
+        "y": 198,
+        "width": 685,
+        "height": 55
+      },
+      "historyNotice": null,
+      "readingPane": {
+        "x": 468,
+        "y": 198,
+        "width": 700,
+        "height": 447
+      },
+      "markdown": null,
+      "prototypeRender": {
+        "x": 468,
+        "y": 253,
+        "width": 685,
+        "height": 392
+      },
+      "iframe": {
+        "x": 468,
+        "y": 253,
+        "width": 685,
+        "height": 392
+      },
+      "actionFooter": {
+        "x": 272,
+        "y": 694,
+        "width": 896,
+        "height": 45
+      },
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "finePointer": true,
+        "hover": true,
+        "touchPoints": 0,
+        "lang": "zh-CN"
+      },
+      "text": {
+        "text": "真实目录原型 · 受控阅读基线",
+        "tag": "p",
+        "fontFamily": "sans-serif",
+        "fontSize": "16px",
+        "cssZoom": 1,
+        "effectiveFontSize": 16,
+        "lineHeight": "normal",
+        "box": {
+          "x": 20,
+          "y": 100.88,
+          "width": 645,
+          "height": 19
+        }
+      }
+    },
+    "history-tasks.png": {
+      "proposalTitle": "原型阅读 · 历史提案",
+      "file": "tasks.md",
+      "bodyScrollTop": 0,
+      "sheet": {
+        "x": 248,
+        "y": 156,
+        "width": 944,
+        "height": 588
+      },
+      "sheetHeader": {
+        "x": 249,
+        "y": 157,
+        "width": 942,
+        "height": 36
+      },
+      "sheetTitle": {
+        "x": 261,
+        "y": 165,
+        "width": 884,
+        "height": 20
+      },
+      "sheetClose": {
+        "x": 1153,
+        "y": 162,
+        "width": 26,
+        "height": 26
+      },
+      "fileToolbar": {
+        "x": 512.75,
+        "y": 194,
+        "width": 678.25,
+        "height": 58.64
+      },
+      "fileTitle": {
+        "x": 530.75,
+        "y": 203,
+        "width": 84.61,
+        "height": 18.84
+      },
+      "fileMetadata": {
+        "x": 530.75,
+        "y": 223.84,
+        "width": 84.61,
+        "height": 16.8
+      },
+      "prototypeToolbar": null,
+      "historyNotice": {
+        "x": 605.03,
+        "y": 266.64,
+        "width": 478.69,
+        "height": 78.28
+      },
+      "readingPane": {
+        "x": 512.75,
+        "y": 252.64,
+        "width": 678.25,
+        "height": 489.36
+      },
+      "markdown": {
+        "x": 618.23,
+        "y": 371.92,
+        "width": 452.27,
+        "height": 56.73
+      },
+      "prototypeRender": null,
+      "iframe": null,
+      "actionFooter": null,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "finePointer": true,
+        "hover": true,
+        "touchPoints": 0,
+        "lang": "zh-CN"
+      },
+      "text": {
+        "text": "Verify the implementation",
+        "tag": "li",
+        "fontFamily": "Inter, -apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", sans-serif",
+        "fontSize": "14px",
+        "cssZoom": 1,
+        "effectiveFontSize": 14,
+        "lineHeight": "23.1px",
+        "box": {
+          "x": 638.23,
+          "y": 405.56,
+          "width": 432.27,
+          "height": 23.09
+        }
+      }
+    },
+    "history-preview.png": {
+      "proposalTitle": "原型阅读 · 历史提案",
+      "prototypeTitle": "历史阅读原型",
+      "prototypePath": "sessions/S-02926267cc6c/attachments/prototype-reader-history-v1/",
+      "frameReady": true,
+      "frameTextBoxRelativeToIframe": true,
+      "sheet": {
+        "x": 248,
+        "y": 156,
+        "width": 944,
+        "height": 588
+      },
+      "sheetHeader": {
+        "x": 249,
+        "y": 157,
+        "width": 942,
+        "height": 36
+      },
+      "sheetTitle": {
+        "x": 261,
+        "y": 165,
+        "width": 884,
+        "height": 20
+      },
+      "sheetClose": {
+        "x": 1153,
+        "y": 162,
+        "width": 26,
+        "height": 26
+      },
+      "fileToolbar": null,
+      "fileTitle": null,
+      "fileMetadata": null,
+      "prototypeToolbar": {
+        "x": 512.75,
+        "y": 286.28,
+        "width": 663.25,
+        "height": 55
+      },
+      "historyNotice": {
+        "x": 605.03,
+        "y": 208,
+        "width": 478.69,
+        "height": 78.28
+      },
+      "readingPane": {
+        "x": 512.75,
+        "y": 194,
+        "width": 678.25,
+        "height": 548
+      },
+      "markdown": null,
+      "prototypeRender": {
+        "x": 512.75,
+        "y": 341.28,
+        "width": 663.25,
+        "height": 400.72
+      },
+      "iframe": {
+        "x": 512.75,
+        "y": 341.28,
+        "width": 663.25,
+        "height": 400.72
+      },
+      "actionFooter": null,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "finePointer": true,
+        "hover": true,
+        "touchPoints": 0,
+        "lang": "zh-CN"
+      },
+      "text": {
+        "text": "真实目录原型 · 受控阅读基线",
+        "tag": "p",
+        "fontFamily": "sans-serif",
+        "fontSize": "16px",
+        "cssZoom": 1,
+        "effectiveFontSize": 16,
+        "lineHeight": "normal",
+        "box": {
+          "x": 20,
+          "y": 100.88,
+          "width": 623,
+          "height": 19
+        }
+      }
+    }
+  }
+}

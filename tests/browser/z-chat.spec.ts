@@ -848,15 +848,17 @@ test("a rejected goal confirmation stays dialogue and invalidates the old card",
   await expect(page.locator(".message.user").last()).toContainText(
     "暂不创建任务：工作台验收任务",
   );
-  await expect(card.locator(".selection-hint")).toContainText("仅供回看");
+  await expect(card.locator(".selection-hint")).toHaveText("历史提案");
   await expect(pending.text).toHaveCount(0);
   await expect(pending.message).not.toContainText(proposalPendingText.zh);
   await card.getByRole("button", { name: "查看提案", exact: true }).click();
   const history = page.getByRole("dialog", { name: "工作台验收任务" });
-  await expect(history.getByText("历史提案 · 仅供回看")).toBeVisible();
+  const historyIdentity = history.locator("[data-proposal-history] > span");
+  await expect(historyIdentity).toHaveText("历史提案");
+  await expect(historyIdentity).toBeVisible();
   await expect(history.locator(".proposal-footer")).toHaveCount(0);
   await history.getByRole("navigation").getByRole("button", { name: "proposal.md" }).click();
-  await expect(history.getByText("历史提案 · 仅供回看")).toBeVisible();
+  await expect(historyIdentity).toBeVisible();
   await expect(history.getByRole("button", { name: "创建并执行", exact: true })).toHaveCount(0);
   expect((await (await request.get("/api/projects/P-000000000001/snapshot")).json()).tasks.length).toBe(
     before,
@@ -967,7 +969,11 @@ test("reviews scope and the actual change artifacts before starting a new task",
   }).toEqual(["核对已审计划的真实清单", "已完成的准备"]);
   await expect(pending.text).toHaveCount(0);
   await expect(pending.message).not.toContainText(proposalPendingText.zh);
-  await expect(card.locator(".selection-hint")).toHaveText("仅供回看");
+  await expect(card.locator(".selection-hint")).toHaveText("历史提案");
+  await card.getByRole("button", { name: "查看提案" }).click();
+  await expect(dialog.getByRole("button", { name: "历史提案说明" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "创建并执行" })).toHaveCount(0);
+  await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
 });
 
 const scopeLabels = {
@@ -1361,15 +1367,27 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
     const send = page.getByRole("button", { name: language === "en" ? "Send message" : "发送消息", exact: true });
     await composer.fill("暂不创建");
     await send.click();
-    await expect(card.locator(".selection-hint")).toHaveText(language === "en" ? "Read-only history" : "仅供回看");
+    const historyLabel = language === "en" ? "Past proposal" : "历史提案";
+    await expect(card.locator(".selection-hint")).toHaveText(historyLabel);
     await expect(pending.text).toHaveCount(0);
     await expect(pending.message).not.toContainText(proposalPendingText[language]);
     await open.click();
-    await expect(dialog.getByText(language === "en" ? "Past proposal · Read only" : "历史提案 · 仅供回看")).toBeVisible();
+    const historyInfo = dialog.getByRole("button", { name: language === "en" ? "Past proposal details" : "历史提案说明" });
+    if (width !== 360) {
+      const identity = dialog.locator("[data-proposal-history] > span");
+      await expect(identity).toHaveText(historyLabel);
+      await expect(identity).toBeVisible();
+    }
+    await expect(historyInfo).toBeVisible();
     await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
-    if (width === 360) await toggle.click();
+    await expect(create).toHaveCount(0);
+    if (width === 360) {
+      await toggle.click();
+      await expect(historyInfo).toBeVisible();
+    }
     await directory.getByRole("button", { name: "proposal.md" }).click();
-    await expect(dialog.getByText(language === "en" ? "Past proposal · Read only" : "历史提案 · 仅供回看")).toBeVisible();
+    await expect(historyInfo).toBeVisible();
+    expect(confirmations).toEqual([]);
     await testInfo.attach("proposal-return", { body: Buffer.from(JSON.stringify({ width, language, confirmations: confirmations.length })), contentType: "application/json" });
   });
 }
@@ -1438,12 +1456,14 @@ test("docked Chat fills the dialog and older proposals do not backfill files", a
 
   await composer.fill("暂不创建");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
-  await expect(card.locator(".selection-hint")).toHaveText("仅供回看");
+  await expect(card.locator(".selection-hint")).toHaveText("历史提案");
   await open.click();
   await measure("docked-history");
   await expect(dialog.locator(".ep-summary")).toHaveCount(0);
   await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
-  await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
+  const identity = dialog.locator("[data-proposal-history] > span");
+  await expect(identity).toHaveText("历史提案");
+  await expect(identity).toBeVisible();
   await page.keyboard.press("Escape");
   expect(confirmations).toEqual([]);
 
@@ -4109,7 +4129,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   const reviewedFile = review.locator(".prototype-attachment");
   await expect(reviewedFile.getByText("此原型与提案发布时的版本不一致", { exact: false })).toBeVisible();
   await expect(reviewedFile.locator("iframe")).toHaveCount(0);
-  await reviewedFile.locator('button[data-tooltip="刷新"]').click();
+  await review.locator("[data-proposal-reader-tools]").getByRole("button", { name: "刷新", exact: true }).click();
   await reviewedFile.frameLocator("iframe").getByRole("button", { name: "查看日志" }).press("Escape");
   await expect(reviewedFile).toBeHidden();
   await expect(review).toBeVisible();
@@ -4117,7 +4137,7 @@ test("the chosen prototype is readable in its goal card, downloaded folder and t
   await expect(review).toBeHidden();
   await goalCard.getByRole("button", { name: "查看提案" }).click();
   await review.locator(".proposal-prototypes button").first().click();
-  await reviewedFile.getByRole("button", { name: "只读源码" }).click();
+  await review.locator("[data-proposal-reader-tools]").getByRole("button", { name: "只读源码" }).click();
   await reviewedFile
     .getByRole("group", { name: "源文件" })
     .getByRole("button", { name: "app.js" })
@@ -4277,12 +4297,14 @@ test("opening an unrelated task with expanded history leaves offscreen prototype
   const selected = page.locator(".goal-question").filter({hasText:"按第二版实施"}).last();
   await expect(selected.getByRole("button",{name:"查看提案"})).toBeVisible();
   await send("暂不创建");
-  await expect(selected.locator(".selection-hint")).toHaveText("仅供回看");
+  await expect(selected.locator(".selection-hint")).toHaveText("历史提案");
   await selected.getByRole("button", { name: "查看提案" }).click();
   const past = page.getByRole("dialog", { name: "按第二版实施" });
-  await expect(past.getByText("历史提案 · 仅供回看")).toBeVisible();
-  await past.locator(".proposal-prototypes button").first().click();
-  await expect(past.getByText("历史提案 · 仅供回看")).toBeVisible();
+  const historyInfo = past.getByRole("button", { name: "历史提案说明" });
+  await expect(historyInfo).toBeVisible();
+  await past.locator(".proposal-prototype-button").first().click();
+  await expect(past.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
+  await expect(historyInfo).toBeVisible();
   await expect(past.locator(".proposal-footer")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(past.locator("[data-change-extra]")).toHaveCount(0);

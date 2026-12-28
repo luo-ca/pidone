@@ -287,8 +287,13 @@ test("a new proposal starts independently and default confirmation persists the 
   await dialog.getByRole("checkbox", { name: baseCopy.approval }).check();
   const replacement = await request.post("/__test/execution-handoff/proposal", { data: { projectId: project.id, title: "Another handoff" } });
   expect(replacement.ok(), await replacement.text()).toBe(true);
-  await expect(dialog.getByText("Past proposal · Read only")).toBeVisible();
-  await expect(dialog.locator(".ep-summary")).toHaveCount(0);
+  const identity = dialog.locator("[data-proposal-history] > span");
+  await expect(identity).toHaveText("Past proposal");
+  await expect(identity).toBeVisible();
+  await expect(page.locator(`[data-proposal-id="${project.proposalId}"] .selection-hint`)).toHaveText("Past proposal");
+  await expect(dialog.getByRole("button", { name: baseCopy.create, exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("checkbox", { name: baseCopy.approval })).toHaveCount(0);
+  await expect(dialog.locator(".ep-summary, .proposal-footer")).toHaveCount(0);
   await page.keyboard.press("Escape");
   const { proposalId } = await replacement.json();
   await page.locator(`[data-proposal-id="${proposalId}"]`).getByRole("button", { name: "View proposal" }).click();

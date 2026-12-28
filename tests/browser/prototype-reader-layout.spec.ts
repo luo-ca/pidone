@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Message } from "../../src/shared/contracts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
@@ -161,6 +162,15 @@ type Rect = {
   bottom: number;
 };
 
+const proposalHeader = (dialog: Locator) => dialog.locator(".proposal-reader-header");
+const prototypeTools = (dialog: Locator) => dialog.locator("[data-proposal-reader-tools] .prototype-detail-bar");
+const historyInfo = (dialog: Locator) => dialog.locator("[data-proposal-history-info]");
+async function expectHistoryBadge(dialog: Locator) {
+  const badge = dialog.locator("[data-proposal-history] > span");
+  await expect(badge).toHaveText("历史提案");
+  await expect(badge).toBeVisible();
+}
+
 type ScrollBox = {
   clientWidth: number;
   clientHeight: number;
@@ -229,7 +239,7 @@ type Layout = {
     span: Rect | null;
     icon: Rect | null;
   } | null;
-  historyNotice: string | null;
+  proposalHeader: Rect | null;
   footer: { rect: Rect | null; visible: boolean } | null;
   body: { rect: Rect | null; hidden: boolean } | null;
 };
@@ -288,6 +298,7 @@ async function openProposal(
     .getByRole("button", { name: "Chat" })
     .click();
   await expect(page.getByRole("textbox", { name: "输入消息" })).toBeVisible();
+  if (!docked) await expect(page.getByRole("separator", { name: "调整左侧 Chat 宽度" })).toBeHidden();
   const target = scenario === "pending" ? fixture.pending : fixture.history;
   const card = page.locator(
     `.question-card.goal-question[data-proposal-id="${target.proposalId}"]`,
@@ -389,6 +400,7 @@ async function readLayout(page: Page): Promise<Layout> {
     const pre = root.querySelector(".prototype-attachment pre");
     const bar = root.querySelector(".prototype-detail-bar");
     const toolbar = root.querySelector(".prototype-detail-tools");
+    const proposalHeader = root.querySelector(".proposal-reader-header");
     const version = root.querySelector(".prototype-detail-meta .prototype-version");
     const updated = root.querySelector(".prototype-more-panel time");
     const path = root.querySelector<HTMLElement>(".prototype-more-panel code");
@@ -532,9 +544,7 @@ async function readLayout(page: Page): Promise<Layout> {
         ? { rect: rect(taskMaterialRow), visible: visible(taskMaterialRow) }
         : null,
       taskMaterialButton: buttonDetails(taskMaterialButton),
-      historyNotice:
-        text(root.querySelector(".proposal-history")) ??
-        text(root.querySelector(".change-reader-notice")),
+      proposalHeader: rect(proposalHeader),
       footer: footer
         ? { rect: rect(footer), visible: visible(footer) }
         : null,
@@ -572,12 +582,76 @@ function assertWithinPane(layout: Layout, mode: "preview" | "source") {
   expect(layout.toolbar.rect!.right).toBeLessThanOrEqual(
     layout.readPane!.right + 1,
   );
-  expect(layout.toolbar.rect!.bottom).toBeLessThanOrEqual(
-    layout.readPane!.bottom + 1,
-  );
+  if (layout.proposalHeader) {
+    expect(layout.toolbar.rect!.bottom).toBeLessThanOrEqual(layout.proposalHeader.bottom + 1);
+    expect(layout.toolbar.rect!.y).toBeGreaterThanOrEqual(layout.proposalHeader.y - 1);
+  } else {
+    expect(layout.toolbar.rect!.bottom).toBeLessThanOrEqual(layout.readPane!.bottom + 1);
+  }
   expect(layout.document.scrollWidth).toBeLessThanOrEqual(
     layout.viewport.width + 1,
   );
+}
+
+async function measureProposalHeader(dialog: Locator, layout: "single" | "wrapped", minHit = 32) {
+  const geometry = await proposalHeader(dialog).evaluate(header => {
+    const bounds = header.getBoundingClientRect();
+    const reader = header.closest("[role=dialog]")!;
+    const controls = [...header.querySelectorAll<HTMLElement>(
+      ".proposal-header-title, [data-proposal-history-info], .sheet-close, [data-proposal-reader-tools] :is(button, a, select, h2)",
+    )].filter(node => node.getBoundingClientRect().width > 0);
+    return {
+      header: bounds.toJSON(),
+      body: reader.querySelector("[data-change-reader-body]")!.getBoundingClientRect().toJSON(),
+      contentFont: getComputedStyle(reader.querySelector(".proposal-markdown, .prototype-detail-body")!).fontSize,
+      overflow: document.documentElement.scrollWidth > innerWidth || reader.scrollWidth > reader.clientWidth,
+      controls: controls.map(node => {
+        const rect = node.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        return {
+          rect: rect.toJSON(), centerY,
+          group: node.closest("[data-proposal-reader-tools]") ? "tools" : "title",
+          name: node.getAttribute("aria-label") ?? node.textContent?.trim(),
+          actionable: node.matches("button:not(:disabled), a, select"),
+          hit: node.contains(document.elementFromPoint(centerX, centerY)),
+        };
+      }),
+    };
+  });
+  expect(geometry.overflow).toBe(false);
+  const heading = geometry.controls[0]!;
+  const tools = geometry.controls.filter(item => item.group === "tools");
+  expect(tools.length).toBeGreaterThan(1);
+  if (layout === "single") {
+    expect(geometry.header.height).toBeCloseTo(38, 0);
+  } else {
+    expect(geometry.header.height).toBeGreaterThanOrEqual(2 * 38);
+    expect(geometry.header.height).toBeLessThanOrEqual(2 * 44);
+    expect(tools[0]!.centerY - heading.centerY).toBeGreaterThanOrEqual(38);
+  }
+  for (const control of geometry.controls) {
+    const axis = layout === "wrapped" && control.group === "tools" ? tools[0]!.centerY : heading.centerY;
+    expect(Math.abs(control.centerY - axis), control.name).toBeLessThanOrEqual(1);
+    expect(control.rect.left, control.name).toBeGreaterThanOrEqual(geometry.header.left);
+    expect(control.rect.right, control.name).toBeLessThanOrEqual(geometry.header.right);
+    if (control.actionable) {
+      expect(control.rect.width, control.name).toBeGreaterThanOrEqual(minHit);
+      expect(control.rect.height, control.name).toBeGreaterThanOrEqual(minHit);
+      expect(control.hit, control.name).toBe(true);
+    }
+  }
+  const rows = layout === "single" ? [geometry.controls] : [geometry.controls.filter(item => item.group === "title"), tools];
+  for (const row of rows) {
+    const ordered = row.toSorted((a, b) => a.rect.left - b.rect.left);
+    for (let idx = 1; idx < ordered.length; idx++) {
+      expect(ordered[idx]!.rect.left, ordered[idx]!.name).toBeGreaterThanOrEqual(ordered[idx - 1]!.rect.right - 1);
+    }
+  }
+  const close = geometry.controls.findLast(item => item.group === "title")!;
+  const lastTool = tools.at(-1)!;
+  if (layout === "wrapped") expect(Math.abs(close.rect.right - lastTool.rect.right)).toBeLessThanOrEqual(1);
+  return geometry;
 }
 
 for (const scenario of ["task", "pending", "history"] as const) {
@@ -599,7 +673,8 @@ for (const scenario of ["task", "pending", "history"] as const) {
       await frame.locator("#reader-input").fill("未提交的原型输入");
       const initial = await attachment.boundingBox();
       await dialog.locator("[data-reader-expand]").click();
-      await attachment.getByRole("button", { name: "内容比例" }).click();
+      const tools = scenario === "task" ? attachment : prototypeTools(dialog);
+      await tools.getByRole("button", { name: "内容比例" }).click();
       await page.getByRole("button", { name: "125%", exact: true }).click();
       await expect(frame.locator("#reader-input")).toHaveValue("未提交的原型输入");
       await frame.locator("#reader-toggle").click();
@@ -612,7 +687,8 @@ for (const scenario of ["task", "pending", "history"] as const) {
       await expect(frame.locator("#reader-input")).toHaveValue("未提交的原型输入");
       await expect(frame.locator("#reader-view")).toHaveAttribute("data-view", "details");
       if (scenario === "history") {
-        await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
+        await expect(historyInfo(dialog)).toBeVisible();
+        await expectHistoryBadge(dialog);
         await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
       }
       if (scenario === "pending") await expect(dialog.locator(".proposal-footer")).toBeVisible();
@@ -820,6 +896,8 @@ test("nine production reader cases fill the bounded canvas and source with after
         let dialog: Locator;
         let attachment: Locator;
         let selected: PrototypeRef;
+        let fileHeader;
+        const headerLayout = item.width >= 700 ? "single" : "wrapped";
         if (item.scenario === "task") {
           dialog = await openTask(page, fixture, item.docked);
           attachment = await openTaskPrototype(page, dialog, fixture);
@@ -832,6 +910,10 @@ test("nine production reader cases fill the bounded canvas and source with after
             item.docked,
           );
           dialog = opened.dialog;
+          await expect(dialog.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+          await expect(proposalHeader(dialog).getByRole("heading", { name: "tasks.md" })).toBeVisible();
+          await expect(dialog.locator("[data-reader-external], .change-reader-meta, .change-reader-notice")).toHaveCount(0);
+          fileHeader = await measureProposalHeader(dialog, headerLayout);
           selected =
             item.scenario === "pending"
               ? fixture.pending.prototype
@@ -858,10 +940,20 @@ test("nine production reader cases fill the bounded canvas and source with after
         if (item.scenario === "task") expect(preview.heading).toBe(selected.title);
         else await expect(dialog.locator('.proposal-prototype-button[aria-current="true"]')).toContainText(selected.title);
         expect(preview.attachmentStrongCount).toBe(0);
-        await attachment.getByRole("button", { name: "更多" }).click();
-        await expect(attachment.locator(".prototype-more-panel code")).toHaveText(selected.path);
-        await expect(attachment.locator(".prototype-more-panel time")).toBeVisible();
-        await attachment.getByRole("button", { name: "更多" }).click();
+        const tools = item.scenario === "task" ? attachment : prototypeTools(dialog);
+        const more = tools.getByRole("button", { name: "更多" });
+        await more.click();
+        await expect(tools.locator(".prototype-more-panel code")).toHaveText(selected.path);
+        await expect(tools.locator(".prototype-more-panel time")).toBeVisible();
+        await more.click();
+        const previewHeader = fileHeader && await measureProposalHeader(dialog, headerLayout);
+        if (previewHeader) {
+          const modeControl = tools.getByRole("button", { name: "渲染效果" });
+          await expect(modeControl).toHaveCSS("border-width", "0px");
+          await expect(tools.locator(".prototype-mode-toggle")).toHaveCSS("border-width", "0px");
+          const underline = await modeControl.evaluate(node => getComputedStyle(node, "::after").height);
+          expect(underline).toBe("2px");
+        }
         expect(preview.modeButtons.map((button) => button.name)).toEqual([
           "渲染效果",
           "只读源码",
@@ -881,7 +973,9 @@ test("nine production reader cases fill the bounded canvas and source with after
           expect(preview.footer?.visible).toBe(true);
         } else if (item.scenario === "history") {
           expect(preview.footer).toBeNull();
-          expect(preview.historyNotice).toContain("历史提案 · 仅供回看");
+          await expect(historyInfo(dialog)).toHaveAccessibleName("历史提案说明");
+          await expect(historyInfo(dialog)).toBeVisible();
+          if (headerLayout === "single") await expectHistoryBadge(dialog);
         } else {
           expect(preview.footer).toBeNull();
         }
@@ -930,9 +1024,7 @@ test("nine production reader cases fill the bounded canvas and source with after
         const previewShot = join(evidenceDir, `${item.id}-preview.png`);
         await page.screenshot({ path: previewShot });
 
-        await attachment
-          .getByRole("button", { name: "只读源码", exact: true })
-          .click();
+        await tools.getByRole("button", { name: "只读源码", exact: true }).click();
         await expect(attachment.locator("pre")).toBeVisible();
         await settle(page);
         const source = await readLayout(page);
@@ -941,10 +1033,10 @@ test("nine production reader cases fill the bounded canvas and source with after
           disabled: false,
         });
         expect(source.source.fileList.count).toBeGreaterThanOrEqual(3);
-        // Narrow history keeps its read-only notice and source file list, so
-        // the remaining pre is smaller than the preview canvas. The substantive
-        // contract is that it still exceeds the old 220px cap and leaves no
-        // unused height below it (asserted by assertWithinPane).
+        const sourceHeader = fileHeader && await measureProposalHeader(dialog, headerLayout);
+        if (item.scenario === "history") await expect(historyInfo(dialog)).toBeVisible();
+        // The source file selector takes one row; the code still fills the rest
+        // of the reading pane and exceeds the old 220px cap.
         expect(source.source.rect?.height).toBeGreaterThan(beforeSource + 20);
         expect(source.source.rect?.height).toBeGreaterThan(240);
         assertWithinPane(source, "source");
@@ -953,14 +1045,12 @@ test("nine production reader cases fill the bounded canvas and source with after
         await page.screenshot({ path: sourceShot });
 
         // The refresh action reloads the same real directory document.
-        await attachment
-          .getByRole("button", { name: "渲染效果", exact: true })
-          .click();
+        const previewMode = tools.getByRole("button", { name: "渲染效果", exact: true });
+        await previewMode.click();
+        await expect(previewMode).toHaveAttribute("aria-pressed", "true");
         const iframe = attachment.locator("iframe");
         const beforeSrc = await iframe.getAttribute("src");
-        await attachment
-          .getByRole("button", { name: "刷新", exact: true })
-          .click();
+        await tools.getByRole("button", { name: "刷新", exact: true }).click();
         await expect(attachment.locator(".prototype-render")).toHaveAttribute(
           "data-state",
           "ready",
@@ -994,6 +1084,7 @@ test("nine production reader cases fill the bounded canvas and source with after
           preview,
           source,
           refreshed,
+          headers: { file: fileHeader, preview: previewHeader, source: sourceHeader },
           screenshots: { preview: previewShot, source: sourceShot },
         });
       } finally {
@@ -1084,21 +1175,161 @@ test("legacy review with empty saved files exposes only its real prototype", asy
     expect(saved.change.files).toEqual([]);
     const file = await request.get(`${fixtureApi}/sessions/${fixture.session.id}/proposals/${fixture.history.proposalId}/file?path=proposal.md`);
     expect(file.status()).toBe(404);
+    const materialRequests: string[] = [];
+    page.on("request", event => {
+      const url = new URL(event.url());
+      if (/\/(?:proposals|tasks)\/[^/]+\/(?:change|file)$/.test(url.pathname)) materialRequests.push(url.pathname);
+    });
     await seedSession(page, fixture, false);
     await page.setViewportSize({ width: 1440, height: 1000 });
     const { dialog } = await openProposal(page, fixture, "history", false);
+    await expect(dialog.locator('[data-change-directory] [data-change-note="legacy"]')).toContainText("不读取当前目录");
     await expect(dialog.locator(".change-reader-file")).toHaveCount(0);
     const attachment = await openPrototypeInProposal(page, dialog, fixture.history.prototype.title);
     await expect(attachment.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
     await dialog.locator("[data-reader-expand]").click();
     await expect(dialog.getByRole("combobox", { name: "阅读资料" })).toHaveCount(0);
     await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
-    await expect(dialog.getByText("历史提案 · 仅供回看")).toBeVisible();
+    await expect(historyInfo(dialog)).toBeVisible();
+    await historyInfo(dialog).click();
+    const historyDetails = dialog.locator(".proposal-history-details");
+    await expect(historyDetails).toContainText(`版本 ${fixture.history.proposalId}`);
+    await expect(historyDetails).toContainText("该版本仅供回看，不能再次创建任务。");
+    await page.keyboard.press("Escape");
+    await expect(historyInfo(dialog)).toBeFocused();
     const frame = attachment.frameLocator("iframe");
     await frame.locator("#reader-input").fill("历史原型可操作");
     await frame.locator("#reader-toggle").click();
     await expect(frame.locator("#reader-view")).toHaveAttribute("data-view", "details");
     await expect(frame.locator("#reader-input")).toHaveValue("历史原型可操作");
+    expect([...new Set(materialRequests)]).toEqual([
+      `${fixtureApi}/sessions/${fixture.session.id}/proposals/${fixture.history.proposalId}/change`,
+    ]);
+  } finally {
+    await request.post("/__test/prototype-reader/cleanup");
+  }
+});
+
+test("proposal reader keeps limited, missing, stale and failed snapshot feedback", async ({ page, request }) => {
+  const setup = await request.post("/__test/prototype-reader/setup");
+  expect(setup.ok()).toBeTruthy();
+  const fixture = await setup.json() as Fixture;
+  const base = `${fixtureApi}/sessions/${fixture.session.id}/proposals/${fixture.history.proposalId}`;
+  try {
+    // Exercise the real reader's feedback for controlled responses; use the
+    // real snapshot on retries rather than supplying substitute file contents.
+    let limited = true;
+    await page.route(`**${base}/change`, async route => {
+      if (!limited) return route.fallback();
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const snapshot = await response.json();
+      await route.fulfill({ response, json: { ...snapshot, limited: true, version: `stale-${snapshot.version}`,
+        files: snapshot.files.filter((file: { path: string }) => file.path !== snapshot.trackedPath) } });
+    });
+    await page.route(`**${base}/change`, route => route.fulfill({ status: 500, json: { error: "fixture" } }), { times: 1 });
+    let fileError: "missing" | "stale" | null = "missing";
+    await page.route(`**${base}/file?**`, route => fileError === "missing"
+      ? route.fulfill({ status: 404, json: { error: "fixture" } })
+      : fileError === "stale" ? route.fulfill({ status: 409, json: { code: "CHANGE_VERSION_STALE" } }) : route.continue());
+    await seedSession(page, fixture, false);
+    const { dialog } = await openProposal(page, fixture, "history", false);
+    const body = dialog.locator("[data-change-reader-body]");
+    const directory = dialog.locator("[data-change-directory]");
+    await expect(body.getByRole("alert")).toContainText("无法读取 Change 目录。");
+    await body.getByRole("button", { name: "重新读取目录" }).click();
+    await expect(directory.locator('[data-change-note="limited"]')).toBeVisible();
+    await expect(directory.locator('[data-change-note="tracked-missing"]')).toContainText("实际任务追踪文件");
+    await expect(directory.getByRole("button", { name: "tasks.md" })).toHaveCount(0);
+    await expect(body.getByRole("alert")).toContainText("无法读取此文件。");
+    fileError = "stale";
+    await body.getByRole("button", { name: "重新读取文件" }).click();
+    await expect(body.getByRole("alert")).toContainText("Change 来源已更新，请重新读取目录。");
+    limited = false;
+    fileError = null;
+    await body.getByRole("button", { name: "重新读取目录" }).click();
+    await expect(body.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+    await expect(directory.getByRole("button", { name: "tasks.md" })).toHaveAttribute("aria-current", "true");
+    await expect(historyInfo(dialog)).toBeVisible();
+    await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
+  } finally { await request.post("/__test/prototype-reader/cleanup"); }
+});
+
+test("historical proposal keeps a long title and snapshot details reachable on narrow touch screens", async ({ browser, request }, info) => {
+  const setup = await request.post("/__test/prototype-reader/setup");
+  expect(setup.ok()).toBeTruthy();
+  const fixture = await setup.json() as Fixture;
+  const base = new URL(setup.url()).origin;
+  const proposal = `${fixtureApi}/sessions/${fixture.session.id}/proposals/${fixture.history.proposalId}`;
+  const saved = await request.get(`${proposal}/change`);
+  expect(saved.ok()).toBe(true);
+  const { version } = await saved.json();
+  expect(version).toBeTruthy();
+  const messagesPath = `${fixtureApi}/sessions/${fixture.session.id}/messages`;
+  const messages: Message[] = await (await request.get(messagesPath)).json();
+  expect(messages.some(message => message.role === "assistant" && message.proposal?.id === fixture.history.proposalId)).toBe(true);
+  try {
+    for (const [width, locale] of [[360, "en"], [390, "zh"]] as const) {
+      const context = await browser.newContext({ baseURL: base, viewport: { width, height: 844 }, hasTouch: true,
+        locale: locale === "en" ? "en-US" : "zh-CN", ignoreHTTPSErrors: base.startsWith("https:") });
+      try {
+        const page = await context.newPage();
+        // Keep the real immutable snapshot and prototype; vary only the two presentation inputs.
+        const title = locale === "en" ? "A long published title with an important ending that needs to be available to every reader" :
+          "这是一份带有很长标题的历史提案，阅读者可以查看完整名称，而无需放大或离开提案阅读窗口";
+        await page.route(`**${messagesPath}`, route => route.fulfill({ json: messages.map(message =>
+          message.role === "assistant" && message.proposal?.id === fixture.history.proposalId
+            ? { ...message, proposal: { ...message.proposal, title, verification: "non_application" } } : message),
+        }));
+        await seedSession(page, fixture, false, locale);
+        await page.goto(fixturePage);
+        await page.getByRole("button", { name: "Chat", exact: true }).tap();
+        const card = page.locator(`[data-proposal-id="${fixture.history.proposalId}"]`);
+        const label = locale === "en" ? "Past proposal" : "历史提案";
+        await expect(card.locator(".selection-hint")).toHaveText(label);
+        const entry = card.getByRole("button", { name: locale === "en" ? "View proposal" : "查看提案" });
+        await entry.tap();
+        const dialog = page.getByRole("dialog", { name: title });
+        const titleButton = dialog.getByRole("button", { name: title, exact: true });
+        const details = dialog.locator(".proposal-history-details");
+        await expect(titleButton).toBeEnabled(); // Clipping is what makes the full title disclosure available.
+        expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches && navigator.maxTouchPoints > 0)).toBe(true);
+        await titleButton.tap();
+        await expect(dialog.locator(".proposal-title-details")).toHaveText(title);
+        await expect(dialog.locator(".proposal-title-details")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(titleButton).toBeFocused();
+        const trigger = historyInfo(dialog);
+        await expect(trigger).toHaveAccessibleName(locale === "en" ? "Past proposal details" : "历史提案说明");
+        await expect(details).toBeHidden();
+        await expect(dialog.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
+        const initial = await measureProposalHeader(dialog, "wrapped", 38);
+        await trigger.tap();
+        await expect(details).toBeVisible();
+        await expect(details).toContainText(`${locale === "en" ? "Version" : "版本"} ${version}`);
+        await expect(details).toContainText(locale === "en" ? "This version is for reference only and can no longer be used to create a task." : "该版本仅供回看，不能再次创建任务。");
+        await expect(details).toContainText(locale === "en" ? "Verification: check the agreed files, reports, or command results." : "核验要求：检查已确认的文件、报告或命令成果。");
+        expect((await dialog.locator("[data-change-reader-body]").boundingBox())!.y).toBe(initial.body.y);
+        expect((await dialog.locator("[data-change-reader-body]").boundingBox())!.height).toBe(initial.body.height);
+        await page.screenshot({ path: info.outputPath(`history-details-${locale}-${width}-touch.png`) });
+        await trigger.tap();
+        await expect(details).toBeHidden();
+        const directory = dialog.locator("[data-change-directory-toggle]");
+        await directory.tap();
+        await expect(trigger).toBeVisible();
+        await dialog.locator(".proposal-prototype-button").first().tap();
+        await expect(dialog.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
+        const tools = prototypeTools(dialog);
+        const preview = await measureProposalHeader(dialog, "wrapped", 38);
+        await tools.getByRole("button", { name: locale === "en" ? "Read-only source" : "只读源码" }).tap();
+        await expect(dialog.locator(".prototype-attachment pre")).toBeVisible();
+        await dialog.locator("[data-reader-expand]").tap();
+        await expect(trigger).toBeVisible();
+        const expandedSource = await measureProposalHeader(dialog, "wrapped", 38);
+        await expect(dialog.locator(".proposal-footer")).toHaveCount(0);
+        await info.attach(`history-${locale}-${width}-touch`, { body: JSON.stringify({ initial, preview, expandedSource }), contentType: "application/json" });
+      } finally { await context.close(); }
+    }
   } finally {
     await request.post("/__test/prototype-reader/cleanup");
   }
@@ -1136,11 +1367,12 @@ test("proposal expanded material switch preserves selection and layered exits", 
     await material.selectOption("1");
     await expect(attachment).toHaveAttribute("aria-label", fixture.pending.prototypes[1]!.title);
     await expect(attachment.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
-    const more = attachment.getByRole("button", { name: "更多" });
+    const tools = prototypeTools(dialog);
+    const more = tools.getByRole("button", { name: "更多" });
     await more.click();
-    await expect(attachment.locator(".prototype-more-panel")).toBeVisible();
+    await expect(tools.locator(".prototype-more-panel")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(attachment.locator(".prototype-more-panel")).toBeHidden();
+    await expect(tools.locator(".prototype-more-panel")).toBeHidden();
     await expect(more).toBeFocused();
     await material.selectOption("change");
     await expect(file).toHaveAttribute("aria-current", "true");
@@ -1172,7 +1404,8 @@ test("proposal expanded material switch preserves selection and layered exits", 
     await expect(history.getByRole("combobox", { name: "阅读资料" }).locator("option")).toHaveCount(2);
     await page.keyboard.press("Escape");
     await expect(history.locator(".proposal-footer")).toHaveCount(0);
-    await expect(history.getByText("历史提案 · 仅供回看")).toBeVisible();
+    await expect(historyInfo(history)).toBeVisible();
+    await expectHistoryBadge(history);
     expect(mutations).toEqual([]);
   } finally {
     await request.post("/__test/prototype-reader/cleanup");
@@ -1203,6 +1436,35 @@ test("proposal browsing keeps the real file selection, scroll and layered return
     await expect(longFile).toBeVisible();
     await longFile.click();
     await expect(body).toContainText("LONG-NOTES-READER-SCROLL");
+    const header = proposalHeader(dialog);
+    const sourceDetails = header.getByRole("button", { name: "来源和版本" });
+    await sourceDetails.click();
+    const metadata = header.locator(".change-reader-source-details");
+    const reader = dialog.locator("[data-change-reader]");
+    const version = await reader.getAttribute("data-change-version");
+    expect(version).toBeTruthy();
+    await expect(metadata).toContainText("提案快照 · 只读");
+    await expect(metadata).toContainText(`版本 ${version}`);
+    await expect(metadata.locator("code")).toHaveText("long-notes.md");
+    await page.keyboard.press("Escape");
+    await expect(sourceDetails).toBeFocused();
+    await expect(metadata).toBeHidden();
+    const chapters = header.getByRole("button", { name: "章节目录" });
+    await chapters.click();
+    const sections = header.locator(".change-reader-chapters").getByRole("button", { name: "Repeated section", exact: true });
+    await expect(sections).toHaveCount(2);
+    await sections.last().click();
+    await expect(chapters).toBeFocused();
+    await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => body.getByRole("heading", { name: "Repeated section", exact: true }).last().evaluate(
+      (node) => Math.abs(node.getBoundingClientRect().top - node.closest("[data-change-reader-body]")!.getBoundingClientRect().top),
+    )).toBeLessThan(2);
+    const fileZoom = header.getByRole("button", { name: "内容比例" });
+    for (const level of [75, 150, 125]) {
+      await fileZoom.click();
+      await header.locator(".reader-zoom-panel").getByRole("button", { name: `${level}%`, exact: true }).click();
+      await expect(fileZoom).toHaveText(`${level}%`);
+    }
 
     const selectedLayout = await readLayout(page);
     expect(selectedLayout.currentFiles).toHaveLength(1);
@@ -1274,7 +1536,9 @@ test("proposal browsing keeps the real file selection, scroll and layered return
 
     // Long source keeps the bar, one-row file list and its own two-axis
     // scroller without moving the page.
-    await attachment
+    const tools = prototypeTools(dialog);
+    await expect(tools.getByRole("button", { name: "内容比例" })).toHaveText("100%");
+    await tools
       .getByRole("button", { name: "只读源码", exact: true })
       .click();
     await attachment
@@ -1304,7 +1568,7 @@ test("proposal browsing keeps the real file selection, scroll and layered return
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(1440);
-    await attachment
+    await tools
       .getByRole("button", { name: "渲染效果", exact: true })
       .click();
 
@@ -1316,6 +1580,10 @@ test("proposal browsing keeps the real file selection, scroll and layered return
     expect(await body.evaluate((node) => node.scrollTop)).toBeGreaterThan(
       savedScroll - 20,
     );
+    await expect(fileZoom).toHaveText("125%");
+    await fileZoom.click();
+    await header.getByRole("button", { name: "恢复 100%" }).click();
+    await expect(fileZoom).toHaveText("100%");
 
     // Selecting a real file while the extra is open closes the canvas and
     // marks only the file that is actually being read.
@@ -1759,10 +2027,17 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
     await expect(attachment).toHaveAttribute("aria-label", english.title);
     let layout = await readLayout(page);
     expect(layout.language).toBe("en");
-    await attachment.getByRole("button", { name: "More" }).click();
-    await expect(attachment.locator(".prototype-more-panel code")).toHaveText(english.path);
-    await expect(attachment.locator(".prototype-more-panel time")).toBeVisible();
-    await attachment.getByRole("button", { name: "More" }).click();
+    const tools = prototypeTools(dialog);
+    const more = tools.getByRole("button", { name: "More" });
+    const refresh = async () => {
+      const direct = tools.getByRole("button", { name: "Refresh", exact: true });
+      if (!await direct.isVisible()) await more.click();
+      await direct.click();
+    };
+    await more.click();
+    await expect(tools.locator(".prototype-more-panel code")).toHaveText(english.path);
+    await expect(tools.locator(".prototype-more-panel time")).toBeVisible();
+    await more.click();
     expect(layout.modeButtons.map((button) => button.name)).toEqual([
       "Preview",
       "Read-only source",
@@ -1777,13 +2052,13 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
       path: testInfo.outputPath("english-390-preview.png"),
     });
 
-    const zoom = attachment.getByRole("button", { name: "Content zoom" });
+    const zoom = tools.getByRole("button", { name: "Content zoom" });
     const frame = attachment.frameLocator("iframe");
     await frame.locator("#reader-input").fill("keep this page");
     await zoom.click();
     await page.getByRole("button", { name: "75%", exact: true }).click();
     await expect(zoom).toHaveText("75%");
-    await attachment.getByRole("button", { name: "Read-only source", exact: true }).click();
+    await tools.getByRole("button", { name: "Read-only source", exact: true }).click();
     await expect(attachment.locator("pre")).toBeVisible();
     await expect(zoom).toHaveText("100%");
     await attachment.getByRole("group", { name: "Source file" }).getByRole("button", { name: "app.js", exact: true }).click();
@@ -1796,10 +2071,10 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
     await expect(zoom).toBeFocused();
     await expect(zoom).toHaveAttribute("aria-expanded", "false");
     await expect(dialog).toBeVisible();
-    await attachment.getByRole("button", { name: "Preview", exact: true }).click();
+    await tools.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(zoom).toHaveText("75%");
     await expect(frame.locator("#reader-input")).toHaveValue("keep this page");
-    await attachment.getByRole("button", { name: "Read-only source", exact: true }).click();
+    await tools.getByRole("button", { name: "Read-only source", exact: true }).click();
     await expect(zoom).toHaveText("150%");
     await expect(attachment.getByRole("group", { name: "Source file" }).getByRole("button", { name: "app.js", exact: true })).toHaveAttribute("aria-pressed", "true");
     await zoom.click();
@@ -1816,19 +2091,29 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
       path: testInfo.outputPath("english-390-source.png"),
     });
 
+    const archive = page.waitForEvent("download");
+    await more.click();
+    await tools.getByRole("button", { name: "Export ZIP" }).click();
+    const download = await archive;
+    expect(download.suggestedFilename()).toMatch(/\.zip$/);
+    const zip = unzipSync(await readFile((await download.path())!));
+    const script = Object.keys(zip).find(path => path.endsWith("/app.js") || path === "app.js");
+    expect(script).toBeTruthy();
+    expect(strFromU8(zip[script!]!)).toContain("reader-toggle");
+
     // A failed export keeps the real source readable and reports the failure.
     await page.route(
       `**${fixtureApi}/prototypes/**/archive`,
       (route) => route.fulfill({ status: 500, json: { error: "fixture" } }),
       { times: 1 },
     );
-    await attachment.getByRole("button", { name: "More" }).click();
-    await attachment.getByRole("button", { name: "Export ZIP" }).click();
+    await more.click();
+    await tools.getByRole("button", { name: "Export ZIP" }).click();
     await expect(attachment.getByRole("status")).toContainText(
       "Export failed",
     );
     await expect(attachment.locator("pre")).toBeVisible();
-    await attachment.getByRole("button", { name: "Refresh" }).click();
+    await refresh();
     await expect(attachment.getByRole("status")).toHaveCount(0);
     await expect(attachment.locator("pre")).toBeVisible();
 
@@ -1839,22 +2124,22 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
       (route) => route.fulfill({ status: 404, json: { error: "fixture" } }),
       { times: 1 },
     );
-    await attachment.getByRole("button", { name: "Refresh" }).click();
+    await refresh();
     await expect(attachment.locator(".prototype-render-status")).toContainText("Prototype unavailable");
     for (const name of ["Preview", "Read-only source"]) {
-      await expect(attachment.getByRole("button", { name, exact: true })).toBeDisabled();
+      await expect(tools.getByRole("button", { name, exact: true })).toBeDisabled();
     }
-    await attachment.getByRole("button", { name: "More" }).click();
-    await expect(attachment.getByRole("button", { name: "Export ZIP" })).toBeDisabled();
-    await attachment.getByRole("button", { name: "More" }).click();
+    await more.click();
+    await expect(tools.getByRole("button", { name: "Export ZIP" })).toBeDisabled();
+    await more.click();
     await expect(attachment.locator("iframe")).toHaveCount(0);
     await attachment.locator(".prototype-render-status").getByRole("button", { name: "Refresh" }).click();
     await expect(attachment.getByRole("status")).toHaveCount(0);
     await expect(attachment.locator("pre")).toBeVisible();
     await expect(attachment).toHaveAttribute("aria-label", english.title);
-    await attachment.getByRole("button", { name: "More" }).click();
-    await expect(attachment.locator(".prototype-more-panel code")).toHaveText(english.path);
-    await attachment.getByRole("button", { name: "More" }).click();
+    await more.click();
+    await expect(tools.locator(".prototype-more-panel code")).toHaveText(english.path);
+    await more.click();
 
     // A stale reviewed prototype disables mode actions until a real refresh.
     await page.route(
@@ -1866,24 +2151,18 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
         }),
       { times: 1 },
     );
-    await attachment.getByRole("button", { name: "Refresh" }).click();
+    await refresh();
     await expect(attachment.locator(".prototype-render-status")).toContainText(
       "no longer matches the reviewed version",
     );
-    await expect(
-      attachment.getByRole("button", { name: "Preview" }),
-    ).toBeDisabled();
-    await expect(
-      attachment.getByRole("button", { name: "Read-only source" }),
-    ).toBeDisabled();
+    await expect(tools.getByRole("button", { name: "Preview", exact: true })).toBeDisabled();
+    await expect(tools.getByRole("button", { name: "Read-only source", exact: true })).toBeDisabled();
     await attachment.locator(".prototype-render-status").getByRole("button", { name: "Refresh" }).click();
     await expect(attachment.getByRole("status")).toHaveCount(0);
     await expect(attachment.locator("pre")).toBeVisible();
     await expect(attachment.getByRole("group", { name: "Source file" }).getByRole("button", { name: "app.js", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-    await attachment
-      .getByRole("button", { name: "Preview", exact: true })
-      .click();
+    await tools.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(attachment.locator(".prototype-render")).toHaveAttribute(
       "data-state",
       "ready",
@@ -1901,9 +2180,7 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
     await page.setViewportSize({ width: 360, height: 800 });
     await expect(attachment).toHaveAttribute("aria-label", english.title);
     layout = await readLayout(page);
-    // The long English title, full wrapped path and two-line mode labels
-    // necessarily take more height than the 390px case. The canvas still
-    // exceeds the old 220px cap and leaves no bottom gap.
+    // Keep the canvas bounded and useful at 360px, with paths on demand.
     expect(layout.render.rect?.height).toBeGreaterThan(240);
     assertWithinPane(layout, "preview");
     await expect
@@ -1920,7 +2197,7 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
       (route) => route.abort("failed"),
       { times: 1 },
     );
-    await attachment.getByRole("button", { name: "Refresh" }).click();
+    await refresh();
     await expect(attachment.locator(".prototype-render")).toHaveAttribute(
       "data-state",
       "error",
@@ -1944,11 +2221,16 @@ test("English narrow reader keeps long titles, paths, tools and failure recovery
     await page.screenshot({
       path: testInfo.outputPath("english-360-recovered.png"),
     });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const widePreview = await measureProposalHeader(dialog, "single");
+    await tools.getByRole("button", { name: "Read-only source", exact: true }).click();
+    await expect(tools.getByRole("button", { name: "Read-only source", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const wideSource = await measureProposalHeader(dialog, "single");
     expect(mutations).toEqual([]);
 
     await testInfo.attach("english-reader", {
       body: Buffer.from(
-        JSON.stringify({ english, layout, mutations }, null, 2),
+        JSON.stringify({ english, layout, widePreview, wideSource, mutations }, null, 2),
       ),
       contentType: "application/json",
     });
@@ -2020,6 +2302,11 @@ test("split Chat keeps the current prototype reference and draft through resize"
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
       .toBeLessThanOrEqual(960);
 
+    // The viewport is wider than 700px here, but the actual inset dialog isn't.
+    await page.setViewportSize({ width: 720, height: 660 });
+    const insetHeader = await measureProposalHeader(dialog, "wrapped");
+    expect(insetHeader.header.width).toBeLessThan(700);
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(attachment).toHaveAttribute("aria-label", fixture.pending.prototype.title);
     layout = await readLayout(page);
@@ -2050,7 +2337,7 @@ test("split Chat keeps the current prototype reference and draft through resize"
     await testInfo.attach("split-chat-context", {
       body: Buffer.from(
         JSON.stringify(
-          { draftText, heading: fixture.pending.prototype.title },
+          { draftText, heading: fixture.pending.prototype.title, insetHeader },
           null,
           2,
         ),

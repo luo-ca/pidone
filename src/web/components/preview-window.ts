@@ -1,4 +1,4 @@
-import { prototypePath } from "../../shared/prototype";
+import { prototypePath, reviewedPrototypeAddress } from "../../shared/prototype";
 import { projectPage } from "../project-context";
 import { readPreviewView, type PreviewView } from "./preview-frame";
 
@@ -22,7 +22,8 @@ export function readPreviewWindowView(hash: string): PreviewView | undefined {
 
 type WindowSource =
   | { kind: "message"; session: string; message: string; revision: string; variant: string }
-  | { kind: "task"; task: string; prototype: string };
+  | { kind: "task"; task: string; prototype: string }
+  | { kind: "review"; session: string; review: string };
 
 export function readPreviewWindowSource(search: string): WindowSource | undefined {
   const params = new URLSearchParams(search);
@@ -37,6 +38,10 @@ export function readPreviewWindowSource(search: string): WindowSource | undefine
     if (/^S-[a-zA-Z0-9-]+$/.test(session) && /^msg-[a-f0-9]+$/.test(message) &&
         /^[1-9]\d*$/.test(revision) && /^[a-zA-Z0-9_-]{1,80}$/.test(variant))
       return { kind: "message", session, message, revision, variant };
+  } else if (hasExactly(["session", "review"])) {
+    const session = params.get("session")!, review = params.get("review")!;
+    if (reviewedPrototypeAddress("reviews", session, review))
+      return { kind: "review", session, review };
   } else if (hasExactly(taskKeys)) {
     const task = params.get("task")!, prototype = params.get("prototype")!;
     if (/^T-[a-zA-Z0-9-]+$/.test(task) && prototypePath.safeParse(prototype).success)

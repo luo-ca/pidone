@@ -74,14 +74,15 @@ export function DisclosureIcon({ size = 14 }: { size?: number }) {
   return <ChevronRight className="disclosure-icon" size={size} aria-hidden="true" />;
 }
 
-export function DialogHeader({ title, className, children }: {
+export function DialogHeader({ title, titleAdornment, className, children }: {
   title: React.ReactNode;
+  titleAdornment?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <header className={cn("dialog-header", className)}>
-      <div className="dialog-heading">{title}</div>
+      <div className="dialog-heading">{title}{titleAdornment}</div>
       {children}
     </header>
   );
@@ -189,6 +190,8 @@ export function Sheet({
   onOpenChange,
   title,
   heading,
+  renderTitle,
+  titleAdornment,
   headerActions,
   headerActionsBeforeClose = false,
   headerClassName,
@@ -203,6 +206,8 @@ export function Sheet({
   onOpenChange(value: boolean): void;
   title: string;
   heading?: string;
+  renderTitle?: (title: string) => React.ReactNode;
+  titleAdornment?: React.ReactNode;
   headerActions?: React.ReactNode;
   headerActionsBeforeClose?: boolean;
   headerClassName?: string;
@@ -243,8 +248,8 @@ export function Sheet({
           <DialogPrimitive.Description className="sr-only">
             {t(m, "sheetDescription", { title })}
           </DialogPrimitive.Description>
-          <DialogHeader className={headerClassName} title={heading === undefined
-            ? <DialogPrimitive.Title title={title}>{title}</DialogPrimitive.Title>
+          <DialogHeader className={headerClassName} titleAdornment={titleAdornment} title={heading === undefined
+            ? <DialogPrimitive.Title title={renderTitle ? undefined : title}>{renderTitle ? renderTitle(title) : title}</DialogPrimitive.Title>
             : <h2 title={heading}>{heading}</h2>}>
             {headerActionsBeforeClose && headerActions}
             <DialogPrimitive.Close asChild>

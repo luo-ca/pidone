@@ -3,10 +3,14 @@ import { createServer, request, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
-import { buildFixtureServer as buildServer } from "./project-server.js";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { buildFixtureServer as buildServer, fixtureApi } from "./project-server.js";
 import { ModelSettingsStore } from "../src/server/model-settings.js";
 import { Store, now } from "../src/server/store.js";
-import type { TaskEvent } from "../src/shared/contracts.js";
+import { fingerprint, PrototypeFiles } from "../src/server/prototype-files.js";
+import type { Proposal, TaskEvent } from "../src/shared/contracts.js";
+import type { PrototypeReference } from "../src/shared/prototype.js";
 import { tempDir, testConfig as serverConfig } from "./helpers.js";
 import { previewHttpsProxy } from "../scripts/https-preview-proxy.js";
 
@@ -82,6 +86,75 @@ it("serves actual empty state and rejects untrusted browser origins and invalid 
   ).toBe(400);
   await app.close();
   store.close();
+});
+
+it("serves only the exact published review slot and rejects missing or changed artifacts", async () => {
+  const root = await tempDir();
+  const config = serverConfig(root, root, 4310);
+  const store = new Store(":memory:");
+  const app = await buildServer(config, store, { logger: false });
+  try {
+    const session = store.createSession("Review source");
+    const other = store.createSession("Other source");
+    const files = new PrototypeFiles(config.dataDir);
+    const refs: PrototypeReference[] = await Promise.all(["first", "selected"].map(async title => {
+      const ref: PrototypeReference = { type: "prototype", path: `sessions/${session.id}/attachments/${title}-v1/`, title };
+      const directory = files.absolute(ref);
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, "index.html"), `<!doctype html><link rel="stylesheet" href="style.css"><button>${title}</button>`);
+      await writeFile(join(directory, "style.css"), "button { color: blue; }");
+      return ref;
+    }));
+    const publish = (id: string) => {
+      const proposal: Proposal = {
+        id, title: "Reviewed options", goal: "Review the options", criteria: ["Preview both options"],
+        review: { scopeId: "scope", changeName: "test-review", files: [] },
+        prototypes: refs,
+        prototypeDigests: Object.fromEntries(refs.map(ref => [ref.path, fingerprint(files.read(ref))])),
+      };
+      store.publishProposal(session.id, proposal.goal, proposal);
+    };
+    publish("P-a1");
+    const read = (suffix: string, owner = session.id, review = "P-a1-1", origin?: string) => app.inject({
+      url: `${fixtureApi}/prototypes/reviews/${owner}/${review}/${suffix}`,
+      headers: { host: "127.0.0.1:4310", ...(origin ? { origin } : {}) },
+    });
+    expect((await read("info")).json()).toMatchObject({ files: ["index.html", "style.css"] });
+    const entry = await read("files/index.html");
+    expect(entry.statusCode).toBe(200);
+    expect(entry.body).toContain("<button>selected</button>");
+    expect(entry.headers["content-security-policy"]).toContain("sandbox allow-scripts");
+    expect((await read("files/style.css", session.id, "P-a1-1", "null")).body).toBe("button { color: blue; }");
+
+    for (const [owner, review] of [[other.id, "P-a1-1"], [session.id, "P-a9-1"], [session.id, "P-a1-2"]] as const) {
+      for (const suffix of ["info", "files/index.html"]) {
+        const response = await read(suffix, owner, review);
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toMatchObject({ code: "PROTOTYPE_UNAVAILABLE" });
+      }
+    }
+
+    const selected = files.absolute(refs[1]!);
+    await writeFile(join(selected, "style.css"), "button { color: green; }");
+    publish("P-a2");
+    for (const suffix of ["info", "files/index.html", "files/style.css"]) {
+      const response = await read(suffix);
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: "PROPOSAL_CHANGED" });
+    }
+    expect((await read("files/style.css", session.id, "P-a2-1", "null")).body).toBe("button { color: green; }");
+    await rename(selected, join(root, "moved"));
+    for (const suffix of ["info", "files/index.html"]) {
+      const response = await read(suffix, session.id, "P-a2-1");
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({ code: "PROTOTYPE_UNAVAILABLE" });
+    }
+    expect((await read("files/index.html", session.id, "P-a2-0")).body).toContain("<button>first</button>");
+  } finally {
+    await app.close();
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 it("preserves the sandbox origin at the HTTPS entry and scopes admission to prototype resources", async () => {

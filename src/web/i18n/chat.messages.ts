@@ -10,8 +10,8 @@ export const chatMessages = defineMessages({
   completion: "已完成", attention: "需关注", message: "消息",
   scopeReview: "Explore · 范围评审", approveScope: "按此范围拟提案", scopeHint: "确认后，Main 将按此范围拟提案，不会创建任务。",
   scopePending: "待确认", scopeConfirmed: "已确认", scopeUpdated: "已更新", scopeExpand: "展开完整范围", scopeCollapse: "收起范围",
-  planReview: "OpenSpec 提案", viewProposal: "查看提案", proposalHistory: "仅供回看", proposalDirectory: "Change 目录",
-  proposalCreate: "创建并执行", proposalPending: "审阅提案后确认创建任务，确认后会自动安排执行。", proposalBack: "返回聊天", proposalCreating: "正在准备任务…", proposalExecute: "按此提案创建任务，并自动安排执行。", proposalPastReadOnly: "历史提案 · 仅供回看",
+  planReview: "OpenSpec 提案", viewProposal: "查看提案", proposalHistory: "历史提案", proposalHistoryDetails: "历史提案说明", proposalDirectory: "Change 目录",
+  proposalCreate: "创建并执行", proposalPending: "审阅提案后确认创建任务，确认后会自动安排执行。", proposalBack: "返回聊天", proposalCreating: "正在准备任务…", proposalExecute: "按此提案创建任务，并自动安排执行。", proposalPastReadOnly: "该版本仅供回看，不能再次创建任务。",
   proposalFileLoading: "正在读取工件…", proposalRetry: "重新读取", proposalPrototype: "原型", proposalTaskDone: "已完成", proposalTaskTodo: "未完成",
   legacyProposal: "此目标需要先在原会话完成范围与提案评审。",
 }, {
@@ -24,8 +24,8 @@ export const chatMessages = defineMessages({
   completion: "Completed", attention: "Needs attention", message: "Message",
   scopeReview: "Explore · Scope review", approveScope: "Draft proposal for this scope", scopeHint: "Main will draft a proposal for this scope, not create a task.",
   scopePending: "Awaiting confirmation", scopeConfirmed: "Confirmed", scopeUpdated: "Superseded", scopeExpand: "Expand full scope", scopeCollapse: "Collapse scope",
-  planReview: "OpenSpec proposal", viewProposal: "View proposal", proposalHistory: "Read-only history", proposalDirectory: "Change directory",
-  proposalCreate: "Create and run", proposalPending: "Review the proposal, then confirm to create the task. It will be scheduled to run automatically.", proposalBack: "Back to chat", proposalCreating: "Preparing task…", proposalExecute: "Create a task from this proposal and schedule it automatically.", proposalPastReadOnly: "Past proposal · Read only",
+  planReview: "OpenSpec proposal", viewProposal: "View proposal", proposalHistory: "Past proposal", proposalHistoryDetails: "Past proposal details", proposalDirectory: "Change directory",
+  proposalCreate: "Create and run", proposalPending: "Review the proposal, then confirm to create the task. It will be scheduled to run automatically.", proposalBack: "Back to chat", proposalCreating: "Preparing task…", proposalExecute: "Create a task from this proposal and schedule it automatically.", proposalPastReadOnly: "This version is for reference only and can no longer be used to create a task.",
   proposalFileLoading: "Reading artifact…", proposalRetry: "Retry reading", proposalPrototype: "Prototype", proposalTaskDone: "Completed", proposalTaskTodo: "Not completed",
   legacyProposal: "Review the scope and proposal in the original conversation before creating a task.",
 });
