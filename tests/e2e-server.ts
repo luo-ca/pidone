@@ -2671,6 +2671,41 @@ app.post("/__test/live/setup", async () => {
   );
   return { task, other };
 });
+// Shared synthetic records for run-details tests and the opt-in preview.
+function seedRunDetails() {
+  const task = store.insertTask(taskFixture(store, { title: "运行详情受控样例 / Run details fixture", status: "running" }));
+  const session = store.createSession(task.title, task.id);
+  const ids = [newId("W"), newId("W")];
+  const startedAt = new Date(Date.now() - 2672000).toISOString();
+  const sampledAt = now();
+  for (const [index, id] of ids.entries()) {
+    const workItemId = `run-details-${index}`;
+    const name = index === 0 ? "任务资料与布局" : "运行中布局检查";
+    const objective = "保留当前方案、文件与阅读位置。";
+    const assignment = `统一预览与只读源码的操作位置。${index ? "检查长文本在窄屏下的可读性。".repeat(30) : ""}`;
+    store.saveWorkerAssignments([{ taskId: task.id, goalRevision: task.goalRevision, workItemId, name, objective, assignment,
+      ownedPaths: ["src/example.ts"], dependencies: [], acceptanceCriteria: ["核对布局"], expectedArtifacts: ["截图"] }]);
+    store.putExecution({ id, taskId: task.id, sessionId: session.id, role: "worker", name,
+      model: index ? `fixture/${"long-model-".repeat(12)}` : "pidone-MC-e692ff29e4f2/gpt-6.2-sol",
+      status: index ? "running" : "completed", thinkingLevel: "high", assignment: objective,
+      result: index ? null : "已完成受控样例", createdAt: startedAt, updatedAt: sampledAt });
+    store.bindWorkerAssignment(task.id, task.goalRevision, workItemId, id);
+    if (index) store.saveWorkerActivity(task.id, id, { current: { kind: "read", target: `src/${"long-activity-path/".repeat(8)}ACTIVITY-END.ts`, startedAt: sampledAt }, lastActivityAt: sampledAt });
+    store.saveMonitorSnapshot({ executionId: id, taskId: task.id, sessionId: session.id, baselineEntryId: null, latestEntryId: id,
+      startedAt, sampledAt, finishedAt: index ? null : sampledAt, input: 337460, output: 50990, cacheRead: 19020000,
+      cacheWrite: 0, reasoning: 11600, sources: 1, compactions: 1, contextTokens: 50348, contextWindow: 256000,
+      contextSampledAt: sampledAt, cacheHitRate: 98.3, incomplete: false });
+    store.event({ taskId: task.id, actorId: id, sessionId: session.id, role: "worker", kind: "message",
+      summary: index ? "正在检查窄屏布局与长文本活动" : "完成受控检查", data: { logOnly: true, output: "受控公开记录" } });
+  }
+  return { taskId: task.id, completedId: ids[0], runningId: ids[1] };
+}
+app.post("/__test/run-details/setup", async () => seedRunDetails());
+if (process.env.PIDONE_RUN_DETAILS_PREVIEW === "1") {
+  const seeded = seedRunDetails();
+  console.log(`Run details preview: /projects/P-000000000001, task ${seeded.taskId}; members ${seeded.completedId}, ${seeded.runningId}`);
+}
+
 // Seed only persisted public facts: tests still read production scoped HTTP
 // endpoints and drive the existing Team and Run Details UI, without a model.
 app.post("/__test/live/team-observability", async () => {

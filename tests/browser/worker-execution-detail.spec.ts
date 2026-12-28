@@ -1,4 +1,6 @@
 import { test, expect, type Locator } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 const fact = (dialog: Locator, label: string) => dialog.getByText(label, { exact: true }).locator("..").locator("dd");
 
@@ -56,6 +58,130 @@ for (const { width, language, colorScheme } of [
   await page.keyboard.press("Escape");
   await expect(card).toBeFocused();
 });
+
+test("completed member shows compact facts and assignment on the first screen", async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const setup = await request.post("/__test/run-details/setup");
+  expect(setup.ok()).toBeTruthy();
+  const { taskId, completedId } = await setup.json();
+  const model = "pidone-MC-e692ff29e4f2/gpt-6.2-sol";
+  await page.goto("/projects/P-000000000001");
+  await page.locator(`.task-card[data-task-id="${taskId}"]`).click();
+  await page.getByRole("tab", { name: "团队" }).click();
+  await page.locator(`.task-team-member[data-execution-id="${completedId}"]`).click();
+  const dialog = page.getByRole("dialog", { name: "运行详情" });
+  const scroll = dialog.locator(".task-monitor-scroll");
+  await expect(fact(dialog, "模型")).toHaveText(model);
+  const geometry = await dialog.evaluate(el => {
+    const box = (node: Element) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom }; };
+    const scroll = el.querySelector(".task-monitor-scroll")!;
+    const model = [...el.querySelectorAll("dd")].find(node => node.textContent === "pidone-MC-e692ff29e4f2/gpt-6.2-sol")!;
+    const assignment = [...el.querySelectorAll("dd")].find(node => node.textContent === "统一预览与只读源码的操作位置。")!;
+    const firstLine = (node: Element) => { const r = document.createRange(); r.selectNodeContents(node); const line = r.getClientRects()[0]!; return { y: line.y, bottom: line.bottom }; };
+    const objective = [...el.querySelectorAll("dd")].find(node => node.textContent === "保留当前方案、文件与阅读位置。")!;
+    return { dialog: box(el), header: box(el.querySelector(".dialog-header")!), scroll: box(scroll), modelRects: (() => { const r = document.createRange(); r.selectNodeContents(model); return r.getClientRects().length; })(), assignment: firstLine(assignment), objective: firstLine(objective), top: scroll.scrollTop };
+  });
+  const evidence = process.env.PIDONE_RUN_DETAILS_EVIDENCE;
+  if (evidence) {
+    await mkdir(evidence, { recursive: true });
+    await writeFile(join(evidence, "completed-geometry.json"), JSON.stringify(geometry, null, 2));
+    await page.screenshot({ path: join(evidence, "completed.png"), animations: "disabled" });
+  }
+  if (process.env.PIDONE_RUN_DETAILS_BASELINE !== "1") {
+    expect(geometry.dialog.width).toBe(1000);
+    expect(geometry.dialog.height).toBe(486);
+    expect(geometry.header.height).toBe(36);
+    expect(geometry.modelRects).toBe(1);
+    expect(geometry.top).toBe(0);
+    for (const line of [geometry.objective, geometry.assignment]) {
+      expect(line.y).toBeGreaterThanOrEqual(geometry.scroll.y);
+      expect(line.bottom).toBeLessThanOrEqual(geometry.scroll.bottom);
+    }
+  }
+  await page.screenshot({ path: info.outputPath("compact-completed.png"), animations: "disabled" });
+});
+
+for (const [width, language, member] of [[360, "zh", "running"], [390, "en", "running"], [360, "en", "completed"], [390, "zh", "completed"]] as const) {
+  test(`persisted ${member} detail stays reachable at ${width}px ${language}`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 800 });
+    if (language === "en") await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+    const { taskId, completedId, runningId } = await (await request.post("/__test/run-details/setup")).json();
+    await page.goto("/projects/P-000000000001");
+    await page.locator(`.task-card[data-task-id="${taskId}"]`).click();
+    await page.getByRole("tab", { name: language === "en" ? "Team" : "团队" }).click();
+    await page.locator(`.task-team-member[data-execution-id="${member === "running" ? runningId : completedId}"]`).click();
+    const baseline = process.env.PIDONE_RUN_DETAILS_BASELINE === "1";
+    const dialog = page.locator(baseline ? ".task-monitor-dialog" : ".run-details-dialog");
+    const scroll = dialog.locator(".task-monitor-scroll");
+    await expect(dialog.locator(".worker-execution-detail")).toContainText("统一预览与只读源码的操作位置。");
+    await expect(fact(dialog, language === "en" ? "Model" : "模型")).not.toBeEmpty();
+    const evidence = process.env.PIDONE_RUN_DETAILS_EVIDENCE;
+    const first = await dialog.evaluate(el => {
+      const rect = (node: Element) => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom }; };
+      const scroll = el.querySelector(".task-monitor-scroll")!;
+      return { dialog: rect(el), scroll: rect(scroll), scrollTop: scroll.scrollTop, pageOverflow: document.documentElement.scrollWidth - innerWidth, dialogOverflow: el.scrollWidth - el.clientWidth, scrollOverflow: scroll.scrollWidth - scroll.clientWidth };
+    });
+    expect(first.scrollTop).toBe(0);
+    if (evidence) {
+      await mkdir(evidence, { recursive: true });
+      await writeFile(join(evidence, `${member}-${width}-${language}-first.json`), JSON.stringify(first, null, 2));
+      await page.screenshot({ path: join(evidence, `${member}-${width}-${language}-first.png`), animations: "disabled" });
+    }
+    if (baseline) return;
+    if (member === "running") {
+      const activity = fact(dialog, language === "en" ? "Current activity" : "当前动作");
+      await expect(activity).toContainText("ACTIVITY-END.ts");
+      await activity.scrollIntoViewIfNeeded();
+      const rects = await activity.evaluate(el => {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const bounds = el.closest(".task-monitor-scroll")!.getBoundingClientRect();
+        return [...range.getClientRects()].filter(r => r.width > 0).map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, boundLeft: bounds.left, boundRight: bounds.right, boundBottom: bounds.bottom }));
+      });
+      expect(rects.length).toBeGreaterThan(1);
+      for (const r of rects) { expect(r.left).toBeGreaterThanOrEqual(r.boundLeft); expect(r.right).toBeLessThanOrEqual(r.boundRight); }
+      expect(rects.at(-1)!.bottom).toBeLessThanOrEqual(rects.at(-1)!.boundBottom);
+      if (evidence) { await mkdir(evidence, { recursive: true }); await page.screenshot({ path: join(evidence, `${member}-${width}-${language}-activity.png`), animations: "disabled" }); }
+    }
+    const assignment = dialog.getByText(/统一预览与只读源码的操作位置/).last();
+    if (member === "running") {
+      const model = fact(dialog, language === "en" ? "Model" : "模型");
+      for (const target of [model, assignment]) {
+        const metrics = await target.evaluate(el => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          const parent = el.closest(".task-monitor-scroll")!.getBoundingClientRect();
+          return [...range.getClientRects()].filter(r => r.width > 0).map(r => ({ left: r.left, right: r.right, min: parent.left, max: parent.right }));
+        });
+        expect(metrics.length).toBeGreaterThan(1);
+        for (const r of metrics) { expect(r.left).toBeGreaterThanOrEqual(r.min); expect(r.right).toBeLessThanOrEqual(r.max); }
+      }
+    }
+    await assignment.scrollIntoViewIfNeeded();
+    await expect(assignment).toBeVisible();
+    const dimensions = await page.evaluate(() => {
+      const dialog = document.querySelector(".run-details-dialog")!;
+      const scroll = dialog.querySelector(".task-monitor-scroll")!;
+      const rect = dialog.getBoundingClientRect();
+      return { pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        dialogOverflow: dialog.scrollWidth - dialog.clientWidth, scrollOverflow: scroll.scrollWidth - scroll.clientWidth,
+        left: rect.left, right: innerWidth - rect.right };
+    });
+    expect(dimensions.pageOverflow).toBeLessThanOrEqual(1);
+    expect(dimensions.dialogOverflow).toBeLessThanOrEqual(1);
+    expect(dimensions.scrollOverflow).toBeLessThanOrEqual(1);
+    expect(dimensions.left).toBeGreaterThanOrEqual(16);
+    expect(dimensions.right).toBeGreaterThanOrEqual(16);
+    if (evidence) {
+      await mkdir(evidence, { recursive: true });
+      await writeFile(join(evidence, `${member}-${width}-${language}.json`), JSON.stringify(dimensions, null, 2));
+      await page.screenshot({ path: join(evidence, `${member}-${width}-${language}.png`), animations: "disabled" });
+    }
+    if (member === "running") {
+      await assignment.evaluate(el => { const scroll = el.closest(".task-monitor-scroll")!; const range = document.createRange(); range.selectNodeContents(el); const end = range.getClientRects(); scroll.scrollTop += end[end.length - 1]!.bottom - scroll.getBoundingClientRect().bottom + 5; });
+      const endVisible = await assignment.evaluate(el => { const r = document.createRange(); r.selectNodeContents(el); const rects = r.getClientRects(), end = rects[rects.length - 1]!, viewport = el.closest(".task-monitor-scroll")!.getBoundingClientRect(); return end.bottom <= viewport.bottom && end.top >= viewport.top; });
+      expect(endVisible).toBe(true);
+    }
+  });
+}
 
 // Only the execution-detail GET is mocked; fixture logs, monitor and resources
 // use the controlled test server, not production SDK/backend evidence.

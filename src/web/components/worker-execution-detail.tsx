@@ -10,7 +10,8 @@ import { taskTeamMessages as team } from "../i18n/task-team.messages";
 import { presentError } from "../presentation";
 import { formatToken } from "../tokens";
 import { TaskLog } from "./task-log";
-import { Button } from "./ui";
+import { Avatar, Button } from "./ui";
+import { MemberStatus } from "./team-member";
 import "./worker-execution-detail.css";
 
 export function TokenValue({ value }: { value: number }) {
@@ -29,7 +30,7 @@ function ContextUsage({ context }: { context: MonitorExecution["context"] }) {
   const { t, locale } = useI18n();
   const percent = context?.percent;
   const pressure = percent == null ? "pressureUnknown" : percent >= 85 ? "pressureHigh" : percent >= 60 ? "pressureMedium" : "pressureLow";
-  return <div>
+  return <div className="worker-execution-context">
     <dt>{t(m, "context")}</dt>
     <dd>
       <span>{context?.tokens == null ? "—" : <TokenValue value={context.tokens} />} / {context?.window == null ? "—" : <TokenValue value={context.window} />}</span>
@@ -98,18 +99,22 @@ export function WorkerExecutionDetail({ task, id }: { task: TaskView; id: string
   const { execution: e, work, settlement, result, events, activity } = query.data;
   const list = (label: string, values: string[]) => <div><dt>{label}</dt><dd>{values.length ? <ul>{values.map((v, i) => <li key={i}>{v}</li>)}</ul> : "—"}</dd></div>;
   return <div className="worker-execution-detail">
-    <h2>{e.name}</h2><p className="worker-execution-id">{e.id}</p>
+    <div className="worker-execution-identity"><Avatar seed={e.id} small /><div className="worker-execution-name"><h2>{e.name}</h2><p className="worker-execution-id">{e.id}</p></div><dl className="worker-execution-summary"><div><dt className="sr-only">{t(m, "execution")}</dt><dd><MemberStatus status={e.status} /></dd></div><div><dt>{t(m, "elapsed")}</dt><dd>{Math.floor(e.elapsedMs / 1000).toLocaleString(locale)} s</dd></div></dl></div>
     <dl className="worker-execution-facts">
-      <div><dt>{t(m, "execution")}</dt><dd>{t(team, e.status)}</dd></div><div><dt>{t(m, "model")}</dt><dd>{e.model}</dd></div>
-      <div><dt>{t(m, "thinking")}</dt><dd>{e.thinkingLevel ?? "—"}</dd></div><div><dt>{t(m, "elapsed")}</dt><dd>{Math.floor(e.elapsedMs / 1000).toLocaleString(locale)} s</dd></div>
+      <div className="worker-execution-model"><dt>{t(m, "model")}</dt><dd>{e.model}</dd></div>
+      <div><dt>{t(m, "thinking")}</dt><dd>{e.thinkingLevel ?? "—"}</dd></div>
       <ContextUsage context={e.context} />
-      <div><dt>{t(m, "compactions")}</dt><dd>{e.compactions ?? "—"}</dd></div><div><dt>{t(m, "usage")}</dt><dd>{e.usage == null ? "—" : <TokenValue value={e.usage.total} />}</dd></div><div><dt>{t(m, "hitRate")}</dt><dd>{e.usage?.hitRate == null ? "—" : `${e.usage.hitRate.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</dd></div>
-      {(["input", "output", "cacheRead", "cacheWrite", "reasoning"] as const).map(key => {
+      <div><dt>{t(m, "compactions")}</dt><dd>{e.compactions ?? "—"}</dd></div>
+    </dl>
+    <dl className="worker-execution-usage">
+      <div><dt>{t(m, "usage")}</dt><dd>{e.usage == null ? "—" : <TokenValue value={e.usage.total} />}</dd></div>
+      {(["input", "output", "reasoning", "cacheRead", "cacheWrite"] as const).map(key => {
         const value = e.usage?.[key];
         return <div key={key}><dt>{t(m, key)}</dt><dd>{value == null ? "—" : <TokenValue value={value} />}</dd></div>;
       })}
-      <ExecutionActivity activity={activity} running={e.status === "running"} />
+      <div><dt>{t(m, "hitRate")}</dt><dd>{e.usage?.hitRate == null ? "—" : `${e.usage.hitRate.toLocaleString(locale, { maximumFractionDigits: 1 })}%`}</dd></div>
     </dl>
+    <dl className="worker-execution-activity"><ExecutionActivity activity={activity} running={e.status === "running"} /></dl>
     <section><h3>{t(m, "assignment")}</h3>{work ? <dl><div><dt>{t(m, "revision")}</dt><dd>{work.goalRevision} · {work.workItemId}</dd></div><div><dt>{t(m, "objective")}</dt><dd>{work.objective}</dd></div><div><dt>{t(m, "assignment")}</dt><dd>{work.assignment}</dd></div>{list(t(m, "paths"), work.ownedPaths)}{list(t(m, "dependencies"), work.dependencies)}{list(t(m, "criteria"), work.acceptanceCriteria)}{list(t(m, "artifacts"), work.expectedArtifacts)}</dl> : <p>{t(m, "unavailable")}</p>}</section>
     <section><h3>{t(m, "result")}</h3><p>{result ?? t(m, "none")}</p><h3>{t(m, "settlement")}</h3><p>{settlement ? [t(m, `settlement_${settlement.status}`), settlement.result, settlement.reason].filter(Boolean).join(" · ") : t(m, "none")}</p><h3>{t(m, "delivery")}</h3><p>{t(m, "deliveryNote")}</p></section>
     <ModelHistory history={e.modelActivity} />
