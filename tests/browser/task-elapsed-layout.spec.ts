@@ -126,6 +126,7 @@ async function expectTimingExplanation(detail: Locator, readout: Locator, locale
   const box = await bounds(body);
   await readout.hover();
   await expect(rule).toBeVisible();
+  await expect(detail.locator(".positioned-tool-hint")).toHaveCount(0);
   await expect(rule).toContainText(locale === "zh-CN"
     ? historical ? "没有可用的计时记录" : "后台开始准备即计时，暂停不计。"
     : historical ? "no timing record" : "Timing starts when background preparation begins; pauses are excluded.");

@@ -103,8 +103,6 @@
 .project-home .project-row-actions .btn-icon:first-child { color:var(--aw-accent); }
 .home-task-full { display:none; }
 .project-home .project-manager-footnote { font-size:13px; margin-top:18px; }
-:is(.project-home,.project-add-dialog) [data-tooltip] { position:relative; }
-:is(.project-home,.project-add-dialog) [data-tooltip]:not([data-state="open"])::after { content:attr(data-tooltip); position:absolute; z-index:10; right:0; bottom:calc(100% + 5px); width:max-content; max-width:220px; padding:5px 8px; border-radius:5px; background:var(--aw-ink); color:var(--aw-canvas); font-size:12px; font-weight:400; pointer-events:none; }
 @media(max-width:960px) {
   .project-home .project-manager-content { width:calc(100% - 40px); margin-top:32px; }
   .project-home .project-table-heading,.project-home .project-table-row { padding-inline:16px; gap:12px; grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) 100px 85px 142px; }
@@ -153,7 +151,6 @@
 .inside-dialog .home-project-toolbar { display:flex; align-items:center; gap:16px; flex:none; height:48px; padding:8px 16px; }
 .inside-dialog .home-project-heading h1 { font-size:16px; }
 .inside-dialog .home-project-tools .project-search { width:218px; }
-.inside-dialog [data-tooltip] { position:relative; }
 .inside-dialog .project-table { flex:1; min-height:0; overflow:auto; border-radius:0; border-inline:0; }
 .inside-dialog .project-table-heading,.inside-dialog .project-table-row { grid-template-columns:minmax(0,1fr) 100px 100px 142px; gap:16px; padding:9px 16px; }
 .inside-dialog .project-table-heading { position:sticky; top:0; z-index:1; min-height:38px; }
@@ -180,5 +177,3 @@
  .inside-dialog .project-row-actions .btn-icon { width:35px; height:37px; }
  .inside-dialog .home-task-short { display:none; }.inside-dialog .home-task-full { display:inline; }
 }
-
-.project-switcher-tip { position:fixed; z-index:79; max-width:min(220px,calc(100vw - 16px)); padding:5px 8px; border-radius:5px; background:var(--aw-ink); color:var(--aw-canvas); font-size:12px; pointer-events:none; }

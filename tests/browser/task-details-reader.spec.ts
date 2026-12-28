@@ -273,6 +273,10 @@ test("narrow reader returns to an available control without replacing newer focu
     await page.goto("/projects/P-000000000001");
     await page.locator(`.task-card[data-task-id="${worktree.task.id}"]`).click();
     const detail = page.getByRole("dialog", { name: "Task 详情" });
+    const heading = detail.getByRole("heading", { name: worktree.task.title, exact: true });
+    await heading.hover();
+    await expect(heading).not.toHaveAttribute("title");
+    await expect(detail.locator(".positioned-tool-hint")).toHaveText(worktree.task.title);
     const opener = detail.getByRole("button", { name: "查看全文", includeHidden: true });
     const back = detail.getByRole("button", { name: "返回任务" });
     await opener.click();

@@ -251,13 +251,13 @@ test("empty team, read failure, invalid selection and stale task application pre
   await expect(picker(page).getByRole("alert")).toContainText("changed elsewhere");
   await expect(button(page, copy.en.apply)).toBeDisabled();
   const selectedModel = picker(page).getByRole("combobox", { name: copy.en.worker });
-  await expect(selectedModel).toHaveAttribute("title", new RegExp(fixture.leadModelId.slice(3)));
+  await expect(selectedModel).toHaveAccessibleDescription(new RegExp(fixture.leadModelId.slice(3)));
   await button(page, "Reload the task’s saved configuration").click();
   await expect(picker(page).getByText("Latest saved configuration")).toBeVisible();
   expect(await saved(request, project, project.emptyId)).toEqual(other);
   await expect(button(page, copy.en.apply)).toBeDisabled();
   await button(page, "Reviewed; keep my selection").click();
-  await expect(selectedModel).toHaveAttribute("title", new RegExp(fixture.leadModelId.slice(3)));
+  await expect(selectedModel).toHaveAccessibleDescription(new RegExp(fixture.leadModelId.slice(3)));
 
   // Simulate a lost response without allowing a duplicate write. First read and review.
   let failures = 0;
@@ -351,7 +351,7 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await expect(byPlan(other, "Full selection")).toBeVisible();
   await byPlan(other, "Full selection").click();
   await expect(picker(other).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText("0 Skills");
-  await expect(picker(other).locator('[data-execution-role="worker"] .ep-count')).toHaveAttribute("title", `Available Skills: ${b.local}`);
+  await expect(picker(other).locator('[data-execution-role="worker"] .ep-count .sr-only')).toContainText(`Available Skills: ${b.local}`);
   await button(other, "Manage execution presets").click();
   await button(other, "Edit “Full selection”").click();
   const otherName = picker(other).getByRole("textbox", { name: "Preset name" });
@@ -373,10 +373,10 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await expect(button(other, "Edit “My newer edit”")).toBeFocused();
   await button(other, copy.en.back).click();
   await expect(selection(other)).toContainText("Previous selection");
-  await expect(picker(other).locator('[data-execution-role="worker"] .ep-summary-model')).toHaveAttribute("title", new RegExp(fixture.leadModelId.slice(3)));
+  await expect(picker(other).locator('[data-execution-role="worker"] .ep-summary-model')).toHaveText(new RegExp(fixture.leadModelId.slice(3)));
   await byPlan(other, "My newer edit").click();
   await expect(selection(other)).toContainText("My newer edit");
-  await expect(picker(other).locator('[data-execution-role="worker"] .ep-summary-model')).toHaveAttribute("title", new RegExp(fixture.workerModelId.slice(3)));
+  await expect(picker(other).locator('[data-execution-role="worker"] .ep-summary-model')).toHaveText(new RegExp(fixture.workerModelId.slice(3)));
 
   await button(other, "Manage execution presets").click();
   const remove = button(other, "Delete “My newer edit”");

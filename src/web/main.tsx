@@ -137,9 +137,10 @@ function CardLog({ entry }: { entry: LogPreviewEntry | undefined }) {
       data-form={entry.form}
       data-settled={entry.settled}
       data-pending={entry.pending ? "true" : undefined}
-      title={`${identityName} · ${entry.action}\n${entry.text}`}
+      data-action-hint={`${identityName} · ${entry.action}\n${entry.text}`}
     >
       <LogIdentityAvatar identity={entry.identity} />
+      <span className="sr-only">{entry.action}</span>
       <span className="card-log-content" key={entry.key}>
         <b>{identityName}</b>
         <span className="card-log-text">{entry.text}</span>
@@ -482,6 +483,8 @@ const TaskCard = memo(function TaskCard({
     done = todos.filter((t) => t.done).length;
   // A hidden card has no log to present; use the latest query data when the
   // board becomes visible again rather than deriving each hidden update.
+  const phase = presentRuntimeFact(locale, task.phase);
+  const submittedAt = review ? new Date(review.submittedAt).toLocaleString(locale) : undefined;
   const { id, status, executions, events, result, originMainSessionId } = data ?? {};
   const preview = useMemo(() => status && executions && events ? latestTaskLogPreview({ id, status, executions, events, result, originMainSessionId }, locale) : undefined,
     [id, status, executions, events, result, originMainSessionId, locale]);
@@ -489,7 +492,11 @@ const TaskCard = memo(function TaskCard({
     <article
       className="task-card"
       data-task-id={task.id}
-      onClick={(e) => { if (e.target === e.currentTarget) onOpen(task, e.currentTarget); }}
+      onClick={(e) => {
+        // These readouts sit above the stretched title button for pointer hints;
+        // a click still opens the card without adding another focus stop.
+        if (e.target === e.currentTarget || (e.target as Element).closest("[data-card-readout]")) onOpen(task, e.currentTarget);
+      }}
     >
       <div className="card-heading">
         <h2><button type="button" className="card-open" aria-label={t(boardMessages, inReview ? "viewReview" : "viewTask", { title: task.title })} onClick={event => onOpen(task, event.currentTarget)}>{task.title}</button></h2>
@@ -501,33 +508,34 @@ const TaskCard = memo(function TaskCard({
         selectedTag={selectedTag}
         onSelect={onSelectTag}
       />
-      <div className="card-meta">
+      <div className="card-meta relative z-[1] cursor-pointer" data-card-readout>
         <span className={cn("badge", task.status)}>
           {taskCardStatusText(task, locale)}
         </span>
-        {!inReview && <span className="card-phase" title={presentRuntimeFact(locale, task.phase)}>{presentRuntimeFact(locale, task.phase)}</span>}
+        {!inReview && <span className="card-phase" data-action-hint={phase}>{phase}</span>}
         <TaskElapsed taskId={task.id} elapsed={task.elapsed} />
       </div>
       {inReview ? review && (
-        <div className="card-review">
-          <p className="card-review-summary" title={review.summary}>{review.summary}</p>
+        <div className="card-review relative z-[1] cursor-pointer" data-card-readout>
+          <p className="card-review-summary" data-action-hint={review.summary}>{review.summary}</p>
           <div className="card-review-meta">
             <span><Files size={14} aria-hidden="true" />{t(boardMessages, "reviewEvidenceCount", { count: review.evidenceCount.toLocaleString(locale) })}</span>
-            <time dateTime={review.submittedAt} title={new Date(review.submittedAt).toLocaleString(locale)}>
+            <time dateTime={review.submittedAt} aria-description={submittedAt} data-action-hint={submittedAt}>
               {t(boardMessages, "reviewSubmitted", { time: clock(review.submittedAt, locale) })}
             </time>
           </div>
         </div>
       ) : (
         <>
-          <div className="card-log-line"><CardLog entry={preview} /></div>
+          <div className="card-log-line relative z-[1] cursor-pointer" data-card-readout><CardLog entry={preview} /></div>
           <div className="card-bottom">
-            <div className="avatar-stack">
-              {workers.slice(0, 3).map((w) => (
-                <span title={`${w.name} · ${w.model} · ${thinkingLabel(w.thinkingLevel, locale)}`} key={w.id}>
+            <div className="avatar-stack relative z-[1] cursor-pointer" data-card-readout>
+              {workers.slice(0, 3).map((w) => {
+                const identity = `${w.name} · ${w.model} · ${thinkingLabel(w.thinkingLevel, locale)}`;
+                return <span role="img" aria-label={identity} data-action-hint={identity} key={w.id}>
                   <Avatar seed={w.id} small />
-                </span>
-              ))}
+                </span>;
+              })}
               {workers.length > 3 && (
                 <span className="extra-workers">+{(workers.length - 3).toLocaleString(locale)}</span>
               )}
@@ -691,7 +699,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   const materialTitle = materials.find(option => option.value === materialValue)?.label;
   const switcher = modalReading && materialValue && (materials.length > 1
     ? <MaterialSwitcher taskReader value={materialValue} options={materials} onChange={switchMaterial} />
-    : <strong className="task-reader-title" title={materialTitle}>{materialTitle}</strong>);
+    : <strong className="task-reader-title" data-action-hint={materialTitle}>{materialTitle}</strong>);
   const expandMaterial = <ReaderExpand expanded={modalReading} dialog onClick={toggleMaterialDialog} />;
   useLayoutEffect(() => {
     const closing = readingReturn.current;

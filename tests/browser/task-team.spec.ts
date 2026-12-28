@@ -1604,13 +1604,54 @@ test("run details keeps the independent non-team log expansion", async ({ page, 
   const row = monitorLogs.locator(".log-entry").last();
   await expect(row.locator(".task-team-log-open")).toHaveCount(0);
   const toolRow = monitorLogs.locator(".log-entry").filter({ hasText: "MONITOR-A-0" }).first();
-  await expect(toolRow.locator(".log-output")).toHaveAttribute("title", /实际输出示例/);
+  const output = toolRow.locator(".log-output");
+  const hint = monitor.locator(".positioned-tool-hint");
+  await output.scrollIntoViewIfNeeded();
+  await output.hover();
+  await expect(output).not.toHaveAttribute("title");
+  await expect(hint).toHaveText(`${"实际输出示例\n".repeat(4).trimEnd()}…`);
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await expect(hint).toHaveCSS("pointer-events", "none");
+  await toolRow.locator("details.log-details summary").click();
+  await expect(hint).toHaveCount(0);
+  await expect.poll(() => toolRow.locator(".log-full-output").textContent()).toBe("实际输出示例\n".repeat(20));
   await row.locator("details.log-details summary").click();
   await expect(row.locator("details.log-details")).toHaveJSProperty("open", true);
   await expect(row.locator(".log-command")).not.toBeEmpty();
   await page.keyboard.press("Escape");
   await expect(monitor).toHaveCount(0);
   await expect(detail).toBeVisible();
+});
+
+test("run details keeps the entire public output outside the bounded hover preview", async ({ page, request }) => {
+  const { task } = await (await request.post("/__test/live/merged")).json();
+  try {
+    const original = `FIRST PUBLIC LINE\n${"substantial public output ".repeat(660)}\nLAST PUBLIC LINE`;
+    const event = await request.post(`/__test/live/merged/${task.id}/event`, { data: {
+      kind: "tool", summary: "Tool with long public output",
+      data: { activityId: "long-public-tool", phase: "update", logOnly: true, output: original },
+    } });
+    expect(event.ok()).toBeTruthy();
+    const detail = await openTeam(page, task.id);
+    await detail.getByRole("button", { name: "运行详情" }).click();
+    const monitor = page.getByRole("dialog", { name: "运行详情" });
+    await monitor.getByRole("tab", { name: "执行与交付" }).click();
+    const row = monitor.getByRole("log").locator('[data-key="long-public-tool"]');
+    const preview = row.locator(".log-output");
+    await preview.scrollIntoViewIfNeeded();
+    await preview.hover();
+    const hint = monitor.locator(".positioned-tool-hint");
+    await expect(hint).toContainText("FIRST PUBLIC LINE");
+    await expect(hint).not.toContainText("LAST PUBLIC LINE");
+    await expect(row.locator(".log-full-output")).toHaveCount(0);
+    await row.locator("details summary").click();
+    await expect(hint).toHaveCount(0);
+    const output = row.locator(".log-full-output");
+    await expect(output).toBeVisible();
+    expect(await output.textContent()).toBe(original);
+  } finally {
+    await request.post("/__test/live/merged/cleanup");
+  }
 });
 
 test("sustained matching logs yield to one wheel or keyboard scroll and keep the reading anchor", async ({ page, request }) => {
@@ -1925,7 +1966,7 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
 
     const shortOpener = shortRow.locator(".task-team-log-open");
     await expect(shortOpener).toHaveAttribute("aria-label", /读取 Merged Lead .* SHORT-ROW-ONLY/);
-    await expect(shortRow.locator("[title]")).toHaveCount(0);
+    await expect(shortRow.locator("[title], [data-action-hint]")).toHaveCount(0);
     const heights = await Promise.all([shortRow, tallRow].map((row) => row.evaluate((node) => node.getBoundingClientRect().height)));
     expect(heights[0]!).toBeLessThan(heights[1]!);
 
@@ -1993,14 +2034,12 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
         current: node.getAttribute("aria-current"),
         markerContent: getComputedStyle(node, "::after").content,
         background: getComputedStyle(node, "::before").backgroundColor,
-        tooltipTitles: node.querySelectorAll("[title]").length,
-        outputTitle: node.querySelector(".log-output")?.getAttribute("title") ?? null,
+        outputHints: node.querySelectorAll("[title], [data-action-hint]").length,
       }));
       expect(hover.current).toBeNull();
       expect(hover.markerContent).toBe("none");
       expect(hover.background).not.toBe(tokens.selectedBackground);
-      expect(hover.tooltipTitles).toBe(0);
-      expect(hover.outputTitle).toBeNull();
+      expect(hover.outputHints).toBe(0);
       await expect(reader.locator(".task-team-reader-document > header h2")).toHaveText("执行命令");
       await expect(page.locator('.task-team-log-open[aria-current="true"]')).toHaveCount(1);
       expect(await page.locator('.task-team-log-open[aria-current="true"]').evaluate((node) => node.closest(".log-entry")?.getAttribute("data-key"))).toBe("long-command");

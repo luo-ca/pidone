@@ -19,7 +19,7 @@ export function TokenValue({ value }: { value: number }) {
   const compact = formatToken(value, locale)!;
   const full = value.toLocaleString(locale);
   return (
-    <span className="task-monitor-token" title={full} data-compact={compact} data-exact={full}>
+    <span className="task-monitor-token" data-action-hint={full} data-compact={compact} data-exact={full}>
       <span aria-hidden="true">{compact}</span>
       <span className="sr-only">{full}</span>
     </span>

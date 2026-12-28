@@ -14,7 +14,10 @@ const messages = defineMessages(
 
 function Token({ value }: { value: number }) {
   const locale = getLocale();
-  return <span title={`${value.toLocaleString(locale)} Token`}>{formatToken(value, locale)}</span>;
+  const exact = `${value.toLocaleString(locale)} Token`;
+  return <span data-action-hint={exact}>
+    <span aria-hidden="true">{formatToken(value, locale)}</span><span className="sr-only">{exact}</span>
+  </span>;
 }
 const rate = (value: number | null) => formatRate(value, getLocale(), "—");
 

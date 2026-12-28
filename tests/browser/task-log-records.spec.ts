@@ -434,8 +434,11 @@ test("cards keep one line and never call a narration a public message", async ({
     await expect(narration).toHaveAttribute("data-form", "narration");
     await expect(narration).toHaveAttribute("data-settled", "narration");
     await expect(narration).toHaveAttribute("data-preview-key", setup.cardKey);
-    await expect(narration).toHaveAttribute("title", /说明/);
-    await expect(narration).not.toHaveAttribute("title", /公开消息/);
+    await narration.hover();
+    const hint = page.locator(".positioned-tool-hint");
+    await expect(narration).not.toHaveAttribute("title");
+    await expect(hint).toContainText("说明");
+    await expect(hint).not.toContainText("公开消息");
     const narrationBox = await narration.boundingBox();
     expect(narrationBox!.height).toBeLessThanOrEqual(22);
     const key = await narration.getAttribute("data-preview-key");
@@ -448,7 +451,8 @@ test("cards keep one line and never call a narration a public message", async ({
       .locator("[data-testid=card-log]");
     await expect(legacy).toHaveAttribute("data-form", "message");
     await expect(legacy).not.toHaveAttribute("data-settled", /.+/);
-    await expect(legacy).toHaveAttribute("title", /公开消息/);
+    await legacy.hover();
+    await expect(hint).toContainText("公开消息");
   } finally {
     await request.post("/__test/live/merged/cleanup");
   }
@@ -540,8 +544,10 @@ test("English labels cover narration, public bodies and abnormal output at 360px
     const narration = page
       .locator(`.task-card[data-task-id="${setup.cardTask.id}"]`)
       .locator("[data-testid=card-log]");
-    await expect(narration).toHaveAttribute("title", /Note/);
-    await expect(narration).not.toHaveAttribute("title", /Public message/);
+    await narration.hover();
+    const hint = page.locator(".positioned-tool-hint");
+    await expect(hint).toContainText("Note");
+    await expect(hint).not.toContainText("Public message");
   } finally {
     await request.post("/__test/live/merged/cleanup");
   }
@@ -683,7 +689,7 @@ for (const locale of ["zh-CN", "en"]) {
     await expect(log.locator("time")).toHaveText("21:54");
     await expect(card.locator(".card-log")).toHaveCount(1);
     await expect(card.locator(".card-log-text")).toHaveCSS("white-space", "nowrap");
-    await expect(card.locator(".avatar-stack [title]").first()).toHaveAttribute("title", new RegExp(task.workerName));
+    await expect(card.locator(".avatar-stack").getByRole("img", { name: new RegExp(task.workerName) }).first()).toBeVisible();
     await expect(card.locator(".todo-count")).toHaveText("1 / 1");
     const copy = card.locator(".identity-copy-button");
     await expect(copy).toHaveAccessibleName(/.+/);

@@ -11,11 +11,11 @@ export function SessionAvatar({ session }: { session: ChatSession }) {
   const name = session.target === "main" ? "Main" : lead?.name;
   const seed = session.target === "main" ? session.id : lead?.id;
   return seed ? (
-    <span className="session-avatar" role="img" aria-label={t(miscMessages, "avatar", { name: name ?? "" })} title={name}>
+    <span className="session-avatar" role="img" aria-label={t(miscMessages, "avatar", { name: name ?? "" })} data-action-hint={name}>
       <Avatar seed={seed} small />
     </span>
   ) : (
-    <span className="session-avatar unknown" role="img" aria-label={t(miscMessages, "unknownLead")} title={t(miscMessages, "unknownLead")}>
+    <span className="session-avatar unknown" role="img" aria-label={t(miscMessages, "unknownLead")} data-action-hint={t(miscMessages, "unknownLead")}>
       <CircleHelp size={14} aria-hidden="true" />
     </span>
   );

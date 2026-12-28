@@ -30,6 +30,8 @@
 .current-project svg { flex-shrink: 0; color: var(--aw-muted); }
 .current-project > span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-header .local-status { color: #7b8b81; gap: 5px; }
+/* Contain the add-project button's existing ::before hit extension. */
+.home-project-tools > .btn { position: relative; }
 .task-area { width: 100%; max-width: 1800px; margin-inline: auto; min-width: 0; container: tasks / inline-size; background: var(--aw-workspace); }
 .task-toolbar { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 8px var(--aw-workspace-inset); min-height: var(--aw-workspace-header); background: var(--aw-canvas); border-bottom: 1px solid var(--aw-line); }
 .task-toolbar-heading { display: flex; align-items: center; gap: 20px; min-width: 0; flex: 1; }

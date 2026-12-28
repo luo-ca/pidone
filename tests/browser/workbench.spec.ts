@@ -966,18 +966,25 @@ for (const viewport of [
     });
     await expect(card.locator(".avatar-stack > span")).toHaveCount(4);
     await expect(card.getByText("+2", { exact: true })).toBeVisible();
-    await expect(
-      card.locator('[title="Developer 1 · fixture/model · 思考强度：high"]'),
-    ).toBeVisible();
+    const avatars = card.locator(".avatar-stack");
+    const first = avatars.getByRole("img", { name: "Developer 1 · fixture/model · 思考强度：high", exact: true });
+    const hint = page.locator(".positioned-tool-hint");
+    await first.hover();
+    await expect(first).not.toHaveAttribute("title");
+    await expect(hint).toHaveText("Developer 1 · fixture/model · 思考强度：high");
     await expect(otherCard.getByText("等待团队就绪")).toBeVisible();
-    await expect(card.locator('[title="Developer 2 · fixture/model · 思考强度：off"]')).toBeVisible();
-    await expect(card.locator('[title="Developer 3 · fixture/model · 思考强度：未记录"]')).toBeVisible();
+    await expect(avatars.getByRole("img", { name: "Developer 2 · fixture/model · 思考强度：off", exact: true })).toBeVisible();
+    await expect(avatars.getByRole("img", { name: "Developer 3 · fixture/model · 思考强度：未记录", exact: true })).toBeVisible();
     await request.post(`/__test/live/${task.id}/members`, {
       data: { count: 5, update: true },
     });
-    await expect(
-      card.locator('[title="Updated Developer · fixture/updated · 思考强度：high"]'),
-    ).toBeVisible();
+    const updated = avatars.getByRole("img", { name: "Updated Developer · fixture/updated · 思考强度：high", exact: true });
+    await expect(updated).toBeVisible();
+    await expect(hint).toHaveText("Updated Developer · fixture/updated · 思考强度：high");
+    await card.getByText("+2", { exact: true }).hover();
+    await expect(hint).toHaveCount(0);
+    await updated.hover();
+    await expect(hint).toHaveText("Updated Developer · fixture/updated · 思考强度：high");
     await expect(card.getByText("+2", { exact: true })).toBeVisible();
 
     // The home card follows the newest public event without opening details.

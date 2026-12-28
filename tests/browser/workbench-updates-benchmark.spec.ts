@@ -264,8 +264,8 @@ async function browseTaskSessions(page: Page, seed: WorkbenchSeed) {
   await expect(picker(page).locator("[data-session-id]")).toHaveCount(2);
   await row(page, seed.pairedTaskSession).click();
   await expect(page.locator(".session-trigger")).toContainText(`${b.search} Task`);
-  await expect(page.locator(".session-trigger .session-avatar")).toHaveAttribute("title", seed.leadName);
-  await expect(row(page, seed.pairedTaskSession).locator(".session-avatar")).toHaveAttribute("title", seed.leadName);
+  await expect(page.locator(".session-trigger .session-avatar")).toHaveAccessibleName(`${seed.leadName} 头像`);
+  await expect(row(page, seed.pairedTaskSession).locator(".session-avatar")).toHaveAccessibleName(`${seed.leadName} 头像`);
   await row(page, seed.current).click();
   await searchBox.fill("");
   await expect(picker(page).locator("[data-session-id]")).toHaveCount(b.mainCount);

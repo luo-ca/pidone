@@ -44,7 +44,12 @@ for (const { width, language, colorScheme } of [
   await expect(fact(dialog, language === "en" ? "Cache hit rate" : "缓存命中率")).toHaveText("0%");
   const context = fact(dialog, language === "en" ? "Context" : "上下文");
   await expect(context.locator('[data-compact="0"]')).toBeVisible();
-  await expect(context.locator('[data-compact="256K"]')).toHaveAttribute("title", "256,000");
+  const fullWindow = context.locator('[data-compact="256K"]');
+  await expect(fullWindow.locator(".sr-only")).toHaveText("256,000");
+  await expect(fullWindow).not.toHaveAttribute("title");
+  await fullWindow.hover();
+  await expect(dialog.locator(".positioned-tool-hint")).toHaveText("256,000");
+  await page.mouse.move(0, 0);
   await expect(context.getByText(language === "en" ? "0% · Normal" : "0% · 正常", { exact: true })).toBeVisible();
   await expect(dialog.getByText(language === "en" ? "No execution records" : "暂无执行记录", { exact: true })).toBeVisible();
   await expect(dialog.locator(".worker-execution-detail")).toContainText("Complete assignment ".repeat(100).trim());

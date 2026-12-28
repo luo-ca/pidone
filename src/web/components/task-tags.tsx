@@ -25,7 +25,7 @@ export function TaskTagList({
           className={cn("task-tag", toneClass(tag))}
           key={`${tagIdentity(tag)}-${index}`}
           data-tag={tag}
-          title={tag}
+          data-action-hint={tag}
         >
           {tag}
         </span>
@@ -67,7 +67,7 @@ export function TaskTags({
             )}
             key={tagIdentity(tag)}
             data-tag={tag}
-            title={tag}
+            data-action-hint={tag}
             aria-label={t(m, selected ? "unfilterTag" : "filterTag", { tag })}
             aria-pressed={selected}
             onClick={(event) => {

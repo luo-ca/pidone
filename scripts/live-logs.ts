@@ -53,7 +53,7 @@ try {
     )
     .not.toBe("");
   const card = page.locator(`[data-task-id="${taskId}"]`);
-  await expect(card.locator(".avatar-stack > span[title]").first()).toBeVisible(
+  await expect(card.locator(".avatar-stack > [role=img]").first()).toBeVisible(
     { timeout: 180_000 },
   );
   expect(await page.getByRole("dialog", { name: "Task 详情" }).count()).toBe(0);

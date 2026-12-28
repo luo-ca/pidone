@@ -519,10 +519,7 @@ async function readLayout(page: Page): Promise<Layout> {
         : [],
       trackedFiles: {
         count: tracked.length,
-        path:
-          tracked[0]?.getAttribute("data-change-file-path") ??
-          tracked[0]?.getAttribute("title") ??
-          null,
+        path: tracked[0]?.getAttribute("data-change-file-path") ?? null,
       },
       proposalRow: proposalRow
         ? { rect: rect(proposalRow), visible: visible(proposalRow) }
@@ -687,6 +684,8 @@ test("task opens the exact running prototype from preview and source in both rea
     await expand.click();
     const modal = await expectCenteredTaskDialog(page);
     await expect(modal).toHaveAccessibleName(first!.title);
+    await expect(modal.locator("iframe")).toHaveAccessibleName(first!.title);
+    await expect(modal.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
     await expect(expand).toBeFocused();
     await openWindow(first!.path, "details");
     await expect(modal).toBeVisible();

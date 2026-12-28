@@ -244,8 +244,8 @@ export function Sheet({
             {t(m, "sheetDescription", { title })}
           </DialogPrimitive.Description>
           <DialogHeader className={headerClassName} title={heading === undefined
-            ? <DialogPrimitive.Title title={title}>{title}</DialogPrimitive.Title>
-            : <h2 title={heading}>{heading}</h2>}>
+            ? <DialogPrimitive.Title data-action-hint={title}>{title}</DialogPrimitive.Title>
+            : <h2 data-action-hint={heading}>{heading}</h2>}>
             {headerActionsBeforeClose && headerActions}
             <DialogPrimitive.Close asChild>
               <DialogCloseButton className="sheet-close" label={t(m, "closeDetails")} hint={t(m, "close")} />

@@ -168,7 +168,8 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       const bounds = (await modal.boundingBox())!;
       expect(bounds.width).toBe(width - 32);
       const switcher = modal.getByRole("combobox", { name: zh ? "阅读资料" : "Reading material" });
-      await expect(switcher).toHaveAttribute("title", `${long.title} · v1`);
+      await expect(switcher).not.toHaveAttribute("title");
+      await expect(switcher.locator('option:checked')).toHaveText(`${long.title} · v1`);
       const prototypeBar = await measureBar(modal.locator(".prototype-detail-bar"));
       assertBar(prototypeBar, 44, touchTarget);
       const externalLabel = zh ? "在新窗口打开" : "Open in new window";
@@ -186,13 +187,41 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       await expect(hint).toHaveText(externalLabel);
       await expect(hint).toHaveCSS("opacity", "1");
       const focus = { hint: await hint.innerText(), ring: await external.evaluate(node => getComputedStyle(node).outlineWidth) };
+      // Other existing reader tools lie between the new-window link and the picker.
+      for (let i = 0; i < 8 && !await switcher.evaluate(node => node === document.activeElement); i++) {
+        await page.keyboard.press("Shift+Tab");
+      }
+      await expect(switcher).toBeFocused();
+      await expect(hint).toHaveText(`${long.title} · v1`);
+      await expect(hint).toBeInViewport({ ratio: 1 });
+      await expect(hint).toHaveCSS("pointer-events", "none");
+      await expect(hint).toHaveCSS("overflow-wrap", "anywhere");
       await page.screenshot({ path: info.outputPath(`task-prototype-touch-${width}.png`) });
       await switcher.tap();
-      // When using the browser's customizable picker, Esc closes only the picker.
-      if (await switcher.evaluate(node => node.matches(":open"))) {
+      await expect(hint).toHaveCount(0);
+      // In Chromium, exercise the live picker and ensure this regression cannot skip it.
+      if (browser.browserType().name() === "chromium") {
+        const pickerOpen = () => switcher.evaluate(node => node.matches(":open"));
+        await expect.poll(pickerOpen).toBe(true);
+        const picker = (await switcher.boundingBox())!;
+        await page.mouse.move(picker.x + picker.width / 2, picker.y + picker.height / 2);
+        await page.waitForTimeout(550);
+        await expect(hint).toHaveCount(0);
         await page.keyboard.press("Escape");
-        await expect.poll(() => switcher.evaluate(node => node.matches(":open"))).toBe(false);
+        await expect.poll(pickerOpen).toBe(false);
         await expect(modal).toBeVisible();
+        await expect(switcher).toBeFocused();
+        await expect(hint).toHaveCount(0);
+        await page.keyboard.press("Space");
+        await expect.poll(pickerOpen).toBe(true);
+        await expect(hint).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect.poll(pickerOpen).toBe(false);
+        await expect(modal).toBeVisible();
+        await expect(switcher).toBeFocused();
+        await page.waitForTimeout(550);
+        await expect(hint).toHaveCount(0);
+        await expect(switcher.locator('option:checked')).toHaveText(`${long.title} · v1`);
       }
       await switcher.selectOption("change");
       const change = page.getByRole("dialog", { name: "OpenSpec Change" });
@@ -205,6 +234,9 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       expect((await file.boundingBox())!.height).toBeGreaterThanOrEqual(36);
       await file.tap();
       await expect(change.locator("[data-change-reader-body]")).toContainText("WORKTREE-LONG-MARKDOWN");
+      const pathHeading = change.getByRole("heading", { name: "long-body.md", exact: true });
+      await expect(pathHeading).not.toHaveAttribute("title");
+      await expect(pathHeading).toHaveAccessibleDescription("notes/long-body.md");
       await expect(change.locator("[data-reader-external]")).toHaveCount(0);
       await writeFile(info.outputPath(`task-reader-touch-${width}.json`), JSON.stringify({ locale, focus, bounds, tools, prototypeBar, changeBar }, null, 2));
       await change.locator("[data-reader-expand]").tap();
@@ -265,6 +297,13 @@ test("new Main message card in split Chat", async ({ page, request }, info) => {
   const modal = card.getByRole("dialog");
   const bounds = (await modal.boundingBox())!;
   expect(bounds).toMatchObject({ x: 200, y: 90, width: 1040, height: 720 });
+  await pointerHint(modal.locator(".vp-preview-bar > strong"), "任务详情原型");
+  const primary = modal.getByRole("button", { name: "右侧抽屉", exact: true });
+  await primary.hover();
+  await expect(actionHint(page)).toHaveText("右侧抽屉");
+  await expect(actionHint(page)).toBeInViewport({ ratio: 1 });
+  await expect(modal.locator("iframe")).toHaveAccessibleName("右侧抽屉");
+  await expect(modal.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts");
   await page.screenshot({ path: info.outputPath("chat-dialog-split.png") });
   const popup = await Promise.all([page.waitForEvent("popup"), modal.getByRole("link", { name: "在新窗口打开" }).click()]).then(([popup]) => popup);
   await expect(popup.frameLocator("iframe").getByText("测试已通过")).toBeVisible();

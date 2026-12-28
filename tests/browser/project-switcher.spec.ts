@@ -40,6 +40,11 @@ test("long project list scrolls independently and edge controls remain usable", 
   const toolbar = dialog.locator(".home-project-toolbar");
   const columns = dialog.locator(".project-table-heading");
   await expect(dialog.locator(".project-table-row")).toHaveCount(40);
+  const firstPath = dialog.locator(".project-row-path").first();
+  await firstPath.hover();
+  await expect(firstPath).toHaveText(projects[0]!.path);
+  await expect(dialog.locator(".tool-hint:visible")).toHaveText(projects[0]!.path);
+  await expect(firstPath).not.toHaveAttribute("title");
   const before = await Promise.all([heading, toolbar, columns].map(x => x.boundingBox()));
   const metrics = await table.evaluate(el => ({ height: el.clientHeight, scrollHeight: el.scrollHeight }));
   expect(metrics.scrollHeight).toBeGreaterThan(metrics.height * 2);
@@ -48,13 +53,14 @@ test("long project list scrolls independently and edge controls remain usable", 
     const row = dialog.locator(".project-table-row").nth(index);
     const open = row.getByRole("link", { name: "Open in this tab", exact: true });
     await open.hover();
-    const tip = page.locator(".project-switcher-tip");
+    const tip = dialog.locator(".positioned-tool-hint:visible");
     await page.waitForTimeout(200);
     await expect(tip).toHaveCount(0);
     await heading.hover();
     await page.waitForTimeout(500);
     await expect(tip).toHaveCount(0);
     await open.hover();
+    await expect(open).toHaveAccessibleName("Open in this tab");
     await expect(tip).toHaveText("Open in this tab");
     await expect(tip).toHaveAttribute("data-hover-tip-mode", "pointer");
     await insideViewport(tip, page);
@@ -63,6 +69,7 @@ test("long project list scrolls independently and edge controls remain usable", 
     await page.keyboard.press("Tab");
     const next = row.getByRole("link", { name: "Open in new tab" });
     await expect(next).toBeFocused();
+    await expect(next).toHaveAccessibleName("Open in new tab");
     await expect(tip).toHaveText("Open in new tab");
     await expect(tip).toHaveAttribute("data-hover-tip-mode", "keyboard");
     await insideViewport(tip, page);

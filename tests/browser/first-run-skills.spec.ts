@@ -109,6 +109,7 @@ test("first run filters and bulk selection preserve choices across sources witho
   await expect(pathTool).toBeFocused();
   await expect(tip).toBeVisible();
   await expect(tip).toHaveText("展开路径");
+  expect(await pathTool.evaluate(el => el.closest("[title]")?.outerHTML)).toBeUndefined();
   // Keep the shared inset keyboard focus ring used by the original path control.
   expect(await outline()).toEqual(["solid", "2px", "-2px"]);
   await page.keyboard.press("Shift+Tab");

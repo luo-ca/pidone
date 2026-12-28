@@ -326,7 +326,7 @@ test("directory dialog retains failures and accepts unprepared Git projects with
   const browse=dialog.getByRole("button",{name:"浏览",exact:true});
   await expect(browse).toHaveText("");
   await browse.hover();
-  await expect.poll(()=>browse.evaluate(button=>getComputedStyle(button,"::after").content)).toBe('"浏览"');
+  await expect(dialog.locator(".tool-hint:visible")).toHaveText("浏览");
   await dialog.getByRole("button",{name:"添加并打开"}).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
   await expect(path).toHaveValue(repos.invalid);
@@ -390,19 +390,17 @@ test("English narrow directory browsing and duplicate feedback remain accessible
   await expect(browse.locator("svg.lucide-folder-open")).toHaveCount(1);
   const before=await browse.boundingBox(), fieldBefore=await path.boundingBox(), addBefore=await add.boundingBox();
   expect(before).toMatchObject({width:36,height:36});
-  const checkTip=async()=>expect(await browse.evaluate(button=>{
-    const tip=getComputedStyle(button,"::after"), box=button.getBoundingClientRect();
-    const form=button.closest("form")!.getBoundingClientRect();
-    return {
-      content:tip.content,
-      onlyTip:!button.hasAttribute("title")&&getComputedStyle(button,"::before").content==="none",
-      fits:box.right<=form.right&&box.right-parseFloat(tip.width)>=form.left&&box.top-5-parseFloat(tip.height)>=form.top,
-    };
-  })).toEqual({content:'"Browse"',onlyTip:true,fits:true});
+  const tip=dialog.locator(".tool-hint:visible");
+  const checkTip=async()=>{
+    await expect(browse).toHaveAccessibleName("Browse");
+    await expect(browse).not.toHaveAttribute("title");
+    await expect(tip).toHaveText("Browse");
+    await expect(tip).toBeInViewport({ratio:1});
+  };
   await browse.hover();
   await checkTip();
   await page.mouse.move(0,0);
-  await expect.poll(()=>browse.evaluate(button=>getComputedStyle(button,"::after").content)).toBe("none");
+  await expect(tip).toHaveCount(0);
   await path.focus();
   await page.keyboard.press("Tab");
   await expect(browse).toBeFocused();
@@ -440,7 +438,7 @@ test("English narrow directory browsing and duplicate feedback remain accessible
     await path.fill(second);
     await expect(browse).toBeEnabled();
     await browse.click();
-    await expect(dialog.locator(".project-directory-location > span")).toHaveAttribute("title",second);
+    await expect(dialog.locator(".project-directory-location > span")).toHaveText(second);
     await expect(browse).toBeFocused();
     expect(await browse.boundingBox()).toEqual(before);
     expect(await path.boundingBox()).toEqual(fieldBefore);
@@ -449,8 +447,12 @@ test("English narrow directory browsing and duplicate feedback remain accessible
   await oldDone;
   expect(reads).toBe(1);
   await expect(path).toHaveValue(second);
-  await expect(dialog.locator(".project-directory-location > span")).toHaveAttribute("title",second);
+  const location=dialog.locator(".project-directory-location > span");
+  await expect(location).toHaveText(second);
   await expect(browse).toBeFocused();
+  await location.hover();
+  await expect(tip).toHaveText(second);
+  await expect(location).not.toHaveAttribute("title");
   await page.unroute(firstRead);
   await path.fill(first);
   await browse.click();
@@ -490,12 +492,15 @@ test("home ledger dimensions, filtering and real row actions in both languages",
     await expect(row(page,projects[1]!.id).locator(".project-task-count")).toContainText("0");
     await expect(row(page,projects[2]!.id).locator(".project-task-count")).toContainText("—");
     const open=row(page,projects[0]!.id).getByRole("link",{name:lang==="en"?"Open in this tab":"在当前标签页打开"});
+    const previousToolbar = await toolbar.boundingBox();
     await page.keyboard.press("Tab");
     for (let i=0;i<30 && !(await open.evaluate(el=>el===document.activeElement));i++) await page.keyboard.press("Tab");
     await expect(open).toBeFocused();
-    expect(await open.evaluate(el=>getComputedStyle(el,"::after").content)).toContain(lang==="en"?"Open in this tab":"在当前标签页打开");
+    await expect(page.locator(".tool-hint:visible")).toHaveText(lang==="en"?"Open in this tab":"在当前标签页打开");
     const dimensions=await toolbar.evaluate(el=>{const h=el.querySelector("h1")!, search=el.querySelector(".project-search")!, add=el.querySelector(".home-project-tools > .btn")!;return {toolbar:el.getBoundingClientRect().height,title:parseFloat(getComputedStyle(h).fontSize),search:search.getBoundingClientRect().height,add:add.getBoundingClientRect().height,padding:getComputedStyle(el).paddingTop}});
-    expect(dimensions).toEqual({toolbar:48,title:16,search:32,add:32,padding:"8px"});
+    // The desktop workspace rhythm already overrides the original ledger sizing.
+    expect(dimensions).toEqual({toolbar:56,title:20,search:32,add:32,padding:"0px"});
+    expect(await toolbar.boundingBox()).toEqual(previousToolbar);
     await page.screenshot({path:testInfo.outputPath(`home-${lang}-desktop.png`)});
     await writeFile(testInfo.outputPath(`home-${lang}-dimensions.json`),JSON.stringify(dimensions,null,2));
     const search=page.getByRole("searchbox",{name:lang==="en"?"Search by name or path":"搜索名称或路径"});

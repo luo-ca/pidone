@@ -120,8 +120,19 @@ test("preparing tasks tick on the board, evolution sign and shared detail withou
   await expect.poll(() => seconds(cardElapsed)).toBeGreaterThanOrEqual(start + 2);
   expect(apiReads.count, apiReads.paths.join(", ")).toBe(0);
 
-  // The same Task opens from the board and keeps its status and log.
-  await card.locator(".card-open").click();
+  const hint = page.locator(".positioned-tool-hint");
+  await cardElapsed.hover();
+  await expect(cardElapsed).not.toHaveAttribute("title");
+  await expect(hint).toContainText(/累计执行时长.*暂停不计/);
+  const shown = await hint.innerText();
+  await expect.poll(() => seconds(cardElapsed)).toBeGreaterThanOrEqual(start + 4);
+  await expect(hint).toContainText(/累计执行时长.*暂停不计/);
+  await expect(hint).not.toHaveText(shown);
+
+  // Clicking the hinted readout still opens the same Task, and restores the
+  // original title button rather than adding a new tab stop to the card.
+  await cardElapsed.click();
+  await expect(hint).toHaveCount(0);
   const detail = page.getByRole("dialog", { name: "Task 详情" });
   await expect(detail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
   const detailValue = detailReadout(detail);

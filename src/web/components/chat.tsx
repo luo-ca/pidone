@@ -908,7 +908,7 @@ const SessionPicker = memo(function SessionPicker({
       <IdentityCopyFeedback className="session-copy-status" feedback={copyFeedback}
         success={t(uiMessages, "uiSessionIdCopied")}
         failure={t(uiMessages, "uiSessionIdCopyFailed", { name: sessions.find(row => row.id === copyFeedback?.value)?.name ?? "" })} />
-      {interaction.tip && createPortal(<div className="session-details-tip" aria-hidden="true" data-hover-tip-mode={interaction.tip.mode}
+      {interaction.tip && createPortal(<div className="tool-hint session-details-tip" aria-hidden="true" data-hover-tip-mode={interaction.tip.mode}
         style={{ top: interaction.tip.top, left: interaction.tip.left, right: interaction.tip.right, maxWidth: interaction.tip.maxWidth,
           transform: interaction.tip.lift ? `translateY(${interaction.tip.lift})` : undefined }}>{interaction.tip.text}</div>, document.body)}
     </aside>
@@ -988,7 +988,7 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
   return <>
     <div className="session-row-line">
       <button type="button" className="session-row-open" data-session-id={id} aria-current={current ? "true" : undefined}
-        data-session-details={details} title={details} disabled={saving}
+        data-session-details={details} data-action-hint={details} disabled={saving}
         aria-label={[name, fullTime, busy ? t(uiMessages, "uiResponding") : null].filter(Boolean).join(" · ")}
         onContextMenu={event => event.preventDefault()}
         onClick={event => onOpen(id, event.currentTarget, event.detail)}>
@@ -1001,8 +1001,9 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
       </button>
       <button ref={triggerRef} id={main ? `more-${id}` : undefined} type="button"
         className={cn("session-row-time", main && "session-row-more")} tabIndex={main && expanded ? 0 : -1} hidden={!main && expanded}
-        title={main && expanded ? undefined : fullTime} data-tip={main ? t(uiMessages, "uiMoreSessionActions") : undefined}
-        data-hover-tip={main ? "" : undefined}
+        data-action-hint={main && expanded ? undefined : fullTime}
+        data-tip={main && expanded ? t(uiMessages, "uiMoreSessionActions") : undefined} data-hover-tip={main && expanded ? "" : undefined}
+        data-hint-collapsed-only
         aria-label={t(uiMessages, "uiShowSessionActions", { name, time: fullTime })}
         aria-expanded={main ? !!toolbar : undefined} aria-controls={toolbar ? sessionToolbarId(id) : undefined}
         onClick={(event) => onReveal(row, event.detail === 0)}>
@@ -1092,7 +1093,7 @@ function DraftPreview({
         <FileText size={20} aria-hidden="true" />
       )}
       <div className="file-info">
-        <strong title={item.file.name}>{item.file.name}</strong>
+        <strong data-action-hint={item.file.name}>{item.file.name}</strong>
         <small>
           {image ? t(uiMessages, "uiImage") : item.file.name.split(".").at(-1)?.toUpperCase()} ·{" "}
           {sizeLabel(item.file.size, locale)}
@@ -1146,7 +1147,7 @@ function ImageAttachmentDialog({ file, trigger, onClose }: {
       }
     }}
   >
-    <DialogHeader title={<h2 title={file.name}>{file.name}</h2>}>
+    <DialogHeader title={<h2 data-action-hint={file.name}>{file.name}</h2>}>
       <DialogCloseButton ref={closeButton} label={t(uiMessages, "closeImagePreview")} onClick={close} />
     </DialogHeader>
     <div className="image-attachment-body">
@@ -1171,10 +1172,10 @@ function Attachments({
     >
       {files.map((file) => {
         const image = imageMimeTypes.includes(file.mimeType);
-        const info = <span className="file-info"><strong title={file.name}>{file.name}</strong><small>{image ? t(uiMessages, "uiImage") : t(uiMessages, "uiTextCode")} · {sizeLabel(file.size, locale)}</small></span>;
-        return image && !compact ? <button key={file.id} type="button" className="sent-file sent-image" aria-label={`${t(uiMessages, "uiViewImage")} ${file.name}`} onClick={(event) => setPreview({ file, trigger: event.currentTarget })}>
+        const info = <span className="file-info"><strong>{file.name}</strong><small>{image ? t(uiMessages, "uiImage") : t(uiMessages, "uiTextCode")} · {sizeLabel(file.size, locale)}</small></span>;
+        return image && !compact ? <button key={file.id} type="button" className="sent-file sent-image" data-action-hint={file.name} aria-label={`${t(uiMessages, "uiViewImage")} ${file.name}`} onClick={(event) => setPreview({ file, trigger: event.currentTarget })}>
           <img src={fileUrl(file)} alt={file.name} loading="lazy" />{info}</button> :
-          <a key={file.id} className="sent-file" href={fileUrl(file)} target="_blank" rel="noreferrer" aria-label={`${t(uiMessages, image ? "uiViewImage" : "uiDownloadAttachment")} ${file.name}`}><FileText size={17} aria-hidden="true" />{info}</a>;
+          <a key={file.id} className="sent-file" data-action-hint={file.name} href={fileUrl(file)} target="_blank" rel="noreferrer" aria-label={`${t(uiMessages, image ? "uiViewImage" : "uiDownloadAttachment")} ${file.name}`}><FileText size={17} aria-hidden="true" />{info}</a>;
       })}
       {preview && <ImageAttachmentDialog file={preview.file} trigger={preview.trigger} onClose={() => setPreview(null)} />}
     </div>
@@ -1842,7 +1843,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
       {picker}
       <div className="deck-head tool-hint-scope">
         {review ? <div className="deck-identity">
-          <SessionAvatar session={session} /><span className="deck-context"><b title={session.name}>{session.name}</b><span className="deck-meta"><span className="deck-recipient" title={headerTargetName}>{headerTargetName}</span>{busy && <span className="deck-activity"><i className="thinking-dot" aria-hidden="true" /><span>{t(uiMessages, "uiResponding")}</span></span>}</span></span>
+          <SessionAvatar session={session} /><span className="deck-context"><b data-action-hint={session.name}>{session.name}</b><span className="deck-meta"><span className="deck-recipient" data-action-hint={headerTargetName}>{headerTargetName}</span>{busy && <span className="deck-activity"><i className="thinking-dot" aria-hidden="true" /><span>{t(uiMessages, "uiResponding")}</span></span>}</span></span>
         </div> : <button ref={sessionTrigger} type="button" className="deck-identity session-trigger" aria-label={`${t(uiMessages, "uiSessionList")}: ${session.name}, ${headerTargetName}${busy ? ` · ${t(uiMessages, "uiResponding")}` : ""}`} aria-expanded={showSessions} aria-controls="chat-sessions" disabled={renameSaving} onClick={() => temporarySessions ? ui.set({ showSessions: !showSessions }) : setStandaloneSessions(!showSessions)}>
           <SessionAvatar session={session} />
           <span className="deck-context">
@@ -2177,11 +2178,8 @@ function ChatMessageBody({
         {typeLabel && (
           <span
             className={cn("message-type", message.type)}
-            title={
-              message.type === "attention"
-                ? t(m, "attentionHint")
-                : t(m, "completionHint")
-            }
+            data-action-hint={message.type === "attention" ? t(m, "attentionHint") : t(m, "completionHint")}
+            aria-description={message.type === "attention" ? t(m, "attentionHint") : t(m, "completionHint")}
           >
             {typeLabel}
           </span>

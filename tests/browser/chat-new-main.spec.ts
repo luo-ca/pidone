@@ -1098,7 +1098,8 @@ for (const locale of ["zh", "en"] as const) {
     const listLabel = `${locale === "zh" ? "会话列表" : "Session list"}: ${original.name}`;
     await expect(trigger).toHaveAccessibleName(`${listLabel}, Main`);
     await expect(trigger).not.toHaveAttribute("title");
-    await expect(avatar).toHaveAttribute("title", "Main");
+    await expect(avatar).toHaveAccessibleName(locale === "zh" ? "Main 头像" : "Main avatar");
+    await expect(avatar).not.toHaveAttribute("title");
     await expect(button).toHaveAccessibleName(label);
     await expect(button).not.toHaveAttribute("title");
     await expect(button).toHaveAttribute("aria-keyshortcuts", "Control+Alt+N");
@@ -1108,10 +1109,9 @@ for (const locale of ["zh", "en"] as const) {
     await expect(sessionHint).toBeVisible();
     await expect(visibleHints).toHaveCount(1);
     await avatar.hover();
-    // Chromium's native tooltip lives outside the page. Assert its actual hit target
-    // and that no in-page hint can overlap it.
-    await expect(trigger.locator(".session-avatar[title]:hover")).toHaveCount(1);
-    await expect(visibleHints).toHaveCount(0);
+    await expect(sessionHint).toBeHidden();
+    await expect(visibleHints).toHaveText("Main");
+    await expect(visibleHints).toHaveCount(1);
     await page.mouse.move(0, 0);
     await page.keyboard.press("Tab");
     await trigger.focus();
@@ -1123,7 +1123,7 @@ for (const locale of ["zh", "en"] as const) {
     await expect(visibleHints).toHaveCount(1);
     await avatar.hover();
     await expect(trigger).toBeFocused();
-    await expect(visibleHints).toHaveCount(0);
+    await expect(visibleHints).toHaveText("Main");
     await page.mouse.move(0, 0);
     await expect(sessionHint).toBeHidden();
     await button.focus();
@@ -1143,7 +1143,7 @@ for (const locale of ["zh", "en"] as const) {
     await expect(visibleHints).toHaveCount(1);
     await avatar.hover();
     await expect(button).toBeFocused();
-    await expect(visibleHints).toHaveCount(0);
+    await expect(visibleHints).toHaveText("Main");
     await context.hover();
     await expect(sessionHint).toBeVisible();
     await expect(visibleHints).toHaveCount(1);

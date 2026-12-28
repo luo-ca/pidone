@@ -96,6 +96,15 @@ const FULL_TEXT_LIMIT = 16_000;
 // A collapsed body still needs enough content for the two-line CSS clamp
 // without mounting a very large text node in every virtual row.
 const COLLAPSED_TEXT_LIMIT = 4_000;
+// The hover preview is intentionally smaller than the existing reading pane.
+const OUTPUT_HINT_LIMIT = 400;
+const OUTPUT_HINT_LINES = 4;
+function outputHint(value: string) {
+  const lines = value.slice(0, OUTPUT_HINT_LIMIT).split(/\r?\n/, OUTPUT_HINT_LINES + 1);
+  return value.length > OUTPUT_HINT_LIMIT || lines.length > OUTPUT_HINT_LINES
+    ? `${lines.slice(0, OUTPUT_HINT_LINES).join("\n").trimEnd()}…`
+    : value;
+}
 
 function boundedText(value: string, expanded: boolean) {
   const source = expanded ? value : value.slice(0, COLLAPSED_TEXT_LIMIT);
@@ -718,10 +727,6 @@ export function TaskLog({
                   detailsOpen && record.message?.content
                     ? boundedText(record.message.content, true)
                     : null;
-                const detailsOutput =
-                  detailsOpen && record.output
-                    ? boundedText(record.output, true)
-                    : null;
                 const detailsBody =
                   detailsOpen && bodyText
                     ? boundedText(bodyText, true)
@@ -980,7 +985,7 @@ export function TaskLog({
                               </div>
                             )}
                             {record.output && (
-                              <div className="log-output" title={record.output}>
+                              <div className="log-output" data-action-hint={outputHint(record.output)}>
                                 {outputPreview(record.output)}
                               </div>
                             )}
@@ -1011,13 +1016,12 @@ export function TaskLog({
                                       {detailsMessage.text}
                                     </pre>
                                   )}
-                                  {detailsOutput && (
+                                  {record.output && (
                                     <pre className="log-full-output">
-                                      {detailsOutput.text}
+                                      {record.output}
                                     </pre>
                                   )}
-                                  {((detailsMessage?.truncated ?? false) ||
-                                    (detailsOutput?.truncated ?? false)) && (
+                                  {detailsMessage?.truncated && (
                                     <p className="log-truncated">
                                       {t(m, "textTailLimited", {
                                         count: characterCount(FULL_TEXT_LIMIT),

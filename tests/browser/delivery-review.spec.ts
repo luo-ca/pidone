@@ -147,9 +147,18 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     const taskSession = (await snapshot()).sessions.find(session => session.taskId === taskId)!;
     expect(taskSession.id).toBeTruthy();
     const pending = card("In review");
-    await expect(pending.getByText(summary(1), { exact: true })).toBeVisible();
+    const cardSummary = pending.getByText(summary(1), { exact: true });
+    await cardSummary.hover();
+    const cardHint = page.locator(".positioned-tool-hint");
+    await expect(cardHint).toHaveText(summary(1));
     await expect(pending.getByText("Evidence items: 7", { exact: true })).toBeVisible();
-    await expect(pending.locator("time")).toHaveAttribute("datetime", first.version.submittedAt);
+    const time = pending.locator("time");
+    const submitted = new Date(first.version.submittedAt).toLocaleString("en");
+    await expect(time).toHaveAttribute("datetime", first.version.submittedAt);
+    await expect(time).toHaveAccessibleDescription(submitted);
+    await time.hover();
+    await expect(time).not.toHaveAttribute("title");
+    await expect(cardHint).toHaveText(submitted);
     const opener = pending.locator(".card-open");
     await opener.press("Enter");
     await ready("en", 1);
@@ -194,11 +203,47 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     await page.keyboard.press("Escape");
     await expect(zoom).toBeFocused();
 
-    await review("en").getByRole("button", { name: "Read: Counter guide v1" }).click();
+    const guide = first.version.evidence.find(item => item.title === "Counter guide v1")!;
+    const restricted = "https://example.invalid/review-reader-boundary";
+    const outbound: string[] = [];
+    await page.route(`${restricted}/**`, async route => { outbound.push(route.request().url()); await route.abort(); });
+    await page.route(`${f.api}/tasks/${taskId}/deliveries/1/evidence/${guide.id}`, async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: await response.text() + [
+        "", `[Titled label](${restricted}/link \"Literal <b>hint</b>\")`, "",
+        `[Untitled label](${restricted}/untitled)`, "",
+        `![Blocked picture](${restricted}/picture \"An image title\")`, "",
+        `<img src=\"${restricted}/html\" title=\"Blocked HTML\">`, "",
+      ].join("\n") });
+    });
+    const readGuide = review("en").getByRole("button", { name: "Read: Counter guide v1" });
+    await readGuide.click();
     const markdown = page.getByRole("dialog", { name: "Counter guide v1" });
+    const document = markdown.locator(".dr-document");
     await expect(markdown.getByRole("heading", { name: "Counter operation v1" })).toBeVisible();
     await expect(markdown.locator("strong")).toHaveText("Increase");
+    const header = markdown.getByRole("heading", { name: "Counter guide v1" });
+    await header.hover();
+    const documentHint = markdown.locator(".positioned-tool-hint");
+    await expect(header).not.toHaveAttribute("title");
+    await expect(documentHint).toHaveText("Counter guide v1");
+    const titledLink = document.getByText("Titled label", { exact: true });
+    await titledLink.hover();
+    await expect(titledLink).not.toHaveAttribute("title");
+    await expect(titledLink).toHaveAccessibleDescription("Literal <b>hint</b>");
+    await expect(documentHint).toHaveText("Literal <b>hint</b>");
+    await expect(documentHint.locator("b")).toHaveCount(0);
+    await expect(documentHint).toBeInViewport({ ratio: 1 });
+    await titledLink.click();
+    await expect(markdown).toBeVisible();
+    await document.getByText("Untitled label", { exact: true }).hover();
+    await expect(document.getByText("Untitled label", { exact: true })).not.toHaveAttribute("data-action-hint");
+    await expect(documentHint).toHaveCount(0);
+    await expect(document.locator("a, img, iframe, [title]")).toHaveCount(0);
+    expect(outbound).toEqual([]);
     await page.keyboard.press("Escape");
+    await expect(readGuide).toBeFocused();
+    await expect(documentHint).toHaveCount(0);
     const downloading = page.waitForEvent("download");
     await review("en").getByRole("link", { name: "Download: Counter sample v1" }).click();
     const downloaded = await downloading;

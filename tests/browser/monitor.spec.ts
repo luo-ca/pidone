@@ -155,7 +155,7 @@ async function openMonitor(page: Page) {
 async function expectToken(root: Locator, full: string, compact: string) {
   const token = root.locator(`.task-monitor-token[data-exact="${full}"]`).first();
   await expect(token).toHaveAttribute("data-compact", compact);
-  await expect(token).toHaveAttribute("title", full);
+  await expect(token).not.toHaveAttribute("title");
   await expect(token.locator('[aria-hidden="true"]')).toHaveText(compact);
   await expect(token.locator(".sr-only")).toHaveText(full);
 }

@@ -346,8 +346,8 @@ for (const layout of ["desktop", "narrow", "split"] as const) {
     await expect(page.getByRole("button", { name: "hidden-fixture" })).toHaveCount(0);
 
     const colors = async () => ignored.evaluate(el => {
-      const normal = [...document.querySelectorAll<HTMLButtonElement>(".project-files-row")].find(row => row.title === "preview-dir")!;
-      const file = [...document.querySelectorAll<HTMLButtonElement>(".project-files-row")].find(row => row.title === ".gitignore")!;
+      const normal = [...document.querySelectorAll<HTMLButtonElement>(".project-files-row")].find(row => row.querySelector(".project-files-name")?.textContent === "preview-dir")!;
+      const file = [...document.querySelectorAll<HTMLButtonElement>(".project-files-row")].find(row => row.querySelector(".project-files-name")?.textContent === ".gitignore")!;
       const color = (node: Element) => getComputedStyle(node).color;
       return { name: color(el.querySelector(".project-files-name")!), icon: color(el.querySelector(".project-files-entry-icon")!), arrow: color(el.querySelector("svg")!), normalName: color(normal.querySelector(".project-files-name")!), normalIcon: color(normal.querySelector(".project-files-entry-icon")!), normalArrow: color(normal.querySelector("svg")!), fileName: color(file.querySelector(".project-files-name")!), fileIcon: color(file.querySelector("svg")!), background: getComputedStyle(el.closest(".project-files-tree")!).backgroundColor };
     });
