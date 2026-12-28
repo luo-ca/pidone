@@ -361,7 +361,7 @@ for (const kind of ["pending", "history"] as const) test(`proposal ${kind} opens
   if (kind === "pending") {
     await expect(approval).not.toBeChecked();
     await approval.check();
-    await expect(team).toBeVisible();
+    await expect(team.locator(".ep-trigger")).toBeVisible();
     teamBefore = await team.innerText();
   } else {
     await expect(dialog.locator(".proposal-footer")).toHaveCount(0);

@@ -1349,7 +1349,7 @@ test("proposal expanded material switch preserves selection and layered exits", 
     const approval = dialog.getByRole("checkbox", { name: "合并前需要人工验收" });
     await approval.check();
     const team = dialog.locator(".ep-summary");
-    await expect(team).toBeVisible();
+    await expect(team.locator(".ep-trigger")).toBeVisible();
     const teamValue = await team.innerText();
     const file = dialog.locator('.change-reader-file[data-change-file-path="long-notes.md"]');
     await file.click();
