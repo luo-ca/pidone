@@ -1,0 +1,115 @@
+import { expect, test } from "@playwright/test";
+
+test("search editing and card focus have a single owner", async ({ page, request }) => {
+  expect((await request.post("/__test/task-identifiers/setup")).ok()).toBeTruthy();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/projects/P-000000000001");
+  const search = page.locator(".task-search input").first();
+  const shell = page.locator(".task-search").first();
+  await search.click();
+  const pointerBeforeShortcut = await shell.evaluate(el => getComputedStyle(el).outlineColor);
+  await page.keyboard.press("Control+k");
+  await expect(search).toBeFocused();
+  expect(await shell.evaluate(el => getComputedStyle(el).outlineColor)).not.toBe(pointerBeforeShortcut);
+  await search.click();
+  expect(await shell.evaluate(el => getComputedStyle(el).outlineColor)).toBe(pointerBeforeShortcut);
+  await search.fill("fixture");
+  await expect(shell).toHaveCSS("outline-width", "2px");
+  const pointerColor = await shell.evaluate(el => getComputedStyle(el).outlineColor);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(search).toBeFocused();
+  await expect(shell).toHaveCSS("outline-width", "2px");
+  expect(await shell.evaluate(el => getComputedStyle(el).outlineColor)).not.toBe(pointerColor);
+  const keyboardColor = await shell.evaluate(el => getComputedStyle(el).outlineColor);
+  await page.keyboard.press("Control+A");
+  expect(await shell.evaluate(el => getComputedStyle(el).outlineColor)).toBe(keyboardColor);
+  const clear = shell.locator("button").first();
+  await page.keyboard.press("Tab");
+  await expect(clear).toBeFocused();
+  await expect(shell).toHaveCSS("outline-style", "none");
+  await clear.click();
+  await expect(search).toHaveValue("");
+  const card = page.locator(".task-card .card-open").first();
+  await card.focus();
+  await expect(card).toHaveCSS("outline-style", "none");
+  expect(await card.evaluate(el => getComputedStyle(el, "::after").outlineWidth)).toBe("2px");
+  await page.emulateMedia({ forcedColors: "active" });
+  await search.focus();
+  await expect(shell).toHaveCSS("outline-style", "solid");
+});
+
+test("session, composer and memory edit perimeters follow the actual target", async ({ page, request }) => {
+  await request.post('/api/projects/P-000000000001/sessions', { data: { name: 'focus session' } });
+  await page.goto('/projects/P-000000000001');
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
+  if (!await page.locator('.session-picker').isVisible()) await page.locator('.session-trigger').click();
+  const search = page.getByLabel('搜索会话');
+  await search.click();
+  const shell = page.locator('.session-search');
+  const pointer = await shell.evaluate(el => getComputedStyle(el).outlineColor);
+  await page.keyboard.press('Control+A');
+  expect(await shell.evaluate(el => getComputedStyle(el).outlineColor)).toBe(pointer);
+  await search.fill('focus session');
+  await page.keyboard.press('Tab');
+  await expect(shell.locator('button')).toBeFocused();
+  await expect(shell).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Enter');
+  await expect(search).toHaveValue('');
+  await page.getByRole('button', { name: '关闭会话列表' }).click();
+  const editor = page.getByRole('textbox', { name: '输入消息' });
+  await editor.click();
+  await expect(page.locator('.composer')).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.composer')).toHaveCSS('outline-style', 'none');
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '记忆库' }).click();
+  const memorySearch = page.locator('.memory-search input');
+  await expect(memorySearch).toHaveCSS('border-top-width', '0px');
+  await expect(memorySearch).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.getByRole('button', { name: '新建记忆' }).click();
+  const title = page.getByLabel('标题', { exact: true });
+  await title.click();
+  const color = await title.evaluate(el => getComputedStyle(el).outlineColor);
+  await page.keyboard.press('Control+A');
+  expect(await title.evaluate(el => getComputedStyle(el).outlineColor)).toBe(color);
+  await page.getByRole('textbox', { name: '正文' }).click();
+  await expect(page.locator('.memory-code')).toHaveCSS('outline-style', 'solid');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(page.locator('.memory-code')).toHaveCSS('outline-style', 'solid');
+});
+
+test.describe('touch board search', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('preserves the coarse pointer search height after tapping open', async ({ page }) => {
+    await page.goto('/projects/P-000000000001');
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    const trigger = page.locator('.task-search-trigger');
+    await expect(trigger).toHaveCSS('height', '36px');
+    await trigger.tap();
+    const shell = page.locator('.task-search.search-open');
+    await expect(shell).toHaveCSS('height', '36px');
+    await expect(shell.locator('.close-task-search')).toHaveCSS('height', '32px');
+    await expect(shell.locator('input')).toBeFocused();
+  });
+});
+
+test('settings search has the shared geometry and editing edge', async ({ page }) => {
+  await page.goto('/projects/P-000000000001');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '全局设置', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true });
+  await dialog.getByRole('tab', { name: 'MCP', exact: true }).click();
+  const search = dialog.getByRole('searchbox', { name: '搜索服务器或工具' });
+  const shell = dialog.locator('.mcp-search');
+  await search.click();
+  await expect(shell).toHaveCSS('height', '32px');
+  await expect(search).toHaveCSS('border-top-width', '0px');
+  await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(search).toHaveCSS('padding-left', '0px');
+  await expect(shell).toHaveCSS('border-radius', '7px');
+  await expect(shell).toHaveCSS('outline-style', 'solid');
+  await search.fill('no match');
+  await page.keyboard.press('Tab');
+  await expect(shell).toHaveCSS('outline-style', 'none');
+});

@@ -32,7 +32,7 @@
 @container memory (max-width: 600px) { .memory-editor .memory-note { display: block; } }
 .memory-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px; }
 .memory-filters input { grid-column: span 2; }
-.memory-library :is(input, select) { min-width: 0; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--aw-line); border-radius: 5px; background: var(--aw-canvas); color: inherit; }
+.memory-library :is(input:not(:where(.search-field > input)), select) { min-width: 0; width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--aw-line); border-radius: 5px; background: var(--aw-canvas); color: inherit; }
 .memory-results { padding: 8px; color: var(--aw-muted); font-size: 13px; }
 .memory-results button { position: relative; display: flex; flex-direction: column; gap: 5px; width: 100%; text-align: left; padding: 12px; border: 0; border-radius: var(--aw-radius-md); background: transparent; color: var(--aw-ink); cursor: pointer; }
 .memory-results button:hover { background: var(--aw-hover); }

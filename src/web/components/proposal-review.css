@@ -101,7 +101,7 @@
 .proposal-policy-option { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 34px; font-weight: 600; cursor: pointer; }
 .proposal-policy-option:has(input:disabled) { cursor: default; opacity: .73; }
 .proposal-policy-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--aw-action); }
-.proposal-policy-option input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.proposal-policy-option input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .proposal-policy-info.btn { position: relative; width: 32px; height: 34px; }
 .proposal-policy-info:focus-visible { outline-offset: -2px; }
 .proposal-policy-info[aria-expanded="true"] { color: var(--aw-accent); background: var(--aw-selected); }

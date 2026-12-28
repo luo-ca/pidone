@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
-import { ArrowLeft, FilePlus2, LoaderCircle, RefreshCw, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, FilePlus2, LoaderCircle, RefreshCw, Save, Search, Trash2 } from "lucide-react";
 import { z } from "zod";
 import { memoryCreateSchema, type MemoryCreate, type MemoryEntry, type MemorySummary } from "../../shared/memory";
 import type { Role } from "../../shared/contracts";
@@ -293,7 +293,7 @@ export function MemoryLibrary({ target, clearTarget }: { target: string | null; 
         }}>{label(r)}</button>)}</div>
         {note}
         <div className="memory-filters">
-          <input ref={search} type="search" aria-label={t(memoryMessages, "search")} placeholder={t(memoryMessages, "search")} value={q} onChange={e => setQ(e.target.value)} />
+          <div className="search-field memory-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label={t(memoryMessages, "search")} placeholder={t(memoryMessages, "search")} value={q} onChange={e => setQ(e.target.value)} /></div>
           <Select aria-label={t(memoryMessages, "type")} value={type} onChange={e => setType(e.target.value)}><option value="">{t(memoryMessages, "allTypes")}</option>{types.map(v => <option key={v} value={v}>{label(v)}</option>)}</Select>
           <Select aria-label={t(memoryMessages, "scope")} value={scope} onChange={e => setScope(e.target.value)}><option value="">{t(memoryMessages, "allScopes")}</option>{scopes.map(v => <option key={v} value={v}>{label(v)}</option>)}</Select>
         </div>
