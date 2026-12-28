@@ -27,19 +27,6 @@
 .skill-action-controls { display: flex; justify-content: flex-end; gap: 8px; position: relative; padding-bottom: 23px; }
 .skill-action-controls .btn { flex: none; width: 38px; height: 38px; }
 .skill-action-controls .btn[aria-disabled="true"] { opacity: .55; cursor: default; }
-.skill-action-hint {
-  visibility: hidden;
-  position: absolute;
-  inset: 42px 0 auto auto;
-  pointer-events: none;
-  padding: 1px 6px;
-  border-radius: var(--aw-radius-md);
-  background: var(--aw-ink);
-  color: var(--aw-canvas);
-  font-size: 12px;
-}
-.skill-action-controls:has(.btn:first-child:is(:hover, :focus-visible)):not(:has(.btn:nth-child(2):hover)) .confirm,
-.skill-action-controls:has(.btn:nth-child(2):is(:hover, :focus-visible)):not(:has(.btn:first-child:hover)) .reject { visibility: visible; }
 .skill-action-result { display: grid; gap: 3px; list-style: none; padding: 0; margin: 0; }
 .skill-action-result [data-status="succeeded"] strong { color: var(--aw-success); }
 .skill-action-result [data-status="failed"] strong { color: var(--aw-danger); }

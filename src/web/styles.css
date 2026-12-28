@@ -1224,16 +1224,24 @@ svg.lucide {
 [data-hover-intent] > .tool-hint, [data-hover-intent] + :is(.workspace-rail-tip, .identity-tip) { opacity: 1; visibility: visible; transition-delay: 0s; }
 [data-hover-intent="keyboard"] > .tool-hint, [data-hover-intent="keyboard"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; }
 @media (prefers-reduced-motion: reduce) { [data-hover-intent="pointer"] > .tool-hint, [data-hover-intent="pointer"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; } }
+/* Same bubble in the active layer when a local anchor would be clipped. */
+.tool-hint.positioned-tool-hint {
+  position: fixed;
+  inset: auto;
+  z-index: 110;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  opacity: 1;
+  visibility: visible;
+}
 /* Shared CSS tips and portal tips use the same pointer fade; keyboard is immediate. */
-:is(.brand-home-tip, .message-read-hint, .project-files-back-tip, .memory-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip) { opacity: 0; visibility: hidden; transition: none; }
-[data-hover-intent="pointer"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="pointer"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
-[data-hover-intent]:not([aria-expanded="true"]) > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { opacity: 1; visibility: visible; transition-delay: 0s; }
-[data-hover-intent="keyboard"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="keyboard"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: none; }
+:is(.brand-home-tip, .memory-tip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip) { opacity: 0; visibility: hidden; transition: none; }
+[data-hover-intent]:not([aria-expanded="true"]) > :is(.brand-home-tip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent] + .memory-tip { opacity: 1; visibility: visible; }
 @keyframes hover-tip-enter { from { opacity: 0; } to { opacity: 1; } }
-[data-hover-tip-mode="pointer"] { animation: hover-tip-enter var(--aw-tip-in) var(--aw-hover-ease); }
-@media (prefers-reduced-motion: reduce) {
-  [data-hover-intent="pointer"] > :is(.brand-home-tip, .dr-tooltip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="pointer"] + :is(.message-read-hint, .project-files-back-tip, .memory-tip) { transition: none; }
-  [data-hover-tip-mode="pointer"] { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-hover-intent="pointer"] > :is(.brand-home-tip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip), [data-hover-intent="pointer"] + .memory-tip { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
+  [data-hover-tip-mode="pointer"] { animation: hover-tip-enter var(--aw-tip-in) var(--aw-hover-ease); }
 }
 .deck-head .tool-hint { inset-inline-end: 12px; max-width: min(320px, calc(100% - 24px)); }
 .deck-head .session-trigger > .tool-hint { inset-inline: 12px auto; }
@@ -2865,8 +2873,7 @@ details[open] > summary > .disclosure-icon,
 .task-detail-layout .logs-section[data-visible="false"] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .task-detail-layout [hidden] { display: none !important; }
 .task-details-sheet button:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
-.task-details-sheet button[aria-label] { position: relative; }
-.task-details-sheet button[aria-label]:not([title]):not([data-tooltip], [data-team-hint]):not(.task-team-log-open, .task-elapsed-detail, .task-monitor-trigger, .ep-icon, .ep-task-disclosure, .identity-copy-button)::after { content: attr(aria-label); position: absolute; z-index: 5; right: 0; top: 100%; width: max-content; max-width: 220px; padding: 4px 7px; border-radius: 4px; color: var(--aw-canvas); background: var(--aw-ink); font-size: 12px; font-weight: normal; pointer-events: none; }
+
 .drawer-loading {
   padding: 50px 10px;
   color: #a4aebb;
@@ -2944,6 +2951,7 @@ details[open] > summary > .disclosure-icon,
 .evolution-zoom { display: flex; align-items: center; gap: 2px; border: 1px solid #e2e8f1; border-radius: 7px; padding: 3px; }
 .evolution-stage > .evolution-zoom { position: absolute; left: 12px; bottom: 12px; z-index: 2; background: var(--aw-canvas); box-shadow: 0 2px 8px #26304708; }
 .evolution-stage > .evolution-latest { position: absolute; right: 12px; top: 9px; z-index: 2; color: var(--aw-secondary); background: var(--aw-canvas); border-color: var(--aw-line); box-shadow: 0 2px 8px #26304708; }
+.evolution-stage > .evolution-latest:hover:not(:disabled) { background: var(--aw-hover); }
 .evolution-zoom output { font-size: 10px; width: 40px; text-align: center; color: #8090a8; }
 .evolution-notice { color: #8b98aa; font-size: 11px; padding: 4px 0 12px; line-height: 1.8; flex-shrink: 0; }
 .evolution-empty { display: grid; place-items: center; flex: 1; color: var(--aw-muted); font-size: 12px; line-height: 1.8; padding: 20px; text-align: center; }

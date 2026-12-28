@@ -143,7 +143,7 @@ export function GlobalSkillLoading({ mode, onCancel, onSaved }: { mode: "firstRu
             </span>
           </label>
           {settings ? <SkillIcon label={t(m, open ? "collapse" : "expand", { name: skill.name })} aria-expanded={open} onClick={toggle}><ChevronRight size={16} aria-hidden="true" /></SkillIcon>
-            : <button type="button" aria-label={t(m, "path", { name: skill.name })} aria-expanded={open} onClick={toggle}><ChevronRight size={16}/></button>}
+            : <Button type="button" size="default" className="gsl-path-tool" aria-label={t(m, "path", { name: skill.name })} data-action-hint={t(m, open ? "hidePath" : "showPath")} aria-expanded={open} onClick={toggle}><ChevronRight size={16}/></Button>}
           {open && <div className="gsl-path">{skill.directory}</div>}
         </div>;
       })}

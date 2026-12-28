@@ -156,7 +156,15 @@ test("file search opens unexpanded paths, keeps tree state and isolates chat in 
   await expect(page.locator('[aria-live="polite"]').filter({ hasText: "当前选中: preview-dir/sample.html" })).toHaveCount(1);
   await search.press("Enter");
   await expect(page.locator(".cm-content")).toContainText("Preview source");
-  await page.getByRole("button", { name: "清空搜索" }).click();
+  const clear = page.getByRole("button", { name: "清空搜索" });
+  await clear.hover();
+  const hint = page.locator(".positioned-tool-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("清空搜索");
+  await clear.click();
+  await expect(hint).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
   await expect(page.getByRole("button", { name: "preview-dir" })).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", { name: "preview-dir" }).click();
   await expect(page.getByRole("button", { name: "scroll-40.txt" })).toBeAttached();
@@ -289,7 +297,7 @@ test("360px uses single view and returns from reading to directory", async ({ pa
   const back = page.getByRole("button", { name: "返回目录" });
   await page.keyboard.press("Tab");
   await back.focus();
-  await expect(page.locator(".project-files-back-tip")).toBeVisible();
+  await expect(page.locator(".positioned-tool-hint")).toHaveText("返回目录");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "sample.html" })).toBeFocused();
   await rail.getByRole("button", { name: "Chat" }).click();
@@ -310,7 +318,7 @@ test("English narrow file return is an accessible icon and restores focus", asyn
   const back = page.getByRole("button", { name: "Back to directory" });
   await page.keyboard.press("Tab");
   await back.focus();
-  await expect(page.locator(".project-files-back-tip")).toBeVisible();
+  await expect(page.locator(".positioned-tool-hint")).toHaveText("Back to directory");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "sample.html" })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

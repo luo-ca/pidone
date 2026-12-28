@@ -134,10 +134,14 @@ git diff --check
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
-pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-team.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-actions.spec.ts tests/browser/soft-hover-settings.spec.ts tests/browser/message-center.spec.ts tests/browser/settings-layout.spec.ts --workers=1
+pnpm test:e2e tests/browser/soft-hover-surfaces.spec.ts tests/browser/soft-hover-ordinary.spec.ts tests/browser/soft-hover-handoff.spec.ts tests/browser/chat-session-actions-v5.spec.ts tests/browser/task-details-reader.spec.ts tests/browser/task-team.spec.ts --workers=1
+PIDONE_MAIN_SKILL_ACTIONS_PREVIEW=1 pnpm test:e2e tests/browser/main-skill-actions.spec.ts --workers=1
 ```
 
-在隔离试用入口依次快速划过导航、会话行和工具图标，停留、换目标、Tab、点击和触屏点按；再对照设置和团队筛选。检查减少动态效果、长按详情、单行展开和滚动位置。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
+`soft-hover-handoff` 还检查点击消息后在同一按钮内移动不会重新计时，以及隐藏或移除工具时定位提示会消失。
+
+手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例 Main Chat 对照消息、设置、会话记忆与相邻的并排和新建 Main。快速划过再停留，换目标后重新计时，Tab 即时显示；打开面板后旧提示消失，关闭后回到入口。再检查附件长文案、资料工具、演进图、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
 
 构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
 

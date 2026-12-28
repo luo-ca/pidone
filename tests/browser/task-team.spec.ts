@@ -1461,7 +1461,13 @@ test("reads the complete public command and output with filtered siblings", asyn
 
     const position = reader.locator(".task-team-reader-sequence span");
     const original = await position.innerText();
-    await reader.getByRole("button", { name: "上一条日志" }).click();
+    const previous = reader.getByRole("button", { name: "上一条日志" });
+    await previous.hover();
+    const hint = detail.locator(".positioned-tool-hint");
+    await expect(hint).toHaveText("上一条日志");
+    await expect(hint).toBeVisible();
+    await previous.click();
+    await expect(hint).toHaveCount(0);
     await expect(position).not.toHaveText(original);
     await reader.getByRole("button", { name: "下一条日志" }).click();
     await expect(position).toHaveText(original);

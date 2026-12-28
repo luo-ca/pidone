@@ -346,7 +346,7 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .message-center { position: static; }
 .message-trigger { position: relative; }
 .message-source-notice { position: absolute; top: calc(100% + 6px); right: 16px; width: min(320px, calc(100vw - 24px)); padding: 10px 12px; border: 1px solid var(--aw-line); border-radius: 8px; background: var(--aw-canvas); box-shadow: var(--aw-float); color: var(--aw-danger); font-size: 12px; display: flex; align-items: center; gap: 8px; }
-.message-source-notice button { margin-left: auto; flex: none; }
+.message-source-notice .btn { margin-left: auto; border: 0; color: inherit; }
 .message-dot { position: absolute; right: 4px; top: 4px; width: 9px; height: 9px; border: 1px solid var(--aw-canvas); border-radius: 50%; background: var(--aw-danger); }
 .message-panel { position: absolute; top: calc(100% + 6px); right: 16px; width: min(420px, calc(100vw - 24px)); max-height: min(478px, calc(100dvh - 65px)); display: flex; flex-direction: column; background: var(--aw-canvas); border: 1px solid var(--aw-line); border-radius: 12px; box-shadow: var(--aw-float); color: var(--aw-ink); }
 .message-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px 7px 16px; }
@@ -356,7 +356,6 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .message-read-tool { position: relative; }
 .message-read-button { color: var(--aw-accent); }
 .message-read-button[aria-disabled="true"] { color: var(--aw-secondary); opacity: .55; cursor: default; }
-.message-read-hint { visibility: hidden; position: absolute; z-index: 1; top: calc(100% + 4px); right: 0; padding: 4px 7px; border-radius: 5px; background: var(--aw-ink); color: var(--aw-canvas); font-size: 13px; white-space: nowrap; pointer-events: none; }
 
 .message-scroll { overflow: auto; min-height: 0; padding: 0 8px 8px; overscroll-behavior: contain; }
 .message-group + .message-group { border-top: 1px solid var(--aw-line); margin-top: 6px; padding-top: 7px; }
@@ -397,7 +396,6 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .task-details-sheet .drawer-heading :is(.task-header-chat[aria-expanded="true"], .task-header-chat:not(:disabled):is(:hover, :focus-visible), .sheet-close:is(:hover, :focus-visible)) { background: var(--aw-hover); color: var(--aw-accent); }
 /* Show the danger icon immediately while the background fades in. */
 .task-details-sheet .drawer-heading .task-delete-trigger:is(:hover, :focus-visible):not(:disabled) { background: var(--aw-danger-bg); color: var(--aw-danger); transition-property: background-color; }
-.task-details-sheet .drawer-heading [data-tooltip]::after { content: attr(data-tooltip); position: absolute; z-index: 20; top: calc(100% + 3px); right: 0; width: max-content; max-width: 75vw; padding: 4px 8px; border-radius: 5px; background: var(--aw-ink); color: var(--aw-canvas); font: 12px/1.5 var(--aw-sans); pointer-events: none; }
 @media (max-width: 430px), (pointer: coarse) {
  .task-details-sheet .drawer-heading { gap: 2px; }
  .task-details-sheet .drawer-heading .dialog-heading { margin-right: 7px; }
@@ -414,11 +412,11 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .task-identifiers .detail-tags { margin: 0; }
 
 /* Ordinary pseudo-element hints share the same intent and fade as DOM hints. */
-:where(:is(.reader-icon, .reader-zoom-trigger)[data-tooltip], .docked-chat .chat-jump-latest, .task-details-sheet .drawer-heading [data-tooltip], .task-details-sheet button[aria-label]:not([title]):not([data-tooltip], [data-team-hint]):not(.task-team-log-open, .task-elapsed-detail, .task-monitor-trigger, .ep-icon, .ep-task-disclosure, .identity-copy-button), .model-icon-action[data-tooltip], .model-settings-heading .dialog-close[data-tooltip], .mcp-icon[data-tooltip], .mcp-dialog .dialog-close[data-tooltip], :is(.project-home,.project-add-dialog) [data-tooltip])::after, .docked-chat .chat-jump-latest::before { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
-[data-hover-intent="pointer"][data-tooltip]::after, .task-details-sheet button[aria-label][data-hover-intent="pointer"]::after, .docked-chat .chat-jump-latest[data-hover-intent="pointer"]::before { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
-:is(:is(.reader-icon, .reader-zoom-trigger)[data-tooltip]:not([aria-expanded="true"]), .task-details-sheet .drawer-heading [data-tooltip], .task-details-sheet button[aria-label]:not([title]):not([data-tooltip], [data-team-hint]):not(.task-team-log-open, .task-elapsed-detail, .task-monitor-trigger, .ep-icon, .ep-task-disclosure, .identity-copy-button), .model-icon-action[data-tooltip], .model-settings-heading .dialog-close[data-tooltip], .mcp-icon[data-tooltip], .mcp-dialog .dialog-close[data-tooltip], :is(.project-home,.project-add-dialog) [data-tooltip])[data-hover-intent]::after, .docked-chat .chat-jump-latest[data-hover-intent]::before { opacity: 1; visibility: visible; transition-delay: 0s; }
-[data-hover-intent="keyboard"]::after, .docked-chat .chat-jump-latest[data-hover-intent="keyboard"]::before { transition: none; }
-@media (prefers-reduced-motion: reduce) { [data-hover-intent="pointer"][data-tooltip]::after, .task-details-sheet button[aria-label][data-hover-intent="pointer"]::after, .docked-chat .chat-jump-latest[data-hover-intent="pointer"]::before { transition: none; } }
+[data-tooltip]::after, .docked-chat .chat-jump-latest::before { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
+[data-tooltip][data-hover-intent]:not([data-state="open"])::after, .docked-chat .chat-jump-latest[data-hover-intent]::before { opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-tooltip][data-hover-intent="pointer"]::after, .docked-chat .chat-jump-latest[data-hover-intent="pointer"]::before { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
+}
 
 /* Actual interactive surfaces; keep structural containers and status markers separate. */
 :is(.workspace-rail-entry button, .project-header .brand-home::before, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading :is(.task-header-chat, .task-delete-trigger, .sheet-close), .task-reading-header button, .task-material-row button, .task-monitor-trigger, .evolution-task, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button) {
@@ -462,9 +460,7 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .workbench .memory-results button { border-radius: var(--aw-radius-md); padding-block: 12px; }
 .workbench .memory-results button strong { font-size: var(--aw-text-body); }
 .workbench .memory-tool-slot .btn { border-radius: var(--aw-radius-md); }
-/* A keyboard hint owns the toolbar until its focus leaves. */
-.memory-head:has(.memory-tool-slot .btn:focus-visible) .memory-tip { visibility: hidden; opacity: 0; }
-.memory-head .memory-tool-slot .btn:focus-visible + .memory-tip { visibility: visible; opacity: 1; transition: none; }
+
 .workbench .evolution-task { box-shadow: 0 1px 2px color-mix(in srgb, var(--aw-ink) 6%, transparent); }
 .workbench .evolution-task-heading > strong { font-size: var(--aw-text-meta); }
 .task-details-sheet .drawer-heading { background: var(--aw-canvas); border-bottom: 1px solid var(--aw-line); }

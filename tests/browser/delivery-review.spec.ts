@@ -182,6 +182,10 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     await expect(reviewInput).toHaveValue(reviewQuestion);
 
     const zoom = review("en").getByRole("button", { name: "Enlarge: Counter screenshot v1" });
+    await zoom.hover();
+    const zoomHint = dialog("en").locator(".positioned-tool-hint");
+    await expect(zoomHint).toHaveText("Enlarge: Counter screenshot v1");
+    await expect(zoomHint).toBeInViewport({ ratio: 1 });
     await zoom.click();
     const imageDialog = page.getByRole("dialog", { name: "Counter screenshot v1" });
     const image = imageDialog.getByRole("img", { name: "Counter screenshot v1" });
@@ -222,8 +226,14 @@ test("a real Web delivery is reviewed, revised, and approved through version-bou
     }
     await showApp(review("en").getByRole("link", { name: "Open preview" }).first(), "Count");
 
+    const send = chat.locator("form").getByRole("button", { name: "Send message" });
+    await send.hover();
+    const sendHint = dialog("en").locator(".positioned-tool-hint");
+    await expect(sendHint).toHaveText("Send message · Enter to send · Shift + Enter for a new line");
+    await expect(sendHint).toBeVisible();
     const sent = page.waitForResponse(res => res.url() === `${f.api}/tasks/${taskId}/deliveries/1/request` && res.request().method() === "POST");
-    await chat.locator("form").getByRole("button", { name: "Send message" }).click();
+    await send.click();
+    await expect(sendHint).toHaveCount(0);
     expect((await sent).status()).toBe(202);
     await expect(chat.getByText(reviewAnswer, { exact: true })).toBeVisible();
     const embeddedReply = chat.locator('.message.assistant').filter({ hasText: reviewAnswer });

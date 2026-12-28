@@ -95,24 +95,6 @@
 .dr-file-title { text-align: start; color: var(--aw-accent); font-weight: 650; padding: 2px 0; }
 .dr-file-title:hover { text-decoration: underline; }
 .dr-icon { position: relative; flex: none; min-height: var(--aw-field-height); min-width: var(--aw-field-height); }
-.dr-tooltip {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: calc(100% + 4px);
-  inset-inline-end: 0;
-  width: max-content;
-  max-width: min(215px, 72vw);
-  visibility: hidden;
-  pointer-events: none;
-  padding: 4px 7px;
-  border-radius: var(--aw-radius-md);
-  color: var(--aw-canvas);
-  background: var(--aw-ink);
-  font: 400 12px/1.45 var(--aw-sans);
-  text-align: start;
-  white-space: normal;
-}
-.dr-image-button .dr-tooltip { inset-block: auto 42px; inset-inline-end: 8px; }
 .dr-recording { display: block; width: 100%; max-height: min(45dvh, 390px); background: var(--aw-well); border-radius: var(--aw-radius-md); }
 .dr-comparison-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; margin-block-start: 6px; }
 .dr-comparison-side { padding: 8px; border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md); }

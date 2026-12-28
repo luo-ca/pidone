@@ -350,12 +350,12 @@ export function Evolution({ data, active }: { data: Snapshot; active: boolean })
               </div>
             </div>
           </div>
-          <Button className="evolution-latest" variant="outline" size="small" aria-label={t(m, "backToLatest")} title={t(m, "backToLatest")} onClick={returnToLatest}><LocateFixed size={14} aria-hidden="true" />{t(m, "backToLatest")}</Button>
+          <Button className="evolution-latest" variant="outline" size="small" aria-label={t(m, "backToLatest")} data-action-hint={t(m, "backToLatest")} data-hint-side="above" onClick={returnToLatest}><LocateFixed size={14} aria-hidden="true" />{t(m, "backToLatest")}</Button>
           <div className="evolution-zoom" role="group" aria-label={t(m, "canvasZoom")}>
-            <Button aria-label={t(m, "zoomOut")} onClick={() => zoomAt(zoomRef.current / 1.2)}><Minus size={14} /></Button>
+            <Button aria-label={t(m, "zoomOut")} data-action-hint={t(m, "zoomOut")} data-hint-side="above" onClick={() => zoomAt(zoomRef.current / 1.2)}><Minus size={14} /></Button>
             <output aria-label={t(m, "zoomLevel")}>{Math.round(zoom * 100)}%</output>
-            <Button aria-label={t(m, "zoomIn")} onClick={() => zoomAt(zoomRef.current * 1.2)}><Plus size={14} /></Button>
-            <Button aria-label={t(m, "fit")} title={t(m, "fit")} onClick={fit}><Maximize2 size={14} /></Button>
+            <Button aria-label={t(m, "zoomIn")} data-action-hint={t(m, "zoomIn")} data-hint-side="above" onClick={() => zoomAt(zoomRef.current * 1.2)}><Plus size={14} /></Button>
+            <Button aria-label={t(m, "fit")} data-action-hint={t(m, "fit")} data-hint-side="above" onClick={fit}><Maximize2 size={14} /></Button>
           </div>
         </div>
       </>}

@@ -74,7 +74,7 @@ function RolePicker({ role, catalog, initialServerId, onClose, onCloseAutoFocus 
           else dismissMcpDetailOnEscape(event, root.current);
         }}>
         <DialogHeader title={<Dialog.Title>{roleNames[role]} · MCP</Dialog.Title>}>
-          <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} title="" data-tooltip={t(split, "cancel")} /></Dialog.Close>
+          <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} /></Dialog.Close>
         </DialogHeader>
         <Dialog.Description className="mcp-caption mcp-role-description">{t(m, "hint")} {t(m, "scope")}</Dialog.Description>
         {catalog.data ? <RoleDraft role={role} catalog={catalog} initial={catalog.data} selectedId={selectedId} reading={reading}

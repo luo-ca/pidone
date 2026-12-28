@@ -419,7 +419,12 @@ test("notification preparation survives closing settings without repeating permi
   await page.goto("/projects/P-000000000001");
   await openReminders(page);
   const toggle = page.getByRole("switch", { name: "任务提醒", exact: true });
+  await toggle.hover();
+  const hint = page.getByRole("dialog").locator(".positioned-tool-hint");
+  await expect(hint).toHaveText("开启提醒");
+  await expect(hint).toBeVisible();
   await toggle.click();
+  await expect(hint).toHaveCount(0);
   await expect(toggle).toBeDisabled();
   await expect(page.locator(".notification-summary")).toHaveText("正在开启…");
   expect((await readFixture(page)).permissionRequests).toBe(1);
@@ -449,6 +454,10 @@ test("notification recovery works despite a model read failure and fits desktop 
     const recovery = page.getByRole("button", { name: "重新尝试", exact: true });
     await recovery.scrollIntoViewIfNeeded();
     await expect(recovery).toBeInViewport();
+    await recovery.hover();
+    const hint = page.getByRole("dialog").locator(".positioned-tool-hint");
+    await expect(hint).toHaveText("重新尝试当前浏览器授权，并试听提示音");
+    await expect(hint).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型", "Skills", "MCP", "通知", "语言", "服务日志", "关于"]);

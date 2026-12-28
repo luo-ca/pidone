@@ -161,7 +161,7 @@ export function ProposalReviewCard({ sessionId, proposal, pending, children }: {
             {prototypes.map((item, index) => {
               const label = labels[index]!;
               return <div className="proposal-prototype-row" key={item.path}>
-                <button type="button" className="proposal-prototype-button" aria-label={label} title={label}
+                <button type="button" className="proposal-prototype-button" aria-label={label} data-action-hint={label}
                   aria-current={selection === index || undefined} onClick={event => {
                     if (handoff.editPage) handoff.returnToReader();
                     prototypeOrigin.current = event.currentTarget;

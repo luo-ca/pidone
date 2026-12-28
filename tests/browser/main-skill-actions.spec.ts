@@ -64,6 +64,10 @@ for (const locale of ["zh-CN", "en"] as const) {
     if (prompt === "choose") {
       await expect(confirm).toBeDisabled();
       await expect(card.getByRole("radio", { checked: true })).toHaveCount(0);
+      const before = await proposalCounts(page);
+      await confirm.press("Enter");
+      await expect(card).toHaveAttribute("data-status", "pending");
+      expect(await proposalCounts(page)).toEqual(before);
       await card.getByRole("radio", { name: l.enable }).check();
     } else {
       await expect(card.getByText(/Current source:/)).toBeVisible();
@@ -77,7 +81,9 @@ for (const locale of ["zh-CN", "en"] as const) {
     await card.getByRole("button", { name: l.reject }).focus();
     await page.keyboard.press("Shift+Tab");
     await checkFocus(confirm);
-    await expect(card.locator(".skill-action-hint.confirm")).toBeVisible();
+    const hint = page.locator(".positioned-tool-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText(l.confirm);
     await shot(page, info, `skill-actions-${locale}-desktop`);
     const before = await proposalCounts(page);
     let posts = 0;
@@ -117,7 +123,9 @@ test("360px rejects an action using a visible keyboard hint and preserves compos
   await card.getByRole("button", { name: l.confirm }).focus();
   await page.keyboard.press("Tab");
   await checkFocus(cancel);
-  await expect(card.locator(".skill-action-hint.reject")).toBeVisible();
+  const hint = page.locator(".positioned-tool-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText(l.reject);
   for (const node of [card, page.locator(".messages:visible"), page.locator("body")])
     expect(await node.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await shot(page, info, "skill-actions-zh-360");
@@ -137,8 +145,16 @@ test("split view shows a real source conflict and the disconnected response is o
   const card = await propose(page, "conflict", "preview-conflict-guide");
   await draft(page).fill("Draft in split view");
   const confirm = card.getByRole("button", { name: l.confirm });
+  const hint = page.locator(".positioned-tool-hint");
   await confirm.hover();
-  await expect(card.locator(".skill-action-hint.confirm")).toBeVisible();
+  await expect(hint).toBeHidden();
+  await card.getByRole("button", { name: l.reject }).hover();
+  await expect(hint).toBeHidden();
+  await expect(hint).toHaveText(l.reject);
+  await confirm.hover();
+  await expect(hint).toBeHidden();
+  await expect(hint).toHaveText(l.confirm);
+  await expect(hint).toBeVisible();
   expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect((await page.request.post(`${preview}/change-source`)).ok()).toBeTruthy();
   await confirm.click();

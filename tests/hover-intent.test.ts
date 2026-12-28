@@ -64,6 +64,25 @@ describe("hover intent arbitration", () => {
     expect(change).toHaveBeenCalledTimes(2);
   });
 
+  it("validates only affected targets with a pending or displayed hint", () => {
+    const valid = vi.fn(() => true);
+    const intent = createHoverIntentController<string>({ valid, change: vi.fn() });
+    intent.validate();
+    intent.pointer("a");
+    expect(valid).toHaveBeenCalledTimes(1);
+    const unrelated = (target: string) => target === "b";
+    intent.validate(unrelated);
+    expect(valid).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(450);
+    intent.validate(unrelated);
+    expect(valid).toHaveBeenCalledTimes(2);
+    intent.validate();
+    expect(valid).toHaveBeenCalledTimes(3);
+    intent.cancel();
+    intent.validate();
+    expect(valid).toHaveBeenCalledTimes(3);
+  });
+
   it("does not show invalidated targets and clears removed active targets", () => {
     const { intent, change, invalid } = setup();
     intent.pointer("a");

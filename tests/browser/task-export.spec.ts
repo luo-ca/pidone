@@ -149,7 +149,13 @@ test("downloads only the tasks checked across searches by title, ID and tag", as
   await expect(choices).toHaveCount(3);
   await expect(panel.getByRole("checkbox", { name: new RegExp(five.title) })).not.toBeChecked();
   await expect(panel.getByText("匹配 3 个任务", { exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "清空搜索" }).press("Enter");
+  const clear = panel.getByRole("button", { name: "清空搜索" });
+  await clear.hover();
+  const hint = page.getByRole("dialog").locator(".positioned-tool-hint");
+  await expect(hint).toHaveText("清空搜索");
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await clear.press("Enter");
+  await expect(hint).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(choices).toHaveCount(total);
   await expect(panel.getByText("已选 2 个任务", { exact: true })).toBeVisible();

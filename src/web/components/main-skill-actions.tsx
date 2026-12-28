@@ -111,14 +111,12 @@ export function MainSkillAction({ card, readError, recheck }: {
       </div>}
     </>}
     {interactive && <div className="skill-action-controls">
-      <Button type="button" variant="primary" aria-label={t(m, "confirm")} aria-disabled={!option} onClick={() => option && submit({ action: option.action })}>
+      <Button type="button" variant="primary" aria-label={t(m, "confirm")} aria-disabled={!option} data-hint-when-disabled data-action-hint={t(m, option ? "confirm" : "choose")} onClick={() => option && submit({ action: option.action })}>
         <Check size={18} aria-hidden="true" />
       </Button>
-      <Button type="button" variant="outline" aria-label={t(m, "reject")} onClick={() => submit({ reject: true })}>
+      <Button type="button" variant="outline" aria-label={t(m, "reject")} data-action-hint={t(m, "reject")} onClick={() => submit({ reject: true })}>
         <X size={18} aria-hidden="true" />
       </Button>
-      <span className="skill-action-hint confirm" aria-hidden="true">{t(m, "confirm")}</span>
-      <span className="skill-action-hint reject" aria-hidden="true">{t(m, "reject")}</span>
     </div>}
     {(status === "expired" || status === "rejected") && <p role="status">{t(m, status)}</p>}
     {failedRead && pending && <p role="status">{t(m, "readBlocked")}</p>}
