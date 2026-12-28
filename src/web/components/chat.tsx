@@ -452,8 +452,13 @@ const SessionPicker = memo(function SessionPicker({
   };
   useLayoutEffect(() => {
     if (editing && focusEditor.current && !hasBlockingModal()) {
-      editInput.current?.focus({ preventScroll: true });
-      editInput.current?.select();
+      const input = editInput.current;
+      if (input) {
+        input.focus({ preventScroll: true });
+        // The active end of the selection is at the start, even for clipped names.
+        input.setSelectionRange(0, input.value.length, "backward");
+        input.scrollLeft = 0;
+      }
     }
     focusEditor.current = false;
   }, [editing?.id]);
@@ -870,7 +875,7 @@ const SessionPicker = memo(function SessionPicker({
                           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelRename(); }
                           if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void saveRename(); }
                         }} />
-                      <SessionRowAction variant="primary" className="session-rename-save" label={t(uiMessages, "uiSaveName")} disabled={saving} onClick={() => void saveRename()}><Check size={14} aria-hidden="true" /></SessionRowAction>
+                      <SessionRowAction className="session-rename-save" label={t(uiMessages, "uiSaveName")} disabled={saving} onClick={() => void saveRename()}><Check size={14} aria-hidden="true" /></SessionRowAction>
                       <SessionRowAction label={t(uiMessages, "uiCancelRename")} disabled={saving} onClick={() => cancelRename(true)}><X size={14} aria-hidden="true" /></SessionRowAction>
                     </div>
                   </div>
@@ -921,7 +926,7 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
   dateFormats: { full: Intl.DateTimeFormat; short: Intl.DateTimeFormat };
   current: boolean;
   expanded: boolean;
-  toolbar: { keyboard: boolean } | null;
+  toolbar: { keyboard: boolean; mouse: boolean } | null;
   toolbarIndex?: number;
   listRef: React.RefObject<HTMLDivElement | null>;
   busy: boolean;
@@ -965,7 +970,7 @@ const SessionRow = memo(function SessionRow({ row, dateFormats, current, expande
     if (first) focusWithKeyboardHint(first, { preventScroll: true });
   }, [toolbar]);
   const actions = (!main && expanded || toolbar) && <div ref={toolbarRef} className={cn("session-row-actions", main && "session-main-toolbar")}
-    id={main ? sessionToolbarId(id) : undefined} data-session-toolbar={main ? "" : undefined}
+    id={main ? sessionToolbarId(id) : undefined} data-session-toolbar={main ? "" : undefined} data-mouse-enter={toolbar?.mouse || undefined}
     role={main ? "toolbar" : undefined} aria-orientation={main ? "vertical" : undefined}
     aria-label={main ? t(uiMessages, "uiSessionActions", { name }) : undefined}>
     <IdentityCopyButton className="session-row-action session-row-copy" size={14}

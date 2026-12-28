@@ -592,6 +592,14 @@ pnpm exec tsx scripts/verify-main-session-restart.ts test-results/main-session-r
 
 浏览器回归使用隔离项目和实际工作台。除[会话命名](#会话命名)专项外，核对普通列表和跨类搜索、当前及非当前行、Task 的两个直达操作，以及 Main 的打开、关闭、键鼠触控切换和焦点恢复。用同一长标题行记录默认、只露出 `⋯`、工具条展开三态，比较标题宽度、行高（桌面 40px）、侧栏宽度和邻行位置，并检查没有横向溢出。独立桌面、实测 320px 并排 Chat、360/390px 触控及矮视口分别核对首尾定位，确认可从入口移入工具条并逐一命中四项，提示不挡相邻操作。保留实际剪贴板、原行确认、拒删、草稿隔离及实时更新等结果。候选和合入版本分别构建，合入后在实际运行入口独立复验；记录构建版本、截图或尺寸与实际结果，原型不能替代实装检查。
 
+会话改名截图与测量可用同一回环夹具复拍。构建后运行：
+
+```sh
+PIDONE_SESSION_PICKER_PREVIEW=1 PIDONE_SESSION_SOFT_SELECT_CAPTURE=after pnpm test:e2e tests/browser/chat-session-soft-select-evidence.spec.ts --workers=1
+```
+
+默认在 `test-results/session-soft-select/after/` 写入列表、菜单、编辑、取消恢复截图和 `geometry.json`，涵盖简中和英文桌面、实际 320px 并排栏与 360/390px 触控。可用 `PIDONE_SESSION_SOFT_SELECT_OUTPUT` 指定父目录，受管检查也接受 `PIDONE_DELIVERY_OUTPUT_DIR`。出改前对照时在另一个目录构建旧版产品源码，复用新版的采集用例和 `tests/e2e-server.ts` 会话列表夹具，设 `PIDONE_SESSION_SOFT_SELECT_CAPTURE=before`；此模式记录实测值，不要求符合改后样式。自动命名仍用独立的[会话命名](#会话命名)检查。
+
 重启检查使用生产 CLI 和 Chromium：打开 Main 工具条、选垃圾桶并在原行用 ✓ 真实提交删除后停止服务，再用同一隔离项目和数据库启动新进程。JSON 记录旧链接、列表、搜索、消息中心及旧 ID 的读写结果。若只运行重启命令，请先构建；输出文件的父目录须存在，省略路径则输出到终端。这些检查不使用日常项目或付费模型。
 
 手动试用：构建后以 `PIDONE_SESSION_PICKER_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 在可用端口启动，打开 `/__test/session-picker/preview`。打开 Chat 的会话列表，在长标题行悬停后点 `⋯`，或在触屏只点时间，确认工具条不挤动行；用 Tab、Enter／空格、上下键及 Esc 试键盘路径。删除只用「可永久删除的空闲 Main 会话」夹具：先点垃圾桶再取消，随后重开并点 ✓ 核对结果。自动命名候选另用上方[会话命名](#会话命名)的受控预览。测试服务只供本机或受管回环预览，用完停止。日常使用见 [Chat 会话操作](usage.md#chat-输入与参考材料)及[永久删除 Main 会话](usage.md#永久删除-main-会话)。

@@ -3610,13 +3610,22 @@ if (process.env.PIDONE_SCOPE_REVIEW_PREVIEW === "1") {
   console.log(`Controlled scope review fixture: /__test/scope-review/preview → ${entry}`);
 }
 if (process.env.PIDONE_SESSION_PICKER_PREVIEW === "1") {
-  const selected = store.createSession("会话列表：桌面、键盘和触屏操作的验收记录");
-  const deletable = store.createSession("会话列表：可永久删除的空闲 Main 会话");
-  for (const name of ["会话列表：同一项目内保留独立草稿", "会话列表：核对超长标题在 320px 并排栏中单行显示且仍可读取名称和完整时间", "会话列表：保留项目的任务交付与共享文件"])
-    store.createSession(name);
-  const entry = `/projects/P-000000000001?chat=${selected.id}`;
+  const previewRows = [
+    "会话列表：桌面、键盘和触屏操作的验收记录", "会话列表：可永久删除的空闲 Main 会话", "会话列表：同一项目内保留独立草稿",
+    "会话列表：核对超长标题在 320px 并排栏中单行显示且仍可读取名称和完整时间", "会话列表：保留项目的任务交付与共享文件",
+  ];
+  // Fix order, displayed times and ID-based avatar colors across screenshots.
+  const fixRow = store.raw.prepare("UPDATE sessions SET id = ?, createdAt = ?, updatedAt = ? WHERE id = ?");
+  const [selectedId, deletableId] = previewRows.map((name, index) => {
+    const session = store.createSession(name);
+    const id = `S-0000face000${index}`;
+    const date = `2026-01-15T12:0${index}:00.000Z`;
+    fixRow.run(id, date, date, session.id);
+    return id;
+  });
+  const entry = `/projects/P-000000000001?chat=${selectedId}`;
   app.get("/__test/session-picker/preview", (_request, reply) => reply.redirect(entry));
-  console.log(`Session picker fixture: /__test/session-picker/preview → ${entry}; deletion target ${deletable.id}`);
+  console.log(`Session picker fixture: /__test/session-picker/preview → ${entry}; deletion target ${deletableId}`);
 }
 if (process.env.PIDONE_BOARD_DETAILS_PREVIEW === "1") {
   await setupBoardHitSamples();

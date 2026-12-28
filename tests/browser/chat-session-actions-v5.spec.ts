@@ -76,6 +76,8 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await owner(far);
     await expect(bar(second)).toHaveCount(0);
     await expect(bar(far)).toBeVisible();
+    await expect(bar(far)).toHaveCSS('animation-name', 'none');
+    await expect(page.locator('.session-main-toolbar-exit')).toHaveCount(0);
     await picker.locator('h2').tap();
     await expect(expanded(page)).toHaveCount(0);
     await time(page, third).tap();
@@ -112,6 +114,7 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await expect(hint).toHaveText('更多会话操作');
     await expect(page.getByRole('toolbar')).toHaveCount(0);
     await page.keyboard.press('Enter');
+    await expect(bar(first)).toHaveCSS('animation-name', 'none');
     const actions = bar(first).getByRole('button');
     for (const [index, label] of ['复制 ', '重命名 ', '为 ', '删除 '].entries()) {
       if (index) await page.keyboard.press('ArrowDown');
@@ -281,6 +284,60 @@ test('first and last Main toolbars are hit-testable at actual panel widths and s
 });
 
 
+test('mouse toolbar fades without leaving controls, hits or tips behind', async ({ page, request }) => {
+  const first = await (await request.post(`${api}/sessions`, { data: { name: 'Fade boundary first' } })).json();
+  const second = await (await request.post(`${api}/sessions`, { data: { name: 'Fade boundary second' } })).json();
+  await page.goto(`${project}?chat=${first.id}`);
+  await page.getByRole('searchbox').fill('Fade boundary');
+  const firstRow = row(page, first.id), secondRow = row(page, second.id);
+  const exit = page.locator('.session-main-toolbar-exit');
+  const hint = page.locator('.session-details-tip');
+  // Hold only the visual exit so we can exercise other input inside the 140 ms window.
+  const pause = await page.addStyleTag({ content: '.session-main-toolbar-exit { animation-play-state: paused !important }' });
+  const bar = await openMainToolbar(firstRow);
+  await expect(bar).toHaveCSS('animation-duration', '0.14s');
+  await expect(bar).toHaveCSS('animation-name', 'session-toolbar-in');
+  await expect(more(firstRow).locator('.session-more-icon')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await bar.locator('.session-row-rename').hover();
+  await expect(hint).toHaveText('重命名');
+  await more(firstRow).click();
+  await expect(more(firstRow)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+  await expect(exit).toHaveAttribute('inert', '');
+  await expect(exit).toHaveAttribute('aria-hidden', 'true');
+  await expect(exit).toHaveCSS('animation-duration', '0.14s');
+  expect(await exit.evaluate(el => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    (el.querySelector('button') as HTMLButtonElement).focus();
+    return { hit: el.contains(hit), focused: el.contains(document.activeElement), identifiers: el.querySelectorAll('[id], [data-tip]').length };
+  })).toEqual({ hit: false, focused: false, identifiers: 0 });
+  await more(firstRow).click();
+  await expect(exit).toHaveCount(0);
+  await expect(bar.getByRole('button')).toHaveCount(4);
+  // Change rows using the actual stable time/ellipsis control rather than closing via the helper.
+  await more(secondRow).click();
+  await expect(bar).toHaveCount(0);
+  const nextBar = mainToolbar(page, second.id);
+  await expect(nextBar.getByRole('button')).toHaveCount(4);
+  await expect(hint).toHaveCount(0);
+  await expect(exit).toHaveCount(0);
+  await page.locator('.session-picker-list').dispatchEvent('scroll');
+  await expect(nextBar).toHaveCount(0);
+  await expect(exit).toHaveCount(0);
+  await (await openMainToolbar(secondRow)).locator('.session-row-rename').click();
+  await expect(secondRow.locator('input')).toBeFocused();
+  await expect(page.getByRole('toolbar')).toHaveCount(0);
+  await expect(exit).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+  await secondRow.locator('input').press('Escape');
+  await pause.evaluate(el => el.parentNode?.removeChild(el));
+  await openMainToolbar(secondRow);
+  await more(secondRow).click();
+  await expect(exit).toHaveCount(0); // normal animation cleans itself up
+});
+
 test('reduced motion removes the Main hover fades but not the dwell', async ({ page, request }) => {
   const { id } = await (await request.post(`${api}/sessions`, { data: { name: 'Reduced motion session' } })).json();
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -297,6 +354,10 @@ test('reduced motion removes the Main hover fades but not the dwell', async ({ p
   await expect(hint).toHaveCSS('animation-name', 'none');
   await entry.click();
   await expect(hint).toHaveCount(0);
+  await expect(mainToolbar(page, id)).toHaveCSS('animation-name', 'none');
+  await entry.click();
+  await expect(page.locator('.session-main-toolbar-exit, [role="toolbar"]')).toHaveCount(0);
+  await entry.click();
   const copy = mainToolbar(page, id).getByRole('button', { name: /^复制 / });
   await copy.hover();
   await page.waitForTimeout(200);

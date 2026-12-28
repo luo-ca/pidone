@@ -20,25 +20,35 @@
 .memory-filters .memory-search { grid-column: span 2; }
 .gsl-filters .skills-settings-search { flex: 1; }
 @media (max-width: 500px) { .gsl-filters .skills-settings-search { flex-basis: 100%; } }
-:is(.search-field, .session-rename-field):has(> input:focus),
+.search-field:has(> input:focus),
 .composer:has(.chat-editor:focus), :is(.supplement, .answer-field):has(textarea:focus),
 .memory-code:has(.cm-content:focus),
 input:not([type="checkbox"]):not([type="radio"]):not(:is(.search-field, .session-rename-field) > input):focus,
 textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus {
   border-color: var(--aw-focus); outline: 2px solid var(--editing-focus-soft); outline-offset: -1px; box-shadow: none;
 }
-:root:not([data-focus-input="pointer"]) :is(.search-field, .session-rename-field):has(> input:focus),
+:root:not([data-focus-input="pointer"]) .search-field:has(> input:focus),
 :root:not([data-focus-input="pointer"]) :is(.composer:has(.chat-editor:focus), .supplement:has(textarea:focus), .answer-field:has(textarea:focus), .memory-code:has(.cm-content:focus)),
 :root:not([data-focus-input="pointer"]) input:not([type="checkbox"]):not([type="radio"]):not(:is(.search-field, .session-rename-field) > input):focus,
 :root:not([data-focus-input="pointer"]) textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus { outline-color: var(--aw-focus); }
+.session-rename-field:has(> input:focus) {
+  border-color: color-mix(in srgb, var(--aw-focus) 38%, var(--aw-line));
+}
+:root:not([data-focus-input="pointer"]) .session-rename-field:has(> input:focus) {
+  outline: 2px solid var(--aw-focus);
+  outline-offset: -1px;
+}
 .session-rename-field[data-invalid="true"]:has(> input:focus) { border-color: var(--aw-danger); }
 .memory-code .cm-editor.cm-focused { outline: none; }
 .card-open:focus-visible { outline: none; }
 .task-tag-filter:focus-visible, .task-tags-more:focus-visible { outline-offset: 0; }
 @media (forced-colors: active) {
-  :is(.search-field, .session-rename-field):has(> input:focus),
+  .search-field:has(> input:focus),
   :is(.composer:has(.chat-editor:focus), .supplement:has(textarea:focus), .answer-field:has(textarea:focus), .memory-code:has(.cm-content:focus)),
   input:not(:is(.search-field, .session-rename-field) > input):focus,
   textarea:not(:is(.supplement, .answer-field, .composer) textarea):focus { outline-color: Highlight; }
+  :root .session-rename-field:has(> input:focus),
+  :root:not([data-focus-input="pointer"]) .session-rename-field:has(> input:focus) { outline: 2px solid Highlight; outline-offset: -1px; }
+  .session-row-action:focus-visible, .session-row-time:focus-visible { outline-color: Highlight; }
   .task-tag-filter.selected { text-decoration: underline; border-color: Highlight; }
 }
