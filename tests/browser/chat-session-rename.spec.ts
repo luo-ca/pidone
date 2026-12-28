@@ -51,10 +51,16 @@ test('cancel does not steal focus after moving away or closing', async ({ page, 
   await search.fill('cancel focus boundary');
   await (await openMainToolbar(row)).locator('.session-row-rename').click();
   const input = row.getByRole('textbox', { name: '会话名称' });
-  await input.fill('discard this title');
+  let writes = 0;
+  page.on('request', req => { if (req.method() === 'PUT' && req.url().endsWith(`/sessions/${session.id}/name`)) writes++; });
+  await expect(input).toHaveJSProperty('selectionStart', 0);
+  await expect(input).toHaveJSProperty('selectionEnd', session.name.length);
+  await page.keyboard.insertText('discard this title');
+  await expect(input).toHaveValue('discard this title');
   await search.click();
   await expect(search).toBeFocused();
-  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('discard this title');
+  expect(writes).toBe(0);
   await page.keyboard.press('Escape');
   await expect(input).toHaveCount(0);
   await expect(row.locator('.session-row-name')).toHaveText(session.name);
@@ -71,6 +77,7 @@ test('cancel does not steal focus after moving away or closing', async ({ page, 
   });
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(page.locator('.session-trigger')).toBeFocused();
+  expect(writes).toBe(0);
 });
 
 test('IME and Escape do not close the list; failed save keeps the edit', async ({ page, request }) => {
@@ -158,7 +165,12 @@ test('Task rename preserves Main draft attachment and running response', async (
   await page.addInitScript(id => localStorage.setItem('pidone-ui:P-000000000001', JSON.stringify({ state: { sessionId: id, expanded: true, height: 520, drafts: {}, offset: { x: 0, y: 0 } }, version: 0 })), main.id);
   await page.goto('/projects/P-000000000001');
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: 'Chat' }).click();
-  await page.locator('#chat-draft').fill('keep draft');
+  const draft = page.locator('#chat-draft');
+  await draft.fill('keep draft ');
+  await draft.pressSequentially('@READ');
+  await expect(page.getByRole('listbox', { name: '输入候选' })).toContainText('README.md');
+  await draft.press('Enter');
+  await expect(draft.locator('.chat-reference')).toHaveText('@README.md');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: '选择文件', exact: true }).click();
   await (await chooser).setFiles({ name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('keep') });
@@ -168,12 +180,25 @@ test('Task rename preserves Main draft attachment and running response', async (
     await ensureSessions(page);
     await page.getByRole('tab', { name: 'Task 会话' }).click();
     await page.getByLabel('搜索会话').fill(setup.task.id);
-    const row = page.locator(`.session-row:has(.session-row-open[data-session-id="${task.id}"])`);
+    const row = page.locator(`[data-session-row="${task.id}"]`);
     await row.hover();
     await expect(row.locator('.session-row-suggest, .session-row-more')).toHaveCount(0);
+    const inline = row.locator('.session-row-actions button');
+    await expect(inline).toHaveCount(2);
+    expect((await inline.first().boundingBox())!.y).toBe((await inline.last().boundingBox())!.y);
+    const line = await row.locator('.session-row-line').boundingBox();
+    const avatar = await row.locator('.session-avatar').boundingBox();
+    const titleX = (await row.locator('.session-row-name').boundingBox())!.x;
     const pencil = row.locator('.session-row-rename');
     await pencil.click();
-    await page.getByLabel('会话名称').press('Escape');
+    const editor = page.getByLabel('会话名称');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveJSProperty('selectionStart', 0);
+    await expect(editor).toHaveJSProperty('selectionEnd', task.name.length);
+    expect(await row.locator('.session-row-line').boundingBox()).toEqual(line);
+    expect(await row.locator('.session-avatar').boundingBox()).toEqual(avatar);
+    expect(await editor.evaluate((el: HTMLInputElement) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft) - el.scrollLeft)).toBeCloseTo(titleX, 1);
+    await editor.press('Escape');
     await expect(pencil).toBeFocused();
     await pencil.press('Enter');
     await page.getByLabel('会话名称').fill('task renamed');
@@ -181,7 +206,8 @@ test('Task rename preserves Main draft attachment and running response', async (
     await expect(row.locator('.session-row-name')).toHaveText('task renamed');
     expect((await (await request.get(`${api}/tasks/${setup.task.id}`)).json()).title).toBe(setup.task.title);
     await page.getByRole('button', { name: '关闭会话列表' }).click();
-    await expect(page.locator('#chat-draft')).toHaveText('keep draft');
+    await expect(draft).toHaveText('keep draft @README.md');
+    await expect(draft.locator('.chat-reference')).toHaveText('@README.md');
     await expect(page.locator('.draft-file')).toContainText('keep.txt');
     await expect(page.getByRole('button', { name: '停止生成', exact: true })).toBeVisible();
     await expect(page.locator('.deck-context b')).toHaveText('fixture:chat:slow');
@@ -229,6 +255,51 @@ test('pending save locks edit and restores focus on failure', async ({ page, req
 });
 
 
+test('keyboard and forced colors keep a visible perimeter only on the focused edit control', async ({ page, request }, info) => {
+  const session = await (await request.post(`${api}/sessions`, { data: { name: 'Edit focus perimeter' } })).json();
+  await page.goto(`/projects/P-000000000001?chat=${session.id}`);
+  const row = page.locator(`[data-session-row="${session.id}"]`);
+  await (await openMainToolbar(row)).locator('.session-row-rename').click();
+  const field = row.locator('.session-rename-field');
+  const input = field.locator('input');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveCSS('outline-style', 'none');
+  await expect(field).toHaveCSS('outline-style', 'none');
+  await expect(field).toHaveCSS('border-top-width', '1px');
+  const save = field.getByRole('button', { name: '保存名称' });
+  const cancel = field.getByRole('button', { name: '取消改名' });
+  for (const button of [save, cancel]) {
+    await expect(button).toHaveAttribute('data-tip', await button.getAttribute('aria-label') ?? '');
+    await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await expect(button).toHaveCSS('outline-width', '2px');
+    await expect(field).toHaveCSS('outline-style', 'none');
+  }
+  await expect(save).toHaveCSS('outline-style', 'none');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(input).toBeFocused();
+  await expect(field).toHaveCSS('outline-width', '2px');
+  await expect(input).toHaveCSS('outline-style', 'none');
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  const colors = await input.evaluate(el => {
+    const selection = getComputedStyle(el, '::selection');
+    const swatch = document.body.appendChild(document.createElement('span'));
+    swatch.style.cssText = 'forced-color-adjust:none;color:HighlightText;background-color:Highlight';
+    const actual = [selection.backgroundColor, selection.color, getComputedStyle(el.parentElement!).outlineColor];
+    const system = [getComputedStyle(swatch).backgroundColor, getComputedStyle(swatch).color];
+    swatch.remove();
+    return { actual, system };
+  });
+  expect(colors.actual).toEqual([colors.system[0], colors.system[1], colors.system[0]]);
+  await page.screenshot({ path: info.outputPath('rename-forced-colors.png'), caret: 'initial' });
+  await page.keyboard.press('Tab');
+  await expect(save).toBeFocused();
+  await expect(save).toHaveCSS('outline-width', '2px');
+  await expect(save).toHaveCSS('transition-duration', '0s');
+  await expect(field).toHaveCSS('outline-style', 'none');
+});
+
 test('rename responsive desktop, split and bilingual touch', async ({ page, request, browser }, info) => {
   const name = 'Responsive topic — a deliberately long session name for narrow layouts and controls';
   const session = await (await request.post(`${api}/sessions`, { data: { name } })).json();
@@ -248,6 +319,9 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
     const input = row.locator('.session-rename-field input');
     await expect(input).toBeFocused();
     await expect(input).toHaveValue(name);
+    await expect(input).toHaveJSProperty('selectionStart', 0);
+    await expect(input).toHaveJSProperty('selectionEnd', name.length);
+    await expect(input).toHaveJSProperty('scrollLeft', 0);
     await expect(row.locator('time, .session-row-actions')).toHaveCount(0);
     expect(await geometry()).toEqual(before);
     const controls = row.locator('.session-rename-field button');
@@ -260,8 +334,12 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
     expect(save!.width).toBe(touch ? 36 : 28);
     expect(save!.height).toBe(cancel!.height);
     expect(await view.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    await view.screenshot({ path: info.outputPath(image) });
-    await input.fill('discard this change');
+    for (const button of [controls.first(), controls.last()]) await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await view.screenshot({ path: info.outputPath(image), caret: 'initial' });
+    await input.press('Home');
+    await input.press('ArrowRight');
+    await view.keyboard.insertText('!');
+    await expect(input).toHaveValue(`${name[0]}!${name.slice(1)}`);
     if (touch) await controls.last().tap(); else await input.press('Escape');
     await expect(more(row)).toBeFocused();
     await expect(view.getByRole('toolbar')).toHaveCount(0);
@@ -303,11 +381,11 @@ test('rename responsive desktop, split and bilingual touch', async ({ page, requ
     expect((await en.locator('.session-picker').boundingBox())!.width).toBe(319);
     await checkEditor(en, 'rename-split-320-en.png');
   } finally { await desktop.close(); }
-  for (const language of ['zh', 'en']) {
-    const context = await browser.newContext({ baseURL: page.url(), viewport: { width: 360, height: 760 }, hasTouch: true });
+  for (const [language, width] of [['zh', 360], ['en', 390]] as const) {
+    const context = await browser.newContext({ baseURL: page.url(), viewport: { width, height: 760 }, hasTouch: true });
     try {
       const mobile = await context.newPage(); await initialize(mobile, language);
-      await checkEditor(mobile, `rename-mobile-360-${language}.png`, true);
+      await checkEditor(mobile, `rename-mobile-${width}-${language}.png`, true);
     } finally { await context.close(); }
   }
 });
