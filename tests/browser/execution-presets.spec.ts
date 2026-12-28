@@ -54,12 +54,25 @@ for (const language of ["en", "zh-CN"] as const) for (const width of [1440, 360]
       const selector = dialog.getByRole("button", { name: language === "en" ? `${copy.selector}: ${copy.enroll}` : `${copy.selector}：${copy.enroll}`, exact: true });
       await expect(selector).toBeVisible();
       await expect(dialog.locator(".ep-member")).toHaveCount(2);
-      const leadLabel = await dialog.locator('[data-execution-role="taskLead"] .ep-summary-model').getAttribute("title");
-      const workerLabel = await dialog.locator('[data-execution-role="worker"] .ep-summary-model').getAttribute("title");
-      expect(leadLabel).toContain(fixture.leadModelId.slice(3));
-      expect(workerLabel).toContain(fixture.workerModelId.slice(3));
-      expect(leadLabel).not.toMatch(/\/one|\/two|fixture-key/);
+      const pointerHint = page.locator('.positioned-tool-hint[data-hover-tip-mode="pointer"]');
+      const readModelHint = async (role: "taskLead" | "worker", modelId: string) => {
+        const member = summary(dialog, role);
+        const model = member.locator(".ep-summary-model");
+        await expect(model).toContainText(modelId.slice(3));
+        const label = (await model.textContent())!;
+        await expect.poll(() => member.ariaSnapshot()).toContain(label);
+        await expect(model).not.toHaveAttribute("title");
+        await model.hover();
+        await expect(pointerHint).toBeVisible();
+        await expect(pointerHint).toHaveText(label);
+        expect(label).not.toMatch(/\/one|\/two|fixture-key/);
+        return label;
+      };
+      const leadLabel = await readModelHint("taskLead", fixture.leadModelId);
+      const workerLabel = await readModelHint("worker", fixture.workerModelId);
       expect(workerLabel).not.toEqual(leadLabel);
+      await selector.hover();
+      await expect(pointerHint.filter({ hasText: workerLabel })).toHaveCount(0);
       const create = dialog.getByRole("button", { name: copy.create, exact: true });
       await expect(create).toBeEnabled();
       await expect(create).toBeInViewport();
@@ -164,13 +177,13 @@ test("save both modes, reuse across projects, preserve a chosen team, and correc
   const editor = editorOf(dialog);
   await chooseModel(editor, "Worker", fixture.leadModelId);
   await editor.getByRole("checkbox", { name: `TaskLead: ${fixture.shared.name}` }).uncheck();
-  const workerLabel = await summary(dialog, "worker").locator(".ep-summary-model").getAttribute("title");
+  const workerLabel = await summary(dialog, "worker").locator(".ep-summary-model").textContent();
   expect(workerLabel).toContain(fixture.leadModelId.slice(3));
   await editor.getByRole("button", { name: baseCopy.editBack }).click();
   await choose(dialog, "Default configuration");
-  await expect(summary(dialog, "worker").locator(".ep-summary-model")).toHaveAttribute("title", new RegExp(fixture.workerModelId.slice(3)));
+  await expect(summary(dialog, "worker").locator(".ep-summary-model")).toHaveText(new RegExp(fixture.workerModelId.slice(3)));
   await dialog.getByRole("button", { name: "Undo switch and restore adjustments" }).click();
-  await expect(summary(dialog, "worker").locator(".ep-summary-model")).toHaveAttribute("title", workerLabel!);
+  await expect(summary(dialog, "worker").locator(".ep-summary-model")).toHaveText(workerLabel!);
   await expect(dialog.getByRole("checkbox", { name: baseCopy.approval })).toBeChecked();
   await dialog.getByRole("button", { name: baseCopy.back }).click();
   await entry.click();
@@ -223,10 +236,13 @@ test("save both modes, reuse across projects, preserve a chosen team, and correc
   await expect(del).toBeFocused();
   await library.getByRole("button", { name: "Use “Handoff models” for this task" }).click();
   await expect(summary(other, "taskLead")).toContainText("1 Skills");
-  await expect(summary(other, "worker").locator(".ep-count")).toHaveAttribute("title", `Available Skills: ${b.local}`);
+  const workerSkills = summary(other, "worker").locator(".ep-count");
+  await expect(workerSkills.locator(".sr-only")).toContainText(`Available Skills: ${b.local}`);
   await choose(other, "Handoff full");
   await expect(summary(other, "taskLead")).toContainText("0 Skills");
-  await expect(summary(other, "worker").locator(".ep-count")).toHaveAttribute("title", `Available Skills: ${b.local}`);
+  await workerSkills.hover();
+  await expect(other.locator('.positioned-tool-hint[data-hover-tip-mode="pointer"]')).toHaveText(`Available Skills: ${b.local}`);
+  await expect(workerSkills).not.toHaveAttribute("title");
   await other.getByRole("checkbox", { name: baseCopy.approval }).check();
 
   await manage(other);
@@ -252,7 +268,7 @@ test("save both modes, reuse across projects, preserve a chosen team, and correc
   await expect(library.getByText("Handoff renamed", { exact: true })).toHaveCount(0);
   await otherPage.keyboard.press("Escape");
   await expect(selectorOf(other)).toContainText("Handoff full");
-  await expect(summary(other, "worker").locator(".ep-summary-model")).toHaveAttribute("title", workerLabel!);
+  await expect(summary(other, "worker").locator(".ep-summary-model")).toHaveText(workerLabel!);
 
   await rm(join(b.repo, ".agents", "skills", b.local, "SKILL.md"));
   const creation = other.getByRole("button", { name: baseCopy.create, exact: true });
@@ -295,7 +311,7 @@ test("a new proposal starts independently and default confirmation persists the 
   const revised = page.getByRole("dialog", { name: "Another handoff", exact: true });
   await expect(selectorOf(revised)).toHaveText("Default configuration");
   await expect(revised.getByRole("checkbox", { name: baseCopy.approval })).not.toBeChecked();
-  await expect(summary(revised, "worker").locator(".ep-count")).toHaveAttribute("title", `Available Skills: ${project.local}`);
+  await expect(summary(revised, "worker").locator(".ep-count .sr-only")).toContainText(`Available Skills: ${project.local}`);
   const { defaults } = await catalogs(request, project);
   const expected = { taskLead: { model: defaults.taskLead.model, skillIds: defaults.taskLead.skillIds }, worker: { model: defaults.worker.model, skillIds: defaults.worker.skillIds }, mcp: { taskLead: [], worker: [] } };
   const accepted = await submit(page, project, revised.getByRole("button", { name: baseCopy.create, exact: true }));

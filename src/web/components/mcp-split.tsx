@@ -68,7 +68,7 @@ export function McpSplit<T extends McpSplitServer>({ servers, selectedId, readin
           const status = server.enabled ? mcpTestStatus(server.lastTest) : "off";
           return <li key={server.id} className="mcp-server-row" data-current={current?.id === server.id}>
             {rowControl?.(server)}
-            <button type="button" className="mcp-server-name" aria-label={server.name} aria-current={current?.id === server.id || undefined} aria-controls={headingId} title={server.name} onClick={() => { setFocus("detail"); onInspect(server.id); }}>
+            <button type="button" className="mcp-server-name" aria-label={server.name} aria-current={current?.id === server.id || undefined} aria-controls={headingId} data-action-hint={server.name} onClick={() => { setFocus("detail"); onInspect(server.id); }}>
               <Icon size={16} aria-hidden="true" /><span><strong>{server.name}</strong><small data-status={status}>{rowSummary?.(server) ?? t(m, status)}</small></span><ChevronRight size={14} aria-hidden="true" />
             </button>
           </li>;
@@ -77,7 +77,7 @@ export function McpSplit<T extends McpSplitServer>({ servers, selectedId, readin
       {current ? <section className="mcp-detail" id={headingId} aria-label={t(m, "details")}>
         <div className="mcp-detail-heading">
           <McpIconButton ref={back} className="mcp-back" label={t(m, "back")} data-mcp-back onClick={() => { setFocus("list"); onBack(); }}><ArrowLeft size={16} aria-hidden="true" /></McpIconButton>
-          <h4 title={current.name}>{current.name}</h4>
+          <h4 data-action-hint={current.name}>{current.name}</h4>
         </div>
         <div className="mcp-detail-scroll" key={current.id}>{detail(current)}</div>
       </section> : <div className="mcp-empty">
@@ -97,8 +97,11 @@ export function dismissMcpDetailOnEscape(event: { preventDefault(): void }, root
   return true;
 }
 
-export function McpCheck({ label, mixed, ...props }: Omit<React.ComponentProps<"input">, "type"> & { label: string; mixed?: boolean }) {
-  return <label className="mcp-check" title={label}><input {...props} type="checkbox" aria-label={label} ref={node => { if (node) node.indeterminate = !!mixed; }} /></label>;
+export function McpCheck({ label, mixed, className, ...props }: Omit<React.ComponentProps<"input">, "type" | "title"> & { label: string; mixed?: boolean }) {
+  return <label className="mcp-check" data-action-hint={label}>
+    <input {...props} type="checkbox" aria-label={label} data-action-hint={label} className={`disabled:pointer-events-none${className ? ` ${className}` : ""}`}
+      ref={node => { if (node) node.indeterminate = !!mixed; }} />
+  </label>;
 }
 
 export function McpCredentialFields({ fields }: { fields: McpCredentialField[] }) {

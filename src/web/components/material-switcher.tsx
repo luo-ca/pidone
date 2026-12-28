@@ -11,7 +11,7 @@ export function MaterialSwitcher({ value, options, onChange, taskReader = false 
   const { t } = useI18n();
   if (options.length < 2) return null;
   const Control = taskReader ? Select : "select";
-  return <Control className="material-switcher" aria-label={t(messages, "material")} title={taskReader ? options.find(option => option.value === value)?.label : undefined} value={value} onChange={event => onChange(event.currentTarget.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Control>;
+  return <Control className="material-switcher" aria-label={t(messages, "material")} data-hint-collapsed-only data-action-hint={taskReader ? options.find(option => option.value === value)?.label : undefined} value={value} onChange={event => onChange(event.currentTarget.value)}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Control>;
 }
 export function prototypeMaterialLabels(items: { title: string; path: string }[]) {
   const labels = items.map(item => {

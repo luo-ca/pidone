@@ -1907,18 +1907,30 @@ for (const target of ["Main", "Task"] as const) {
       const setup = await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json();
       await openStoredSession(page, setup.session);
     }
+    const originalImage = await largePng(page);
     await choose(page, [
-      { name: "modal.png", mimeType: "image/png", buffer: await largePng(page) },
+      { name: "modal.png", mimeType: "image/png", buffer: originalImage },
       file("source.ts", "const answer = 42;"),
     ]);
     await expect(page.locator(".draft-file")).toHaveCount(2);
+    const hint = page.locator(".tool-hint:visible");
+    await page.locator(".draft-file strong").getByText("source.ts").hover();
+    await expect(hint).toHaveText("source.ts");
+    const input = page.getByRole("textbox", { name: "输入消息" });
+    // Wait for the controlled Main reply so auto-scroll cannot interrupt the hover dwell.
+    if (target === "Main") await input.fill("fixture:chat");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    if (target === "Main") await expect(page.getByText("已收到。可以继续补充需求和参考材料。", { exact: true })).toBeVisible();
     const trigger = page.locator(".message.user").getByRole("button", { name: "查看图片 modal.png" });
     await expect(trigger).toBeVisible();
     const download = page.locator(".message.user").getByRole("link", { name: "下载附件 source.ts" });
     await expect(download).toHaveAttribute("target", "_blank");
+    await trigger.hover();
+    await expect(hint).toHaveText("modal.png");
+    await download.hover();
+    await expect(hint).toHaveText("source.ts");
     expect(await (await request.get((await download.getAttribute("href"))!)).text()).toBe("const answer = 42;");
-    const input = page.getByRole("textbox", { name: "输入消息" });
+    expect(await (await request.get((await trigger.locator("img").getAttribute("src"))!)).body()).toEqual(originalImage);
     await input.fill("保留的草稿");
     const messages = page.getByLabel("聊天消息", { exact: true });
     await trigger.scrollIntoViewIfNeeded();
@@ -1931,6 +1943,8 @@ for (const target of ["Main", "Task"] as const) {
     await expect(dialog).toBeVisible();
     const close = dialog.getByRole("button", { name: "关闭图片预览" });
     await expect(close).toBeFocused();
+    await dialog.getByRole("heading", { name: "modal.png" }).hover();
+    await expect(dialog.locator(".tool-hint:visible")).toHaveText("modal.png");
     const image = dialog.getByRole("img", { name: "modal.png" });
     await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
     const box = (await image.boundingBox())!;
@@ -2603,10 +2617,13 @@ test("session picker scrolls independently and keeps long names usable at 360px"
   ).toBeLessThanOrEqual(360);
   await page.getByLabel("搜索会话").fill(`${tag} 11`);
   const row = page.locator(".session-picker-list .session-row").first();
-  const timestamp = await row.locator(".session-row-time").getAttribute("title");
-  expect(timestamp).toBeTruthy();
-  await expect(row.locator('.session-row-open')).toHaveAttribute("title", `${tag} 11 ${long} · ${timestamp}`);
   const name = row.locator('.session-row-name'), time = row.locator('time');
+  const timestamp = await time.evaluate(el => new Date(el.getAttribute('datetime')!).toLocaleString('zh-CN'));
+  const details = `${tag} 11 ${long} · ${timestamp}`;
+  await expect(row.locator('.session-row-open')).toHaveAccessibleName(details);
+  await name.hover();
+  await expect(page.locator('.tool-hint:visible')).toHaveText(details);
+  await page.mouse.move(0, 0);
   const metrics = await name.evaluate(el => ({ overflow: el.scrollWidth > el.clientWidth, whiteSpace: getComputedStyle(el).whiteSpace, ellipsis: getComputedStyle(el).textOverflow }));
   expect(metrics).toEqual({ overflow: true, whiteSpace: 'nowrap', ellipsis: 'ellipsis' });
   const nameBox = (await name.boundingBox())!, timeBox = (await time.boundingBox())!;
@@ -3236,15 +3253,29 @@ test("inline file and Skill references survive reload and send together", async 
   await input.pressSequentially(" 和 $shortcut");
   await expect(page.getByRole("listbox", { name: "输入候选" })).toContainText("shortcut-review");
   await input.press("Enter");
-  await expect(input.locator(".chat-reference")).toHaveCount(2);
+  const checkReferences = async () => {
+    await expect(input.locator(".chat-reference")).toHaveCount(2);
+    await expect(input).toHaveJSProperty("textContent", "请看 @README.md 和 $shortcut-review");
+    for (const text of ["@README.md", "$shortcut-review"]) {
+      const reference = input.getByText(text, { exact: true });
+      await reference.hover();
+      await expect(reference).not.toHaveAttribute("title");
+      await expect(page.locator(".tool-hint:visible")).toHaveText(text);
+    }
+  };
+  await checkReferences();
   await page.reload();
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
-  await expect(input.locator(".chat-reference")).toHaveCount(2);
+  await checkReferences();
   await choose(page, [file("reference.txt")]);
   const posted = page.waitForRequest((event) => event.method() === "POST" && event.url().endsWith(`/sessions/${session.id}/messages`));
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   const body = (await posted).postDataJSON();
-  expect(body.references).toHaveLength(2);
+  expect(body.content).toBe("请看 @README.md 和 $shortcut-review");
+  expect(body.references).toMatchObject([
+    { kind: "file", path: "README.md", start: 3, end: 13 },
+    { kind: "skill", id: skill.id, name: "shortcut-review", start: 16, end: 32 },
+  ]);
   expect(body.attachments).toHaveLength(1);
   await expect(input).toHaveJSProperty("textContent", "");
   const messages = await (await request.get(`/api/projects/P-000000000001/sessions/${session.id}/messages`)).json();
@@ -3922,7 +3953,12 @@ for (const layout of ["wide", "split", "narrow"] as const) {
     await expect(card.getByRole("button", { name: "右侧抽屉" })).toHaveAttribute("aria-pressed", "true");
     const external = bar.getByRole("link", { name: "在新窗口打开" });
     await expect(external).toBeVisible();
-    await expect(title).toHaveAttribute("title", longTitle);
+    await expect(title).toHaveText(longTitle);
+    await expect(title).not.toHaveAttribute("title");
+    await title.scrollIntoViewIfNeeded();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await title.hover();
+    await expect(page.locator(".tool-hint:visible")).toHaveText(longTitle);
     await expect(card.getByRole("button", { name: /源码|导出|刷新|内容比例|更多/ })).toHaveCount(0);
     const titleBox = (await title.boundingBox())!, choicesBox = (await choices.boundingBox())!, expandBox = (await expand.boundingBox())!, externalBox = (await external.boundingBox())!;
     expect(externalBox.x).toBeLessThan(expandBox.x);

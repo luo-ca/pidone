@@ -37,7 +37,7 @@ export function McpRoleSetting({ role, catalog }: { role: Role; catalog: Query }
       {grants.map(grant => {
         const server = servers?.get(grant.serverId);
         const label = server?.name ?? grant.serverId;
-        return <button type="button" key={grant.serverId} title={label} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget, serverId: grant.serverId })}>
+        return <button type="button" key={grant.serverId} data-action-hint={label} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget, serverId: grant.serverId })}>
           <span>{label}</span><small>{grant.status === "available" && server?.inventory
             ? t(m, "counts", { selected: grant.toolNames.length, total: server.inventory.tools.length }) : t(m, "unavailable")}</small>
         </button>;

@@ -181,7 +181,8 @@ function DirectoryTree({
               data-change-file-path={path}
               data-tracked={isTracked || undefined}
               aria-current={selected === path ? "true" : undefined}
-              title={path}
+              aria-description={path}
+              data-action-hint={path}
               onClick={() => onSelect(path)}
             >
               <FileText size={14} aria-hidden="true" />
@@ -788,7 +789,8 @@ export const ChangeReader = forwardRef<ChangeReaderHandle, ChangeReaderProps>(
               <h2
                 ref={heading}
                 tabIndex={-1}
-                title={currentTitle}
+                aria-description={taskZoom && currentTitle.includes("/") ? currentTitle : undefined}
+                data-action-hint={currentTitle}
                 className={
                   !showExtra && selectedPath
                     ? "change-reader-file-heading"

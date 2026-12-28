@@ -167,10 +167,10 @@ test('same-name groups, old current row and independent scrollports', async ({ p
     await expect(trigger.locator('.tool-hint')).toHaveText(`会话列表: ${main.name}`);
     await expect(trigger.locator('.tool-hint')).toBeVisible();
     const avatar = trigger.getByRole('img', { name: 'TaskLead 身份未记录' });
-    await expect(avatar).toHaveAttribute('title', 'TaskLead 身份未记录');
+    await expect(avatar).not.toHaveAttribute('title');
     await avatar.hover();
-    await expect(avatar.and(trigger.locator('.session-avatar:hover'))).toBeVisible();
     await expect(trigger.locator('.tool-hint')).toBeHidden();
+    await expect(page.locator('.tool-hint:visible')).toHaveText('TaskLead 身份未记录');
     await search.clear();
     await expect(picker.getByRole('tab', { name: 'Task 会话' })).toHaveAttribute('aria-selected', 'true');
     await trigger.click();

@@ -44,7 +44,7 @@ function render(root: HTMLElement, content: string, references: ChatReference[])
     tag.className = "chat-reference";
     tag.dataset.reference = JSON.stringify(ref);
     tag.textContent = content.slice(ref.start, ref.end);
-    tag.title = tag.textContent;
+    tag.dataset.actionHint = tag.textContent;
     root.append(tag);
     offset = ref.end;
   }
@@ -185,7 +185,7 @@ export function ChatEditor({ sessionId, target, content, references, editorRef, 
       const label = trigger.kind === "@" && "path" in value ? `@${value.path}` : `$${value.name}`;
       const ref = "path" in value ? { kind: "file", path: value.path, workspace: value.workspace } : "id" in value ? { kind: "skill", id: value.id, name: value.name } : null;
       if (!ref) return;
-      tag.contentEditable = "false"; tag.className = "chat-reference"; tag.textContent = label; tag.title = label;
+      tag.contentEditable = "false"; tag.className = "chat-reference"; tag.textContent = label; tag.dataset.actionHint = label;
       tag.dataset.reference = JSON.stringify({ ...ref, start: trigger.start, end: trigger.start + label.length });
       node = tag;
     }

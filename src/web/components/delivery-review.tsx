@@ -174,7 +174,7 @@ function MaterialDocument({ item }: { item: ReaderItem }) {
   // Evidence is not trusted Chat content: no raw HTML, links, or subresource requests.
   return markdown ? <div className="markdown dr-document"><ReactMarkdown skipHtml urlTransform={() => ""}
     allowedElements={["p", "em", "strong", "hr", "br", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "code", "pre", "ol", "ul", "li", "a"]}
-    components={{ a: ({ children }) => <span>{children}</span> }}>{file.data}</ReactMarkdown></div>
+    components={{ a: ({ children, title }) => <span aria-description={title} data-action-hint={title}>{children}</span> }}>{file.data}</ReactMarkdown></div>
     : <pre className="dr-pre" tabIndex={0} aria-label={item.title}>{file.data}</pre>;
 }
 
@@ -617,7 +617,7 @@ function TaskDeliveryReview({ task, revision, connected, visible = true, besideC
             if (reader.opener.isConnected && reader.opener.getClientRects().length) reader.opener.focus({ preventScroll: true });
             else if (visible) restoreFocus();
           }}>
-          <DialogHeader title={<Dialog.Title title={reader.item.title}>{reader.item.title}</Dialog.Title>}>
+          <DialogHeader title={<Dialog.Title data-action-hint={reader.item.title}>{reader.item.title}</Dialog.Title>}>
             <DownloadLink item={reader.item} label={t(m, "download", { title: reader.item.title })} />
             <Dialog.Close asChild><DialogCloseButton label={t(m, "close")} /></Dialog.Close>
           </DialogHeader>

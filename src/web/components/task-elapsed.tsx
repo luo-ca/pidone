@@ -135,7 +135,7 @@ export const TaskElapsed = memo(function TaskElapsed({
       data-elapsed-state={reading.state}
       data-elapsed-running={String(reading.running)}
       {...(recorded ? { "data-elapsed-seconds": String(reading.seconds) } : {})}
-      title={summary}
+      data-action-hint={summary}
     >
       <Clock3 aria-hidden="true" />
       <span className="sr-only">{summary}</span>

@@ -257,7 +257,7 @@ test('long names retain identical geometry across desktop, 320px split and 360/3
       title: n, row: r.locator('.session-row-line'), neighbor: neighborRow, trigger, picker, chat: view.locator('.workspace-chat'),
     }).map(async ([key, value]) => [key, await value.boundingBox()])));
     const fullTime = await time.evaluate(el => new Date(el.getAttribute('datetime')!).toLocaleString('zh-CN'));
-    await expect(r.locator('.session-row-open')).toHaveAttribute('title', `${name} · ${fullTime}`);
+    await expect(r.locator('.session-row-open')).toHaveAccessibleName(`${name} · ${fullTime} · 回复中`);
     await expect(time).toBeVisible();
     const idle = await geometry();
     expect(idle.row?.height).toBe(touch ? 46 : 40);
@@ -265,7 +265,8 @@ test('long names retain identical geometry across desktop, 320px split and 360/3
     await view.screenshot({ path: info.outputPath(`${mode}-default.png`) });
     let entry;
     if (!touch) {
-      await r.locator('.session-row-open').hover();
+      await n.hover();
+      await expect(view.locator('.tool-hint:visible')).toHaveText(`${name} · ${fullTime}`);
       await expect(trigger.locator('svg')).toBeVisible();
       await expect(view.getByRole('toolbar')).toHaveCount(0);
       entry = await geometry();

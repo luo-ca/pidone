@@ -21,7 +21,7 @@ function PreviewChoices({ preview, active, select }: {
   const { t } = useI18n();
   if (preview.variants.length < 2) return null;
   return <div className="vp-choices" role="group" aria-label={t(m, "previewChoices")}>
-    {preview.variants.map(v => <button key={v.id} type="button" title={v.label} aria-pressed={v.id === active} onClick={() => select(v.id)}>{v.label}</button>)}
+    {preview.variants.map(v => <button key={v.id} type="button" data-action-hint={v.label} aria-pressed={v.id === active} onClick={() => select(v.id)}>{v.label}</button>)}
   </div>;
 }
 
@@ -115,7 +115,7 @@ function PreviewDisplay({ preview, sessionId, messageId }: { preview: VisualPrev
       <dialog ref={dialog} className={dialogOpen ? "vp-dialog vp-expanded" : "vp-dialog vp-embedded"} aria-label={preview.title} role={dialogOpen ? "dialog" : "group"} aria-modal={dialogOpen || undefined}
         onCancel={event => { event.preventDefault(); setDialogOpen(false); }}>
         <header className="vp-preview-bar">
-          <strong title={preview.title}>{preview.title}</strong>
+          <strong data-action-hint={preview.title}>{preview.title}</strong>
           {choices}
           <div className="vp-dialog-actions">
             <a className="vp-icon" data-hover-tip href={url} target="_blank" rel="noopener noreferrer" aria-label={openLabel}>

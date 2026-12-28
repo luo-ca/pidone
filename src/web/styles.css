@@ -1213,15 +1213,13 @@ svg.lucide {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-/* Native avatar identity takes precedence over the session action hint. */
-@media (hover: hover) { .deck-head:has(> .session-trigger > .session-avatar[title]:hover) .tool-hint { visibility: hidden; } }
 :is(.tool-hint, .workspace-rail-tip, .identity-tip) { opacity: 0; visibility: hidden; pointer-events: none; transition: none; }
 [data-hover-intent="pointer"] > .tool-hint, [data-hover-intent="pointer"] + :is(.workspace-rail-tip, .identity-tip) { transition: opacity var(--aw-tip-in) var(--aw-hover-ease); }
 [data-hover-intent] > .tool-hint, [data-hover-intent] + :is(.workspace-rail-tip, .identity-tip) { opacity: 1; visibility: visible; transition-delay: 0s; }
 [data-hover-intent="keyboard"] > .tool-hint, [data-hover-intent="keyboard"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; }
 @media (prefers-reduced-motion: reduce) { [data-hover-intent="pointer"] > .tool-hint, [data-hover-intent="pointer"] + :is(.workspace-rail-tip, .identity-tip) { transition: none; } }
 /* Same bubble in the active layer when a local anchor would be clipped. */
-.tool-hint.positioned-tool-hint {
+.tool-hint:is(.positioned-tool-hint, .session-details-tip) {
   position: fixed;
   inset: auto;
   z-index: 110;
@@ -1230,6 +1228,7 @@ svg.lucide {
   border: 0;
   opacity: 1;
   visibility: visible;
+  overflow: hidden;
 }
 /* Shared CSS tips and portal tips use the same pointer fade; keyboard is immediate. */
 :is(.brand-home-tip, .memory-tip, .vp-tooltip, .proposal-policy-tooltip, .ep-tooltip) { opacity: 0; visibility: hidden; transition: none; }
@@ -1432,17 +1431,9 @@ svg.lucide {
   color: var(--aw-danger);
   background: var(--aw-danger-bg);
 }
-.session-details-tip {
-  position: fixed;
+.tool-hint.session-details-tip {
   z-index: 43;
   max-width: min(320px, calc(100vw - 12px));
-  padding: 4px 7px;
-  border-radius: 4px;
-  background: var(--aw-ink);
-  color: var(--aw-canvas);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  pointer-events: none;
 }
 .session-row-action.btn {
   width: var(--session-action-hit);

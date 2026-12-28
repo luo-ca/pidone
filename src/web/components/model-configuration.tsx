@@ -44,7 +44,8 @@ function ModelPicker({ target, settings, assigning, onChange }: {
     const provider = model.protocol === "anthropic" ? "Anthropic" : "OpenAI";
     return { id: model.id, short: model.modelId, label: `${model.modelId} · ${provider}${duplicate ? ` · ${model.baseUrl}` : ""}` };
   });
-  return <Select aria-label={name} title={options.find((option) => option.id === value)?.label ?? fallback} value={value} disabled={!settings.defaultModelId} className="aria-disabled:opacity-60" aria-disabled={assigning || undefined} onChange={(event) => {
+  const label = options.find((option) => option.id === value)?.label ?? fallback;
+  return <Select aria-label={name} aria-description={label} data-action-hint={label} data-hint-when-disabled value={value} disabled={!settings.defaultModelId} className="aria-disabled:opacity-60" aria-disabled={assigning || undefined} onChange={(event) => {
     if (assigning) event.currentTarget.value = value;
     else onChange(target, event.target.value, event.currentTarget);
   }}>
@@ -301,8 +302,8 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
           {editor ? form : <>
             <div className="model-settings-section-title"><h3>{t(m, "library")}</h3><button type="button" className="model-settings-add model-icon-action" aria-label={t(m, "add")} data-tooltip={t(m, "add")} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget)}><Plus size={16} aria-hidden="true" /></button></div>
             <div className="model-settings-library-list">{settings.models.map((model) => <div className="model-library-row" key={model.id}>
-              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId} {model.id === settings.defaultModelId && <em>{t(m, "defaultBadge")}</em>}</strong><small title={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · {model.baseUrl.replace(/^https?:\/\//, "")}</small>
-              <small title={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}>{formatToken(model.effectiveWindow, locale)} · {t(c, model.windowSource)}</small></span><button type="button" className="model-icon-action" aria-label={t(m, "editNamed", { model: model.modelId, address: model.baseUrl })} data-tooltip={t(m, "edit")} data-model-edit={model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}><Pencil size={15} aria-hidden="true" /></button>
+              <Cpu size={17} aria-hidden="true" /><span><strong>{model.modelId} {model.id === settings.defaultModelId && <em>{t(m, "defaultBadge")}</em>}</strong><small data-action-hint={model.baseUrl}>{model.protocol === "anthropic" ? "Anthropic" : "OpenAI"} · <span aria-hidden="true">{model.baseUrl.replace(/^https?:\/\//, "")}</span><span className="sr-only">{model.baseUrl}</span></small>
+              <small data-action-hint={t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}><span aria-hidden="true">{formatToken(model.effectiveWindow, locale)}</span><span className="sr-only">{t(c, "exact", { amount: model.effectiveWindow.toLocaleString(locale) })}</span> · {t(c, model.windowSource)}</small></span><button type="button" className="model-icon-action" aria-label={t(m, "editNamed", { model: model.modelId, address: model.baseUrl })} data-tooltip={t(m, "edit")} data-model-edit={model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={(event) => begin(event.currentTarget, undefined, model)}><Pencil size={15} aria-hidden="true" /></button>
               <button type="button" className="model-icon-action model-delete-trigger" aria-label={t(m, "deleteNamed", { model: model.modelId, address: model.baseUrl })} data-tooltip={t(m, "delete")} aria-expanded={deleting?.model.id === model.id} disabled={!!pending || !!policyDraft || !!query.error || assignmentConflict} onClick={event => { if (deleting?.model.id === model.id) { if (!deleteBusy.current) cancelDelete(); return; } setDeleteError(null); setDeleting({ model, revision: settings.revision, anchor: event.currentTarget }); }}><Trash2 size={15} aria-hidden="true" /></button>
             </div>)}</div>
           </>}
@@ -316,7 +317,7 @@ export function ModelConfiguration({ query, pending, setPending, onClose, onFirs
               <ModelPicker target="default" settings={settings} assigning={pending === "assign"} onChange={choose} />
             </div>
             {roles.map((role) => <div className={`model-settings-assignment-row${settings.roles[role.id] ? " is-overridden" : ""}`} key={role.id}>
-              <div title={t(m, role.description)}><span className="model-settings-assignment-label"><RoleAvatar name={role.name} /><strong>{role.name}</strong></span>{settings.roles[role.id] && <span className="model-settings-override"> {t(m, "override")}</span>}</div>
+              <div data-action-hint={t(m, role.description)}><span className="model-settings-assignment-label"><RoleAvatar name={role.name} /><strong>{role.name}</strong></span><span className="sr-only">{t(m, role.description)}</span>{settings.roles[role.id] && <span className="model-settings-override"> {t(m, "override")}</span>}</div>
               <ModelPicker target={role.id} settings={settings} assigning={pending === "assign"} onChange={choose} />
             </div>)}
           </fieldset>

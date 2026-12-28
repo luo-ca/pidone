@@ -140,7 +140,18 @@ git diff --check
 - 按[使用路径](usage.md#操作反馈与-id-复制)真实读取剪贴板并与完整原值比对；等待、拒绝和切换对象时不冒充已复制。设置应能从确认值读出普通成功；实际导入数、任务回收去向及团队应用组只通知一次。拒绝、首读失败、部分清理或丢回执留在原区域；核对只重读不重发。区分真实浏览器操作和受控故障（例如真实删除后替换回执不是制造磁盘故障），DOM 状态播报点不等于真实读屏验证。
 - 用相同项目样本、语言、窗口和布局分别采集改前、候选与整合正式版；每版单独构建，记录提交或补丁、浏览器版本和命令。覆盖双语长文本、桌面、360／390px、实际并排、键鼠和触控模拟。比较提示出现前／中／后的控件位置、遮挡、焦点和滚动，检查逐层 Escape 和组字键，无关草稿与附件不丢。保存隔离输出目录的截图和测量，手动合成的组字事件不等同于实测操作系统输入法。
 
-迁移入口、保留例外和历史证据见[按模块的操作提示盘点](workbench-action-hints-audit.md)。悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
+### 统一悬停提示
+
+当前行为见[悬停与键盘提示](usage.md#悬停与键盘提示)，迁移范围及逐项去向见[工作台悬停提示盘点](workbench-native-hints/README.md)；[旧操作提示盘点](workbench-action-hints-audit.md)只记录此前版本。先运行源码检查，再构建并运行浏览器回归；输出目录按版本分开。AST 检查显式或静态可追踪的提示写法及经审查的 Markdown 入口，不证明运行时内容、任意透传属性或沙箱内没有标题。浏览器需检查实际命中元素及其祖先没有原生提示来源（包括内联 SVG `<title>`），并正向验证自绘提示、可访问语义和原操作。不要把浏览器标签页标题、预览 iframe 的可访问名称、独立原型或浏览器系统控件当作迁移项。
+
+```sh
+pnpm exec vitest run tests/hover-intent.test.ts tests/native-hints-source.test.ts tests/i18n.test.ts
+pnpm build
+pnpm test:e2e tests/browser/native-hints.spec.ts tests/browser/native-hints-task-readers.spec.ts tests/browser/native-hints-settings.spec.ts --workers=1
+PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --workers=1
+```
+
+模型、MCP、任务、项目和会话的定向复跑入口见上方逐项盘点；预置原型的用例单独启动，不与共享资料清理用例混跑。`native-hints.spec.ts` 在隔离 runner 输出的 `results/native-hints-*` 目录中保存 Chat 参考、项目长路径、嵌套头像和 `hint-measurement.json`。用实际指针命中与计时断言解读截图；受控时钟检查 449／450ms 边界，浏览器计算样式检查 160ms。下列定向用例另记录计算样式、矩形、焦点和滚动。
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
@@ -151,7 +162,7 @@ PIDONE_MAIN_SKILL_ACTIONS_PREVIEW=1 pnpm test:e2e tests/browser/main-skill-actio
 
 `soft-hover-handoff` 还检查点击消息后在同一按钮内移动不会重新计时，以及隐藏或移除工具时定位提示会消失。
 
-手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例 Main Chat 对照消息、设置、会话记忆与相邻的并排和新建 Main。快速划过再停留，换目标后重新计时，Tab 即时显示；打开面板后旧提示消失，关闭后回到入口。再检查附件长文案、资料工具、演进图、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
+手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例工作台先检查顶栏项目入口：连续移动于文件夹、项目名和箭头，只出现一份完整路径提示；点击或按键打开控制面板，关闭回焦但不补弹。进 Main Chat 用并排和新建 Main 对照样式与计时：快速划过不显示、连续停留 450 毫秒后以 160 毫秒渐显，换目标重计，Tab 即时显示。再检查嵌套身份和行尾动作、动态文本更新、附件和编辑器引用、带标题和无标题的 Markdown、精确数值、资料工具、演进图、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
 
 构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
 

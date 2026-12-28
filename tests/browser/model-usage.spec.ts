@@ -24,7 +24,13 @@ for (const narrow of [false, true]) test(`usage expands inline and preserves dra
   await row.focus(); await page.keyboard.press("Enter");
   await expect(row).toHaveAttribute("aria-expanded", "true");
   await expect(dialog.getByText("Example task")).toBeVisible();
-  await expect(dialog.getByRole("row", { name: /Example task/ })).toContainText("50.0%");
+  const task = dialog.getByRole("row", { name: /Example task/ });
+  await expect(task).toContainText("50.0%");
+  const total = task.getByRole("cell", { name: /1,000 Token/ });
+  await expect(total).toBeVisible();
+  await total.getByText("1K", { exact: true }).hover();
+  await expect(dialog.locator(".positioned-tool-hint")).toHaveText("1,000 Token");
+  await expect(total.locator("[title]")).toHaveCount(0);
   await expect(dialog.getByText("Main 对话", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: /model-b/ }).click();
   await expect(row).toHaveAttribute("aria-expanded", "false");

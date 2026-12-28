@@ -77,7 +77,7 @@ for (const locale of ["zh-CN", "en-US"]) for (const width of [1440, 360, 390]) {
             await expect(target.locator(".card-phase")).toHaveText(task.phase);
             await expect(target.locator(".card-log-text")).toHaveText(`保留原始日志：已核对完整标题、标签和执行记录${status === "paused" ? `（引用 ${task.id}）` : "。"}`);
             await expect(target.locator(".card-log-text")).toHaveCSS("white-space", "nowrap");
-            await expect(target.locator(".avatar-stack [title]")).toHaveAttribute("title", /看板核对 · fixture\/model/);
+            await expect(target.locator(".avatar-stack").getByRole("img", { name: /看板核对 · fixture\/model/ })).toBeVisible();
             await expect(target.locator(".todo-count")).toHaveText("0 / 1");
           }
         }

@@ -69,15 +69,20 @@ export function createHoverIntentController<T>(options: {
         options.change(target, "keyboard");
       }
     },
-    cancel() {
+    cancel(affected: (target: T) => boolean = () => true) {
+      const tracked = active ?? (timer === undefined ? null : current);
+      if (tracked === null || !affected(tracked)) return;
       blocked = current;
       clear();
     },
-    validate(affected: (target: T) => boolean = () => true) {
+    validate(affected: (target: T) => boolean = () => true, refresh?: (target: T) => void) {
       const tracked = active ?? (timer === undefined ? null : current);
-      if (tracked !== null && affected(tracked) && !options.valid(tracked)) {
+      if (tracked === null || !affected(tracked)) return;
+      if (!options.valid(tracked)) {
         current = null;
         clear();
+      } else if (tracked === active) {
+        refresh?.(tracked);
       }
     },
     dispose() { current = null; clear(); },
@@ -101,11 +106,12 @@ function createActionHint(doc: Document) {
   }
   return {
     hide,
-    get visible() { return active?.isConnected ?? false; },
     show(trigger: Element, mode: HoverIntentMode) {
       const text = trigger.getAttribute("data-action-hint");
-      if (!text) return;
-      const container = trigger.closest("dialog, [role='dialog'], :popover-open");
+      if (!text || trigger.querySelector(":scope > .tool-hint")) { hide(); return; }
+      // A non-modal <dialog> can be embedded in a scrollport (Chat preview).
+      // Only a native top-layer dialog needs its hint hosted inside itself.
+      const container = trigger.closest("dialog:modal, [role='dialog']:not(dialog), [role='alertdialog']:not(dialog), :popover-open");
       const host = container ?? doc.body;
       let entry = hints.get(host);
       if (!entry) {
@@ -117,10 +123,11 @@ function createActionHint(doc: Document) {
         host.append(hint);
       }
       const { hint, textNode } = entry;
+      if (active !== hint) hide();
       active = hint;
       hint.className = "tool-hint positioned-tool-hint";
       hint.hidden = false;
-      textNode.data = text;
+      if (textNode.data !== text) textNode.data = text;
       hint.dataset.hoverTipMode = mode;
       hint.style.left = hint.style.top = "0px";
       const view = doc.documentElement;
@@ -132,7 +139,8 @@ function createActionHint(doc: Document) {
       const right = Math.min(view.clientWidth - edge, (area?.right ?? view.clientWidth) - edge);
       const top = Math.max(edge, (area?.top ?? 0) + edge);
       const bottom = Math.min(view.clientHeight - edge, (area?.bottom ?? view.clientHeight) - edge);
-      hint.style.maxWidth = `${Math.min(320, right - left)}px`;
+      hint.style.maxWidth = `${Math.min(320, Math.max(0, right - left))}px`;
+      hint.style.maxHeight = `${Math.max(0, bottom - top)}px`;
       // Some dialogs are centered with a transform, which moves the fixed origin.
       const { x, y: originY, width, height } = hint.getBoundingClientRect();
       const above = anchor.top - height - gap;
@@ -150,11 +158,21 @@ export function installHoverIntent(doc: Document): () => void {
   const existing = installations.get(doc);
   if (existing) return existing;
   const actionHint = createActionHint(doc);
-  const valid = (element: Element) => element.isConnected && element.ownerDocument === doc &&
-    !element.matches(":disabled:not([data-hint-when-disabled]), [aria-disabled='true']:not([data-hint-when-disabled])") &&
-    !element.matches("[data-hint-collapsed-only][aria-expanded='true']") &&
-    !element.closest("[inert], [hidden], [aria-hidden='true']") &&
-    (element.checkVisibility?.({ visibilityProperty: true }) ?? true);
+  const isHintTarget = (element: Element) => !!element.getAttribute("data-action-hint") ||
+    element.matches("[data-tooltip], [data-hover-tip], .workspace-rail-entry > button, .identity-copy-button") ||
+    !!element.querySelector(":scope > .tool-hint") || listeners.has(element);
+  function valid(element: Element) {
+    if (!element.isConnected || element.ownerDocument !== doc || !isHintTarget(element) ||
+      element.closest(":disabled:not([data-hint-when-disabled]), [aria-disabled='true']:not([data-hint-when-disabled]), [inert], [hidden]") ||
+      // The forgiving :is() list ignores select:open where the selector is unsupported.
+      element.matches("[data-hint-collapsed-only]:is([aria-expanded='true'], [data-state='open'], select:open)") ||
+      !(element.checkVisibility?.({ visibilityProperty: true, contentVisibilityAuto: true }) ?? true)) return false;
+    const hidden = element.closest("[aria-hidden='true']");
+    // Explicitly marked artwork can opt out of its own/direct decorative
+    // wrapper's aria-hidden. A hidden panel higher up still blocks the hint.
+    return !hidden || element.matches("[data-hint-visible-decoration][data-action-hint]") &&
+      (hidden === element || hidden === element.parentElement) && !hidden.parentElement?.closest("[aria-hidden='true']");
+  }
   const controller = createHoverIntentController<Element>({
     valid,
     change(element, mode) {
@@ -171,10 +189,7 @@ export function installHoverIntent(doc: Document): () => void {
   function target(node: EventTarget | null): Element | null {
     let element = node instanceof doc.defaultView!.Element ? node : null;
     while (element) {
-      // Avatar identity titles are native and take precedence over ancestor tips.
-      if (element.matches(".session-avatar[title]")) return null;
-      if (element.matches("[data-action-hint], [data-tooltip], [data-hover-tip], .workspace-rail-entry > button, .identity-copy-button") ||
-          element.querySelector(":scope > .tool-hint") || listeners.has(element)) return valid(element) ? element : null;
+      if (isHintTarget(element)) return valid(element) ? element : null;
       element = element.parentElement;
     }
     return null;
@@ -182,20 +197,22 @@ export function installHoverIntent(doc: Document): () => void {
   // Autofocus and focus restoration after activation are not Tab stops,
   // even when the browser decides to draw a focus ring.
   let keyboardInput = true;
+  let pointerAt: { x: number; y: number } | null = null;
   const pointer = (event: PointerEvent) => {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || event.buttons !== 0) return;
+    pointerAt = { x: event.clientX, y: event.clientY };
     controller.pointer(target(event.target));
   };
-  const leave = () => controller.pointer(null);
+  const leave = () => { pointerAt = null; controller.pointer(null); };
   const focus = (event: FocusEvent) => {
     const element = event.target instanceof doc.defaultView!.Element ? event.target : null;
     if (keyboardInput || (element && element === keyboardFocusTarget)) {
-      controller.keyboard(element?.matches(":focus-visible") ? target(element) : null);
+      controller.keyboard(element?.matches(":focus-visible") && isHintTarget(element) ? element : null);
     } else controller.cancel();
   };
   const blur = () => { if (keyboardInput) controller.keyboard(null); };
   const cancel = () => controller.cancel();
-  const down = () => { keyboardInput = false; cancel(); };
+  const down = () => { keyboardInput = false; pointerAt = null; cancel(); };
   const key = (event: KeyboardEvent) => {
     keyboardInput = event.key !== "Escape" && event.key !== "Enter" && event.key !== " ";
     if (!keyboardInput) cancel();
@@ -210,17 +227,34 @@ export function installHoverIntent(doc: Document): () => void {
   function eventOut(event: PointerEvent) {
     if (event.pointerType !== "touch" && !event.relatedTarget) leave();
   }
-  // Fixed tips must not be left behind when the anchor scrolls or resizes.
-  const onGeometryChange = () => { if (actionHint.visible) cancel(); };
-  doc.addEventListener("scroll", onGeometryChange, true);
-  doc.defaultView?.addEventListener("resize", onGeometryChange);
+  function scroll(event: Event) {
+    const affected = (element: Element) => event.target instanceof doc.defaultView!.Node && event.target.contains(element);
+    // Keep immediate keyboard hints through the browser's scroll-to-focus, but
+    // don't leave a pointer hint behind while an ancestor is scrolling.
+    controller.cancel(element => affected(element) && element.getAttribute("data-hover-intent") !== "keyboard");
+    controller.validate(affected, element => {
+      const rect = element.getBoundingClientRect();
+      const hit = doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      if (!element.contains(hit)) cancel();
+      else actionHint.show(element, "keyboard");
+    });
+  }
+  doc.addEventListener("scroll", scroll, true);
+  doc.defaultView?.addEventListener("resize", cancel);
+  doc.defaultView?.addEventListener("blur", cancel);
+  doc.addEventListener("pointercancel", cancel, true);
   const observer = new MutationObserver(records => {
-    if (records.some(record => record.attributeName === "data-action-hint" && (record.target as Element).hasAttribute("data-hover-intent"))) cancel();
-    // An unrelated layout update need not run checkVisibility on a pending
-    // or displayed target. A detached target no longer has its old ancestors.
-    controller.validate(element => !element.isConnected || records.some(record => record.target.contains(element)));
+    // An unrelated update need not check visibility on a pending or displayed
+    // target. A detached target no longer has its old ancestors.
+    controller.cancel(element => !!pointerAt && element.getAttribute("data-hover-intent") !== "keyboard" &&
+      records.some(record => record.target.contains(element)) && target(doc.elementFromPoint(pointerAt.x, pointerAt.y)) !== element);
+    controller.validate(element => !element.isConnected || records.some(record => record.target.contains(element)), element => {
+      if (!records.some(record => record.target === element && ["data-action-hint", "data-hint-side"].includes(record.attributeName ?? ""))) return;
+      const mode = element.getAttribute("data-hover-intent") as HoverIntentMode;
+      actionHint.show(element, mode);
+    });
   });
-  observer.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "inert", "aria-hidden", "open", "aria-expanded", "data-action-hint", "class", "style"] });
+  observer.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "aria-disabled", "hidden", "inert", "aria-hidden", "open", "aria-expanded", "data-state", "data-action-hint", "data-hint-side", "data-hint-collapsed-only", "data-hint-visible-decoration", "class", "style"] });
   const dispose = () => {
     controller.dispose();
     observer.disconnect();
@@ -231,8 +265,10 @@ export function installHoverIntent(doc: Document): () => void {
     doc.removeEventListener("pointerdown", down, true);
     doc.removeEventListener("click", cancel, true);
     doc.removeEventListener("keydown", key, true);
-    doc.removeEventListener("scroll", onGeometryChange, true);
-    doc.defaultView?.removeEventListener("resize", onGeometryChange);
+    doc.removeEventListener("scroll", scroll, true);
+    doc.defaultView?.removeEventListener("resize", cancel);
+    doc.defaultView?.removeEventListener("blur", cancel);
+    doc.removeEventListener("pointercancel", cancel, true);
     installations.delete(doc);
   };
   installations.set(doc, dispose);
