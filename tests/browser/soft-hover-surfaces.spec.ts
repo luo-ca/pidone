@@ -142,11 +142,25 @@ test('team log pseudo-surface and funnel preserve immediate keyboard and reduced
   expect(opacity).toBeLessThan(1);
   expect(await row.evaluate(el => getComputedStyle(el, '::before').borderRadius)).toBe('7px');
   expect(await row.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0.18s');
+  await expect.poll(() => row.evaluate(el => getComputedStyle(el, '::before').opacity)).toBe('1');
   await page.mouse.move(0, 0);
-  expect(await row.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0.14s');
+  const exit = await row.evaluate(el => {
+    const hover = getComputedStyle(el, '::before');
+    return { duration: hover.transitionDuration, opacity: Number(hover.opacity) };
+  });
+  expect(exit.duration).toBe('0.14s');
+  expect(exit.opacity).toBeGreaterThan(0);
+  await expect.poll(() => row.evaluate(el => getComputedStyle(el, '::before').opacity)).toBe('0');
   await page.keyboard.press('Tab');
   await row.focus();
-  expect(await row.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0s');
+  expect(await row.evaluate(el => ({
+    hoverDuration: getComputedStyle(el, '::before').transitionDuration,
+    hoverOpacity: getComputedStyle(el, '::before').opacity,
+    focusDuration: getComputedStyle(el, '::after').transitionDuration,
+    focusOutline: getComputedStyle(el, '::after').outlineWidth,
+  }))).toEqual({ hoverDuration: '0s', hoverOpacity: '0', focusDuration: '0s', focusOutline: '2px' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await row.evaluate(el => (el as HTMLElement).blur());
+  await row.hover();
   expect(await row.evaluate(el => getComputedStyle(el, '::before').transitionDuration)).toBe('0s');
 });

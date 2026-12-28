@@ -78,15 +78,28 @@
 .task-team[data-reading="true"] .task-team-source { display: none; }
 .task-team .log-entry-team { padding: 0; }
 .task-team-log-open { position: relative; isolation: isolate; display: block; width: 100%; padding: 12px 2px; border: 0; border-radius: var(--aw-radius-md); background: transparent; color: inherit; text-align: left; cursor: pointer; }
-.task-team-log-open::before { content: ""; position: absolute; z-index: -1; inset: 2px 0; border-radius: var(--aw-radius-md); background: color-mix(in srgb, var(--aw-selected) 65%, var(--aw-canvas)); opacity: 0; pointer-events: none; transition: opacity var(--aw-hover-out) var(--aw-hover-ease); }
-@media (hover: hover) {
-  .task-team-log-open:hover::before { opacity: 1; transition-duration: var(--aw-hover-in); }
-  .task-team-log-open:hover .task-team-log-chevron { color: var(--aw-accent); transition-duration: var(--aw-hover-in); }
+/* Only the pointer hover plane fades; selection, press and focus paint immediately. */
+.task-team-log-open::before, .task-team-log-open::after { position: absolute; z-index: -1; inset: 2px calc(-1 * var(--team-log-bleed)); border-radius: var(--aw-radius-md); pointer-events: none; }
+.task-team-log-open::before { content: ""; background: color-mix(in srgb, var(--aw-hover) 65%, var(--aw-canvas)); opacity: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .task-team-log-open:hover::before { opacity: 1; }
+  .task-team-log-open:hover .task-team-log-chevron { color: var(--aw-accent); }
 }
-.task-team-log-open:focus-visible::before, .task-team-log-open:active::before { opacity: 1; transition: none; }
-.task-team-log-open[aria-current="true"]::before { opacity: 1; background: var(--aw-selected); }
-.task-team-log-open[aria-current="true"]::after { content: ""; position: absolute; top: 10px; bottom: 10px; left: 0; width: 2px; border-radius: 2px; background: var(--aw-focus); pointer-events: none; }
-.task-team-log-chevron { flex: none; color: var(--aw-muted); transition: color var(--aw-hover-out) var(--aw-hover-ease); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .task-team-log-open::before { transition: opacity var(--aw-hover-out) var(--aw-hover-ease); }
+  .task-team-log-open:hover::before { transition-duration: var(--aw-hover-in); }
+}
+.task-team-log-open:is(:focus-visible, :active, [aria-current="true"])::before { opacity: 0; transition: none; }
+.task-team-log-open:is(:focus-visible, :active, [aria-current="true"])::after { content: ""; background: color-mix(in srgb, var(--aw-hover) 65%, var(--aw-canvas)); }
+.task-team-log-open[aria-current="true"]::after { background: var(--aw-selected); }
+.task-team .task-team-log-open:focus-visible { outline: none; }
+.task-team-log-open:focus-visible::after { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
+.task-team-log-chevron { flex: none; color: var(--aw-muted); }
+.task-team-log-open[aria-current="true"] :is(.log-actor, .task-team-log-chevron) { color: var(--aw-accent); }
+@media (forced-colors: active) {
+  .task-team-log-open[aria-current="true"]::after { forced-color-adjust: none; background: color-mix(in srgb, Canvas 80%, CanvasText); }
+  .task-team-log-open:focus-visible::after { outline-color: Highlight; }
+}
 .task-team-reader { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--aw-canvas); }
 .task-team-reader-header { flex: none; padding: 8px 20px 10px; border-bottom: 1px solid var(--aw-line); }
 .task-team-reader-back-row, .task-team-reader-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -124,7 +137,7 @@
 .task-team-reader .log-message { padding: 0; border: 0; background: transparent; color: var(--aw-secondary); font-family: var(--aw-sans); font-size: 13px; line-height: 1.7; }
 .task-team-reader-warning { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; background: var(--aw-attention-bg); color: var(--aw-attention); font-size: 11px; font-weight: 500; line-height: 1.6; }
 .task-team-reader pre:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: -2px; }
-@media (prefers-reduced-motion: reduce) { .task-team-log-open::before, .task-team-log-chevron, .task-team-member-row > .task-team-icon[aria-pressed] { transition: none; } .task-team-hint[data-mode="pointer"] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .task-team-member-row > .task-team-icon[aria-pressed] { transition: none; } .task-team-hint[data-mode="pointer"] { animation: none; } }
 @container task-team (min-width: 760px) {
   .task-team[data-reading="true"] .task-team-layout { flex-direction: row; }
   .task-team[data-reading="true"]:not([data-source-hidden="true"]) .task-team-source { display: flex; flex: 0 1 340px; min-width: 260px; max-width: 400px; border-right: 1px solid var(--aw-line); }
@@ -132,7 +145,8 @@
   .task-team[data-reading="true"] .team-log { padding-inline: 14px; }
 }
 .task-team .team-log { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0 20px; border-top: 1px solid var(--aw-line); }
-.task-team .log-stream { min-height: 0; }
+/* Give the paint room inside the scroller without changing row widths or hit targets. */
+.task-team .log-stream { --team-log-bleed: 6px; min-height: 0; margin-inline: calc(-1 * var(--team-log-bleed)); padding-inline: var(--team-log-bleed); }
 .task-team .log-meta { grid-template-columns: auto minmax(0, 1fr) auto; font-size: 13px; }
 .task-team .log-actor, .task-team .log-text, .task-team .log-output, .task-team .log-entry time { font-size: 13px; }
 .task-team .log-details { font-size: 12px; }
