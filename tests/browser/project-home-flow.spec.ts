@@ -13,16 +13,12 @@ test("home actions operate independent real projects across tabs", async ({ page
   const [a,b] = projects as [ProjectSummary,ProjectSummary];
   const row = (id:string) => page.locator(`[data-project-id="${id}"]`);
   const status = async (id:string) => (await (await request.get(`/api/projects/${id}`)).json()).status;
+  // These flows exercise the project ledger after onboarding, in both tabs.
+  await context.addInitScript(() => localStorage.setItem("pidone.modelSetupSkipped", "true"));
   await page.goto("/");
-  const setup=page.getByRole("dialog",{name:"欢迎使用 PiDone"});
-  await expect(setup.or(page.getByRole("heading",{name:"项目",exact:true}))).toBeVisible();
-  if (await setup.isVisible()) await setup.getByRole("button",{name:"稍后设置"}).click();
   await expect(row(a.id)).toBeVisible();
   const observer = await context.newPage();
   await observer.goto("/");
-  const observerSetup = observer.getByRole("dialog",{name:"欢迎使用 PiDone"});
-  await expect(observerSetup.or(observer.getByRole("heading",{name:"项目",exact:true}))).toBeVisible();
-  if (await observerSetup.isVisible()) await observerSetup.getByRole("button",{name:"稍后设置"}).click();
   const observedRow = (id:string) => observer.locator(`[data-project-id="${id}"]`);
   await expect(observedRow(a.id)).toBeVisible();
   await row(a.id).getByRole("button",{name:"启动项目"}).click();
@@ -111,12 +107,11 @@ test("home distinguishes loading and read failure before retry", async ({ page }
     await gate;
     await route.fulfill({status:500, json:{code:"INTERNAL_ERROR", message:"Unable to read projects"}});
   });
+  await page.addInitScript(() => localStorage.setItem("pidone.modelSetupSkipped", "true"));
   await page.goto("/");
-  const setup = page.getByRole("dialog",{name:"欢迎使用 PiDone"});
   await expect(page.getByText("正在读取项目…")).toBeVisible();
   await expect(page.getByText("还没有项目，点击「+」添加本地 Git 仓库。")).toHaveCount(0);
   release();
-  if (await setup.isVisible()) await setup.getByRole("button",{name:"稍后设置"}).click();
   await expect(page.getByText("无法读取项目列表")).toBeVisible();
   await expect(page.getByText("正在读取项目…")).toHaveCount(0);
   await expect(page.getByText("还没有项目，点击「+」添加本地 Git 仓库。")).toHaveCount(0);
@@ -133,10 +128,8 @@ test("home keeps the last list and query on polling failure, then distinguishes 
     if (fail) return route.fulfill({status:500, json:{message:"Controlled background failure"}});
     return empty ? route.fulfill({json:[]}) : route.continue();
   });
+  await page.addInitScript(() => localStorage.setItem("pidone.modelSetupSkipped", "true"));
   await page.goto("/");
-  const setup=page.getByRole("dialog",{name:"欢迎使用 PiDone"});
-  await expect(setup.or(page.getByRole("heading",{name:"项目",exact:true}))).toBeVisible();
-  if (await setup.isVisible()) await setup.getByRole("button",{name:"稍后设置"}).click();
   const search = page.getByRole("searchbox",{name:"搜索名称或路径"});
   const row = page.locator("[data-project-id]").first();
   const title = await row.locator("strong").innerText();

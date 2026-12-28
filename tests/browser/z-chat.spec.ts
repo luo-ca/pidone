@@ -1777,15 +1777,20 @@ for (const target of ["Main", "Task"] as const) {
       const setup = await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json();
       await openStoredSession(page, setup.session);
     }
+    const originalImage = await largePng(page);
     await choose(page, [
-      { name: "modal.png", mimeType: "image/png", buffer: await largePng(page) },
+      { name: "modal.png", mimeType: "image/png", buffer: originalImage },
       file("source.ts", "const answer = 42;"),
     ]);
     await expect(page.locator(".draft-file")).toHaveCount(2);
     const hint = page.locator(".tool-hint:visible");
     await page.locator(".draft-file strong").getByText("source.ts").hover();
     await expect(hint).toHaveText("source.ts");
+    const input = page.getByRole("textbox", { name: "输入消息" });
+    // Wait for the controlled Main reply so auto-scroll cannot interrupt the hover dwell.
+    if (target === "Main") await input.fill("fixture:chat");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    if (target === "Main") await expect(page.getByText("已收到。可以继续补充需求和参考材料。", { exact: true })).toBeVisible();
     const trigger = page.locator(".message.user").getByRole("button", { name: "查看图片 modal.png" });
     await expect(trigger).toBeVisible();
     const download = page.locator(".message.user").getByRole("link", { name: "下载附件 source.ts" });
@@ -1795,7 +1800,7 @@ for (const target of ["Main", "Task"] as const) {
     await download.hover();
     await expect(hint).toHaveText("source.ts");
     expect(await (await request.get((await download.getAttribute("href"))!)).text()).toBe("const answer = 42;");
-    const input = page.getByRole("textbox", { name: "输入消息" });
+    expect(await (await request.get((await trigger.locator("img").getAttribute("src"))!)).body()).toEqual(originalImage);
     await input.fill("保留的草稿");
     const messages = page.getByLabel("聊天消息", { exact: true });
     await trigger.scrollIntoViewIfNeeded();
