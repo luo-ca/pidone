@@ -1,6 +1,29 @@
 import { test, expect } from "@playwright/test";
 import type { MemoryEntry, MemoryProposal, MemoryRecords } from "../../src/shared/memory";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
+
+test("session memory chrome comparison evidence", async ({ page, request }) => {
+  const session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: "Chrome evidence" } })).json();
+  await request.post("/__test/memory/setup", { data: { sessionId: session.id } });
+  await page.addInitScript(id => localStorage.setItem("pidone-ui:P-000000000001", JSON.stringify({ version: 0, state: { sessionId: id, standaloneChat: true } })), session.id);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("button", { name: "会话记忆", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "会话记忆" });
+  await expect(dialog.locator(".task-monitor-resources")).toBeVisible();
+  const close = dialog.locator(".dialog-close");
+  await page.keyboard.press("Tab");
+  for (let i = 0; i < 30 && !(await close.evaluate(el => el.matches(":focus-visible"))); i++) await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  const geometry = await dialog.evaluate(el => {
+    const box = el.getBoundingClientRect(), title = el.querySelector("h2")!.getBoundingClientRect(), body = el.querySelector<HTMLElement>(".task-monitor-resources")!, close = el.querySelector<HTMLElement>(".dialog-close")!;
+    return { titleInset: title.left - box.left, bodyInset: body.getBoundingClientRect().left + parseFloat(getComputedStyle(body).paddingLeft) - box.left, focusOffset: getComputedStyle(close).outlineOffset, focusVisible: close.matches(":focus-visible") };
+  });
+  const evidence = process.env.PIDONE_RUN_DETAILS_EVIDENCE;
+  if (evidence) { await mkdir(evidence, { recursive: true }); await writeFile(join(evidence, "memory-chrome.json"), JSON.stringify(geometry, null, 2)); await page.screenshot({ path: join(evidence, "memory-chrome.png"), animations: "disabled" }); }
+});
 
 async function ensureSessions(page: import("@playwright/test").Page) {
   if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();

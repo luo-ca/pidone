@@ -44,7 +44,7 @@ export function ExportSettings() {
   }
   return <div className="task-export-settings">
     <p className="task-export-scope">{t(m, "scope")}</p>
-    <div className="task-search task-export-search">
+    <div className="search-field task-search task-export-search">
       <Search size={14} aria-hidden="true" />
       <input ref={searchInput} type="search" aria-label={t(workspaceMessages, "searchTasks")}
         placeholder={t(workspaceMessages, "searchPlaceholder")} value={search}

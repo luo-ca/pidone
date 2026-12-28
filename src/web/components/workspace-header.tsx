@@ -142,6 +142,7 @@ export function TaskToolbar({
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k" || event.defaultPrevented || event.repeat || isComposingKey(event) || composing.current === event.target) return;
       if (!toolbar.current?.getClientRects().length || document.querySelector('[role="dialog"], dialog[open]')) return;
       event.preventDefault();
+      document.documentElement.dataset.focusInput = "keyboard";
       openSearch();
     };
     document.addEventListener("compositionstart", startComposition, true);
@@ -169,7 +170,7 @@ export function TaskToolbar({
           </div><ActiveWorkers /></div>
         </div>
         <div className="task-toolbar-actions" data-search-open={expanded}>
-          <div className={cn("task-search tool-hint-scope", expanded && "search-open")}>
+          <div className={cn("search-field task-search tool-hint-scope", expanded && "search-open")}>
             <Search size={14} aria-hidden="true" />
             {/* Use our clear action instead of the native search Escape handler, which also clears during IME. */}
             <input ref={input} id="task-search" type="text" role="searchbox" inputMode="search" aria-label={t(m, "searchTasks")} aria-keyshortcuts={mac ? "Meta+K" : "Control+K"} placeholder={t(m, "searchPlaceholder")} value={search} onChange={event => onSearch(event.target.value)}

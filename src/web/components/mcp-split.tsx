@@ -58,7 +58,7 @@ export function McpSplit<T extends McpSplitServer>({ servers, selectedId, readin
 
   return <div className="mcp-split" data-reading={showDetail}>
     <div className="mcp-toolbar">
-      <label className="mcp-search"><Search size={15} aria-hidden="true" /><input ref={searchBox} data-mcp-search type="search" aria-label={t(m, "search")} placeholder={t(m, "search")} value={search} onChange={event => { setSearch(event.target.value); onBack(); }} /></label>
+      <label className="search-field mcp-search"><Search size={15} aria-hidden="true" /><input ref={searchBox} data-mcp-search type="search" aria-label={t(m, "search")} placeholder={t(m, "search")} value={search} onChange={event => { setSearch(event.target.value); onBack(); }} /></label>
       {filter?.control}{actions && <div className="mcp-actions">{actions}</div>}
     </div>
     <div className="mcp-columns" data-empty={!current}>

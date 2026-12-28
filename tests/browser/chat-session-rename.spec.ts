@@ -23,7 +23,13 @@ test('rename retains search and draft, validates and restores focus', async ({ p
   await input.fill('   ');
   await input.press('Enter');
   await expect(page.locator('.session-picker').getByRole('alert')).toContainText('1–100');
+  const renameShell = page.locator('.session-rename-field');
+  await expect(renameShell).toHaveAttribute('data-invalid', 'true');
+  expect(await renameShell.evaluate(el => { const probe = document.createElement('i'); probe.style.color = 'var(--aw-danger)'; el.append(probe); const danger = getComputedStyle(probe).color; probe.remove(); return getComputedStyle(el).borderTopColor === danger; })).toBe(true);
   await input.fill('renamed topic');
+  await page.keyboard.press('Tab');
+  await expect(renameShell).toHaveCSS('outline-style', 'none');
+  await input.focus();
   await input.press('Enter');
   await expect(input).toHaveCount(0);
   await expect(search).toHaveValue('rename original');

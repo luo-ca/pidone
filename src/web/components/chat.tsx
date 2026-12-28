@@ -760,7 +760,7 @@ const SessionPicker = memo(function SessionPicker({
           </Button>
         </div>
       </header>
-      <div className="session-search tool-hint-scope">
+      <div className="search-field session-search tool-hint-scope">
         <Search size={14} aria-hidden="true" />
         <input
           ref={searchRef}

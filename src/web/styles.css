@@ -58,7 +58,7 @@ summary:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 3px;
+  outline-offset: -2px;
 }
 button,
 input,
@@ -88,7 +88,7 @@ textarea {
   border-color: var(--aw-focus);
 }
 .select-control:focus-visible {
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 .select-control:disabled {
   border-color: var(--aw-line);
@@ -870,10 +870,6 @@ svg.lucide {
 .composer .chat-editor:focus-visible {
   outline: none;
 }
-.composer:has(.chat-editor:focus) {
-  border-color: var(--aw-focus);
-  outline: 1px solid var(--aw-focus);
-}
 .composer .chat-editor:empty::before {
   content: attr(data-placeholder);
   pointer-events: none;
@@ -1275,31 +1271,7 @@ svg.lucide {
   width: 28px;
   height: 28px;
 }
-.session-search {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 8px;
-  margin-bottom: 8px;
-  border: 1px solid var(--aw-line);
-  border-radius: 6px;
-  background: var(--aw-canvas);
-  color: var(--aw-muted);
-}
-.session-search:focus-within {
-  border-color: var(--aw-focus);
-}
-.session-search input {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  color: var(--aw-ink);
-}
-.session-search input::placeholder {
-  color: var(--aw-muted);
-}
+.session-search { flex: none; margin-bottom: 8px; height: var(--aw-field-height); }
 .session-search button { width: 24px; height: 26px; }
 .session-search .tool-hint { inset-block: auto calc(100% + 4px); inset-inline: 0 auto; }
 @media (pointer: coarse) {
@@ -1492,7 +1464,6 @@ svg.lucide {
   background: var(--aw-canvas);
   color: var(--aw-ink);
 }
-.session-rename-field:focus-within { border-color: var(--aw-focus); box-shadow: inset 0 0 0 1px var(--aw-focus); }
 .session-rename-field[data-invalid="true"] { border-color: var(--aw-danger); }
 .session-rename-field input {
   flex: 1;
@@ -1668,7 +1639,7 @@ button.sent-image {
 }
 button.sent-image:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 .sent-image {
   flex-direction: column;
@@ -1739,7 +1710,7 @@ button.sent-image:focus-visible {
 }
 .dialog-close:hover:not(:disabled) { background: var(--aw-hover); }
 .dialog-close:is(:focus-visible, :active) { transition: none; }
-.dialog-close:focus-visible { outline-offset: 1px; }
+.dialog-close:focus-visible { outline-offset: 0; }
 @media (prefers-reduced-motion: reduce) { .dialog-close { transition: none; } }
 .image-attachment-body {
   display: flex;
@@ -1905,10 +1876,6 @@ button.sent-image:focus-visible {
   width: 100%;
   line-height: 1.75;
 }
-.supplement:focus-within {
-  border-color: #bdccdd;
-  background: #fbfcfe;
-}
 .supplement textarea:focus-visible {
   outline: none;
 }
@@ -1917,10 +1884,6 @@ button.sent-image:focus-visible {
   border: 1px solid #d7e1eb;
   border-radius: 6px;
   background: #fafbfd;
-}
-.answer-field:focus-within {
-  border-color: var(--aw-accent);
-  box-shadow: 0 0 0 2px #4d6f9810;
 }
 .answer-field textarea {
   min-height: 80px;
@@ -2533,7 +2496,7 @@ details[open] > summary > .disclosure-icon,
 }
 .log-expand:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 .log-truncated {
   margin-top: 4px;
@@ -2702,7 +2665,7 @@ details[open] > summary > .disclosure-icon,
 .task-details-panels { position: relative; }
 .task-details-sheet.task-details-expanded { width: min(1120px, 100vw); }
 .material-switcher { min-width: 0; max-width: min(220px, 35vw); height: 32px; color: var(--aw-ink); background: var(--aw-canvas); border: 1px solid var(--aw-line); border-radius: var(--aw-radius-md); }
-.material-switcher:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.material-switcher:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 /* Keep wrapped task facts scrollable without letting them consume the reader. */
 .task-detail-layout[data-reader-active] .drawer-context { max-height: 23%; }
 @media (max-height: 720px) {
@@ -2840,7 +2803,7 @@ details[open] > summary > .disclosure-icon,
 .task-section-heading button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .task-goal-open { color: var(--aw-accent); font-size: 13px; margin-top: 6px; }
 .task-goal-open:hover { text-decoration: underline; }
-.task-goal-open:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.task-goal-open:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .task-goal-clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .task-progress { display: block; width: 100%; height: 4px; margin: 6px 0; accent-color: var(--aw-success); }
 .task-details-panels .todo-list { max-height: none; overflow: visible; }
@@ -2872,8 +2835,7 @@ details[open] > summary > .disclosure-icon,
 .task-detail-layout[data-compact="true"] .logs-section[data-open="true"] { flex: 1; }
 .task-detail-layout .logs-section[data-visible="false"] { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
 .task-detail-layout [hidden] { display: none !important; }
-.task-details-sheet button:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
-
+.task-details-sheet button:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .drawer-loading {
   padding: 50px 10px;
   color: #a4aebb;
@@ -3097,7 +3059,7 @@ details[open] > summary > .disclosure-icon,
 @media (prefers-reduced-motion: reduce) { .reply-activity-toggle { transition: none; } }
 .reply-activity[data-model-waiting] .reply-activity-toggle { background: var(--aw-attention-bg); color: var(--aw-attention); }
 .reply-activity[data-model-waiting] .reply-activity-slot span { color: var(--aw-attention); font-weight: 600; }
-.reply-activity-toggle:focus-visible, .reply-activity-list:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.reply-activity-toggle:focus-visible, .reply-activity-list:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .reply-activity-dot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: #679682; }
 .reply-activity:not([data-status="running"]) .reply-activity-dot { background: #929da7; }
 .reply-activity-level { flex: none; }

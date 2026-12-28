@@ -61,7 +61,7 @@
 }
 .change-reader-heading h2:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 3px;
+  outline-offset: 0;
 }
 .change-reader-file-heading {
   color: var(--aw-accent) !important;
@@ -108,7 +108,7 @@
 }
 .change-reader-icon-button:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 1px;
+  outline-offset: 0;
 }
 .change-reader-back {
   margin-inline-start: -6px;
@@ -426,7 +426,7 @@
 }
 .change-reader-code:focus-visible {
   outline: 2px solid var(--aw-focus);
-  outline-offset: 2px;
+  outline-offset: 0;
 }
 .change-reader-code code {
   font: inherit;

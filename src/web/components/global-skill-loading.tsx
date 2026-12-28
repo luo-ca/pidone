@@ -118,7 +118,7 @@ export function GlobalSkillLoading({ mode, onCancel, onSaved }: { mode: "firstRu
     </> : <>
       <div className="gsl-heading"><h2>{t(m, "title")}</h2>{scanButton}</div>
       <p>{t(m, "intro")}</p>
-      <div className="gsl-filters"><input ref={searchField} type="search" aria-label={t(m, "search")} placeholder={t(m, "search")} value={search} onChange={e => setSearch(e.target.value)}/>{chooseSource}</div>
+      <div className="gsl-filters"><SkillsSearch searchbox inputRef={searchField} label={t(m, "search")} value={search} onChange={setSearch} />{chooseSource}</div>
     </>}
     <div className="gsl-summary">
       <label><input ref={bulk} type="checkbox" checked={selectable.length > 0 && picked === selectable.length} disabled={!selectable.length || busy}

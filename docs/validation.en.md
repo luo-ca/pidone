@@ -29,6 +29,10 @@ pnpm test:e2e
 
 The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port to Playwright and the [controlled server](../tests/e2e-server.ts), verifies its run ID and uses independent `test-results/<run-id>/<attempt>/` directories. `--https` also selects a TLS port; explicitly set `PIDONE_E2E_PORT` and `PIDONE_E2E_HTTPS_PORT` take precedence and fail if occupied. Automatic ports retry binding races up to three times. Direct `pnpm exec playwright test` defaults to port 4410. The server serves the existing build; screenshots and traces go into the test output directory. Tests resetting shared fixtures should use `--workers=1` within a run; separate isolated runs can run concurrently.
 
+### Run details fixture
+
+After `pnpm build`, run `PIDONE_RUN_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` for a disposable synthetic project. Open `/projects/P-000000000001`, select the run-details fixture task, then Team: the waveform opens task usage and either member opens its execution. Stop the server afterwards. No model is called. For reproducible screenshots and measurements, set an absolute `PIDONE_RUN_DETAILS_EVIDENCE` directory when running `pnpm exec playwright test tests/browser/worker-execution-detail.spec.ts`; it saves the completed desktop and narrow persisted-member cases there.
+
 ### Workbench interaction checks
 
 Use Node 24, pnpm 10, Git 2.43+ and matching Playwright Chromium. Build the actual workbench in a separate checkout and use an isolated browser and temporary HOME with separate XDG directories. If the browser is already installed, `PLAYWRIGHT_BROWSERS_PATH` can point to its absolute location. Each `test:e2e` command below assigns its own loopback port and output directory. The service uses disposable Git projects, synthetic data and controlled SDK and HTTP fixtures. Do not connect daily projects, keys, MCP servers or paid models. Stop any manual preview service when finished.
@@ -58,7 +62,7 @@ PIDONE_DETAIL_REAL_ZOOM=150 pnpm test:e2e tests/browser/interaction-layout.spec.
 PIDONE_DETAIL_REAL_ZOOM=1 pnpm test:e2e tests/browser/task-detail-reflow.spec.ts --grep 'compact detail keeps its filtered log' --workers=1
 ```
 
-For hover checks after building, use separate output directories per version to avoid overwriting evidence:
+See the [module-by-module action hint audit](workbench-action-hints-audit.md) for migrated controls, retained exceptions and historical evidence. For hover checks after building, use separate output directories per version to avoid overwriting evidence:
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1

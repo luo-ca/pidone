@@ -62,13 +62,18 @@ for (const lang of ["zh", "en"] as const) for (const width of [1280, 360, 390]) 
     const reference = await fieldMetrics(modelField);
     await page.keyboard.press("Tab");
     await modelField.focus();
-    const modelFocus = await modelField.evaluate(el => getComputedStyle(el).outline);
+    expect(await modelField.evaluate(el => getComputedStyle(el).outlineWidth)).toBe("2px");
     // The first-model form deliberately increases its fields on mobile; export search stays at 32px.
     expect(reference).toMatchObject({ height: width < 700 ? 40 : 32, radius: "7px", left: "10px", right: "10px" });
     await dialog.getByRole("button", { name: lang === "zh" ? "项目设置" : "Project settings", exact: true }).click();
     await dialog.getByRole("tab", { name: lang === "zh" ? "任务执行记录" : "Task execution records", exact: true }).click();
-    const exportReference = await fieldMetrics(dialog.locator(".task-export-search input"), true);
-    expect(exportReference).toMatchObject({ height: 32, left: "10px", right: "10px" });
+    const exportInput = dialog.locator(".task-export-search input");
+    await exportInput.focus();
+    const exportReference = await fieldMetrics(exportInput, true);
+    const exportFocus = await exportInput.locator("..").evaluate(el => getComputedStyle(el).outline);
+    expect(exportReference).toMatchObject({ height: 32, radius: "7px", left: "10px", right: "10px" });
+    expect(await exportInput.locator("..").evaluate(el => getComputedStyle(el).outlineWidth)).toBe("2px");
+    expect(await exportInput.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("none");
     await dialog.getByRole("button", { name: l.global, exact: true }).click();
     await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
     const panel = dialog.getByRole("tabpanel", { name: "Skills" });
@@ -81,9 +86,11 @@ for (const lang of ["zh", "en"] as const) for (const width of [1280, 360, 390]) 
     const checkFields = async (query: Locator, dropdowns: Locator[], stage: string) => {
       await query.focus();
       const metrics = await fieldMetrics(query, true);
-      expect(metrics).toEqual({ ...reference, height: exportReference.height });
+      expect(metrics).toEqual(exportReference);
       const field = query.locator("..");
-      expect(await field.evaluate(el => getComputedStyle(el).outline)).toBe(modelFocus);
+      expect(await field.evaluate(el => getComputedStyle(el).outline)).toBe(exportFocus);
+      expect(await field.evaluate(el => getComputedStyle(el).outlineWidth)).toBe("2px");
+      expect(await query.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("none");
       await expect(field.locator(":scope > svg.lucide-search")).toHaveCount(1);
       const box = (await field.boundingBox())!;
       const selects = await Promise.all(dropdowns.map(select => select.boundingBox()));
@@ -92,7 +99,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1280, 360, 390]) 
         if (width < 700) expect(select!.y).toBeGreaterThanOrEqual(box.y + box.height);
         else expect(Math.abs(select!.y - box.y)).toBeLessThan(1);
       }
-      await info.attach(`${stage}-field-metrics`, { contentType: "application/json", body: JSON.stringify({ search: metrics, modelField: reference, exportSearch: exportReference, selectHeights: selects.map(rect => rect!.height), focus: modelFocus }) });
+      await info.attach(`${stage}-field-metrics`, { contentType: "application/json", body: JSON.stringify({ search: metrics, modelField: reference, exportSearch: exportReference, selectHeights: selects.map(rect => rect!.height), focus: exportFocus }) });
     };
     await checkFields(search, [source, scope], "list");
     await expect(panel.locator(".ar-page-scope")).toContainText("skills-demo");

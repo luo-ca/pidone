@@ -17,7 +17,7 @@
 
 使用 Node 24.20.0、pnpm 10、构建后的真实前端及隔离测试服务。为手动复验使用本地独立的临时 HOME/XDG；服务只监听 loopback、使用临时项目与受控 SDK，结束即停止。正式受管预览沿用分配的 `HOST`/`PORT`，不要携带日常模型／项目配置。构建后以 `pnpm exec tsx tests/e2e-server.ts` 启动（本机默认 `127.0.0.1:4410`，也可用空闲端口），在 `/` 检查引导关闭和全局设置，选择测试项目后点 Chat。要直接进入含历史会话的示例，在独立服务加 `PIDONE_CHAT_SCROLL_PREVIEW=1`，打开 `/__test/chat-scroll/preview`（该模式的 `/` 也会重定向到项目）。可以切换语言、独立 Chat／真实并排，逐个停留、快速扫过或 Tab 聚焦，再关闭面板检查回焦。窄屏重试 360／390px；输入附件、读项目文件并清空搜索；不需发真实模型请求。Skill 审批使用验证指南的独立 `PIDONE_MAIN_SKILL_ACTIONS_PREVIEW=1` 服务，不能和默认测试夹具混用。
 
-复验命令见[验证指南](../../../docs/validation.md#工作台交互回归)和 [English validation guide](../../../docs/validation.en.md#workbench-interaction-checks)。保留 README 两语的原 Workbench 互动入口及锚点。截图定位：`soft-hover-actions` 模拟未读快照并输出 `global-settings-hint.png`、`project-settings-hint.png`、`message-hint.png`、`session-memory-hint.png`、`new-main-reference.png` 与 `attachment-limits-hint.png`；`soft-hover-settings` 输出设置关闭截图、淡入逐帧、减少动态效果与窄屏边缘 JSON；`soft-hover-evidence` 另输出导航、团队、滚动与几何对照。不将提示截图或测试样本当作正式合入验收。自动覆盖是隔离 Chromium（含触控模拟与 reduced motion），不是物理触屏、多浏览器、辅助技术或真实模型的全量验证。
+复验命令见[验证指南](validation.md#工作台交互回归)和 [English validation guide](validation.en.md#workbench-interaction-checks)。保留 README 两语的原 Workbench 互动入口及锚点。截图定位：`soft-hover-actions` 模拟未读快照并输出 `global-settings-hint.png`、`project-settings-hint.png`、`message-hint.png`、`session-memory-hint.png`、`new-main-reference.png` 与 `attachment-limits-hint.png`；`soft-hover-settings` 输出设置关闭截图、淡入逐帧、减少动态效果与窄屏边缘 JSON；`soft-hover-evidence` 另输出导航、团队、滚动与几何对照。不将提示截图或测试样本当作正式合入验收。自动覆盖是隔离 Chromium（含触控模拟与 reduced motion），不是物理触屏、多浏览器、辅助技术或真实模型的全量验证。
 
 ## 候选验证记录
 

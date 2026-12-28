@@ -85,6 +85,8 @@ import { boardMessages } from "./i18n/board.messages";
 import { presentError, presentRuntimeFact } from "./presentation";
 import "./styles.css";
 import "./workspace.css";
+import "./focus.css";
+import "./focus-modality";
 import "./components/delivery-review-shell.css";
 
 const createProjectClient = () => new QueryClient({

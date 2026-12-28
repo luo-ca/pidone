@@ -101,6 +101,10 @@ gh workflow run publish-npm.yml --ref v0.9.0 -f publish_npm=true
 
 ## 浏览器检查
 
+### 运行详情夹具
+
+执行 `pnpm build` 后，用 `PIDONE_RUN_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 启动临时合成项目。打开 `/projects/P-000000000001`，选择运行详情受控样例任务并进入团队：波形按钮打开任务用量，成员行打开对应执行。用完停止服务；不会调用模型。运行 `pnpm exec playwright test tests/browser/worker-execution-detail.spec.ts` 时设置绝对路径 `PIDONE_RUN_DETAILS_EVIDENCE`，可在该目录保存桌面已完成和窄屏持久化成员场景的截图与测量。
+
 ```sh
 pnpm exec playwright install chromium
 pnpm build
@@ -130,7 +134,7 @@ git diff --check
 - 按[使用路径](usage.md#操作反馈与-id-复制)真实读取剪贴板并与完整原值比对；等待、拒绝和切换对象时不冒充已复制。设置应能从确认值读出普通成功；实际导入数、任务回收去向及团队应用组只通知一次。拒绝、首读失败、部分清理或丢回执留在原区域；核对只重读不重发。区分真实浏览器操作和受控故障（例如真实删除后替换回执不是制造磁盘故障），DOM 状态播报点不等于真实读屏验证。
 - 用相同项目样本、语言、窗口和布局分别采集改前、候选与整合正式版；每版单独构建，记录提交或补丁、浏览器版本和命令。覆盖双语长文本、桌面、360／390px、实际并排、键鼠和触控模拟。比较提示出现前／中／后的控件位置、遮挡、焦点和滚动，检查逐层 Escape 和组字键，无关草稿与附件不丢。保存隔离输出目录的截图和测量，手动合成的组字事件不等同于实测操作系统输入法。
 
-悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
+迁移入口、保留例外和历史证据见[按模块的操作提示盘点](workbench-action-hints-audit.md)。悬停检查在构建后可运行以下定向用例；输出目录请按版本分别指定，避免覆盖。采样记录计算样式、矩形、焦点和滚动，仍需人工检查提示遮挡与实际交互；原生提示不作时序判定。
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1

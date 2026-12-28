@@ -4,9 +4,7 @@
 .project-files-tree-scroll, .project-files-results { flex: 1; min-height: 0; overflow: auto; }
 .project-files-tree-scroll[hidden], .project-files-results[hidden] { display: none; }
 .project-files-root-label { display: flex; align-items: center; gap: 4px; padding: 10px 16px 0; color: var(--aw-muted); font-size: 12px; }
-.project-files-search { width: 100%; min-height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 7px; border: 1px solid var(--aw-line); border-radius: 7px; background: var(--aw-canvas); color: var(--aw-muted); }
-.project-files-search:focus-within { outline: 2px solid var(--aw-focus); outline-offset: -1px; }
-.project-files-search input { flex: 1; width: 0; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--aw-ink); font: inherit; }
+.project-files-search { width: 100%; }
 .project-files-search input::-webkit-search-cancel-button { display: none; }
 .project-files-search button { border: 0; border-radius: var(--aw-radius-md); background: transparent; color: inherit; padding: 3px; cursor: pointer; }
 .project-files-search button:hover { background: var(--aw-hover); }

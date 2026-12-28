@@ -2161,6 +2161,17 @@ test("tag filtering composes with text search and clears independently", async (
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
+  await page.getByRole("button", { name: `移除标签筛选：${name("修复")}` }).click();
+  await card(setup.upper).getByRole("button", { name: `按标签筛选：${name("UX")}` }).click();
+  const matchingTags = page.locator('.task-tag-filter.selected');
+  await expect(matchingTags).toHaveCount(3);
+  for (const tag of await matchingTags.all()) {
+    await expect(tag).toHaveAttribute('aria-pressed', 'true');
+    await expect(tag).toHaveCSS('box-shadow', 'none');
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole("button", { name: `移除标签筛选：${name("UX")}` }).click();
+  await card(setup.repair).getByRole("button", { name: `按标签筛选：${name("修复")}` }).click();
   await search.fill(name("聊天"));
   await expect(page.locator(".task-card")).toHaveCount(0);
   await page

@@ -103,10 +103,8 @@
 .ep-models .ep-modified, .ep-cell[data-changed] { color: var(--aw-accent); background: var(--aw-selected); }
 .ep-models select[aria-invalid], .ep-name input[aria-invalid] { border-color: var(--aw-danger); }
 .ep-subhead { border-top: 1px solid var(--aw-line); display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-block-start: 7px; margin-block-end: 6px; }
-.ep-search, .ep-name input { min-height: var(--aw-field-height); background: var(--aw-canvas); border: 1px solid var(--aw-line-strong); border-radius: var(--aw-radius-md); padding: 4px var(--aw-field-inset); }
-.ep-search { display: flex; align-items: center; gap: 6px; width: min(58%, 218px); color: var(--aw-secondary); }
-.ep-search:focus-within { outline: 2px solid var(--aw-focus); outline-offset: 1px; }
-.ep-search input { min-width: 0; width: 100%; padding: 0; border: 0; outline: none; color: var(--aw-ink); font: inherit; appearance: none; }
+.ep-name input { min-height: var(--aw-field-height); background: var(--aw-canvas); border: 1px solid var(--aw-line-strong); border-radius: var(--aw-radius-md); padding: 4px var(--aw-field-inset); }
+.ep-search { width: min(58%, 218px); }
 .ep-search input::-webkit-search-cancel-button { display: none; }
 .ep-search:has(button) { padding-block: 0; padding-inline-end: 3px; }
 .ep-search .ep-icon.btn { height: 30px; width: 30px; min-height: 30px; }
@@ -126,7 +124,7 @@
 .ep-cell:has(input:not(:disabled)), .ep-follow:has(input:not(:disabled)) { cursor: pointer; }
 .ep-cell:has(input:not(:disabled)):hover { background: var(--aw-hover); }
 .ep-cell input, .ep-follow input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--aw-accent); }
-.ep-cell input:focus-visible, .ep-follow input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
+.ep-cell input:focus-visible, .ep-follow input:focus-visible { outline: 2px solid var(--aw-focus); outline-offset: 0; }
 .ep-cell small { font-size: 12px; }
 .ep-blank { display: flex; justify-content: center; align-items: center; min-height: 64px; gap: 5px; padding: 9px 5px; color: var(--aw-muted); }
 .ep-menu-layer {
