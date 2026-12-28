@@ -6,6 +6,102 @@ import {
   type APIRequestContext,
   type Locator,
 } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+test("run details aligns title, tabs and all three panels while header stays reachable", async ({ page, request }) => {
+  const { taskId } = await (await request.post("/__test/run-details/setup")).json();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/projects/P-000000000001");
+  await page.locator(`.task-card[data-task-id="${taskId}"]`).click();
+  await openMonitor(page);
+  const dialog = page.locator(".run-details-dialog");
+  const scroll = dialog.locator(".task-monitor-scroll");
+  const left = async (selector: string) => dialog.locator(selector).first().evaluate(el => el.getBoundingClientRect().left);
+  const description = await left(".task-monitor-description");
+  // Description is a padded block; compare its text edge instead of its box edge.
+  const textLeft = await dialog.locator(".task-monitor-description").evaluate(el => {
+    const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left;
+  });
+  expect(textLeft - description).toBe(12);
+  expect(Math.abs(await left(".dialog-header h2") - textLeft)).toBeLessThanOrEqual(1);
+  expect(Math.abs(await left('[role="tab"]') - textLeft)).toBeLessThanOrEqual(1);
+  for (const [tab, content] of [["Token 用量", ".task-monitor-ledger"], ["执行与交付", ".task-monitor-secondary-content"], ["使用的资料", ".task-monitor-resources"]] as const) {
+    await dialog.getByRole("tab", { name: tab }).click();
+    const root = dialog.locator(content).first();
+    await expect(root).toBeVisible();
+    const x = await root.evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+    expect(Math.abs(x - textLeft)).toBeLessThanOrEqual(1);
+    await scroll.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(dialog.locator(".dialog-close")).toBeVisible();
+  }
+});
+
+for (const width of [360, 390]) for (const en of [false, true]) test(`narrow run details panel alignment ${width} ${en ? "en" : "zh"}`, async ({ page, request }) => {
+  const { taskId } = await (await request.post("/__test/run-details/setup")).json();
+  await page.setViewportSize({ width, height: 800 });
+  if (en) await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  await page.goto("/projects/P-000000000001");
+  await page.locator(`.task-card[data-task-id="${taskId}"]`).click();
+  await page.getByRole("tab", { name: en ? "Team" : "团队" }).click();
+  await page.getByRole("button", { name: en ? "Run details" : "运行详情" }).click();
+  const dialog = page.locator(".run-details-dialog");
+  const geometry = await dialog.evaluate(el => {
+    const text = (node: Element) => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
+    return { title: el.querySelector("h2")!.getBoundingClientRect().left, tab: text(el.querySelector('[role="tab"]')!).left };
+  });
+  expect(Math.abs(geometry.title - geometry.tab)).toBeLessThanOrEqual(1);
+  await expect(dialog.locator(".dialog-close")).toBeVisible();
+  for (const [name, selector] of (en ? [["Token usage", ".task-monitor-ledger"], ["Execution and delivery", ".task-monitor-secondary-content"], ["Resources used", ".task-monitor-resources"]] : [["Token 用量", ".task-monitor-ledger"], ["执行与交付", ".task-monitor-secondary-content"], ["使用的资料", ".task-monitor-resources"]]) as [string, string][]) {
+    await dialog.getByRole("tab", { name }).click();
+    const content = dialog.locator(selector).first();
+    await expect(content).toBeVisible();
+    const x = await content.evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
+    expect(Math.abs(x - geometry.title)).toBeLessThanOrEqual(1);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.querySelector(".task-monitor-scroll")!.scrollWidth <= el.querySelector(".task-monitor-scroll")!.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await dialog.locator(".dialog-close").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: en ? "Run details" : "运行详情" })).toBeFocused();
+});
+
+test("shared dialog chrome comparison", async ({ page, request }) => {
+  const { taskId } = await (await request.post("/__test/run-details/setup")).json();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/projects/P-000000000001");
+  const evidence = process.env.PIDONE_RUN_DETAILS_EVIDENCE;
+  if (evidence) await mkdir(evidence, { recursive: true });
+  const capture = async (dialog: Locator, label: string) => {
+    const close = dialog.locator(".dialog-close");
+    const measure = () => dialog.evaluate(el => {
+      const header = el.querySelector<HTMLElement>(".dialog-header")!, title = header.querySelector<HTMLElement>("h2")!, close = header.querySelector<HTMLElement>(".dialog-close")!;
+      const h = getComputedStyle(header), t = getComputedStyle(title), c = getComputedStyle(close), rect = close.getBoundingClientRect();
+      return { paddingLeft: h.paddingLeft, paddingRight: h.paddingRight, height: h.height, fontSize: t.fontSize, fontWeight: t.fontWeight, width: rect.width, buttonHeight: rect.height, background: c.backgroundColor, color: c.color, outline: c.outline, offset: c.outlineOffset, focusVisible: close.matches(":focus-visible") };
+    });
+    await page.mouse.move(0, 0);
+    const normal = await measure();
+    await close.hover(); await page.waitForTimeout(220);
+    const hover = await measure();
+    await page.keyboard.press("Tab");
+    for (let i = 0; i < 30 && !(await close.evaluate(el => el.matches(":focus-visible"))); i++) await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    const focus = await measure();
+    expect(focus.focusVisible).toBe(true);
+    if (evidence) await page.screenshot({ path: join(evidence, `chrome-${label}.png`), animations: "disabled" });
+    return { normal, hover, focus };
+  };
+  await page.locator(".project-switcher").click();
+  const project = page.getByRole("dialog", { name: "项目控制面板" });
+  await expect(project).toBeVisible();
+  const ordinary = await capture(project, "project");
+  await page.keyboard.press("Escape");
+  await page.locator(`.task-card[data-task-id="${taskId}"]`).click();
+  const monitor = await openMonitor(page);
+  const run = await capture(monitor, "run");
+  if (evidence) await writeFile(join(evidence, "chrome.json"), JSON.stringify({ ordinary, run }, null, 2));
+  if (process.env.PIDONE_RUN_DETAILS_BASELINE !== "1") expect(run).toEqual(ordinary);
+});
 
 test.afterAll(async () => {
   const context = await playwrightRequest.newContext({
@@ -285,6 +381,8 @@ test("shows one compact task-level state for missing usage and honest zeros or p
     await openTask(page, task.id);
     const monitor = await openMonitor(page);
     await expect(monitor.locator(".task-monitor-empty h2")).toHaveText(title);
+    const edges = await monitor.evaluate(el => ({ title: el.querySelector(".dialog-header h2")!.getBoundingClientRect().left, text: el.querySelector(".task-monitor-empty h2")!.getBoundingClientRect().left }));
+    expect(Math.abs(edges.title - edges.text)).toBeLessThanOrEqual(1);
     await expect(monitor.getByText(title, { exact: true })).toHaveCount(1);
     await expect(monitor.locator(".task-monitor-task")).toHaveCount(0);
     await expect(monitor.locator(".task-monitor-values")).toHaveCount(0);
@@ -353,6 +451,29 @@ test("shows one compact task-level state for missing usage and honest zeros or p
     "150",
     "150",
   );
+});
+
+test("loading and error feedback align with the title", async ({ page, request }) => {
+  const { task } = await setup(request, "full");
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/tasks/${task.id}/monitor`, async route => { await gate; await route.fulfill({ status: 500, body: "Controlled failure" }); }, { times: 1 });
+  await page.goto("/projects/P-000000000001");
+  await openTask(page, task.id);
+  const monitor = await openMonitor(page);
+  const aligned = async (selector: string) => {
+    const feedback = monitor.locator(selector);
+    await expect(feedback).toBeVisible();
+    await expect(feedback).not.toBeEmpty();
+    const edges = await monitor.evaluate((el, selector) => {
+      const node = el.querySelector(selector)!;
+      const range = document.createRange(); range.selectNodeContents(node);
+      return { title: el.querySelector(".dialog-header h2")!.getBoundingClientRect().left, text: range.getBoundingClientRect().left };
+    }, selector);
+    expect(Math.abs(edges.title - edges.text)).toBeLessThanOrEqual(1);
+  };
+  try { await aligned(".task-monitor-loading"); } finally { release(); }
+  await aligned(".task-monitor-error");
 });
 
 test("shows real SDK usage persisted in the workbench and updates the open ledger through SSE", async ({

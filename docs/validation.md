@@ -101,6 +101,10 @@ gh workflow run publish-npm.yml --ref v0.9.0 -f publish_npm=true
 
 ## 浏览器检查
 
+### 运行详情夹具
+
+执行 `pnpm build` 后，用 `PIDONE_RUN_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 启动临时合成项目。打开 `/projects/P-000000000001`，选择运行详情受控样例任务并进入团队：波形按钮打开任务用量，成员行打开对应执行。用完停止服务；不会调用模型。运行 `pnpm exec playwright test tests/browser/worker-execution-detail.spec.ts` 时设置绝对路径 `PIDONE_RUN_DETAILS_EVIDENCE`，可在该目录保存桌面已完成和窄屏持久化成员场景的截图与测量。
+
 ```sh
 pnpm exec playwright install chromium
 pnpm build
