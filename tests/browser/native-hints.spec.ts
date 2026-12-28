@@ -177,10 +177,12 @@ test.describe("native-hints touch", () => {
 
 test("native-hints Markdown preserves raw title text, links, images and untitled content", async ({ page, request }) => {
   const session = await (await request.post(`${chatApi}/sessions`, { data: { name: "Markdown hints fixture" } })).json();
-  const text = `[Guide](/readme "<em>Plain &amp; intact</em>")\n\n![Fixture alt](/missing-fixture.png "Image detail")\n\n[Untitled](/no-hint)`;
+  // Use the controlled plain reply branch rather than generating scope and proposal cards.
+  const text = `fixture:chat\n\n[Guide](/readme "<em>Plain &amp; intact</em>")\n\n![Fixture alt](/missing-fixture.png "Image detail")\n\n[Untitled](/no-hint)`;
   expect((await request.post(`${chatApi}/sessions/${session.id}/messages`, { data: { content: text } })).ok()).toBeTruthy();
   await page.route("**/missing-fixture.png", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="20" />' }));
   await page.goto(`${project}?chat=${session.id}`);
+  await expect(page.getByText("已收到。可以继续补充需求和参考材料。", { exact: true })).toBeVisible();
   const message = page.locator(".message.user .markdown");
   const link = message.getByRole("link", { name: "Guide" });
   const image = message.getByRole("img", { name: "Fixture alt" });

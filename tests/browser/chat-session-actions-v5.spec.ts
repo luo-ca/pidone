@@ -291,7 +291,12 @@ test('mouse toolbar fades without leaving controls, hits or tips behind', async 
   await page.getByRole('searchbox').fill('Fade boundary');
   const firstRow = row(page, first.id), secondRow = row(page, second.id);
   const exit = page.locator('.session-main-toolbar-exit');
-  const hint = page.locator('.session-details-tip');
+  const hint = page.locator('.tool-hint:visible');
+  const title = firstRow.locator('.session-row-open');
+  await title.hover();
+  const details = `Fade boundary first · ${await fullDate(page, first.id)}`;
+  await expect(title).toHaveAccessibleName(details);
+  await expect(hint).toHaveText(details);
   // Hold only the visual exit so we can exercise other input inside the 140 ms window.
   const pause = await page.addStyleTag({ content: '.session-main-toolbar-exit { animation-play-state: paused !important }' });
   const bar = await openMainToolbar(firstRow);
@@ -311,7 +316,7 @@ test('mouse toolbar fades without leaving controls, hits or tips behind', async 
     const { left, top, width, height } = el.getBoundingClientRect();
     const hit = document.elementFromPoint(left + width / 2, top + height / 2);
     (el.querySelector('button') as HTMLButtonElement).focus();
-    return { hit: el.contains(hit), focused: el.contains(document.activeElement), identifiers: el.querySelectorAll('[id], [data-tip]').length };
+    return { hit: el.contains(hit), focused: el.contains(document.activeElement), identifiers: el.querySelectorAll('[id], [data-tip], [data-action-hint], [title]').length };
   })).toEqual({ hit: false, focused: false, identifiers: 0 });
   await more(firstRow).click();
   await expect(exit).toHaveCount(0);
