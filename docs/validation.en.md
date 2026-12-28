@@ -33,6 +33,12 @@ The [isolated runner](../scripts/isolated-playwright.ts) assigns a matching port
 
 After `pnpm build`, run `PIDONE_RUN_DETAILS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` for a disposable synthetic project. Open `/projects/P-000000000001`, select the run-details fixture task, then Team: the waveform opens task usage and either member opens its execution. Stop the server afterwards. No model is called. For reproducible screenshots and measurements, set an absolute `PIDONE_RUN_DETAILS_EVIDENCE` directory when running `pnpm exec playwright test tests/browser/worker-execution-detail.spec.ts`; it saves the completed desktop and narrow persisted-member cases there.
 
+### Whole-row selection fixture
+
+After building, run `PIDONE_SOFT_ROW_SELECTION_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` (choose a free port; managed previews use their assigned loopback `HOST` and `PORT`). Open `/`, select the **整行选中 · 受控样例** task and open **Team**. Under **Execution log**, open the long record beginning with `pnpm exec vitest`. Use **Next log** to read the short **已核对当前记录** entry and then the error, and return to the list. Compare the current and neighboring hovered rows on desktop, and check that you can return one level at a time on a narrow screen.
+
+Close details and open Chat. In the session list, select **整行选中 · Main**, or open **整行选中 · 受控样例** under **Task sessions**. Send `fixture:question:single` or `fixture:question:multi` from the regular composer to generate the matching question card. In either chat you can select, change, and add a note without submitting an answer. This fixture uses isolated data and a controlled SDK, not a real model. Stop the service afterward; do not expose it to the network.
+
 ### Workbench interaction checks
 
 Use Node 24, pnpm 10, Git 2.43+ and matching Playwright Chromium. Build the actual workbench in a separate checkout and use an isolated browser and temporary HOME with separate XDG directories. If the browser is already installed, `PLAYWRIGHT_BROWSERS_PATH` can point to its absolute location. Each `test:e2e` command below assigns its own loopback port and output directory. The service uses disposable Git projects, synthetic data and controlled SDK and HTTP fixtures. Do not connect daily projects, keys, MCP servers or paid models. Stop any manual preview service when finished.

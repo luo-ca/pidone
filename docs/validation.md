@@ -115,6 +115,12 @@ pnpm test:e2e
 
 受控 SDK、HTTP 和浏览器夹具用于验证路由、暂停、目标更新、布局、交互及交付门槛，不作为真实模型自主交付的证据。
 
+### 整行选中样例
+
+构建后运行 `PIDONE_SOFT_ROW_SELECTION_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（选择空闲端口；受管预览使用分配的回环 `HOST`／`PORT`）。打开 `/`，选择看板上的「整行选中 · 受控样例」→「团队」。在「执行日志」选择 `pnpm exec vitest` 开头的长记录，使用下一条依次阅读「已核对当前记录」与失败记录，再返回列表。宽屏可同时对比当前行与相邻悬停行；在窄屏验证逐层返回。
+
+关闭详情后进入 Chat，从会话列表打开「整行选中 · Main」，或在「Task 会话」中打开「整行选中 · 受控样例」。在普通输入框发送 `fixture:question:single` 或 `fixture:question:multi` 即可生成对应题卡；在任一会话都能试选、改选和填写补充说明，不必提交答案。此入口只使用隔离数据与受控 SDK，不调用真实模型；走查后停止服务，不对网络开放。
+
 ### 工作台交互回归
 
 使用 Node 24、pnpm 10、Git 2.43+ 和匹配的 Playwright Chromium。在独立检出中构建实际工作台，使用隔离浏览器及临时 HOME（配置独立的 XDG 目录；若已安装浏览器，可通过 `PLAYWRIGHT_BROWSERS_PATH` 指向其绝对路径）。以下 `test:e2e` 命令各自分配回环端口和输出目录，服务使用临时 Git 项目、合成数据与受控 SDK／HTTP。不要接入日常仓库、密钥、MCP 服务器或付费模型；手动试用结束后停止本次服务。
