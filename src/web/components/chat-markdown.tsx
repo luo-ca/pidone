@@ -16,8 +16,19 @@ const remarkPlugins: NonNullable<Options["remarkPlugins"]> = [
   },
 ];
 
+function MarkdownHintLink({ node, title, ...props }: React.ComponentProps<"a"> & { node?: unknown }) {
+  return <a {...props} data-action-hint={title || undefined} aria-description={title || undefined} />;
+}
+
+// Shared with readers that keep ReactMarkdown's default link navigation.
+export const markdownHintComponents = {
+  a: MarkdownHintLink,
+  img: ({ node, title, ...props }) => <img {...props} data-action-hint={title || undefined} aria-description={title || undefined} />,
+} satisfies Components;
+
 const components: Components = {
-  a: ({ node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+  ...markdownHintComponents,
+  a: (props) => <MarkdownHintLink {...props} target="_blank" rel="noreferrer" />,
   table: ({ node, ...props }) => (
     <div className="markdown-table-scroll">
       <table {...props} />

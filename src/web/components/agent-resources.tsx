@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import ReactMarkdown from "react-markdown";
+import { markdownHintComponents } from "./chat-markdown";
 import {
   ArrowLeft, BarChart3, Check, ChevronDown, ChevronRight, FileText, FilterX, Folder, FolderInput,
   Eye, Info, Layers, LoaderCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Search, Trash2, X,
@@ -92,7 +93,7 @@ function SkillContent({ path, file }: { path: string; file: SkillFileView }) {
   }
   if (fileLanguage(path) === "markdown")
     return <div className="ar-markdown">
-      <ReactMarkdown>{file.content.replace(/^---\n[\s\S]*?\n---\n?/, "")}</ReactMarkdown>
+      <ReactMarkdown components={markdownHintComponents}>{file.content.replace(/^---\n[\s\S]*?\n---\n?/, "")}</ReactMarkdown>
     </div>;
   return <pre className="ar-code"><code>{file.content}</code></pre>;
 }
@@ -141,7 +142,7 @@ function FileTree({ nodes, current, drafts, skillId, onSelect, onMenu, onCreate,
   const branch = (items: ResourceFileNode[]): React.ReactNode => <ul>
     {sortNodes(items).map((node) => node.kind === "directory" ? <li key={node.path}>
       <div className="ar-tree-folder-row">
-        <button type="button" className="ar-tree-folder" aria-expanded={expanded.has(node.path)} title={node.path}
+        <button type="button" className="ar-tree-folder" aria-expanded={expanded.has(node.path)} data-action-hint={node.path} data-hint-when-disabled aria-description={node.path === node.name ? undefined : node.path}
           aria-disabled={busy} onClick={() => !busy && setExpanded((current) => {
             const next = new Set(current);
             if (next.has(node.path)) next.delete(node.path); else next.add(node.path);
@@ -159,7 +160,7 @@ function FileTree({ nodes, current, drafts, skillId, onSelect, onMenu, onCreate,
     </li> : <li key={node.path}>
       <div className={cn("ar-tree-file-row", current === node.path && "is-selected")}>
         <button type="button" className="ar-tree-file" aria-pressed={current === node.path}
-          aria-label={t(m, "openPath", { name: node.path })} title={node.path} aria-disabled={busy} onClick={() => { if (!busy) onSelect(node.path); }}>
+          aria-label={t(m, "openPath", { name: node.path })} data-action-hint={node.path} data-hint-when-disabled aria-disabled={busy} onClick={() => { if (!busy) onSelect(node.path); }}>
           <FileText size={13} />
           <span>{node.path === "SKILL.md" ? t(m, "mainInstructions") : node.name}</span>
           {node.path === "SKILL.md" && <small>SKILL.md</small>}
@@ -195,7 +196,7 @@ function InlineCreate({ folder, onCancel, onCreate }: {
     }}>
     <div>
       <input autoFocus aria-label={t(m, "newFileName") } placeholder={folder ? "notes.md" : "references/notes.md"}
-        title={t(m, "useDirectoryFilenameToCreateSubdirectories") } value={name}
+        data-action-hint={t(m, "useDirectoryFilenameToCreateSubdirectories")} aria-description={t(m, "useDirectoryFilenameToCreateSubdirectories")} value={name}
         readOnly={saving} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => { if (event.key === "Enter" && (composing.current || isComposingKey(event.nativeEvent))) event.preventDefault(); }}
         onChange={(event) => { setName(event.target.value); setError(null); }} required />
@@ -570,7 +571,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
             const origin = metadata(skill);
             const label = t(m, "readSkill", { name: skill.name, source: skill.available ? origin : `${origin} · ${t(m, "unavailable")}` });
             return <div className={cn("ar-directory-heading", projectName && "ar-matrix-row")} role="listitem" key={skill.id}>
-              <button type="button" className="ar-directory-name" title={skill.description} aria-label={label}
+              <button type="button" className="ar-directory-name" data-action-hint={skill.description} aria-label={label} aria-description={skill.description || undefined}
                 aria-disabled={!!busy} onClick={event => { if (!pending.current) { setOpened(skill); setCurrentPath("SKILL.md"); leaveList(event.currentTarget, "file"); } }}>
                 <FileText size={15} aria-hidden="true" />
                 <span><strong>{skill.name}</strong><small>{origin}{!skill.available && <> · <b>{t(m, "unavailable")}</b></>}</small></span>
@@ -639,7 +640,7 @@ function SkillsSettings({ enabled, projectName }: { enabled: boolean; projectNam
               : !detail.error && <p className="ar-state" role="status">{t(m, "loading")}</p>}
           </aside>
           <section className="ar-file-editor" aria-label={t(m, "readingArea")}>
-            <header className="ar-file-toolbar"><span className="ar-file-path" title={currentPath}>{currentPath}{dirty && <i aria-label={t(m, "unsavedChanges")} />}</span>
+            <header className="ar-file-toolbar"><span className="ar-file-path" data-action-hint={currentPath}>{currentPath}{dirty && <i aria-label={t(m, "unsavedChanges")} />}</span>
               {managed && file.data && !file.error && !file.data.binary && <div>
                 <SkillIcon ref={edit} label={t(m, editing ? "preview" : "edit")} aria-disabled={!!busy} onClick={event => {
                   if (!pending.current) { editorOrigin.current = event.currentTarget; setEditing(current => !current); }
@@ -692,7 +693,7 @@ function DeleteConfirmation({ target, impact, busy, onClose, onConfirm, restoreF
       <Dialog.Content className="ar-delete-dialog" onEscapeKeyDown={(event) => { event.preventDefault(); onClose(); }} onCloseAutoFocus={(event) => {
         event.preventDefault(); restoreFocus();
       }}>
-        <DialogHeader title={<Dialog.Title title={title}>{title}</Dialog.Title>}>
+        <DialogHeader title={<Dialog.Title data-action-hint={title}>{title}</Dialog.Title>}>
           <Dialog.Close asChild><DialogCloseButton label={t(m, "close")} disabled={busy} /></Dialog.Close>
         </DialogHeader>
         <Dialog.Description asChild>
@@ -998,7 +999,7 @@ function SkillPreview({ skillId, onClose, backButton }: { skillId: string; onClo
   return <div className="ar-preview">
     <header className="ar-preview-header">
       <SkillIcon ref={backButton} label={t(m, "backToSelection")} data-preview-dismiss onClick={onClose}><ArrowLeft size={14} aria-hidden="true" /></SkillIcon>
-      <strong title={title}>{title}</strong>
+      <strong data-action-hint={title}>{title}</strong>
     </header>
     {error ? (
       <div className="ar-state error" role="alert">
@@ -1094,7 +1095,7 @@ function InstructionEditor({ role, config, draft, setDraft, onClose, onCloseAuto
             newerDraft.current = next; setDraft(next);
           }} />
           : <div className="ar-markdown">
-            {value.trim() ? <ReactMarkdown>{value}</ReactMarkdown> : <p>{t(m, "noSupplementaryRoleInstructions")}</p>}
+            {value.trim() ? <ReactMarkdown components={markdownHintComponents}>{value}</ReactMarkdown> : <p>{t(m, "noSupplementaryRoleInstructions")}</p>}
           </div>}
       </Dialog.Content>
     </Dialog.Portal>
@@ -1120,7 +1121,7 @@ function ProjectInstructions({ onClose, onCloseAutoFocus }: {
         </Dialog.Description>
         <div className="ar-markdown">
           {project?.content.trim()
-            ? <ReactMarkdown>{project.content}</ReactMarkdown>
+            ? <ReactMarkdown components={markdownHintComponents}>{project.content}</ReactMarkdown>
             : <p>{t(m, "noProjectInstructionsFound")}</p>}
         </div>
       </Dialog.Content>

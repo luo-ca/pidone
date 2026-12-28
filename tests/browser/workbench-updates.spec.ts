@@ -126,32 +126,37 @@ test("cold standalone Chat uses one snapshot identity source across rows, search
   }
   await picker(page).getByRole("tab", { name: "Task 会话" }).click();
   await expect(picker(page).locator("[data-session-id]")).toHaveCount(b.taskCount);
-  await expect(row(page, data.pairedTaskSession).locator(".session-avatar")).toHaveAttribute("title", data.leadName);
+  await expect(row(page, data.pairedTaskSession).locator(".session-avatar")).toHaveAccessibleName(`${data.leadName} 头像`);
   const search = picker(page).getByRole("searchbox");
   await search.fill(b.search.toLowerCase());
   await expect(picker(page).locator(".session-result-heading")).toHaveText(["Main 讨论", "Task 会话"]);
   await expect(picker(page).locator("[data-session-id]")).toHaveCount(2);
   await row(page, data.pairedTaskSession).click();
-  await expect(toolbarAvatar(page)).toHaveAttribute("title", data.leadName);
+  await expect(toolbarAvatar(page)).toHaveAccessibleName(`${data.leadName} 头像`);
   await expect(row(page, data.pairedTaskSession).locator(".session-avatar .pixel-avatar")).toHaveAttribute("style", (await toolbarAvatar(page).locator(".pixel-avatar").getAttribute("style"))!);
   await row(page, data.current).click();
-  await expect(toolbarAvatar(page)).toHaveAttribute("title", "Main");
+  await expect(toolbarAvatar(page)).toHaveAccessibleName("Main 头像");
 
   await search.fill(lateSession.name);
   await row(page, lateSession.id).click();
   const lateAvatar = row(page, lateSession.id).locator(".session-avatar");
-  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAttribute("title", "TaskLead 身份未记录");
+  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAccessibleName("TaskLead 身份未记录");
+  const hint = page.locator(".tool-hint:visible");
+  await toolbarAvatar(page).hover();
+  await expect(hint).toHaveText("TaskLead 身份未记录");
   await reconnect(page, request, async () => {
     for (const result of [
       await identity(`${data.avatarOnlyTask}-latest`, "Bench recent historical lead", "completed", 3),
       await identity(`${data.avatarOnlyTask}-older`, "Bench older historical lead", "completed", 2),
       await identity(`${data.avatarOnlyTask}-mismatch`, "Wrong session lead", "running", 4, data.pairedTaskSession),
     ]) expect(result.ok()).toBe(true);
-    await expect(toolbarAvatar(page)).toHaveAttribute("title", "TaskLead 身份未记录");
+    await expect(toolbarAvatar(page)).toHaveAccessibleName("TaskLead 身份未记录");
   });
-  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAttribute("title", "Bench recent historical lead");
+  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAccessibleName("Bench recent historical lead 头像");
+  await expect(hint).toHaveText("Bench recent historical lead");
   expect((await identity(`${data.avatarOnlyTask}-running`, "Bench running replacement", "running", 1)).ok()).toBe(true);
-  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAttribute("title", "Bench running replacement");
+  for (const avatar of [lateAvatar, toolbarAvatar(page)]) await expect(avatar).toHaveAccessibleName("Bench running replacement 头像");
+  await expect(hint).toHaveText("Bench running replacement");
   await expect(page.locator(".task-area")).toBeHidden();
   await expect(search).toHaveValue(lateSession.name);
   await expect(row(page, lateSession.id)).toHaveAttribute("aria-current", "true");

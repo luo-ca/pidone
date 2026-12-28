@@ -25,7 +25,7 @@ export function WorkspaceHeader({ project, path, settings = true, pendingIds = [
             </a>}
           <span className="project-slash" aria-hidden="true">/</span>
           {project ? <ProjectSwitcher name={project} path={path} /> : <span className="current-project"><Folder size={13} aria-hidden="true"/><span>{t(projectMessages,isProjectHome?"homeTitle":"title")}</span></span>}
-          <span className="local-status" title={t(m, "localWorkbench")}><i /><span>{t(m, "local")}</span></span>
+          <span className="local-status" data-action-hint={t(m, "localWorkbench")} role="status" aria-label={t(m, "localWorkbench")}><i /><span>{t(m, "local")}</span></span>
         </div>
         {homeSettings ? <div className="project-header-actions">{homeSettings}</div>
           : settings && <div className="project-header-actions"><MessageCenter pendingIds={pendingIds} /><ModelSettingsButton /></div>}
@@ -91,9 +91,9 @@ function ActiveWorkers() {
 
   const description = update ? t(m, "workers", { count: update.workers.length }) : t(m, "workersUnavailable");
   const byId = new Map(update?.workers.map(worker => [worker.id, worker]) ?? []);
-  return <div className="active-workers" ref={crew} role="group" tabIndex={0} aria-label={description} title={description} data-testid="active-workers">
+  return <div className="active-workers" ref={crew} role="group" tabIndex={0} aria-label={description} data-action-hint={description} data-testid="active-workers">
     <div className="active-worker-faces" ref={faces} aria-hidden="true">
-      {order.slice(0, capacity).map(id => byId.has(id) && <span className="active-worker-face" data-worker-id={id} title={byId.get(id)?.name} key={id}><Avatar seed={id} small /></span>)}
+      {order.slice(0, capacity).map(id => byId.has(id) && <span className="active-worker-face" data-worker-id={id} data-action-hint={byId.get(id)?.name} data-hint-visible-decoration key={id}><Avatar seed={id} small /></span>)}
     </div>
     <span className="active-worker-count" ref={count} aria-hidden="true">{update ? update.workers.length : "—"}</span>
   </div>;

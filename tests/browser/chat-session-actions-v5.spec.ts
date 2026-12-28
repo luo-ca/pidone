@@ -8,6 +8,7 @@ const row = (page: Page, id: string) => page.locator(`[data-session-row="${id}"]
 const open = (page: Page, id: string) => row(page, id).locator('.session-row-open');
 const time = (page: Page, id: string) => row(page, id).locator('.session-row-time');
 const expanded = (page: Page) => page.locator('[data-expanded="true"]');
+const fullDate = (page: Page, id: string) => time(page, id).locator('time').evaluate(el => new Date(el.getAttribute('datetime')!).toLocaleString('zh-CN'));
 
 test('mixed input has one owner and the time stays safe when crossing rows', async ({ browser, request, baseURL }) => {
   const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1280, height: 630 }, locale: 'zh-CN' });
@@ -100,7 +101,9 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     await page.keyboard.press('Tab'); // to first title
     await expect(open(page, first)).toBeFocused();
     await owner(first);
-    await expect(page.locator('.session-details-tip')).toContainText(await open(page, first).getAttribute('title') ?? '');
+    const firstDetails = `${sessions.find(session => session.id === first).name} · ${await fullDate(page, first)}`;
+    await expect(open(page, first)).toHaveAccessibleName(firstDetails);
+    await expect(page.locator('.tool-hint:visible')).toHaveText(firstDetails);
     await page.keyboard.press('Tab');
     await expect(entry(first)).toBeFocused();
     await expect(entry(first)).toHaveCSS('outline-style', 'solid');
@@ -175,7 +178,11 @@ test('mixed input has one owner and the time stays safe when crossing rows', asy
     const titleBox = (await title.boundingBox())!;
     const x = titleBox.x + 50, y = titleBox.y + titleBox.height / 2;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await expect(page.locator('.session-details-tip')).toHaveText(await title.getAttribute('title') ?? '');
+    const thirdName = sessions.find(session => session.id === third).name;
+    const thirdDetails = `${thirdName} · ${await fullDate(page, third)}`;
+    await expect(title).toHaveAccessibleName(thirdDetails);
+    await expect(page.locator('.session-details-tip')).toHaveText(thirdDetails);
+    await expect(page.locator('.tool-hint:visible')).toHaveCount(1);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(page.locator('.session-trigger')).toHaveText(initialChat!);
     // The idle title extends underneath where the icons would otherwise be.
@@ -284,7 +291,12 @@ test('mouse toolbar fades without leaving controls, hits or tips behind', async 
   await page.getByRole('searchbox').fill('Fade boundary');
   const firstRow = row(page, first.id), secondRow = row(page, second.id);
   const exit = page.locator('.session-main-toolbar-exit');
-  const hint = page.locator('.session-details-tip');
+  const hint = page.locator('.tool-hint:visible');
+  const title = firstRow.locator('.session-row-open');
+  await title.hover();
+  const details = `Fade boundary first · ${await fullDate(page, first.id)}`;
+  await expect(title).toHaveAccessibleName(details);
+  await expect(hint).toHaveText(details);
   // Hold only the visual exit so we can exercise other input inside the 140 ms window.
   const pause = await page.addStyleTag({ content: '.session-main-toolbar-exit { animation-play-state: paused !important }' });
   const bar = await openMainToolbar(firstRow);
@@ -304,7 +316,7 @@ test('mouse toolbar fades without leaving controls, hits or tips behind', async 
     const { left, top, width, height } = el.getBoundingClientRect();
     const hit = document.elementFromPoint(left + width / 2, top + height / 2);
     (el.querySelector('button') as HTMLButtonElement).focus();
-    return { hit: el.contains(hit), focused: el.contains(document.activeElement), identifiers: el.querySelectorAll('[id], [data-tip]').length };
+    return { hit: el.contains(hit), focused: el.contains(document.activeElement), identifiers: el.querySelectorAll('[id], [data-tip], [data-action-hint], [title]').length };
   })).toEqual({ hit: false, focused: false, identifiers: 0 });
   await more(firstRow).click();
   await expect(exit).toHaveCount(0);
@@ -386,9 +398,14 @@ test('row dates match native formatting after language changes', async ({ page, 
       const date = new Date(value);
       return { full: date.toLocaleString(locale), short: date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false }) };
     }, {value, locale});
-    await expect(title).toHaveAttribute('title', `Date comparison · ${expected.full}`);
+    const hint = page.locator('.tool-hint:visible');
+    await expect(title).toHaveAccessibleName(`Date comparison · ${expected.full}`);
     await expect(timestamp).toHaveText(expected.short);
-    await expect(time(page, session.id)).toHaveAttribute('title', expected.full);
+    await time(page, session.id).hover();
+    await expect(hint).toHaveText(expected.full);
+    await title.locator('.session-row-name').hover();
+    await expect(hint).toHaveText(`Date comparison · ${expected.full}`);
+    await expect(hint).toHaveCount(1);
     await expect(time(page, session.id)).toHaveAccessibleName(language === 'zh'
       ? `显示 Date comparison 的操作，更新于 ${expected.full}`
       : `Show actions for Date comparison, updated ${expected.full}`);

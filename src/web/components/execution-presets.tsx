@@ -192,7 +192,7 @@ export function Matrix({ data, knownModels, knownSkills, choice, base, update, p
         const label = modelLabel(model, knownModels) ?? t(m, "noModel");
         const invalid = issues.some(issue => issue.role === role && issue.kind === "model");
         return <div key={role}><Role role={role} />
-          <Select value={selected < 0 ? "" : String(selected)} title={label} aria-label={t(m, "roleModel", { role: roleName[role] })}
+          <Select value={selected < 0 ? "" : String(selected)} data-action-hint={label} data-hint-when-disabled aria-description={label} aria-label={t(m, "roleModel", { role: roleName[role] })}
             aria-invalid={invalid || undefined} className={!sameModel(model, base[role].model) ? "ep-modified" : ""}
             disabled={disabled} onChange={event => {
               const item = options[Number(event.currentTarget.value)];
@@ -262,19 +262,21 @@ export function PlanRow({ name, choice, active, models, available, select, mark,
   select(): void; mark?: string; disabled?: boolean; compact?: boolean;
 }) {
   const { t } = useI18n();
-  return <button type="button" className="ep-menu-grid ep-plan-choice" aria-pressed={active} disabled={disabled} onClick={select}>
-    <strong title={compact ? name : undefined}>{name}{mark && <small>{mark}</small>}</strong>
+  return <button type="button" className="ep-menu-grid ep-plan-choice" data-action-hint={compact ? name : undefined} data-hint-when-disabled aria-pressed={active} disabled={disabled} onClick={select}>
+    <strong>{name}{mark && <small>{mark}</small>}</strong>
     {executionRoles.map(role => {
       const model = choice[role].model;
       const label = modelLabel(model, models) ?? t(m, "noModel");
       const valid = (compact && model?.source === "legacy") || available.some(item => sameModel(item.ref, model));
       const display = valid ? label : t(m, "modelChanged", { model: label });
       const option = compact && valid ? models.find(item => sameModel(item.ref, model)) : undefined;
-      return <span className="ep-plan-model" key={role} title={compact ? display : undefined}>
+      return <span className="ep-plan-model" key={role} data-action-hint={compact ? display : undefined}>
         <span className="ep-plan-role">{roleName[role]}</span>
-        {compact ? <><span className="ep-plan-model-id">{option?.modelId ?? display}</span>{option && <small>
-          {model?.source === "managed" && label !== modelDetails(option) ? `${option.provider} · ${model.connectionId.slice(3)}` : [option.provider, option.endpointHost].filter(Boolean).join(" · ")}
-        </small>}</> : display}
+        {compact && option ? <>
+          <span aria-hidden="true" className="ep-plan-model-id">{option.modelId}</span><small aria-hidden="true">
+            {model?.source === "managed" && label !== modelDetails(option) ? `${option.provider} · ${model.connectionId.slice(3)}` : [option.provider, option.endpointHost].filter(Boolean).join(" · ")}
+          </small><span className="sr-only">{display}</span>
+        </> : compact ? <span className="ep-plan-model-id">{display}</span> : display}
       </span>;
     })}
     {active && <Check size={16} aria-hidden="true" />}
@@ -292,9 +294,10 @@ export function TeamRoles({ choice, issues, models, skills, extra }: {
     const invalidModel = issues.some(issue => issue.role === role && issue.kind === "model");
     const model = modelLabel(choice[role].model, models) ?? t(m, "noModel");
     const modelText = invalidModel ? t(m, "modelChanged", { model }) : model;
+    const skillList = t(m, "skillList", { names: ids.map(id => skills.find(skill => skill.id === id)?.name ?? id).join(", ") || t(m, "noSkills") });
     return <span className="ep-member" key={role} data-execution-role={role}>
-      <Role role={role} /><span className={`ep-summary-model${invalidModel ? " ep-danger" : ""}`} title={modelText}>{modelText}</span>
-      <span className="ep-count" title={t(m, "skillList", { names: ids.map(id => skills.find(skill => skill.id === id)?.name ?? id).join(", ") || t(m, "noSkills") })}>{t(m, "skillCount", { count: ids.length })}</span>
+      <Role role={role} /><span className={`ep-summary-model${invalidModel ? " ep-danger" : ""}`} data-action-hint={modelText}>{modelText}</span>
+      <span className="ep-count" data-action-hint={skillList}>{t(m, "skillCount", { count: ids.length })}<span className="sr-only"> · {skillList}</span></span>
       {extra?.(role)}
     </span>;
   })}</span>;
@@ -593,7 +596,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
       <div className="ep-scheme"><strong>{t(m, "preset")}</strong>
         {draft && data && <Button ref={trigger} type="button" size="default" variant="outline" className="ep-trigger"
           aria-label={t(m, "openPresets", { name: activeName, adjusted: adjust ? ` · ${t(m, "adjusted")}` : "" })}
-          title={activeName} aria-haspopup="dialog" aria-expanded={menu} disabled={busy} onClick={() => setMenu(value => !value)}>
+          data-action-hint={activeName} data-hint-collapsed-only data-hint-when-disabled aria-haspopup="dialog" aria-expanded={menu} disabled={busy} onClick={() => setMenu(value => !value)}>
           <span>{activeName}</span>{adjust && <em>{t(m, "adjusted")}</em>}<ChevronDown size={15} aria-hidden="true" />
         </Button>}
       </div>
@@ -601,7 +604,7 @@ export function useExecutionHandoff({ proposalId, active, open, creating, mcpRev
         <TeamRoles choice={draft.current} issues={issues} models={models} skills={skills} extra={role => {
           if (!mcpDraft || !mcpAvailability?.rows.length) return;
           const label = t(mcpMessages, "teamCount", { count: mcpToolCount(mcpDraft[role]) });
-          return <span className="mcp-team-count" title={label}>{label}</span>;
+          return <span className="mcp-team-count" data-action-hint={label}>{label}</span>;
         }} />
         <div className="ep-tools">
           {adjust && <HandoffIcon label={t(m, "reset")} icon={RotateCcw} disabled={busy} onClick={() => { update(draft.base); focus(() => tune.current); }} />}

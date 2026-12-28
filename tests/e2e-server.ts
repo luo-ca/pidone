@@ -352,8 +352,8 @@ const fixture = controlledFactory(
                     kind,
                     description: "选择一项，确认后发送给 Main。",
                     options: [
-                      { id: "focus", label: "先打通提问与回复", recommended: true },
-                      { id: "style", label: "先统一任务确认样式" },
+                      { id: "focus", label: "先打通提问与回复", description: "保留当前会话里的草稿和上下文。", recommended: true },
+                      { id: "style", label: "先统一任务确认样式", description: "检查标题、说明和选择控件是否处于同一个底面。" },
                     ],
                   };
         await invoke(input, "ask_user", question, signal);
@@ -389,11 +389,11 @@ const fixture = controlledFactory(
           "ask_user",
           {
             question: "当前 Task 要按哪个方向继续？",
-            kind: "single",
+            kind: text.includes(":multi") ? "multi" : "single",
             description: "回答后继续当前目标。",
             options: [
-              { id: "continue", label: "继续当前实现" },
-              { id: "review", label: "先补充验证" },
+              { id: "continue", label: "继续当前实现", description: "沿用原有交互，并保留已经填写的答案。", recommended: true },
+              { id: "review", label: "先补充验证", description: "同时检查桌面和窄屏上的选项、说明及焦点。" },
             ],
           },
           signal,
@@ -3620,6 +3620,29 @@ if (chatScrollPreview) {
   console.log(`Chat scroll preview: /__test/chat-scroll/preview → ${entry}`);
 }
 // This server exposes powerful test controls; never bind it to a network interface.
+function seedSoftRowSelection() {
+  const task = store.insertTask(taskFixture(store, { title: "整行选中 · 受控样例", status: "running" }));
+  const taskChat = store.createSession(task.title, task.id);
+  const main = store.renameSession(store.createSession("整行选中 · Main").id, "整行选中 · Main");
+  const lead = `${task.id}-L-0`;
+  store.putExecution({ id: lead, taskId: task.id, sessionId: taskChat.id, role: "taskLead", name: "TaskLead", model: "fixture/selection", thinkingLevel: null, status: "running", assignment: "Controlled row selection", result: null, createdAt: now(), updatedAt: now() });
+  const emit = (kind: TaskEvent["kind"], summary: string, data: TaskEvent["data"]) =>
+    store.event({ taskId: task.id, actorId: lead, role: "taskLead", kind, summary, data });
+  const command = "$ pnpm exec vitest run tests/i18n.test.ts --reporter=verbose && pnpm exec playwright test tests/browser/task-team.spec.ts tests/browser/z-chat.spec.ts";
+  emit("tool", command, { activityId: "sample-long", toolName: "bash", phase: "start" });
+  emit("tool", "bash · 完成", { activityId: "sample-long", toolName: "bash", phase: "end", output: "PASS 主题与控件名称一致\nPASS 键盘焦点回到原入口" });
+  emit("message", "公开消息", { activityId: "sample-short", phase: "update", logOnly: true, output: "已核对当前记录。" });
+  emit("tool", "执行 pnpm typecheck", { activityId: "sample-error", toolName: "bash", phase: "start" });
+  emit("error", "bash · 失败", { activityId: "sample-error", toolName: "bash", phase: "end", output: "受控错误：缺少示例类型声明。" });
+  return { taskId: task.id, main: main.id, taskChat: taskChat.id, lead };
+}
+app.post("/__test/soft-row-selection/setup", seedSoftRowSelection);
+if (process.env.PIDONE_SOFT_ROW_SELECTION_PREVIEW === "1") {
+  const sample = seedSoftRowSelection();
+  const entry = "/projects/P-000000000001";
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log("Soft row selection fixture:", sample);
+}
 const host = process.env.HOST ?? "127.0.0.1";
 if (host !== "127.0.0.1" && host !== "localhost") throw new Error("E2E server requires loopback HOST");
 if (process.env.PIDONE_RECOVERY_PREVIEW === "1") {
@@ -3677,8 +3700,10 @@ if (process.env.PIDONE_EVOLUTION_PREVIEW === "1") {
 if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
   if (host !== "127.0.0.1") throw new Error("Prototype reader preview requires HOST=127.0.0.1");
   const seeded = await setupPrototypeReaderFixture(true, true, true);
+  const entry = `/projects/P-000000000001?chat=${seeded.session.id}`;
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
   app.get("/__test/prototype-reader/preview", () => seeded);
-  console.log(`Prototype reader fixture: ${JSON.stringify(seeded)}`);
+  console.log(`Prototype reader preview: / → ${entry}; /__test/prototype-reader/preview returns the sample IDs`);
 }
 if (taskExecutionTeamPreview) {
   const { projects } = await seedTaskExecutionTeam();

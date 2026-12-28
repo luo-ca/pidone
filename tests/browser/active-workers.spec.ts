@@ -28,6 +28,15 @@ test("worker snapshots, filtering, output feedback and disconnection", async ({ 
   const count = await faces.count();
   expect(count).toBeGreaterThan(0);
   expect(count).toBeLessThan(100);
+  const hint = page.locator(".tool-hint:visible");
+  await faces.first().hover();
+  await expect(hint).toHaveText("Worker 0");
+  await send(workers.map((worker, i) => i === 0 ? { ...worker, name: "Renamed Worker 0" } : worker));
+  await expect(hint).toHaveText("Renamed Worker 0");
+  await expect(hint).toHaveCount(1);
+  await crew.locator(".active-worker-count").hover();
+  await expect(hint).toHaveText("100 个 Worker 正在工作");
+  await expect(crew).toHaveAccessibleName("100 个 Worker 正在工作");
   await page.getByRole("searchbox", { name: "搜索任务" }).fill("不存在的任务");
   await expect(crew).toHaveAttribute("aria-label", "100 个 Worker 正在工作");
   await send(workers, "W-1");

@@ -46,8 +46,10 @@ export function ThresholdPreview({ window, context }: { window: number; context:
   const { t, locale } = useI18n();
   if (!context.autoCompact || !valid(window) || !valid(context.thresholdPercent, 99)) return null;
   const at = compactionThreshold(window, context.thresholdPercent);
-  return <small className="context-preview" aria-live="polite" title={t(m, "exact", { amount: at.toLocaleString(locale) })}>
-    {t(m, "preview", { amount: formatToken(at, locale)! })}
+  const amount = at.toLocaleString(locale);
+  return <small className="context-preview" aria-live="polite" data-action-hint={t(m, "exact", { amount })}>
+    <span aria-hidden="true">{t(m, "preview", { amount: formatToken(at, locale)! })}</span>
+    <span className="sr-only">{t(m, "preview", { amount })}</span>
   </small>;
 }
 

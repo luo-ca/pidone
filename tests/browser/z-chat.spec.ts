@@ -559,6 +559,92 @@ test("superseded slow navigation cannot steal focus and live messages do not scr
   await expect(target).toBeInViewport();
 });
 
+async function choiceSurface(card: Locator, index: number) {
+  return card.locator(".choice").nth(index).evaluate(el => {
+    const hover = getComputedStyle(el, "::before");
+    const immediate = getComputedStyle(el, "::after");
+    const surface = immediate.content === "none" ? hover : immediate;
+    const rect = el.getBoundingClientRect();
+    const input = el.querySelector("input")!;
+    const title = el.querySelector(".choice-title")!;
+    const description = el.querySelector(".choice-description")!;
+    const body = [input, title, description].map(node => node.getBoundingClientRect());
+    const hit = document.elementFromPoint(rect.right - 3, rect.top + rect.height / 2);
+    return {
+      geometry: [rect, ...body].map(r => [r.x, r.y, r.width, r.height]),
+      hit: hit?.closest(".choice") === el,
+      coversContent: body.every(r => r.left > rect.left && r.right <= rect.right && r.top > rect.top + parseFloat(surface.top) && r.bottom < rect.bottom - parseFloat(surface.bottom)),
+      checked: input.checked,
+      background: surface.backgroundColor,
+      opacity: surface.opacity,
+      duration: surface.transitionDuration,
+      ease: surface.transitionTimingFunction,
+      radius: surface.borderRadius,
+      outline: surface.outlineWidth,
+      boxShadow: getComputedStyle(el).boxShadow,
+      surfaceShadow: surface.boxShadow,
+      left: surface.left,
+      right: surface.right,
+      leftBorder: surface.borderLeftWidth,
+      inputOutline: getComputedStyle(input).outlineStyle,
+      rowOutline: getComputedStyle(el).outlineStyle,
+      title: getComputedStyle(title).color,
+      accent: getComputedStyle(input).accentColor,
+    };
+  });
+}
+
+test("Task choice rows keep independent keyboard focus, native selection and touch drafts", async ({ page, request, browser }) => {
+  const seed = await (await request.post("/__test/soft-row-selection/setup")).json();
+  const taskSession = { id: seed.taskChat } as ChatSession;
+  await page.goto(`/projects/P-000000000001?chat=${taskSession.id}`);
+  let sends = 0;
+  page.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/answers")) sends++; });
+  const singleId = await sendQuestion(page, request, taskSession);
+  const cardFor = (id: string) => page.locator(`.question-card[data-question-id="${id}"]`);
+  const single = cardFor(singleId);
+  const radios = single.getByRole("radio");
+  await expect(single.getByText("推荐", { exact: true })).toBeVisible();
+  await expect(radios.first()).not.toBeChecked();
+  await radios.first().check();
+  await radios.first().press("ArrowRight");
+  await expect(radios.last()).toBeChecked();
+  await expect(radios.first()).not.toBeChecked();
+  const focus = await choiceSurface(single, 1);
+  expect(focus).toMatchObject({ outline: "2px", inputOutline: "none", rowOutline: "none", duration: "0s", checked: true, title: focus.accent });
+  const multiId = await sendQuestion(page, request, taskSession, "fixture:question:multi", singleId);
+  const multi = cardFor(multiId);
+  const choices = multi.getByRole("checkbox");
+  await expect(choices.first()).not.toBeChecked();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await choices.first().check();
+  await page.keyboard.press("Tab");
+  await expect(choices.last()).toBeFocused();
+  expect(await choiceSurface(multi, 1)).toMatchObject({ checked: false, outline: "2px", duration: "0s" });
+  await page.keyboard.press("Space");
+  await expect(choices.last()).toBeChecked();
+  expect((await choiceSurface(multi, 1)).background).toBe((await choiceSurface(multi, 0)).background);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Space");
+  await expect(choices.first()).not.toBeChecked();
+  await expect(choices.last()).toBeChecked();
+  const touched = await browser.newPage({ viewport: { width: 390, height: 800 }, hasTouch: true, locale: "zh-CN" });
+  try {
+    await touched.goto(new URL(`/projects/P-000000000001?chat=${taskSession.id}`, page.url()).href);
+    const touchCard = touched.locator(`.question-card[data-question-id="${multiId}"]`);
+    const touchChoices = touchCard.getByRole("checkbox");
+    await expect(touchChoices.first()).not.toBeChecked();
+    await touchCard.locator(".choice-description").first().tap();
+    await expect(touchChoices.first()).toBeChecked();
+    expect(await choiceSurface(touchCard, 0)).toMatchObject({ checked: true, opacity: "1", duration: "0s" });
+    await touchCard.locator(".choice-description").first().tap();
+    await expect(touchChoices.first()).not.toBeChecked();
+    await expect(touchCard).toHaveAttribute("aria-label", "待回答的问题");
+  } finally { await touched.close(); }
+  await expect(multi).toHaveAttribute("aria-label", "待回答的问题");
+  expect(sends).toBe(0);
+});
+
 test("a single question selects without sending, submits once and stays answered after reload", async ({
   page,
   request,
@@ -576,8 +662,45 @@ test("a single question selects without sending, submits once and stays answered
   await expect(radios.nth(0)).not.toBeChecked();
   await expect(card.getByText("推荐", { exact: true })).toBeVisible();
   const before = await page.locator(".message.user").count();
+  const firstChoice = card.locator(".choice").first();
+  await page.mouse.move(0, 0);
+  const unselected = await choiceSurface(card, 0);
+  await firstChoice.hover();
+  expect((await choiceSurface(card, 0)).duration).toBe("0.18s");
+  await expect.poll(async () => (await choiceSurface(card, 0)).opacity).toBe("1");
+  await page.mouse.down();
+  expect((await choiceSurface(card, 0)).duration).toBe("0s");
+  await page.mouse.up();
+  await expect(radios.first()).toBeChecked();
+  const selected = await choiceSurface(card, 0);
+  expect(selected).toMatchObject({ checked: true, radius: "7px", boxShadow: "none", surfaceShadow: "none", left: "0px", right: "0px", leftBorder: "0px", coversContent: true, hit: true, duration: "0s", geometry: unselected.geometry, title: selected.accent });
+  expect(selected.background).not.toBe(unselected.background);
+  await card.locator(".choice").last().hover();
+  expect((await choiceSurface(card, 1)).background).toBe(unselected.background);
+  expect((await choiceSurface(card, 0)).background).toBe(selected.background);
+  const oldChoice = await firstChoice.evaluateHandle(el => ({
+    firstFrame: new Promise(resolve => {
+      el.closest("fieldset")!.addEventListener("change", () => requestAnimationFrame(() => {
+        resolve({
+          checked: el.querySelector("input")!.checked,
+          hovered: el.matches(":hover"),
+          focused: el.querySelector("input")!.matches(":focus-visible"),
+          painted: ["::before", "::after"].flatMap(pseudo => {
+            const style = getComputedStyle(el, pseudo);
+            return style.content !== "none" && Number(style.opacity) > 0 && style.backgroundColor !== "rgba(0, 0, 0, 0)"
+              ? [{ pseudo, opacity: style.opacity }] : [];
+          }),
+        });
+      }), { once: true });
+    }),
+  }));
   await card.getByText("先统一任务确认样式", { exact: true }).click();
   await expect(radios.nth(1)).toBeChecked();
+  await expect(radios.first()).not.toBeChecked();
+  expect(await oldChoice.evaluate(probe => probe.firstFrame)).toEqual({ checked: false, hovered: false, focused: false, painted: [] });
+  await oldChoice.dispose();
+  expect(await choiceSurface(card, 0)).toMatchObject({ checked: false, background: unselected.background, duration: "0.14s", ease: "cubic-bezier(0.22, 0.35, 0.32, 1)", geometry: unselected.geometry });
+  expect((await choiceSurface(card, 1)).background).toBe(selected.background);
   await expect(page.locator(".message.user")).toHaveCount(before);
   expect(answers).toHaveLength(0);
   await card.getByRole("button", { name: "确认发送", exact: true }).click();
@@ -691,10 +814,17 @@ test("a multi question toggles checkboxes and submits selected labels with a sup
   const card = page.locator(`.question-card[data-question-id="${questionId}"]`);
   const boxes = card.getByRole("checkbox");
   await expect(boxes).toHaveCount(2);
+  await expect(boxes.first()).not.toBeChecked();
+  await expect(boxes.last()).not.toBeChecked();
   await boxes.nth(0).check();
+  const first = await choiceSurface(card, 0);
   await boxes.nth(1).check();
   await expect(boxes.nth(0)).toBeChecked();
+  expect(await choiceSurface(card, 1)).toMatchObject({ checked: true, background: first.background, duration: "0s" });
   await boxes.nth(1).uncheck();
+  expect((await choiceSurface(card, 1)).background).not.toBe(first.background);
+  expect((await choiceSurface(card, 0)).background).toBe(first.background);
+  await expect(page.locator(".message.user")).toHaveCount(1);
   await expect(card.locator(".selection-hint")).toContainText("已选 1 项");
   await card
     .getByRole("textbox", { name: "补充说明或文字回答" })
@@ -1797,18 +1927,30 @@ for (const target of ["Main", "Task"] as const) {
       const setup = await (await request.post("/__test/chat/task", { data: { status: "paused" } })).json();
       await openStoredSession(page, setup.session);
     }
+    const originalImage = await largePng(page);
     await choose(page, [
-      { name: "modal.png", mimeType: "image/png", buffer: await largePng(page) },
+      { name: "modal.png", mimeType: "image/png", buffer: originalImage },
       file("source.ts", "const answer = 42;"),
     ]);
     await expect(page.locator(".draft-file")).toHaveCount(2);
+    const hint = page.locator(".tool-hint:visible");
+    await page.locator(".draft-file strong").getByText("source.ts").hover();
+    await expect(hint).toHaveText("source.ts");
+    const input = page.getByRole("textbox", { name: "输入消息" });
+    // Wait for the controlled Main reply so auto-scroll cannot interrupt the hover dwell.
+    if (target === "Main") await input.fill("fixture:chat");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
+    if (target === "Main") await expect(page.getByText("已收到。可以继续补充需求和参考材料。", { exact: true })).toBeVisible();
     const trigger = page.locator(".message.user").getByRole("button", { name: "查看图片 modal.png" });
     await expect(trigger).toBeVisible();
     const download = page.locator(".message.user").getByRole("link", { name: "下载附件 source.ts" });
     await expect(download).toHaveAttribute("target", "_blank");
+    await trigger.hover();
+    await expect(hint).toHaveText("modal.png");
+    await download.hover();
+    await expect(hint).toHaveText("source.ts");
     expect(await (await request.get((await download.getAttribute("href"))!)).text()).toBe("const answer = 42;");
-    const input = page.getByRole("textbox", { name: "输入消息" });
+    expect(await (await request.get((await trigger.locator("img").getAttribute("src"))!)).body()).toEqual(originalImage);
     await input.fill("保留的草稿");
     const messages = page.getByLabel("聊天消息", { exact: true });
     await trigger.scrollIntoViewIfNeeded();
@@ -1821,6 +1963,8 @@ for (const target of ["Main", "Task"] as const) {
     await expect(dialog).toBeVisible();
     const close = dialog.getByRole("button", { name: "关闭图片预览" });
     await expect(close).toBeFocused();
+    await dialog.getByRole("heading", { name: "modal.png" }).hover();
+    await expect(dialog.locator(".tool-hint:visible")).toHaveText("modal.png");
     const image = dialog.getByRole("img", { name: "modal.png" });
     await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
     const box = (await image.boundingBox())!;
@@ -2493,10 +2637,13 @@ test("session picker scrolls independently and keeps long names usable at 360px"
   ).toBeLessThanOrEqual(360);
   await page.getByLabel("搜索会话").fill(`${tag} 11`);
   const row = page.locator(".session-picker-list .session-row").first();
-  const timestamp = await row.locator(".session-row-time").getAttribute("title");
-  expect(timestamp).toBeTruthy();
-  await expect(row.locator('.session-row-open')).toHaveAttribute("title", `${tag} 11 ${long} · ${timestamp}`);
   const name = row.locator('.session-row-name'), time = row.locator('time');
+  const timestamp = await time.evaluate(el => new Date(el.getAttribute('datetime')!).toLocaleString('zh-CN'));
+  const details = `${tag} 11 ${long} · ${timestamp}`;
+  await expect(row.locator('.session-row-open')).toHaveAccessibleName(details);
+  await name.hover();
+  await expect(page.locator('.tool-hint:visible')).toHaveText(details);
+  await page.mouse.move(0, 0);
   const metrics = await name.evaluate(el => ({ overflow: el.scrollWidth > el.clientWidth, whiteSpace: getComputedStyle(el).whiteSpace, ellipsis: getComputedStyle(el).textOverflow }));
   expect(metrics).toEqual({ overflow: true, whiteSpace: 'nowrap', ellipsis: 'ellipsis' });
   const nameBox = (await name.boundingBox())!, timeBox = (await time.boundingBox())!;
@@ -3126,15 +3273,29 @@ test("inline file and Skill references survive reload and send together", async 
   await input.pressSequentially(" 和 $shortcut");
   await expect(page.getByRole("listbox", { name: "输入候选" })).toContainText("shortcut-review");
   await input.press("Enter");
-  await expect(input.locator(".chat-reference")).toHaveCount(2);
+  const checkReferences = async () => {
+    await expect(input.locator(".chat-reference")).toHaveCount(2);
+    await expect(input).toHaveJSProperty("textContent", "请看 @README.md 和 $shortcut-review");
+    for (const text of ["@README.md", "$shortcut-review"]) {
+      const reference = input.getByText(text, { exact: true });
+      await reference.hover();
+      await expect(reference).not.toHaveAttribute("title");
+      await expect(page.locator(".tool-hint:visible")).toHaveText(text);
+    }
+  };
+  await checkReferences();
   await page.reload();
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat" }).click();
-  await expect(input.locator(".chat-reference")).toHaveCount(2);
+  await checkReferences();
   await choose(page, [file("reference.txt")]);
   const posted = page.waitForRequest((event) => event.method() === "POST" && event.url().endsWith(`/sessions/${session.id}/messages`));
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
   const body = (await posted).postDataJSON();
-  expect(body.references).toHaveLength(2);
+  expect(body.content).toBe("请看 @README.md 和 $shortcut-review");
+  expect(body.references).toMatchObject([
+    { kind: "file", path: "README.md", start: 3, end: 13 },
+    { kind: "skill", id: skill.id, name: "shortcut-review", start: 16, end: 32 },
+  ]);
   expect(body.attachments).toHaveLength(1);
   await expect(input).toHaveJSProperty("textContent", "");
   const messages = await (await request.get(`/api/projects/P-000000000001/sessions/${session.id}/messages`)).json();
@@ -3812,7 +3973,12 @@ for (const layout of ["wide", "split", "narrow"] as const) {
     await expect(card.getByRole("button", { name: "右侧抽屉" })).toHaveAttribute("aria-pressed", "true");
     const external = bar.getByRole("link", { name: "在新窗口打开" });
     await expect(external).toBeVisible();
-    await expect(title).toHaveAttribute("title", longTitle);
+    await expect(title).toHaveText(longTitle);
+    await expect(title).not.toHaveAttribute("title");
+    await title.scrollIntoViewIfNeeded();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await title.hover();
+    await expect(page.locator(".tool-hint:visible")).toHaveText(longTitle);
     await expect(card.getByRole("button", { name: /源码|导出|刷新|内容比例|更多/ })).toHaveCount(0);
     const titleBox = (await title.boundingBox())!, choicesBox = (await choices.boundingBox())!, expandBox = (await expand.boundingBox())!, externalBox = (await external.boundingBox())!;
     expect(externalBox.x).toBeLessThan(expandBox.x);

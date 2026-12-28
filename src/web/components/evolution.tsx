@@ -79,7 +79,7 @@ const EvolutionCard = React.memo(function EvolutionCard({ task, history, open, s
     data-has-output={!!activity}
     data-task-id={task.id}
     data-status={task.status}
-    aria-label={`${t(m, "viewTask", { title: task.title })}, ${evolutionStatus(task, locale)}${history?.historyUnavailable ? `, ${t(m, "historyUnavailable")}` : ""}`} title={task.title}
+    aria-label={`${t(m, "viewTask", { title: task.title })}, ${evolutionStatus(task, locale)}${history?.historyUnavailable ? `, ${t(m, "historyUnavailable")}` : ""}`} data-action-hint={task.title}
     aria-haspopup="dialog"
     style={{ ...style, "--evolution-color": evolutionColor(task) } as React.CSSProperties}
     onClick={() => open(task)}
@@ -87,7 +87,7 @@ const EvolutionCard = React.memo(function EvolutionCard({ task, history, open, s
     <span className="evolution-task-content">
       <span className="evolution-task-heading">
         <strong>{task.title}</strong>
-        {history?.historyUnavailable && <span className="evolution-task-warning" title={t(m, "historyUnavailable")} aria-hidden="true">!</span>}
+        {history?.historyUnavailable && <span className="evolution-task-warning" data-action-hint={t(m, "historyUnavailable")} data-hint-visible-decoration aria-hidden="true">!</span>}
         <span className="evolution-task-status">{active && <i aria-hidden="true" />}{evolutionStatus(task, locale)}</span>
         <TaskElapsed taskId={task.id} elapsed={task.elapsed} />
       </span>
@@ -310,7 +310,7 @@ export function Evolution({ data, active }: { data: Snapshot; active: boolean })
         <div className="evolution-stage">
           <div className="evolution-stage-notes">
             {projectNodes.length > 0 && <span className="evolution-project-caption">{t(m, "projectResults")}</span>}
-            {executionLink && <span className="evolution-work-key" title={t(m, "executionLinkHint")} style={{ pointerEvents: "auto", cursor: "help" }}><i aria-hidden="true" />{t(m, "executionLink")}</span>}
+            {executionLink && <span className="evolution-work-key" data-action-hint={t(m, "executionLinkHint")} style={{ pointerEvents: "auto", cursor: "help" }}><i aria-hidden="true" />{t(m, "executionLink")}</span>}
           </div>
           {executionLink && <span id="evolution-execution-hint" className="sr-only">{t(m, "executionLinkHint")}</span>}
           <div className="evolution-canvas" ref={setCanvas} tabIndex={0} aria-label={t(m, "evolutionCanvas")}

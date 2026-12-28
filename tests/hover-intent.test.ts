@@ -83,6 +83,25 @@ describe("hover intent arbitration", () => {
     expect(valid).toHaveBeenCalledTimes(3);
   });
 
+  it("refreshes active content without replaying the dwell or the enter transition", () => {
+    const { intent, change, invalid } = setup();
+    const refresh = vi.fn();
+    intent.pointer("a");
+    vi.advanceTimersByTime(400);
+    intent.validate(() => true, refresh);
+    expect(refresh).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(change.mock.calls).toEqual([["a", "pointer"]]);
+    intent.validate(() => true, refresh);
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledWith("a");
+    expect(change.mock.calls).toEqual([["a", "pointer"]]);
+    invalid.add("a");
+    intent.validate(() => true, refresh);
+    expect(change).toHaveBeenLastCalledWith("a", null);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it("does not show invalidated targets and clears removed active targets", () => {
     const { intent, change, invalid } = setup();
     intent.pointer("a");

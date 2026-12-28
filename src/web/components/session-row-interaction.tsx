@@ -152,7 +152,7 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if ((input.current === "touch" || input.current === "pen") && id && event.target instanceof Element) {
         const target = event.target.closest<HTMLElement>(".session-row-open");
         if (target) touchTip.current = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: setTimeout(() => {
-          if (!target.isConnected) return;
+          if (!target.isConnected || target.matches(":disabled") || target.closest("[hidden], [inert], [aria-hidden='true']")) return;
           suppressClick.current = target;
           showTip(target, "touch");
         }, 400) };
@@ -172,8 +172,9 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if (locked || opened.current || !node.contains(event.target)) return;
       input.current = "mouse";
       const focused = keyboardRow();
-      // Unlike Main's stable trigger, Task's timestamp is replaced by two actions.
-      if (!id || id === focused || event.target.closest(".session-row-time:not(.session-row-more)")) {
+      // A direct hover on the still-visible timestamp is informational.
+      // Only a visit to the row body reveals its actions on mouse hover.
+      if (!id || id === focused || event.target.closest(".session-row-time[data-action-hint]")) {
         set(focused);
         return;
       }
@@ -191,7 +192,6 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
       if (current.current?.input === "mouse") set(focused);
       if (touchTip.current || current.current?.input === "touch" || current.current?.input === "pen") return;
       cancelTip();
-      if (focused && document.activeElement instanceof HTMLElement && document.activeElement.dataset.sessionDetails) showTip(document.activeElement);
     };
     const finish = (event: PointerEvent) => { if (touchTip.current?.id === event.pointerId) cancelTip(); };
     const focus = (event: FocusEvent) => {
@@ -205,7 +205,6 @@ export function useSessionRowInteraction(list: React.RefObject<HTMLDivElement | 
         input.current = "keyboard";
         if (!locked) set(id);
         if (id && target.dataset.tip) watchTip(target);
-        else if (id && target.dataset.sessionDetails) showTip(target);
       } else if (!locked && current.current?.id !== id) set();
     };
     const key = (event: KeyboardEvent) => {
