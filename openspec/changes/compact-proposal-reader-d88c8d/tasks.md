@@ -21,5 +21,5 @@
 
 ## 4. 整合前联检
 
-- [ ] 4.1 执行 `pnpm typecheck`、`pnpm exec vitest run tests/i18n.test.ts tests/prototype.test.ts tests/app.test.ts` 及新增定向测试、`pnpm build` 和 `git diff --check`，核对无意外宿主、依赖或权限改动。
-- [ ] 4.2 构建后按 `docs/validation.md` 运行受影响的阅读器、Chat、提案底栏和执行方案定向回归，核对已准备的走查用例可运行；执行 `openspec validate compact-proposal-reader-d88c8d --type change --strict --no-interactive`，记录检查结果及未覆盖项。
+- [x] 4.1 执行 `pnpm typecheck`、`pnpm exec vitest run tests/i18n.test.ts tests/prototype.test.ts tests/app.test.ts` 及新增定向测试、`pnpm build` 和 `git diff --check`，核对无意外宿主、依赖或权限改动。
+- [x] 4.2 构建后按 `docs/validation.md` 运行受影响的阅读器、Chat、提案底栏和执行方案定向回归，核对已准备的走查用例可运行；执行 `openspec validate compact-proposal-reader-d88c8d --type change --strict --no-interactive`，记录检查结果及未覆盖项。
