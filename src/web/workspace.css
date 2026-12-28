@@ -461,4 +461,3 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .task-details-sheet .drawer-heading { background: var(--aw-canvas); border-bottom: 1px solid var(--aw-line); }
 .task-details-sheet .drawer-heading .dialog-heading h2 { font-size: 16px; line-height: 1.45; }
 .session-picker .session-row { border-radius: var(--aw-radius-md); }
-.session-picker .session-main-toolbar { padding: 5px; border: 1px solid var(--aw-line); border-radius: var(--aw-radius-lg); box-shadow: var(--aw-float); }

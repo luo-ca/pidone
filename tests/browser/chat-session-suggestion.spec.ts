@@ -104,9 +104,25 @@ test.describe('on-demand Main name', () => {
 
       await search(page).fill(lookup);
       await openMainToolbar(row(page, main.id));
-      await button.click();
-      await expect(editor(page)).toHaveValue(fixture.title);
-      await editor(page).fill(` ${fixture.title} · 自选 `);
+      const titleX = (await row(page, main.id).locator('.session-row-name').boundingBox())!.x;
+      const actions = mainToolbar(page, main.id).getByRole('button');
+      await expect(actions.nth(2)).toHaveAccessibleName(`为 ${fixture.name} 自动命名`);
+      await actions.nth(2).click();
+      const candidate = editor(page);
+      await expect(candidate).toHaveValue(fixture.title);
+      await expect(candidate).toBeFocused();
+      await expect(candidate).toHaveJSProperty('selectionStart', 0);
+      await expect(candidate).toHaveJSProperty('selectionEnd', fixture.title.length);
+      const selection = await candidate.evaluate((el: HTMLInputElement) => ({
+        start: el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft) - el.scrollLeft,
+        background: getComputedStyle(el, '::selection').backgroundColor,
+      }));
+      expect(selection.start).toBeCloseTo(titleX, 1);
+      expect(selection.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(writes).toBe(0);
+      await page.screenshot({ path: info.outputPath('candidate-selected-zh.png'), caret: 'initial' });
+      await candidate.press('End');
+      await page.keyboard.insertText(' · 自选 ');
       await row(page, main.id).getByRole('button', { name: '保存名称' }).click();
       const finalName = `${fixture.title} · 自选`;
       await expect(header(page)).toHaveText(finalName);

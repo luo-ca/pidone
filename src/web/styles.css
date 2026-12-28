@@ -1364,9 +1364,9 @@ svg.lucide {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
+  padding: 5px;
   border: 1px solid var(--aw-line);
-  border-radius: var(--aw-radius-md);
+  border-radius: var(--aw-radius-lg);
   background: var(--aw-canvas);
   color: var(--aw-secondary);
   box-shadow: var(--aw-float);
@@ -1374,6 +1374,13 @@ svg.lucide {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
+}
+.session-main-toolbar-exit { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .session-main-toolbar[data-mouse-enter] { animation: session-toolbar-in var(--aw-hover-out) var(--aw-hover-ease); }
+  .session-main-toolbar-exit { animation: session-toolbar-out var(--aw-hover-out) var(--aw-hover-ease) forwards; }
+  @keyframes session-toolbar-in { from { opacity: .56; } }
+  @keyframes session-toolbar-out { from { opacity: var(--session-toolbar-start-opacity); } to { opacity: 0; } }
 }
 .session-main-toolbar .session-row-action { flex: none; touch-action: manipulation; }
 .session-main-toolbar .session-delete-button { position: relative; margin-top: 6px; }
@@ -1400,23 +1407,27 @@ svg.lucide {
 .session-row-more {
   position: relative;
   border-radius: var(--aw-radius-md);
-  transition: background-color var(--aw-hover-out) var(--aw-hover-ease);
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .session-row-more:hover { transition-duration: var(--aw-hover-in); }
-}
-.session-row-more:is(:focus-visible, :active, [aria-expanded="true"]) { transition: none; }
-@media (prefers-reduced-motion: reduce) { .session-row-more { transition: none; } }
 .session-row-more > time[aria-hidden="true"] { visibility: hidden; }
 .session-more-icon {
   position: absolute;
   inset: 0;
+  margin: auto;
   display: grid;
   place-items: center;
+  width: var(--session-action-hit);
+  height: var(--session-action-hit);
+  border-radius: var(--aw-radius-md);
   color: var(--aw-accent);
   pointer-events: none;
 }
-.session-row-more:is(:hover, :focus-visible, [aria-expanded="true"]):has(.session-more-icon) { background: var(--aw-selected); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .session-more-icon { transition: background-color var(--aw-hover-out) var(--aw-hover-ease); }
+  .session-row-more:hover .session-more-icon { transition-duration: var(--aw-hover-in); }
+}
+.session-row-more:is(:hover, :focus-visible, [aria-expanded="true"]) .session-more-icon { background: var(--aw-selected); }
+.session-row-more:is(:focus-visible, :active, [aria-expanded="true"]) .session-more-icon { transition: none; }
+.session-row-more[aria-expanded="true"] .session-more-icon { background: color-mix(in srgb, var(--aw-selected) 90%, var(--aw-accent)); }
 :is(.session-row, .session-main-toolbar) .session-delete-button.btn-ghost:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
   color: var(--aw-danger);
   background: var(--aw-danger-bg);
@@ -1458,8 +1469,11 @@ svg.lucide {
   align-items: center;
   gap: 2px;
   height: var(--session-field-height);
+  --rename-text-inset: 4px;
+  /* Spend the border and text inset in the existing avatar/title gap. */
+  margin-inline-start: calc(-1px - var(--rename-text-inset));
   padding-inline-end: 2px;
-  border: 1px solid var(--aw-line-strong);
+  border: 1px solid var(--aw-line);
   border-radius: var(--aw-radius-md);
   background: var(--aw-canvas);
   color: var(--aw-ink);
@@ -1469,12 +1483,23 @@ svg.lucide {
   flex: 1;
   min-width: 0;
   height: 100%;
-  padding-inline: calc(var(--aw-field-inset) - 2px);
+  padding-inline: var(--rename-text-inset);
   border: 0;
   border-radius: inherit;
   outline: none;
   background: transparent;
-  font-weight: 400;
+}
+.session-rename-field input::selection {
+  background: color-mix(in srgb, var(--aw-selected) 85%, var(--aw-focus));
+  color: var(--aw-ink);
+}
+.session-rename-field .session-rename-save { color: var(--aw-success); }
+.session-rename-field .session-rename-save:hover:not(:disabled) {
+  color: var(--aw-success);
+  background: var(--aw-success-bg);
+}
+@media (forced-colors: active) {
+  .session-rename-field input::selection { background: Highlight; color: HighlightText; }
 }
 .session-row-feedback { padding: 0 6px 5px calc(6px + var(--session-avatar-size) + var(--session-row-gap)); color: var(--aw-danger); font-weight: 400; overflow-wrap: anywhere; }
 .session-row-feedback.suggestion-note { color: var(--aw-secondary); }
