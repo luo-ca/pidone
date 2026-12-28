@@ -430,8 +430,11 @@ test("three-member roster shows one hint without overflow or layout shift", asyn
   await measure("tab-left");
 
   const close = detail.getByRole("button", { name: "关闭详情" });
+  const closeHint = page.locator(".positioned-tool-hint:visible");
+  await expect(close).not.toHaveAttribute("title");
   await close.hover();
-  await expect.poll(() => close.evaluate(node => getComputedStyle(node, "::after").content)).toBe('"关闭"');
+  await expect(closeHint).toHaveCount(1);
+  await expect(closeHint).toHaveText("关闭");
   await expect(hint).toBeHidden();
 });
 
@@ -2012,24 +2015,16 @@ test("team rows hover softly without a duplicate tooltip and keep geometry, sele
     await page.setViewportSize({ width: 1440, height: 1000 });
     await expect(detail.getByRole("log", { name: "Task 执行日志" })).toBeVisible();
 
-    // The shared tooltip rule still works for other aria-label-only controls;
-    // this probe is test-only and never shown in the evidence screenshots.
-    const probeLabel = "其他按钮提示";
-    await page.locator(".task-details-sheet").evaluate((sheet, label) => {
-      const probe = document.createElement("button");
-      probe.type = "button";
-      probe.dataset.tooltipProbe = "true";
-      probe.setAttribute("aria-label", label);
-      probe.textContent = "?";
-      probe.style.cssText = "position:absolute;left:8px;top:8px;z-index:100;width:24px;height:24px;";
-      sheet.append(probe);
-    }, probeLabel);
-    const probe = page.locator('[data-tooltip-probe="true"]');
-    await probe.hover();
-    await expect.poll(() => probe.evaluate((node) => getComputedStyle(node, "::after").content)).toContain(probeLabel);
-    await probe.evaluate((node) => node.remove());
-
-    await reader.getByRole("button", { name: "返回团队日志" }).click();
+    // A real reader action still shows the shared hint; log rows do not.
+    const back = reader.getByRole("button", { name: "返回团队日志" });
+    const backHint = page.locator(".positioned-tool-hint:visible");
+    await expect(backHint).toHaveCount(0);
+    await expect(back).not.toHaveAttribute("title");
+    await back.hover();
+    await expect(backHint).toHaveCount(1);
+    await expect(backHint).toHaveText("返回团队日志");
+    await back.click();
+    await expect(backHint).toHaveCount(0);
     await expect(commandRow.locator(".task-team-log-open")).toBeFocused();
     await expect(detail.locator(".task-team-member").first()).toHaveAccessibleName(/Merged Lead/);
     const copyTaskId = detail.getByRole("button", { name: "复制 Task ID" });

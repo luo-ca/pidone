@@ -33,14 +33,17 @@ async function measureBar(bar: Locator) {
   });
 }
 
+const actionHint = (page: Page) => page.locator(".positioned-tool-hint:visible");
+
 async function pointerHint(control: Locator, label: string) {
-  const visibility = () => control.evaluate(node => getComputedStyle(node, "::after").visibility);
-  expect(await visibility()).toBe("hidden");
+  const hint = actionHint(control.page());
+  await expect(hint).toHaveCount(0);
+  await expect(control).not.toHaveAttribute("title");
   await control.hover();
-  await expect.poll(() => control.evaluate(node => {
-    const hint = getComputedStyle(node, "::after");
-    return { text: hint.content, visible: hint.visibility, opacity: hint.opacity, intent: node.getAttribute("data-hover-intent") };
-  })).toEqual({ text: JSON.stringify(label), visible: "visible", opacity: "1", intent: "pointer" });
+  await expect(hint).toHaveCount(1);
+  await expect(hint).toHaveText(label);
+  await expect(hint).toHaveCSS("opacity", "1");
+  await expect(control).toHaveAttribute("data-hover-intent", "pointer");
 }
 
 function assertBar(metrics: Awaited<ReturnType<typeof measureBar>>, height: number, minTarget: number) {
@@ -168,18 +171,21 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       await expect(switcher).toHaveAttribute("title", `${long.title} · v1`);
       const prototypeBar = await measureBar(modal.locator(".prototype-detail-bar"));
       assertBar(prototypeBar, 44, touchTarget);
-      const external = modal.getByRole("link", { name: zh ? "在新窗口打开" : "Open in new window" });
+      const externalLabel = zh ? "在新窗口打开" : "Open in new window";
+      const external = modal.getByRole("link", { name: externalLabel });
+      const hint = actionHint(page);
       await expect(expand).toBeFocused();
       await expect(expand).not.toHaveAttribute("data-hover-intent", "pointer");
+      await expect(hint).toHaveCount(0);
       await page.keyboard.press("Shift+Tab");
       await expect(external).toBeFocused();
       await expect(external).toHaveAttribute("data-hover-intent", "keyboard");
-      const focus = await external.evaluate(node => ({
-        hint: getComputedStyle(node, "::after").visibility,
-        ring: getComputedStyle(node).outlineWidth,
-      }));
-      expect(focus).toEqual({ hint: "visible", ring: "2px" });
-      expect(await expand.evaluate(node => getComputedStyle(node, "::after").visibility)).toBe("hidden");
+      await expect(external).not.toHaveAttribute("title");
+      await expect(external).toHaveCSS("outline-width", "2px");
+      await expect(hint).toHaveCount(1);
+      await expect(hint).toHaveText(externalLabel);
+      await expect(hint).toHaveCSS("opacity", "1");
+      const focus = { hint: await hint.innerText(), ring: await external.evaluate(node => getComputedStyle(node).outlineWidth) };
       await page.screenshot({ path: info.outputPath(`task-prototype-touch-${width}.png`) });
       await switcher.tap();
       // When using the browser's customizable picker, Esc closes only the picker.
