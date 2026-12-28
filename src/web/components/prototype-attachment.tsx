@@ -1,5 +1,6 @@
 import { projectApiPath } from "../project-context";
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import type { PrototypeReference, PrototypeInfo } from "../../shared/prototype";
 import { api, ApiError } from "../api";
@@ -9,6 +10,7 @@ import { Eye, ExternalLink, FileCode2, RefreshCw, Download, MoreHorizontal } fro
 import { ReaderIcon, ReaderLink, ReaderPopover, ReaderZoom, useReaderMenu, useReaderZoom } from "./reader-tools";
 import { previewWindowUrl } from "./preview-window";
 import { chatMessages } from "../i18n/chat.messages";
+import "./prototype-attachment.css";
 
 const messages = defineMessages(
   {
@@ -113,9 +115,9 @@ export function PrototypeCanvas({ resource, title, initial, onView, onEscape }: 
 export function PrototypeAttachment({
   item,
   inline = false,
-  frame,
   detail = false,
-  reviewBase,
+  reviewPreview,
+  headerTarget,
   toolbarStart,
   toolbarMiddle,
   toolbarEnd,
@@ -124,13 +126,13 @@ export function PrototypeAttachment({
 }: {
   item: PrototypeReference;
   inline?: boolean;
-  frame?: (url: string, retry: () => void) => ReactNode;
   detail?: boolean;
-  reviewBase?: string;
+  reviewPreview?: { session: string; review: string; onEscape(): void };
+  headerTarget?: HTMLElement | null;
   toolbarStart?: ReactNode;
   toolbarMiddle?: ReactNode;
   toolbarEnd?: ReactNode;
-  controlsRef?: Ref<{ closeTransient: () => boolean }>;
+  controlsRef?: Ref<{ closeTransient: (restoreFocus?: boolean) => boolean }>;
   taskPreview?: { id: string; onEscape(): void };
 }) {
   const { t, locale } = useI18n();
@@ -139,24 +141,29 @@ export function PrototypeAttachment({
   );
   const [file, setFile] = useState("index.html");
   const [canvasEpoch, setCanvasEpoch] = useState(0);
-  // Only the active document's declaration is eligible. This component is
-  // keyed by its full task reference; a refresh invalidates the old epoch.
-  const [declared, setDeclared] = useState<{ epoch: number; view: PreviewView }>();
+  // Only the declaration of the iframe's current reference and refresh URL is eligible.
+  const [declared, setDeclared] = useState<{ url: string; view: PreviewView }>();
   const [downloadError, setDownloadError] = useState(false);
   const previewZoom = useReaderZoom();
   const sourceZoom = useReaderZoom();
   const menu = useReaderMenu();
+  const clearDeclared = useCallback(() => setDeclared(undefined), []);
   useImperativeHandle(controlsRef, () => ({ closeTransient: menu.close }), [menu.close]);
   const [exporting, setExporting] = useState(false);
+  const reviewBase = reviewPreview && `/api/prototypes/reviews/${reviewPreview.session}/${reviewPreview.review}`;
   const { info, metadata, base, name, url, epoch, retry } = usePrototypeResource(item, reviewBase);
   const available = !!metadata;
+  const windowSource: Record<string, string> | undefined = reviewPreview ? { session: reviewPreview.session, review: reviewPreview.review } :
+    taskPreview ? { task: taskPreview.id, prototype: item.path } : undefined;
+  const refresh = () => { setDownloadError(false); retry(); };
   const readStatus = (error: unknown) => t(messages,
     error instanceof ApiError && error.code === "PROPOSAL_CHANGED" ? "reviewChanged" : error ? "unavailable" : "loading");
   // Do not bootstrap a refreshed iframe behind the hidden source pane: its
   // bridge requires visible content and cannot observe ancestor visibility.
   useEffect(() => {
     if (available && mode === "preview") setCanvasEpoch(epoch);
-  }, [available, mode, epoch]);
+    if (reviewBase && !available) clearDeclared();
+  }, [available, mode, epoch, reviewBase, clearDeclared]);
   const textFiles =
     info.data?.files.filter((path) => /\.(html|css|js|svg)$/.test(path)) ?? [];
   const selected = textFiles.includes(file) ? file : "index.html";
@@ -197,38 +204,43 @@ export function PrototypeAttachment({
     </ReaderIcon>)}
   </div>;
   // Keep the same canvas node in both layouts and while source is visible.
-  if (detail) return (
-    <section className="prototype-attachment prototype-attachment-detail" aria-label={item.title}>
-      <div className="prototype-detail-bar">
-        {toolbarStart}
-        {taskPreview && modeToggle}
-        {toolbarMiddle}
-        <div className="prototype-actions prototype-detail-tools">
-          {!taskPreview && modeToggle}
-          <ReaderZoom menu={menu} zoom={mode === "source" ? sourceZoom.zoom : previewZoom.zoom} onChange={mode === "source" ? sourceZoom.setZoom : previewZoom.setZoom}/>
-          <ReaderIcon label={t(messages, "refresh")} onClick={() => { setDownloadError(false); retry(); }}><RefreshCw size={16} aria-hidden="true" /></ReaderIcon>
-          <div className="prototype-more">
-            <ReaderIcon ref={menu.triggerRef} label={t(messages, "more")} aria-expanded={menu.open} onClick={() => menu.setOpen(!menu.open)}><MoreHorizontal size={16} aria-hidden="true" /></ReaderIcon>
-            <ReaderPopover open={menu.open} triggerRef={menu.triggerRef} onClose={menu.close} className="prototype-more-panel">
-              <span>{t(messages, "path")}</span><code>{item.path}</code>
-              {metadata && <time dateTime={metadata.updatedAt}>{t(messages, "updated", { date: new Date(metadata.updatedAt).toLocaleString(locale) })}</time>}
-              <button type="button" disabled={!available || exporting} onClick={() => { menu.close(); void download(); }}><Download size={16} aria-hidden="true" />{t(messages, "download")}</button>
-            </ReaderPopover>
-          </div>
-          {taskPreview && <ReaderLink data-reader-external href={previewWindowUrl({ task: taskPreview.id, prototype: item.path }, available && declared?.epoch === epoch ? declared.view : undefined)}
-            label={mode === "source" ? t(messages, "runInWindow") : t(chatMessages, "openPreviewWindow")}>
-            <ExternalLink size={16} aria-hidden="true" />
-          </ReaderLink>}
+  if (detail) {
+    const toolbar = <div className="prototype-detail-bar">
+      {toolbarStart}
+      {taskPreview && modeToggle}
+      {toolbarMiddle}
+      <div className="prototype-actions prototype-detail-tools">
+        {!taskPreview && modeToggle}
+        <ReaderZoom menu={menu} zoom={mode === "source" ? sourceZoom.zoom : previewZoom.zoom} onChange={mode === "source" ? sourceZoom.setZoom : previewZoom.setZoom} dismissOutside={!!reviewPreview} />
+        <ReaderIcon className={reviewPreview ? "prototype-review-refresh" : undefined} label={t(messages, "refresh")} onClick={refresh}><RefreshCw size={16} aria-hidden="true" /></ReaderIcon>
+        <div className="prototype-more">
+          <ReaderIcon ref={menu.triggerRef} label={t(messages, "more")} aria-expanded={menu.open} onClick={() => menu.setOpen(!menu.open)}><MoreHorizontal size={16} aria-hidden="true" /></ReaderIcon>
+          <ReaderPopover open={menu.open} triggerRef={menu.triggerRef} onClose={menu.close} className="prototype-more-panel" dismissOutside={!!reviewPreview}>
+            <span>{t(messages, "path")}</span><code>{item.path}</code>
+            {metadata && <time dateTime={metadata.updatedAt}>{t(messages, "updated", { date: new Date(metadata.updatedAt).toLocaleString(locale) })}</time>}
+            {reviewPreview && <button type="button" className="prototype-review-menu-refresh" onClick={() => { menu.close(); refresh(); }}><RefreshCw size={16} aria-hidden="true" />{t(messages, "refresh")}</button>}
+            <button type="button" disabled={!available || exporting} onClick={() => { menu.close(); void download(); }}><Download size={16} aria-hidden="true" />{t(messages, "download")}</button>
+          </ReaderPopover>
         </div>
-        {toolbarEnd}
+        {windowSource && <ReaderLink data-reader-external href={previewWindowUrl(windowSource, available && declared && declared.url === url ? declared.view : undefined)}
+          label={mode === "source" ? t(messages, "runInWindow") : t(chatMessages, "openPreviewWindow")}>
+          <ExternalLink size={16} aria-hidden="true" />
+        </ReaderLink>}
       </div>
+      {toolbarEnd}
+    </div>;
+    return (
+    <section className="prototype-attachment prototype-attachment-detail" aria-label={item.title}>
+      {headerTarget === undefined ? toolbar : headerTarget && createPortal(toolbar, headerTarget)}
       <div className="prototype-detail-body">
         {!available && <div className="prototype-render-status" role="status"><p>{readStatus(info.error)}</p>{info.isError && <button type="button" onClick={retry}>{t(messages, "refresh")}</button>}</div>}
         {available && downloadError && <p className="prototype-detail-status" role="status">{t(messages, "downloadError")}</p>}
         {available && url && (mode !== "source" || canvasEpoch === epoch) && <div className="prototype-canvas" hidden={mode === "source"}>
           <div className="prototype-canvas-scaled" style={{ width: `${10000 / previewZoom.zoom}%`, height: `${10000 / previewZoom.zoom}%`, transform: `scale(${previewZoom.zoom / 100})` }}>
-            {frame ? frame(url, retry) : <PreviewFrame key={url} source={url} title={item.title} onRetry={retry}
-              onEscape={taskPreview?.onEscape} onView={taskPreview ? view => setDeclared({ epoch, view }) : undefined} />}
+            <PreviewFrame key={url} source={url} title={item.title} onRetry={retry}
+              onEscape={reviewPreview?.onEscape ?? taskPreview?.onEscape}
+              onView={windowSource ? view => setDeclared({ url, view }) : undefined}
+              onInvalidView={reviewPreview ? clearDeclared : undefined} />
           </div>
         </div>}
         {mode === "source" && <>
@@ -237,7 +249,8 @@ export function PrototypeAttachment({
         </>}
       </div>
     </section>
-  );
+    );
+  }
   return (
     <section className="prototype-attachment" aria-label={item.title}>
       <strong>{item.title}</strong>
@@ -265,10 +278,7 @@ export function PrototypeAttachment({
         ))}
         <button
           type="button"
-          onClick={() => {
-            setDownloadError(false);
-            retry();
-          }}
+          onClick={refresh}
         >
           {t(messages, "refresh")}
         </button>
@@ -290,7 +300,7 @@ export function PrototypeAttachment({
       )}
       {available && url &&
         mode === "preview" &&
-        (frame ? frame(url, retry) : <PreviewFrame key={url} source={url} title={item.title} />)}
+        <PreviewFrame key={url} source={url} title={item.title} />}
       {available && mode === "source" && (
         <>
           <div

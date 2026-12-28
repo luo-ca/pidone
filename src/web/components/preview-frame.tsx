@@ -27,6 +27,7 @@ export function PreviewFrame({
   title,
   initial,
   onView,
+  onInvalidView,
   onEscape,
   source,
   content,
@@ -35,6 +36,7 @@ export function PreviewFrame({
   title: string;
   initial?: PreviewView;
   onView?(value: PreviewView): void;
+  onInvalidView?(): void;
   onEscape?(): void;
   source?: string;
   content?: string;
@@ -74,13 +76,18 @@ export function PreviewFrame({
         case viewMessage: {
           const view = readPreviewView(event.data.view);
           if (view) onView?.(view);
+          else onInvalidView?.();
           break;
         }
       }
     }
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [source, onView, onEscape]);
+  }, [source, onView, onInvalidView, onEscape]);
+
+  useEffect(() => {
+    if (status === "error") onInvalidView?.();
+  }, [status, onInvalidView]);
 
   useEffect(() => {
     if (status !== "loading") return;

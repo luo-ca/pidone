@@ -23,19 +23,27 @@ export function useReaderMenu() {
     activeRef.current = value;
     setActive(value);
   }, []);
-  const close = useCallback(() => {
+  const close = useCallback((restoreFocus = true) => {
     const current = activeRef.current;
     if (!current) return false;
     const target = returnTo.current ?? (current === "zoom" ? zoomTriggerRef : triggerRef).current;
     set(null);
-    target?.focus({ preventScroll: true });
+    if (restoreFocus) target?.focus({ preventScroll: true });
     return true;
   }, [set]);
   return { open: active === "more", setOpen: (value: boolean) => set(value ? "more" : null), triggerRef, zoomTriggerRef, active, set, close };
 }
 type ReaderMenu = ReturnType<typeof useReaderMenu>;
 /** Manual top-layer popovers remain descendants of their dialog while escaping clipping. */
-export function ReaderPopover({ open, triggerRef, children, onClose, className = "" }: { open: boolean; triggerRef: React.RefObject<HTMLButtonElement | null>; children: ReactNode; onClose: () => boolean; className?: string }) {
+export function ReaderPopover({ open, triggerRef, children, onClose, className = "", id, dismissOutside = false }: {
+  open: boolean;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  children: ReactNode;
+  onClose: (restoreFocus?: boolean) => boolean;
+  className?: string;
+  id?: string;
+  dismissOutside?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = ref.current;
@@ -52,17 +60,31 @@ export function ReaderPopover({ open, triggerRef, children, onClose, className =
     (panel.querySelector<HTMLElement>("button:not(:disabled), a[href]") ?? panel).focus({ preventScroll: true });
     window.addEventListener("resize", position);
     window.addEventListener("scroll", position, true);
-    return () => { window.removeEventListener("resize", position); window.removeEventListener("scroll", position, true); if (panel.matches(":popover-open")) panel.hidePopover(); };
-  }, [open, triggerRef]);
-  return <div ref={ref} popover="manual" tabIndex={-1} className={`reader-popover ${className}`} onKeyDown={event => { if (event.key === "Escape" && onClose()) { event.preventDefault(); event.stopPropagation(); } }}>{children}</div>;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !panel.contains(event.target) && !trigger.contains(event.target)) onClose(false);
+    };
+    if (dismissOutside) document.addEventListener("pointerdown", dismiss, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+      document.removeEventListener("pointerdown", dismiss, true);
+      if (panel.matches(":popover-open")) panel.hidePopover();
+    };
+  }, [open, triggerRef, dismissOutside, onClose]);
+  return <div ref={ref} id={id} popover="manual" tabIndex={-1} className={`reader-popover ${className}`}
+    onBlur={event => {
+      const next = event.relatedTarget;
+      if (dismissOutside && open && next && !event.currentTarget.contains(next) && !triggerRef.current?.contains(next)) onClose(false);
+    }}
+    onKeyDown={event => { if (event.key === "Escape" && onClose()) { event.preventDefault(); event.stopPropagation(); } }}>{children}</div>;
 }
-export function ReaderZoom({ zoom, onChange, menu }: { zoom: number; onChange: (value: number) => void; menu?: ReaderMenu }) {
+export function ReaderZoom({ zoom, onChange, menu, dismissOutside }: { zoom: number; onChange: (value: number) => void; menu?: ReaderMenu; dismissOutside?: boolean }) {
   const local = useReaderMenu();
   const state = menu ?? local;
   const { t } = useI18n();
   return <div className="reader-zoom">
     <button ref={state.zoomTriggerRef} type="button" className="reader-zoom-trigger" aria-label={t(messages, "zoom")} data-action-hint={t(messages, "zoom")} data-hint-collapsed-only aria-expanded={state.active === "zoom"} onClick={() => state.set(state.active === "zoom" ? null : "zoom")}>{zoom}%</button>
-    <ReaderPopover open={state.active === "zoom"} triggerRef={state.zoomTriggerRef} onClose={state.close} className="reader-zoom-panel">
+    <ReaderPopover open={state.active === "zoom"} triggerRef={state.zoomTriggerRef} onClose={state.close} className="reader-zoom-panel" dismissOutside={dismissOutside}>
       {READER_ZOOM_LEVELS.map(value => <button type="button" key={value} aria-pressed={zoom === value} onClick={() => { onChange(value); state.close(); }}>{value}%</button>)}
       <button type="button" onClick={() => { onChange(100); state.close(); }}>{t(messages, "reset")}</button>
     </ReaderPopover>

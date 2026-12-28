@@ -1,0 +1,48 @@
+/* The proposal ports these tools out of the canvas; task and Chat modes keep their own framing. */
+.proposal-reader-header .prototype-detail-tools { flex: none; gap: 0; margin-inline-start: 0; }
+.proposal-reader-header .prototype-mode-toggle { border: 0; padding: 0; gap: 0; background: transparent; }
+.proposal-reader-header .prototype-detail-tools :is(.reader-icon, .reader-zoom-trigger) {
+  padding: 0;
+  color: var(--aw-secondary);
+  border-radius: var(--aw-radius-md);
+}
+.proposal-reader-header .prototype-detail-tools :is(.reader-icon, .reader-zoom-trigger):hover:not(:disabled) {
+  background: var(--aw-hover);
+  color: var(--aw-accent);
+}
+.proposal-reader-header .prototype-mode-toggle .reader-icon[aria-pressed="true"] {
+  background: transparent;
+  color: var(--aw-accent);
+}
+.proposal-reader-header .prototype-mode-toggle .reader-icon[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 1px;
+  inset-inline: calc((100% - 20px) / 2);
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+@media (forced-colors: active) {
+  .proposal-reader-header .prototype-mode-toggle .reader-icon[aria-pressed="true"]::after { background: Highlight; forced-color-adjust: none; }
+}
+.proposal-reader-header .prototype-detail-tools [data-reader-external] { color: var(--aw-accent); }
+.proposal-reader-header .prototype-more-panel .prototype-review-menu-refresh { display: none; }
+
+/* Give the narrow expanded picker some breathing room without hiding any mode,
+   the zoom or the two window actions. Refresh remains in More. */
+@container proposal-reader (width < 345px) {
+  .proposal-reader-header .prototype-detail-tools .prototype-review-refresh { display: none; }
+  .proposal-reader-header .prototype-more-panel .prototype-review-menu-refresh { display: flex; }
+}
+@media (pointer: coarse) {
+  @container proposal-reader (width < 385px) {
+    .proposal-reader-header .prototype-detail-tools .prototype-review-refresh { display: none; }
+    .proposal-reader-header .prototype-more-panel .prototype-review-menu-refresh { display: flex; }
+  }
+  @container proposal-reader (385px <= width < 430px) {
+    .proposal-reader-header .prototype-detail-bar:has(.material-switcher) .prototype-detail-tools .prototype-review-refresh { display: none; }
+    .proposal-reader-header .prototype-detail-bar:has(.material-switcher) .prototype-more-panel .prototype-review-menu-refresh { display: flex; }
+  }
+}
+.proposal-review-dialog .prototype-detail-body > pre { overflow-anchor: none; }

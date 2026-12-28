@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { exec, tempDir, gitProject, taskFixture, writeFixturePlan, reviewedProposalFixture, previewTestTls, testConfig as serverConfig } from "./helpers.js";
-import { mkdir, writeFile, rm, rename } from "node:fs/promises";
+import { appendFile, mkdir, writeFile, rm, rename } from "node:fs/promises";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory, type ActorInput } from "../src/server/agents.js";
 import { controlledFactory, invoke } from "./fakes.js";
@@ -1021,8 +1021,8 @@ const prototypeReaderMarkers = {
   },
 } as const;
 
-// Extra references and long content are opt-in (`extended: true`). The default
-// fixture and the recorded baseline nine cases stay unchanged.
+// Extra references and long content are opt-in. The default fixture for
+// the nine layout cases stays unchanged.
 const prototypeReaderExtraMarkers = {
   zh: {
     title:
@@ -1055,6 +1055,7 @@ type PrototypeReaderDefinition = {
   assets?: number;
   lang?: string;
   longSource?: boolean;
+  viewBridge?: boolean;
 };
 
 async function writePrototypeReaderFiles(
@@ -1084,7 +1085,7 @@ Scope: 受控浏览器夹具
 <button id="reader-toggle" type="button">切换阅读状态</button>
 <p id="reader-view" data-view="overview">概览</p>
 <label>本地输入 <input id="reader-input"></label>
-${Array.from({ length: rows }, (_, index) => `<div class="row">阅读行 ${index + 1}</div>`).join("\n")}
+${definition.viewBridge ? '<button id="reader-invalid-view" type="button">声明无效视图</button>' : ""}${Array.from({ length: rows }, (_, index) => `<div class="row">阅读行 ${index + 1}</div>`).join("\n")}
 </main>
 <script src="app.js"></script>
 </body>
@@ -1096,11 +1097,16 @@ ${Array.from({ length: rows }, (_, index) => `<div class="row">阅读行 ${index
   );
   const toggleScript = `const view = document.getElementById("reader-view");
 const button = document.getElementById("reader-toggle");
-button.addEventListener("click", () => {
-  const next = view.dataset.view === "overview" ? "details" : "overview";
+function show(next) {
   view.dataset.view = next;
   view.textContent = next === "details" ? "详细阅读状态" : "概览";
-});`;
+}
+${definition.viewBridge ? 'show(window.piPreview?.view?.page === "details" ? "details" : "overview");' : ""}
+button.addEventListener("click", () => {
+  const next = view.dataset.view === "overview" ? "details" : "overview";
+  show(next);
+  ${definition.viewBridge ? 'window.piPreview?.setView({ page: next });' : ""}
+});${definition.viewBridge ? '\ndocument.getElementById("reader-invalid-view").onclick = () => window.piPreview?.setView({ page: "not a short id" });' : ""}`;
   await writeFile(
     join(writeDirectory, "app.js"),
     definition.longSource
@@ -1165,6 +1171,9 @@ async function reviewedPrototypeReaderProposal(
   sessionId: string,
   marker: (typeof prototypeReaderMarkers)[keyof typeof prototypeReaderMarkers],
   extras: readonly PrototypeReaderDefinition[] = [],
+  { longFiles = extras.length > 0, verification = "web" }: {
+    longFiles?: boolean; verification?: Proposal["verification"];
+  } = {},
 ) {
   const definitions: PrototypeReaderDefinition[] = [
     { title: marker.prototypeTitle, slug: marker.slug },
@@ -1180,10 +1189,11 @@ async function reviewedPrototypeReaderProposal(
     goal: marker.goal,
     criteria: ["原型阅读区可核对"],
     prototypes,
+    verification,
   };
   // The extended proposal also owns a long file so scroll restoration across
   // the inline prototype can be measured on real production rendering.
-  const result = extras.length === 0
+  const result = !longFiles
     ? await reviewedProposalFixture(runtime, sessionId, goal)
     : await (async () => {
         const { questionId } = runtime.reviewTaskScope(sessionId, marker.goal);
@@ -1245,7 +1255,7 @@ async function cleanupPrototypeReaderFixtures() {
 
 // One isolated fixture serves both proposal hosts and the Task material host.
 // It is exposed through a test-only route and only seeded at startup on opt-in.
-async function setupPrototypeReaderFixture(extended = false, windowVersions = false) {
+async function setupPrototypeReaderFixture(extended = false, windowVersions = false, reviewWindows = false) {
   await cleanupPrototypeReaderFixtures();
   const stamp = Date.now().toString(16);
   const taskFixture = await createTaskChangeFixture(
@@ -1254,9 +1264,12 @@ async function setupPrototypeReaderFixture(extended = false, windowVersions = fa
   );
   const session = store.createSession(`原型阅读基线 ${stamp}`);
   prototypeReaderSessionIds.add(session.id);
+  const bridgePrototype = { ...prototypeReaderExtraMarkers.zh, viewBridge: true };
   const history = await reviewedPrototypeReaderProposal(
     session.id,
     prototypeReaderMarkers.history,
+    reviewWindows ? [bridgePrototype] : [],
+    { longFiles: false },
   );
   // Keeping the first card but clearing the pending pointer produces the same
   // historical proposal shape as a dismissed goal card, without a Task.
@@ -1265,9 +1278,24 @@ async function setupPrototypeReaderFixture(extended = false, windowVersions = fa
     session.id,
     prototypeReaderMarkers.pending,
     extended
-      ? [prototypeReaderExtraMarkers.zh, prototypeReaderExtraMarkers.en]
+      ? [reviewWindows ? bridgePrototype : prototypeReaderExtraMarkers.zh, prototypeReaderExtraMarkers.en]
       : [],
   );
+  let rejected;
+  if (reviewWindows) {
+    // Different session and separate disposable refs; leave the two visual
+    // baselines intact. Mutate approved fixture files before serving requests.
+    const rejectionSession = store.createSession("隔离评审失配走查");
+    prototypeReaderSessionIds.add(rejectionSession.id);
+    const { proposal, prototypes: [changed, moved] } = await reviewedPrototypeReaderProposal(
+      rejectionSession.id, prototypeReaderMarkers.pending, [prototypeReaderExtraMarkers.en],
+      { longFiles: false, verification: "non_application" },
+    );
+    await appendFile(join(runtime.prototypeFiles.absolute(changed!), "style.css"), "\n/* Bytes changed after review. */\n");
+    const entry = join(runtime.prototypeFiles.absolute(moved!), "index.html");
+    await rename(entry, join(config.dataDir, "sessions", rejectionSession.id, "moved-index.html"));
+    rejected = { sessionId: rejectionSession.id, title: proposal.title, proposalId: proposal.id };
+  }
   let task = store.task(taskFixture.task.id);
   if (windowVersions) {
     // Real, same-name second version with no view bridge, a missing registered
@@ -1308,6 +1336,7 @@ async function setupPrototypeReaderFixture(extended = false, windowVersions = fa
       prototype: history.prototype,
       prototypes: history.prototypes,
     },
+    ...(rejected && { rejected }),
     markers: {
       ...prototypeReaderMarkers,
       task: changeFixtureMarkers.prototype,
@@ -3669,9 +3698,12 @@ if (process.env.PIDONE_EVOLUTION_PREVIEW === "1") {
   console.log(`Evolution fixture: ${JSON.stringify(seeded)}`);
 }
 if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
-  const seeded = await setupPrototypeReaderFixture(true, true);
+  if (host !== "127.0.0.1") throw new Error("Prototype reader preview requires HOST=127.0.0.1");
+  const seeded = await setupPrototypeReaderFixture(true, true, true);
+  const entry = `/projects/P-000000000001?chat=${seeded.session.id}`;
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
   app.get("/__test/prototype-reader/preview", () => seeded);
-  console.log(`Prototype reader fixture: ${JSON.stringify(seeded)}`);
+  console.log(`Prototype reader preview: / → ${entry}; /__test/prototype-reader/preview returns the sample IDs`);
 }
 if (taskExecutionTeamPreview) {
   const { projects } = await seedTaskExecutionTeam();

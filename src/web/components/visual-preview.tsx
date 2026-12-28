@@ -208,8 +208,23 @@ function TaskWindow({ task, prototype }: { task: string; prototype: string }) {
   return <CanvasWindow title={reference.title} variant={{ label: reference.title, prototype: reference, content: "" }} />;
 }
 
+function ReviewWindow({ session, review }: { session: string; review: string }) {
+  const { t } = useI18n();
+  const [initial] = useState(() => readPreviewWindowView(location.hash));
+  const resource = usePrototypeResource(undefined, `/api/prototypes/reviews/${session}/${review}`);
+  const title = t(m, "proposalPrototype");
+  if (resource.info.isError) return <PreviewStatus state="window" retry={resource.retry} />;
+  return <main className="vp-window" aria-label={title}>
+    <div className="vp-surface"><PrototypeCanvas resource={resource} title={title} initial={initial} /></div>
+  </main>;
+}
+
 export function PreviewWindow() {
   const source = readPreviewWindowSource(location.search);
   if (!source) return <PreviewStatus state="window" />;
-  return source.kind === "message" ? <MessageWindow {...source} /> : <TaskWindow {...source} />;
+  switch (source.kind) {
+    case "message": return <MessageWindow {...source} />;
+    case "task": return <TaskWindow {...source} />;
+    case "review": return <ReviewWindow key={`${source.session}/${source.review}`} {...source} />;
+  }
 }

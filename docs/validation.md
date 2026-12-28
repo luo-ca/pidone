@@ -148,10 +148,9 @@ git diff --check
 pnpm exec vitest run tests/hover-intent.test.ts tests/native-hints-source.test.ts tests/i18n.test.ts
 pnpm build
 pnpm test:e2e tests/browser/native-hints.spec.ts tests/browser/native-hints-task-readers.spec.ts tests/browser/native-hints-settings.spec.ts --workers=1
-PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --workers=1
 ```
 
-模型、MCP、任务、项目和会话的定向复跑入口见上方逐项盘点；预置原型的用例单独启动，不与共享资料清理用例混跑。`native-hints.spec.ts` 在隔离 runner 输出的 `results/native-hints-*` 目录中保存 Chat 参考、项目长路径、嵌套头像和 `hint-measurement.json`。用实际指针命中与计时断言解读截图；受控时钟检查 449／450ms 边界，浏览器计算样式检查 160ms。下列定向用例另记录计算样式、矩形、焦点和滚动。
+模型、MCP、任务、项目和会话的定向复跑入口见上方逐项盘点；阅读器提示另跑[预置原型走查](#资料与原型阅读器)，不与共享资料清理用例混跑。`native-hints.spec.ts` 在隔离 runner 输出的 `results/native-hints-*` 目录中保存 Chat 参考、项目长路径、嵌套头像和 `hint-measurement.json`。用实际指针命中与计时断言解读截图；受控时钟检查 449／450ms 边界，浏览器计算样式检查 160ms。下列定向用例另记录计算样式、矩形、焦点和滚动。
 
 ```sh
 SOFT_HOVER_EVIDENCE_DIR=/tmp/pidone-hover-candidate pnpm test:e2e tests/browser/soft-hover-evidence.spec.ts --workers=1
@@ -190,27 +189,29 @@ HOST=127.0.0.1 PORT=4179 PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 pnpm exec tsx test
 
 ```sh
 pnpm typecheck
-pnpm exec vitest run tests/i18n.test.ts tests/prototype.test.ts tests/app.test.ts
+pnpm exec vitest run tests/i18n.test.ts tests/prototype.test.ts tests/app.test.ts tests/preview-window.test.ts
 pnpm build
 pnpm test:e2e tests/browser/task-details-reader.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/change-reader-chapters.spec.ts tests/browser/prototype-reader-layout.spec.ts --workers=1
 pnpm test:e2e tests/browser/z-chat.spec.ts --workers=1 --grep 'proposal reading|docked Chat fills|directory preview|Main previews|HTML preview dialog|historical single-file|English 390px preview|single picture|the chosen prototype|no prototype requests|expanded history|attachment-only messages'
 pnpm test:e2e tests/browser/execution-presets.spec.ts --workers=1
+pnpm test:e2e tests/browser/delivery-board.spec.ts --workers=1 --grep 'compact proposal footer|review policy is keyboard-selectable|replacement proposal resets selection'
 PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --workers=1
 ```
 
-最后一组用隔离预览入口查询样例标识，实际打开任务、提案和新 Main 的消息卡，并将截图存入 Playwright 用例输出目录。手动走查同样使用临时项目、独立数据与受控回复，不使用日常会话或凭据，不访问外部模型或付费服务。服务含强权限测试端点，只绑定 `127.0.0.1`，绝不向外暴露。构建后在受管环境启动，使用空闲端口（若 4179 不空闲则替换，勿保留 `PIDONE_E2E_PORT` 覆盖）：
+最后一组用隔离预览入口查询样例标识，实际打开任务、提案和新 Main 的消息卡，并将截图存入 Playwright 用例输出目录。每版可通过 `PIDONE_DELIVERY_OUTPUT_DIR` 指定独立的绝对目录（受管检查自动分配），同时导出四张 `proposal-{pending,history}-{tasks,preview}-after.png`、`proposal-after-measurements.json`、`proposal-{pending,history}-external-paths.json`、`proposal-external-failures.json` 以及外窗和不可用状态截图。手动走查同样使用临时项目、独立数据与受控回复，不使用日常会话或凭据，不访问外部模型或付费服务。服务含强权限测试端点，只绑定 `127.0.0.1`，绝不向外暴露。构建后在受管环境启动，使用空闲端口（若 4179 不空闲则替换，勿保留 `PIDONE_E2E_PORT` 覆盖）：
 
 ```sh
 HOST=127.0.0.1 PORT=4179 PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
 ```
 
-请求 `GET /__test/prototype-reader/preview` 获取本次样例标识；打开 `/projects/P-000000000001?task=<task.id>` 和 `/projects/P-000000000001?chat=<session.id>`。在隔离的新 Main 发送 `fixture:visual-preview` 查看原型消息卡。
+打开 `/` 直接进入含待确认和历史提案的样例 Chat。`GET /__test/prototype-reader/preview` 仍返回本次样例标识：可用 `/projects/P-000000000001?task=<task.id>` 查看任务资料，用 `/projects/P-000000000001?chat=<session.id>` 直接重开该 Chat。在隔离的新 Main 发送 `fixture:visual-preview` 查看原型消息卡。
 
-1. **六条另开路径：**在 Chat 原型卡、任务原型预览、任务只读源码中分别直接点 **↗**，再各自放大后从弹窗头部点 **↗**。源码提示应为「在新窗口运行原型」。在实际新窗口或标签页读回当前来源、版本和方案；有合法短视图标识时恢复对应试用位置，无声明时从该原型入口开始。确认只有运行画布、`window.opener` 为 `null`，不带源码、方案或工作台工具，输入与草稿不复制，两窗操作互不影响。另开不改变原处模式或关闭弹窗；错误、过期、缺失与归属不符的引用明确提示且不回退到其他内容。
-2. **状态与恢复：**用含可滚动 `style.css` 的受控任务样例，以 125% 阅读文件中段，放大、另开、还原后读回同一文件、比例和位置。检查菜单或临时目录、弹窗、来源逐层 Esc 和回焦，从画布内退出也不跳层。放大、还原保留同一画布输入，切换 Chat 方案后保留到原卡；检查聊天与问题草稿、待发附件和原消息位置。任务弹窗可切换实际资料，OpenSpec 无 **↗**，保留只读来源、版本、章节定位和段落续读。核对三个阅读模式各自 75%–150% 比例及恢复 100%、可用的手动刷新与失败恢复、真实 ZIP 导出及解压后运行。
-3. **布局和非目标回归：**检查中英文桌面、独立和实际并排 Chat，以及 360/390 CSS px 长标题。Chat 居中弹窗最大 1040 × 720 CSS px；任务以工具栏 38、目录文件行 26、章节行 28 CSS px 为参照，实测边界与图标、比例的垂直对齐，检查无控件重叠或页面横溢、正文不缩小，核对图标的双语可访问名称、悬停与键盘提示、可见焦点和触控热区。回归「查看提案」待确认与历史快照、原有放大、团队和人工验收选择与确认边界，以及说明图和普通附件。试用不会作答、发送或创建任务。
+1. **原 Chat／任务六条另开路径：**在 Chat 原型卡、任务原型预览、任务只读源码中分别直接点 **↗**，再各自放大后从弹窗头部点 **↗**。源码提示应为「在新窗口运行原型」。在实际新窗口或标签页读回当前来源、版本和方案；有合法短视图标识时恢复对应试用位置，无声明时从该原型入口开始。确认只有运行画布、`window.opener` 为 `null`，不带源码、方案或工作台工具，输入与草稿不复制，两窗操作互不影响。另开不改变原处模式或关闭弹窗；错误、过期、缺失与归属不符的引用明确提示且不回退到其他内容。
+2. **提案八条另开路径：**从样例 Chat 分别打开待确认和历史「查看提案」。点原型行只在原处预览；其中至少试一个多原型提案中的非首项。每种状态都从普通预览、普通源码、放大预览、放大源码各点一次「更多」和「放大／还原」之间的 **↗**。在真实外窗核对发布时的项目、会话、所选方案及版本，只呈现全视口沙箱画布，`window.opener` 为 `null`，没有工作台、源码、文件树、工具栏或模拟窗口条。测试有、无合法短视图声明以及刷新或换引用，确认不串用位置。在两窗分别操作，关闭外窗后核对原弹窗、放大状态、模式、源文件、滚动、比例、画布输入和选择仍在。仅在临时夹具中分别移走文件、修改内容使其摘要不符、测试来源失配，记录真实外窗均明确不可用而不替换方案或版本。
+3. **状态与恢复：**用含可滚动 `style.css` 的受控任务样例，以 125% 阅读文件中段，放大、另开、还原后读回同一文件、比例和位置。检查菜单或临时目录、弹窗、来源逐层 Esc 和回焦，从画布内退出也不跳层。放大、还原保留同一画布输入，切换 Chat 方案后保留到原卡；检查聊天与问题草稿、待发附件和原消息位置。任务弹窗可切换实际资料，OpenSpec 无 **↗**，保留只读来源、版本、章节定位和段落续读。核对三个阅读模式各自 75%–150% 比例及恢复 100%、可用的手动刷新与失败恢复、真实 ZIP 导出及解压后运行。
+4. **布局和非目标回归：**检查中英文桌面、独立和实际并排 Chat，以及 360/390 CSS px 长标题。Chat 居中弹窗最大 1040 × 720 CSS px；任务以工具栏 38、目录文件行 26、章节行 28 CSS px 为参照，实测边界与图标、比例的垂直对齐，检查无控件重叠或页面横溢、正文不缩小，核对图标的双语可访问名称、悬停与键盘提示、可见焦点和触控热区。对提案用同场景前后截图和尺寸核对：足够宽时顶栏约 38 CSS px 且同排居中，正文和画布获得更多空间，窄时按弹窗宽度分行、末端操作对齐、全标题可查，↗ 始终可直接激活。检查历史卡片和顶栏身份、无灰框或操作底栏；用鼠标、键盘和触控打开 ⓘ，核对快照版本、仅供回看、实际核验类型及 Esc 优先关闭并回焦。回归默认任务文件、旧快照范围、原有放大、团队和人工验收选择、确认边界，以及说明图和普通附件。试用不会作答、发送或创建任务。
 
-候选和实际合入版本分别构建，并在隔离工作台用真实浏览器走查。记录实际命令和结果、代表性实装截图与关键尺寸；不用演示原型或模拟外窗代替。试用结束后停止服务。
+对候选和实际合入版本分别执行 `pnpm build`，各自按上述命令启动独立夹具、重新获取标识，并在该隔离工作台用真实浏览器走查。记录版本、实际命令和结果、代表性实装截图、关键尺寸、另开及失配证据，并注明模拟触控等验证边界；不用演示原型或模拟外窗代替。每轮结束后停止对应服务。
 
 <a id="native-mcp-validation"></a>
 

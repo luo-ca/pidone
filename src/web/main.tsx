@@ -1030,7 +1030,7 @@ if (currentProjectId && !isProjectPreview && chatLink && /^S-[a-zA-Z0-9-]+$/.tes
 
 // An explicit "Open" link can start a previously stopped project. Consume the
 // intent once; ordinary reloads and live-connection retries only read status.
-const explicitOpen = !!currentProjectId && new URLSearchParams(location.search).get("open") === "1";
+const explicitOpen = !!currentProjectId && !isProjectPreview && new URLSearchParams(location.search).get("open") === "1";
 if (explicitOpen) {
   const url = new URL(location.href); url.searchParams.delete("open"); history.replaceState(null, "", url);
 }
