@@ -44,7 +44,6 @@ export function useTaskTrashAction() {
     const refresh = () => Promise.all([
       query.invalidateQueries({ queryKey: ["snapshot"] }),
       query.invalidateQueries({ queryKey: trashKey }),
-      query.invalidateQueries({ queryKey: ["evolution"] }),
       ...(action === "purge" ? [] : [query.invalidateQueries({ queryKey: detailKey })]),
     ]);
     try {

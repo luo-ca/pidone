@@ -575,10 +575,10 @@ test("fixture sends real SSE and reconnects with standalone Chat before showing 
   const reconnect = await sample("real-sse-hidden-reconnect", page, cdp, network, async () => {
     const reconnected = page.waitForResponse(res => new URL(res.url()).pathname === `${api}/events` && res.ok());
     try {
-      expect((await request.post("/__test/evolution/connection", { data: { blocked: true } })).ok()).toBe(true);
+      expect((await request.post("/__test/events/connection", { data: { blocked: true } })).ok()).toBe(true);
       await expect.poll(() => page.evaluate(() => window.__workbenchBench.events!.readyState)).toBe(0);
     } finally {
-      expect((await request.post("/__test/evolution/connection", { data: { blocked: false } })).ok()).toBe(true);
+      expect((await request.post("/__test/events/connection", { data: { blocked: false } })).ok()).toBe(true);
     }
     await reconnected;
     await expect(picker(page)).toBeVisible();

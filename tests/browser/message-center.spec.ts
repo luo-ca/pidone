@@ -239,11 +239,11 @@ test("SSE reconnect reconciles loaded history pages", async ({ page, request }) 
   const panel = page.locator("#message-center-panel");
   await panel.getByRole("button", { name: "查看更早消息" }).click();
   await expect(panel.getByText("更早的消息")).toBeVisible();
-  await request.post("/__test/evolution/connection", { data: { blocked: true } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: true } })).ok()).toBe(true);
   updated = true;
   const before = fetches;
   const reconnected = page.waitForResponse(response => new URL(response.url()).pathname === "/api/projects/P-000000000001/events" && response.status() === 200, { timeout: 30000 });
-  await request.post("/__test/evolution/connection", { data: { blocked: false } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: false } })).ok()).toBe(true);
   await reconnected;
   await expect.poll(() => fetches).toBeGreaterThanOrEqual(before + 2);
   await expect(panel.getByText("断线期间变化")).toHaveCount(1);

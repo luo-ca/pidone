@@ -25,7 +25,6 @@ import type {
   Check,
   TextDelta,
   ReplyActivity,
-  EvolutionView,
 } from "../shared/contracts";
 import type { DeliveryList, DeliveryOperationAccepted, DeliveryRequestInput } from "../shared/delivery";
 import { clearDeletedSession, useUI } from "./state";
@@ -33,7 +32,6 @@ import { mergeChatHistory } from "./chat-history";
 import { createChatDisplay } from "./chat-stream";
 import { currentProjectId, projectApiPath, refreshProjectStatus } from "./project-context";
 import { handleAlertEvent, setAlertCursor } from "./alert-runtime";
-import { receiveEvolutionWorkerOutput, setEvolutionConnected, type EvolutionWorkerOutput } from "./evolution-activity";
 import { setTaskElapsedConnected } from "./task-elapsed";
 import { captureReadEvent, readWithEventChanges, scheduleEventRead, taskDetailKey } from "./task-detail-query";
 import type { ModelSettings } from "../shared/model-settings";
@@ -212,29 +210,6 @@ async function readSnapshot(query: QueryClient, signal: AbortSignal) {
   const appended = before?.sessions.filter(row => row.target === "main" && !remaining.has(row.id) && !requested.has(row.id)) ?? [];
   return filterDeletedSessions(query, appended.length ? { ...incoming, sessions: [...incoming.sessions, ...appended] } : incoming);
 }
-export const evolutionQueryOptions = (enabled: boolean) => queryOptions({
-  queryKey: ["evolution"],
-  queryFn: () => api<EvolutionView>("/api/evolution"),
-  enabled,
-  retry: false,
-  refetchOnWindowFocus: false,
-});
-export const useEvolution = (enabled: boolean) => useQuery(evolutionQueryOptions(enabled));
-export function refreshEvolution(query: QueryClient, event: TaskEvent) {
-  const taskPatch = event.data.task as Record<string, unknown> | undefined;
-  // A timing-only patch carries no topology or status fact, so it must not
-  // reload history or disturb the evolution view.
-  const timingOnly = !!taskPatch && "elapsed" in taskPatch &&
-    Object.keys(taskPatch).every((key) => key === "id" || key === "elapsed");
-  if (
-    event.taskId &&
-    ((event.kind === "task" &&
-      (event.data.task || event.data.purged) &&
-      !timingOnly) ||
-      event.kind === "delivery")
-  )
-    void query.invalidateQueries({ queryKey: ["evolution"] });
-}
 export const useMessages = (id: string | null) =>
   useQuery({
     queryKey: ["messages", id],
@@ -361,7 +336,7 @@ export function monitorRefreshEvent(event: TaskEvent) {
   );
 }
 // Hidden numeric notifications touch only the matching monitor query. Returning
-// `monitor-only` keeps them out of the task log, chat, alerts and evolution.
+// `monitor-only` keeps them out of the task log, chat and alerts.
 export function applyMonitorEvent(
   query: QueryClient,
   event: TaskEvent,
@@ -570,7 +545,7 @@ export function applyTaskEvent(query: QueryClient, event: TaskEvent) {
   if (check && !current.checks.some(row => row.id === check.id)) next = { ...next, checks: [...current.checks, check] };
   query.setQueryData<TaskView>(key, { ...next, events, elapsed: newestElapsed(next.elapsed, elapsed) });
 }
-// Recycle membership changes the normal snapshot, trash list and evolution.
+// Recycle membership changes the normal snapshot and trash list.
 // Hidden task sessions leave selection without deleting their chat history.
 export function applyRecycleEvent(query: QueryClient, event: TaskEvent) {
   const patch = taskPatch(event);
@@ -793,23 +768,16 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
     let openGeneration = 0;
     const chatDisplay = createChatDisplay(id => isDeletedSession(query, id));
     chatDisplays.set(query, chatDisplay);
-    const setConnected = (connected: boolean) => {
-      if (!closed) useUI.getState().set({ eventsConnected: connected });
-    };
     events.addEventListener("active-workers", (message) => {
       if (closed) return;
       useUI.getState().set({ activeWorkers: JSON.parse(message.data) as ActiveWorkersEvent });
-    });
-    events.addEventListener("worker-output", (message) => {
-      receiveEvolutionWorkerOutput(JSON.parse(message.data) as EvolutionWorkerOutput);
     });
     events.onerror = () => {
       if (closed) return;
       openGeneration++;
       refreshProjectStatus();
-      setEvolutionConnected(false);
       setTaskElapsedConnected(false);
-      setConnected(false);
+      useUI.getState().set({ eventsOpen: false, eventsConnected: false });
       chatDisplay.disconnect();
     };
     let lastChange = after;
@@ -829,7 +797,6 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
       if (!applyTaskChange(query, event)) return;
       const reviewTask = deliveryRefreshTaskId(event, query.getQueryData<Snapshot>(["snapshot"])?.sessions);
       if (reviewTask) void refreshTaskDeliveries(query, reviewTask);
-      refreshEvolution(query, event);
       if (event.data.mainSettings)
         void query.invalidateQueries({ queryKey: ["main-settings"] });
       if (event.data.modelSettings) {
@@ -895,7 +862,7 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
     });
     events.onopen = () => {
       if (closed) return;
-      setEvolutionConnected(true);
+      useUI.getState().set({ eventsOpen: true });
       // A reconnect stays frozen until the reads that carry the server's elapsed
       // facts settle. Replayed events still merge by revision in the meantime, so
       // an older running fact cannot win over a newer stop or resume.
@@ -913,14 +880,13 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
       // hold the workbench's general connection state offline.
       void refreshAfterReconnect(query, mainMcpActionsKey(), reconnecting);
       void Promise.allSettled([timingReads, refreshTaskDeliveries(query)]).then(() => {
-        if (generation === openGeneration) setConnected(true);
+        if (!closed && generation === openGeneration) useUI.getState().set({ eventsConnected: true });
       });
       void query.invalidateQueries({ queryKey: ["messages"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: mainSkillActionsKey(), refetchType: "active" });
       void query.invalidateQueries({ queryKey: mcpServersKey, refetchType: "active" });
       void query.invalidateQueries({ queryKey: mcpGrantsKey, refetchType: "active" });
       void query.invalidateQueries({ queryKey: taskMcpTeamKey, refetchType: "active" });
-      void query.invalidateQueries({ queryKey: ["evolution"] });
       void query.invalidateQueries({ queryKey: ["task-team"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["task-execution-detail"], refetchType: "active" });
       void query.invalidateQueries({ queryKey: ["message-center"] });
@@ -933,8 +899,7 @@ export function connectProjectEvents(query: QueryClient, after: number, runtimeI
       events.close();
       chatDisplay.close();
       chatDisplays.delete(query);
-      setEvolutionConnected(false);
       setTaskElapsedConnected(false);
-      useUI.getState().set({ activeWorkers: null, eventsConnected: false });
+      useUI.getState().set({ activeWorkers: null, eventsOpen: false, eventsConnected: false });
     };
 }

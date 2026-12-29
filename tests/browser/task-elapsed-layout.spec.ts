@@ -23,7 +23,6 @@ test.afterEach(async ({ request }) => {
 });
 
 const boardCard = (page: Page, id: string) => page.locator(`.task-card[data-task-id="${id}"]`);
-const evolutionCard = (page: Page, id: string) => page.locator(`.tree-task[data-task-id="${id}"]`);
 const cardOpen = (card: Locator) => card.locator(".card-open");
 const compactReadout = (scope: Locator) => scope.locator('[data-role="task-elapsed"]');
 const detailReadout = (detail: Locator) =>
@@ -166,7 +165,7 @@ async function expectRunDetailsHint(page: Page, detail: Locator, locale: Locale,
   expect(await bounds(body)).toEqual(box);
 }
 
-test("desktop keeps the same total readable on board, evolution and detail in both languages", async ({ page, request }) => {
+test("desktop keeps the same total readable on the board and in detail in both languages", async ({ page, request }) => {
   const f = await setup(request);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`/projects/P-000000000001?chat=${f.session}`);
@@ -199,6 +198,10 @@ test("desktop keeps the same total readable on board, evolution and detail in bo
   await expect(detail.locator(".drawer-meta .badge").first()).toHaveText("执行中");
   await detail.getByRole("tab", { name: "团队", exact: true }).click();
   await expect(detail.getByRole("log", { name: "Task 执行日志" })).toContainText("准备阶段日志");
+  const openStart = await seconds(detailReadout(detail));
+  const openCardBox = await bounds(card);
+  await expect.poll(() => seconds(detailReadout(detail))).toBeGreaterThanOrEqual(openStart + 2);
+  expect(await bounds(card)).toEqual(openCardBox);
   await closeDetail(detail, "zh-CN").click();
   await expect(cardOpen(card)).toBeFocused();
 
@@ -228,62 +231,24 @@ test("desktop keeps the same total readable on board, evolution and detail in bo
   await closeDetail(zhFreshDetail, "zh-CN").click();
   await expect(cardOpen(zhFreshCard)).toBeFocused();
 
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  const sign = evolutionCard(page, f.timed);
-  const signElapsed = compactReadout(sign);
-  await expect(sign).toBeVisible();
-  await expectCompactReadout(signElapsed, "zh-CN");
-  await expect(sign.locator("strong")).toHaveText("准备期计时任务");
-  await expect(sign.locator(".evolution-task-status")).toHaveText("待开始");
-  await expectWithin(signElapsed, sign, "the evolution total stays inside the sign");
-  await expectNoOverlap(signElapsed, sign.locator(".evolution-task-status"), "the evolution total clears the status");
-  await expectNoOverlap(signElapsed, sign.locator("strong"), "the evolution total clears the title");
-  await expectUnclipped(signElapsed);
-  await expectCompactReadout(compactReadout(evolutionCard(page, f.failed)), "zh-CN");
-
-  const canvas = page.locator(".workspace-evolution .evolution-canvas");
-  const zoom = page.locator(".evolution-zoom output");
-  const signCount = await page.locator(".tree-task").count();
-  const signBox = await bounds(sign);
-  const zoomText = await zoom.textContent();
-  const scroll = await canvas.evaluate(node => [node.scrollLeft, node.scrollTop]);
-
-  await sign.click();
-  const evolutionDetail = page.getByRole("dialog", { name: detailName("zh-CN") });
-  await expect(evolutionDetail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
-  await expectRecordedDetail(evolutionDetail, "zh-CN");
-  expect(Math.abs((await seconds(detailReadout(evolutionDetail))) - (await seconds(signElapsed)))).toBeLessThanOrEqual(1);
-  const openStart = await seconds(detailReadout(evolutionDetail));
-  await expect.poll(() => seconds(detailReadout(evolutionDetail))).toBeGreaterThanOrEqual(openStart + 2);
-  expect(await page.locator(".tree-task").count()).toBe(signCount);
-  expect(await sign.boundingBox()).toEqual(signBox);
-  expect(await zoom.textContent()).toBe(zoomText);
-  expect(await canvas.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
-  await closeDetail(evolutionDetail, "zh-CN").click();
-  await expect(sign).toBeFocused();
+  await expectCompactReadout(compactReadout(boardCard(page, f.failed)), "zh-CN");
 
   await chooseLanguage(page, "en");
-  await expectCompactReadout(compactReadout(sign), "en");
-  await expect(sign.locator(".evolution-task-status")).toHaveText("Not started");
-  await expect(compactReadout(evolutionCard(page, f.legacy))).toHaveCount(0);
-  await expect(compactReadout(evolutionCard(page, f.fresh))).toHaveCount(0);
+  await expectCompactReadout(cardElapsed, "en");
+  await expect(card.locator(".card-meta .badge")).toHaveText("Not started");
+  await expectWithin(cardElapsed, card, "the English total stays inside the card");
+  await expectNoOverlap(cardElapsed, card.locator(".card-meta .badge"), "the English total clears the status");
+  await expectUnclipped(cardElapsed);
 
-  await sign.click();
+  await cardOpen(card).click();
   const englishDetail = page.getByRole("dialog", { name: detailName("en") });
   await expectRecordedDetail(englishDetail, "en");
+  expect(Math.abs((await seconds(detailReadout(englishDetail))) - (await seconds(cardElapsed)))).toBeLessThanOrEqual(1);
   await expect(englishDetail.locator(".drawer-meta .badge").first()).toHaveText("Running");
   await englishDetail.getByRole("tab", { name: "Team", exact: true }).click();
   await expect(englishDetail.getByRole("log", { name: "Task execution log" })).toContainText("准备阶段日志");
   await closeDetail(englishDetail, "en").click();
-  await expect(sign).toBeFocused();
-
-  await page.getByRole("button", { name: "Task board", exact: true }).click();
-  const englishCard = boardCard(page, f.timed);
-  await expectCompactReadout(compactReadout(englishCard), "en");
-  await expect(englishCard.locator(".card-meta .badge")).toHaveText("Not started");
-  await expectWithin(compactReadout(englishCard), englishCard, "the English total stays inside the card");
-  await expectNoOverlap(compactReadout(englishCard), englishCard.locator(".card-meta .badge"), "the English total clears the status");
-  await expectUnclipped(compactReadout(englishCard));
+  await expect(cardOpen(card)).toBeFocused();
 
   const legacyCard = boardCard(page, f.legacy);
   await expect(legacyCard).toBeVisible();
@@ -303,7 +268,7 @@ test("desktop keeps the same total readable on board, evolution and detail in bo
   await expect(cardOpen(freshCard)).toBeFocused();
 });
 
-test("360px keeps the total readable and the board, evolution and detail unclipped in both languages", async ({ page, request }) => {
+test("360px keeps the total readable and the board and detail unclipped in both languages", async ({ page, request }) => {
   const f = await setup(request);
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(`/projects/P-000000000001?chat=${f.session}`);
@@ -343,47 +308,16 @@ test("360px keeps the total readable and the board, evolution and detail unclipp
   await expectNoDocumentOverflow(page, 360);
   await detail.getByRole("tab", { name: "团队", exact: true }).click();
   await expect(detail.getByRole("log", { name: "Task 执行日志" })).toContainText("准备阶段日志");
+  const openStart = await seconds(detailReadout(detail));
+  expect(Math.abs(openStart - (await seconds(cardElapsed)))).toBeLessThanOrEqual(1);
+  const openScroll = await board.evaluate(node => [node.scrollLeft, node.scrollTop]);
+  await expect.poll(() => seconds(detailReadout(detail))).toBeGreaterThanOrEqual(openStart + 2);
+  expect(await board.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(openScroll);
+  await expectNoDocumentOverflow(page, 360);
   await closeDetail(detail, "zh-CN").click();
   await expect(cardOpen(card)).toBeFocused();
 
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  const sign = evolutionCard(page, f.timed);
-  await sign.scrollIntoViewIfNeeded();
-  const signElapsed = compactReadout(sign);
-  await expect(sign).toBeVisible();
-  await expectCompactReadout(signElapsed, "zh-CN");
-  await expect(sign.locator(".evolution-task-status")).toBeVisible();
-  await expectWithin(signElapsed, sign, "the 360px evolution total stays inside the sign");
-  await expectNoOverlap(signElapsed, sign.locator(".evolution-task-status"), "the 360px evolution total clears the status");
-  await expectNoOverlap(signElapsed, sign.locator("strong"), "the 360px evolution total clears the title");
-  await expectUnclipped(signElapsed);
-  await expectNoDocumentOverflow(page, 360);
-  const canvas = page.locator(".workspace-evolution .evolution-canvas");
-  const zoom = page.locator(".evolution-zoom output");
-  const scroll = await canvas.evaluate(node => [node.scrollLeft, node.scrollTop]);
-  const zoomText = await zoom.textContent();
-  const signBox = await bounds(sign);
-  const signStart = await seconds(signElapsed);
-  await expect.poll(() => seconds(signElapsed)).toBeGreaterThanOrEqual(signStart + 2);
-  expect(await bounds(sign)).toEqual(signBox);
-  expect(await canvas.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
-
-  await sign.click();
-  const evolutionDetail = page.getByRole("dialog", { name: detailName("zh-CN") });
-  await expect(evolutionDetail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
-  await expectRecordedDetail(evolutionDetail, "zh-CN");
-  const openStart = await seconds(detailReadout(evolutionDetail));
-  await expect.poll(() => seconds(detailReadout(evolutionDetail))).toBeGreaterThanOrEqual(openStart + 2);
-  expect(await sign.boundingBox()).toEqual(signBox);
-  expect(await zoom.textContent()).toBe(zoomText);
-  expect(await canvas.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
-  await expectNoDocumentOverflow(page, 360);
-  await closeDetail(evolutionDetail, "zh-CN").click();
-  await expect(sign).toBeFocused();
-
   await chooseLanguage(page, "en");
-  await expectCompactReadout(compactReadout(sign), "en");
-  await page.getByRole("button", { name: "Task board", exact: true }).click();
   const englishCard = boardCard(page, f.timed);
   await englishCard.scrollIntoViewIfNeeded();
   await expectCompactReadout(compactReadout(englishCard), "en");
@@ -450,7 +384,7 @@ test.describe("390px touch timing", () => {
   });
 });
 
-test("Chat split keeps the board, evolution and detail readable while seconds tick", async ({ page, request }) => {
+test("Chat split keeps the board and detail readable while seconds tick", async ({ page, request }) => {
   const f = await setup(request);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/projects/P-000000000001?chat=${f.session}`);
@@ -500,46 +434,27 @@ test("Chat split keeps the board, evolution and detail readable while seconds ti
   await expectNoOverlap(compactReadout(card), card.locator(".card-meta .badge"), "the English split total clears the status");
   await expectUnclipped(compactReadout(card));
 
-  await page.getByRole("button", { name: "Task evolution", exact: true }).click();
-  await expect(split).toBeVisible();
-  await expect(chat).toBeVisible();
-  const sign = evolutionCard(page, f.timed);
-  await sign.scrollIntoViewIfNeeded();
-  const signElapsed = compactReadout(sign);
-  await expect(sign).toBeVisible();
-  await expectCompactReadout(signElapsed, "en");
-  await expect(sign.locator(".evolution-task-status")).toHaveText("Not started");
-  await expectWithin(signElapsed, sign, "the English split total stays inside the evolution sign");
-  await expectNoOverlap(signElapsed, sign.locator(".evolution-task-status"), "the English split total clears the evolution status");
-  await expectNoOverlap(signElapsed, sign.locator("strong"), "the English split total clears the evolution title");
-  await expectUnclipped(signElapsed);
+  await expectNoOverlap(cardElapsed, card.locator(".card-heading h2"), "the English split total clears the title");
   await expectNoDocumentOverflow(page, 1440);
 
-  const canvas = page.locator(".workspace-evolution .evolution-canvas");
-  const zoom = page.locator(".evolution-zoom output");
-  const scroll = await canvas.evaluate(node => [node.scrollLeft, node.scrollTop]);
-  const zoomText = await zoom.textContent();
-  const signBox = await bounds(sign);
-  const signStart = await seconds(signElapsed);
-  await expect.poll(() => seconds(signElapsed)).toBeGreaterThanOrEqual(signStart + 2);
-  expect(await bounds(sign)).toEqual(signBox);
-  expect(await canvas.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
-
-  await sign.click();
-  const evolutionDetail = page.getByRole("dialog", { name: detailName("en") });
-  await expect(evolutionDetail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
-  await expectRecordedDetail(evolutionDetail, "en");
-  await expect(evolutionDetail.locator(".drawer-meta .badge").first()).toHaveText("Running");
-  await evolutionDetail.getByRole("tab", { name: "Team", exact: true }).click();
-  await expect(evolutionDetail.getByRole("log", { name: "Task execution log" })).toContainText("准备阶段日志");
-  const openStart = await seconds(detailReadout(evolutionDetail));
-  await expect.poll(() => seconds(detailReadout(evolutionDetail))).toBeGreaterThanOrEqual(openStart + 2);
-  expect(await sign.boundingBox()).toEqual(signBox);
-  expect(await zoom.textContent()).toBe(zoomText);
-  expect(await canvas.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
+  const board = page.locator(".board");
+  await cardOpen(card).click();
+  const englishDetail = page.getByRole("dialog", { name: detailName("en") });
+  await expect(englishDetail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
+  await expectRecordedDetail(englishDetail, "en");
+  await expect(englishDetail.locator(".drawer-meta .badge").first()).toHaveText("Running");
+  await englishDetail.getByRole("tab", { name: "Team", exact: true }).click();
+  await expect(englishDetail.getByRole("log", { name: "Task execution log" })).toContainText("准备阶段日志");
+  const openStart = await seconds(detailReadout(englishDetail));
+  expect(Math.abs(openStart - (await seconds(cardElapsed)))).toBeLessThanOrEqual(1);
+  const openScroll = await board.evaluate(node => [node.scrollLeft, node.scrollTop]);
+  const openCardBox = await bounds(card);
+  await expect.poll(() => seconds(detailReadout(englishDetail))).toBeGreaterThanOrEqual(openStart + 2);
+  expect(await bounds(card)).toEqual(openCardBox);
+  expect(await board.evaluate(node => [node.scrollLeft, node.scrollTop])).toEqual(openScroll);
   expect(await bounds(chat)).toEqual(chatBox);
-  await closeDetail(evolutionDetail, "en").click();
-  await expect(sign).toBeFocused();
+  await closeDetail(englishDetail, "en").click();
+  await expect(cardOpen(card)).toBeFocused();
   await expect(split).toBeVisible();
   await expect(chat).toBeVisible();
 });

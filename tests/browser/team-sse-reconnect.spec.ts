@@ -21,7 +21,7 @@ test("Team retains its snapshot after a real SSE transport loss and refreshes on
     await expect(drawer.locator(`[data-execution-id="${historyId}"] .task-team-member-status`)).toHaveText("已完成");
   };
   await expectActiveSnapshot();
-  const disconnect = await request.post("/__test/evolution/connection", { data: { blocked: true } });
+  const disconnect = await request.post("/__test/events/connection", { data: { blocked: true } });
   expect(disconnect.ok()).toBeTruthy();
   try {
     await expect(drawer.getByText("实时连接已断开，显示上次同步记录")).toBeVisible();
@@ -31,7 +31,7 @@ test("Team retains its snapshot after a real SSE transport loss and refreshes on
     } });
     expect(updated.ok()).toBeTruthy();
   } finally {
-    const reconnect = await request.post("/__test/evolution/connection", { data: { blocked: false } });
+    const reconnect = await request.post("/__test/events/connection", { data: { blocked: false } });
     expect(reconnect.ok()).toBeTruthy();
   }
   await expect(drawer.getByText("实时连接已断开，显示上次同步记录")).toHaveCount(0);

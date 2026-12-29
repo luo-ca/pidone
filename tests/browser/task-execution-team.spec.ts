@@ -24,18 +24,18 @@ const setup = async (request: APIRequestContext): Promise<Fixture> => {
   return response.json();
 };
 const copy = {
-  en: { team: "Team", board: "Task board", evolution: "Task evolution", switch: "Switch execution preset", open: "Execution preset", inherited: "Inherits project configuration", current: "Current configuration", browse: "View the selected team’s models and Skills", apply: "Apply to this task", adjust: "Adjust team for this task", search: "Search Skills, servers or tools", next: "Next members", filter: "Filter execution members", restore: "Restore configuration before editing", back: "Back to presets, keep this selection", adjusted: "My adjustments", defaults: "Default configuration", undo: "Undo switch and restore adjustments", success: "Updated Models and Skills. They apply to TaskLead’s next call when idle", worker: "Worker model" },
-  "zh-CN": { team: "团队", board: "任务看板", evolution: "任务演进", switch: "切换执行方案", open: "执行方案", inherited: "沿用项目配置", current: "当前配置", browse: "查看所选团队的模型和 Skills", apply: "应用到本任务", adjust: "调整本次执行团队", search: "搜索 Skills、服务器或工具", next: "下一组成员", filter: "筛选执行成员", restore: "恢复调整前的配置", back: "返回方案列表，保留选择", adjusted: "本次调整", defaults: "默认配置", undo: "撤销切换，找回本次调整", success: "本任务的模型与 Skills 已更新", worker: "Worker 模型" },
+  en: { team: "Team", board: "Task board", switch: "Switch execution preset", open: "Execution preset", inherited: "Inherits project configuration", current: "Current configuration", browse: "View the selected team’s models and Skills", apply: "Apply to this task", adjust: "Adjust team for this task", search: "Search Skills, servers or tools", next: "Next members", filter: "Filter execution members", restore: "Restore configuration before editing", back: "Back to presets, keep this selection", adjusted: "My adjustments", defaults: "Default configuration", undo: "Undo switch and restore adjustments", success: "Updated Models and Skills. They apply to TaskLead’s next call when idle", worker: "Worker model" },
+  "zh-CN": { team: "团队", board: "任务看板", switch: "切换执行方案", open: "执行方案", inherited: "沿用项目配置", current: "当前配置", browse: "查看所选团队的模型和 Skills", apply: "应用到本任务", adjust: "调整本次执行团队", search: "搜索 Skills、服务器或工具", next: "下一组成员", filter: "筛选执行成员", restore: "恢复调整前的配置", back: "返回方案列表，保留选择", adjusted: "本次调整", defaults: "默认配置", undo: "撤销切换，找回本次调整", success: "本任务的模型与 Skills 已更新", worker: "Worker 模型" },
 } as const;
 type Language = keyof typeof copy;
 const button = (page: Page, name: string) => picker(page).getByRole("button", { name, exact: true });
-async function openTeam(page: Page, project: Project, language: Language, width = 1440, entry: "board" | "evolution" | "direct" = "board", taskId = project.taskId) {
+async function openTeam(page: Page, project: Project, language: Language, width = 1440, entry: "board" | "direct" = "board", taskId = project.taskId) {
   await page.addInitScript(locale => { localStorage.setItem("pidone.language", locale); }, language);
   await page.setViewportSize({ width, height: width === 360 ? 740 : 900 });
   await page.goto(`/projects/${project.id}${entry === "direct" ? `?task=${taskId}` : ""}`);
   if (entry !== "direct") {
-    await page.getByRole("navigation", { name: language === "en" ? "Workspace navigation" : "工作区导航" }).getByRole("button", { name: copy[language][entry], exact: true }).click();
-    await page.locator(`${entry === "board" ? ".task-card" : ".evolution-task"}[data-task-id="${taskId}"]`).click();
+    await page.getByRole("navigation", { name: language === "en" ? "Workspace navigation" : "工作区导航" }).getByRole("button", { name: copy[language].board, exact: true }).click();
+    await page.locator(`.task-card[data-task-id="${taskId}"] .card-open`).click();
   }
   const details = page.locator(".task-details-sheet");
   await details.getByRole("tab", { name: copy[language].team, exact: true }).click();
@@ -53,7 +53,7 @@ async function capture(page: Page, info: TestInfo, file: string) {
   await page.screenshot({ path: output ? join(output, file) : info.outputPath(file), animations: "disabled" });
 }
 
-for (const [language, width, entry] of [["zh-CN", 1440, "board"], ["en", 1440, "evolution"], ["en", 360, "board"], ["zh-CN", 360, "board"]] as const) {
+for (const [language, width, entry] of [["zh-CN", 1440, "board"], ["en", 1440, "board"], ["en", 360, "board"], ["zh-CN", 360, "board"]] as const) {
   test(`task preset surface ${language} ${width}px via ${entry}: inspect, adjust, restore, undo, cancel and apply`, async ({ page, request }, info) => {
     const fixture = await setup(request);
     const project = fixture.projects[0];
@@ -319,7 +319,7 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await expect(button(page, "Edit “Models only”")).toBeFocused();
   await button(page, "Use “Models only” and return to task preview").click();
   await expect(selection(page)).toContainText("Models only");
-  await expect(picker(page).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText("1 Skills");
+  await expect(picker(page).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText(`1 Skills · Available Skills: ${fixture.shared.name}`);
   expect(await saved(request, a)).toBeNull();
 
   await button(page, copy.en.adjust).click();
@@ -350,8 +350,8 @@ test("personal library writes do not apply a task draft; newer and deleted sourc
   await trigger(other).click();
   await expect(byPlan(other, "Full selection")).toBeVisible();
   await byPlan(other, "Full selection").click();
-  await expect(picker(other).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText("0 Skills");
-  await expect(picker(other).locator('[data-execution-role="worker"] .ep-count .sr-only')).toContainText(`Available Skills: ${b.local}`);
+  await expect(picker(other).locator('[data-execution-role="taskLead"] .ep-count')).toHaveText("0 Skills · Available Skills: None");
+  await expect(picker(other).locator('[data-execution-role="worker"] .ep-count')).toHaveText(`1 Skills · Available Skills: ${b.local}`);
   await button(other, "Manage execution presets").click();
   await button(other, "Edit “Full selection”").click();
   const otherName = picker(other).getByRole("textbox", { name: "Preset name" });

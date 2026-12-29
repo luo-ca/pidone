@@ -29,7 +29,6 @@ import {
   PanelsTopLeft,
   Folder,
   BookOpen,
-  GitBranch,
   Pause,
   Plus,
   RotateCcw,
@@ -71,7 +70,6 @@ import { TaskTagList, TaskTags } from "./components/task-tags";
 import { filterTasks } from "./tags";
 import { boardColumn, boardColumns, localizedStatus, taskCardStatusText } from "./task-status";
 import { tagIdentity } from "../shared/tags";
-import { Evolution } from "./components/evolution";
 import { TaskElapsed } from "./components/task-elapsed";
 import { IdentityCopy } from "./components/identity-copy";
 import { ModelSettingsProvider, ModelSetupNotice } from "./components/model-settings";
@@ -343,7 +341,7 @@ function App({ project }: { project: ProjectSummary }) {
           onDismiss={event => { event.currentTarget.closest(".workbench")?.querySelector<HTMLElement>('.workspace-rail [aria-current="page"]')?.focus({ preventScroll: true }); setMissingReviewLink(null); }} />}
       </div>
       <nav className="workspace-rail" aria-label={t(workspaceMessages, "navigation")}>
-        {([ ["chat", MessagesSquare], ["board", PanelsTopLeft], ["evolution", GitBranch], ["files", Folder], ["memory", BookOpen] ] as const).map(([viewName, Icon]) => <div className="workspace-rail-entry" key={viewName}>
+        {([ ["chat", MessagesSquare], ["board", PanelsTopLeft], ["files", Folder], ["memory", BookOpen] ] as const).map(([viewName, Icon]) => <div className="workspace-rail-entry" key={viewName}>
           <button type="button" aria-label={viewName === "memory" ? t(memoryMessages, "title") : t(workspaceMessages, viewName)} aria-current={view === viewName ? "page" : undefined} onClick={() => { if (view === viewName) return; setUI(viewName === "chat" ? { view: viewName, split: false } : { view: viewName, lastWork: viewName }); }}><Icon size={19} aria-hidden="true" /></button>
           <span className="workspace-rail-tip" aria-hidden="true">{viewName === "memory" ? t(memoryMessages, "title") : t(workspaceMessages, viewName)}</span>
         </div>)}
@@ -442,7 +440,6 @@ function App({ project }: { project: ProjectSummary }) {
       </main>
       <div className="workspace-files" hidden={view !== "files"}><ProjectFiles active={view === "files"} /></div>
       <div className="workspace-files" hidden={view !== "memory"}><MemoryLibrary target={memoryTarget} clearTarget={() => setMemoryTarget(null)} /></div>
-      <Evolution data={data} active={view === "evolution"} />
       <TaskDetails key={selectedTask ?? "closed"} selectedTask={selectedTask} data={data} reviewWide={viewportWidth >= 840}
         onOpenMemory={openMemory} onReturnFocus={returnFromTask} />
     </div>

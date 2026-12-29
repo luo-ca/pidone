@@ -7,14 +7,14 @@ const phase = "Compact header fixture phase";
 const pauseReason = "Review and Team must preserve this pause reason.";
 const copy = {
   "zh-CN": {
-    board: "任务看板", evolution: "任务演进", detail: "Task 详情",
+    board: "任务看板", detail: "Task 详情",
     goal: "查看全文", task: "任务", team: "团队", review: "验收", run: "运行详情", usage: "Token 用量",
     closeRun: "关闭运行详情", close: "关闭详情", filter: "筛选执行成员",
     log: "Task 执行日志", reader: "日志详情", next: "下一条日志", back: "返回团队日志",
     chat: "与 TaskLead 对话", missing: "暂时找不到原 TaskLead 对话。你仍可查看成果。", trash: "删除任务，移入回收站", unrecorded: "未记录",
   },
   en: {
-    board: "Task board", evolution: "Task evolution", detail: "Task details",
+    board: "Task board", detail: "Task details",
     goal: "View full goal", task: "Task", team: "Team", review: "Review", run: "Run details", usage: "Token usage",
     closeRun: "Close run details", close: "Close details", filter: "Filter execution members",
     log: "Task execution log", reader: "Log details", next: "Next log", back: "Back to team log",
@@ -42,7 +42,7 @@ for (const { width, height, boardLanguage } of [
   { width: 360, height: 780, boardLanguage: "en" },
   { width: 390, height: 844, boardLanguage: "zh-CN" },
 ] as const) {
-  test(`board and evolution keep one task detail context at ${width}px`, async ({ page, request }, info) => {
+  test(`the board keeps task detail context across tabs and nested readers at ${width}px`, async ({ page, request }, info) => {
     const setup = await request.post("/__test/change/setup");
     expect(setup.ok()).toBe(true);
     const { worktree, archive } = await setup.json();
@@ -72,14 +72,13 @@ for (const { width, height, boardLanguage } of [
       });
       await page.setViewportSize({ width, height });
 
-      const enter = async (language: Language, entry: "board" | "evolution") => {
+      const enter = async (language: Language) => {
         await page.goto(project);
         await page.evaluate(value => localStorage.setItem("pidone.language", value), language);
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("lang", language);
-        await page.getByRole("button", { name: copy[language][entry], exact: true }).click();
-        const card = page.locator(`${entry === "board" ? ".task-card" : ".tree-task"}[data-task-id="${id}"]`);
-        const opener = entry === "board" ? card.locator(".card-open") : card;
+        await page.getByRole("button", { name: copy[language].board, exact: true }).click();
+        const opener = page.locator(`.task-card[data-task-id="${id}"] .card-open`);
         await opener.click();
         const text = copy[language];
         const detail = page.getByRole("dialog", { name: text.detail });
@@ -130,7 +129,7 @@ for (const { width, height, boardLanguage } of [
         return { card: opener, detail, run, text };
       };
 
-      const board = await enter(boardLanguage, "board");
+      const board = await enter(boardLanguage);
       const materials = board.detail.locator(".task-materials");
       await expect(materials.getByRole("button")).toHaveCount(2);
       await expect(materials.getByRole("button", { name: /OpenSpec Change/ })).toBeVisible();
@@ -140,9 +139,8 @@ for (const { width, height, boardLanguage } of [
       await board.detail.getByRole("button", { name: board.text.close }).click();
       await expect(board.card).toBeFocused();
 
-      const evolutionLanguage = boardLanguage === "en" ? "zh-CN" : "en";
-      const evolution = await enter(evolutionLanguage, "evolution");
-      const { detail, run, text } = evolution;
+      const teamLanguage = boardLanguage === "en" ? "zh-CN" : "en";
+      const { card, detail, run, text } = await enter(teamLanguage);
       await detail.getByRole("tab", { name: text.team, exact: true }).click();
       const filter = detail.getByRole("combobox", { name: text.filter });
       await filter.selectOption(actor);
@@ -169,14 +167,14 @@ for (const { width, height, boardLanguage } of [
       await expect(reader.locator(".task-team-reader-document")).toContainText(`${logLabel}-2`);
       await expect(detail.getByRole("tab", { name: text.team, exact: true })).toHaveAttribute("aria-selected", "true");
       await expectNoHorizontalOverflow(page, detail);
-      await page.screenshot({ path: info.outputPath(`evolution-${evolutionLanguage}-${width}.png`), animations: "disabled" });
+      await page.screenshot({ path: info.outputPath(`team-reader-${teamLanguage}-${width}.png`), animations: "disabled" });
       await page.keyboard.press("Escape");
       await expect(reader).toHaveCount(0);
       expect((await detail.boundingBox())?.width).toBe(Math.min(520, width));
       await expect(filter).toHaveValue(actor);
       await expect(latest).toBeFocused();
       await detail.getByRole("button", { name: text.close }).click();
-      await expect(evolution.card).toBeFocused();
+      await expect(card).toBeFocused();
 
       // The archive has no timing record. Hide its session in the initial
       // snapshot to also represent a legacy task with a missing conversation.
@@ -187,7 +185,11 @@ for (const { width, height, boardLanguage } of [
       });
       await page.reload();
       await page.getByRole("button", { name: text.board, exact: true }).click();
-      await page.locator(`.task-card[data-task-id="${archiveId}"]`).click();
+      const archiveCard = page.locator(`.task-card[data-task-id="${archiveId}"] .card-open`);
+      // Wait for the board to populate before checking whether the archive is collapsed.
+      await expect(card).toBeVisible();
+      if (!(await archiveCard.count())) await page.locator(".completed-toggle[aria-expanded=false]").click();
+      await archiveCard.click();
       await expect(detail.locator(".task-materials").getByRole("button")).toHaveCount(1);
       await expect(detail.locator("[data-elapsed-value]")).toHaveText(text.unrecorded);
       const sessionPosts: string[] = [];

@@ -429,9 +429,9 @@ test("mark read across Main sessions preserves cards and survives reload and rec
   await bell.click();
   await expect(firstRow).not.toHaveAttribute("data-unread");
   await expect(secondRow).not.toHaveAttribute("data-unread");
-  await request.post("/__test/evolution/connection", { data: { blocked: true } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: true } })).ok()).toBe(true);
   const reconnected = page.waitForResponse(response => new URL(response.url()).pathname === "/api/projects/P-000000000001/events" && response.status() === 200, { timeout: 30000 });
-  await request.post("/__test/evolution/connection", { data: { blocked: false } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: false } })).ok()).toBe(true);
   await reconnected;
   await expect(bell.locator(".message-dot")).toHaveCount(0);
   await expect(firstRow).not.toHaveAttribute("data-unread");
@@ -3126,11 +3126,16 @@ test("board scroll remains local and reachable with a long task list", async ({ 
   await expect(board.locator(".task-card")).toHaveCount(0);
   await search.fill("");
   if (await page.locator(".close-task-search").isVisible()) await page.locator(".close-task-search").click();
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
-  await page.keyboard.press("Escape");
+  const navigation = page.getByRole("navigation", { name: "工作区导航" });
+  await navigation.getByRole("button", { name: "项目文件", exact: true }).click();
+  await expect(page.locator(".project-files")).toBeVisible();
+  await expect(search).toBeHidden();
+  await navigation.getByRole("button", { name: "任务看板", exact: true }).click();
+  await expect(board).toBeVisible();
+  await expect(input).toHaveJSProperty("innerText", "滚动保留草稿");
   await page.setViewportSize({ width: 360, height: 720 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await expect(divider).toBeHidden();
+  await expect(board).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
