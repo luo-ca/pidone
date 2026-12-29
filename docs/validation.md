@@ -313,6 +313,10 @@ PIDONE_WORKBENCH_BENCH=1 PIDONE_REOPEN_BENCH=1 pnpm test:e2e tests/browser/chat-
 
 **隔离试用：**本项验证使用 Node 24.20.0；若 Node 24.2.0 启动测试服务时报 `Unexpected module status 3`，先切换到更新的 Node 24，并确认 `node -v`。构建后运行 `PIDONE_CHAT_SCROLL_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（受管预览沿用分配的 HOST/PORT）。打开 `/__test/chat-scroll/preview`：上翻 A，通过会话名打开列表并切到 B，再切回 A。上翻后发送 `fixture:chat-scroll:stream`；确认后应到底，流式输出中再上翻，试右下向下箭头及手动滚到底，最后确认 `SCROLL-STREAM-END`。点顶栏消息铃铛的 `Scroll A 12` 检查原消息聚焦；从列表的 Task 分类选择 C，试并排和 390px 窄屏。手动夹具用受控回复、临时项目及数据，无外部模型，不用于计时；结束停止服务，不对网络公开。
 
+**原消息定位试用：**在 Node 24.20.0 下运行 `pnpm build`，再用 `PIDONE_MESSAGE_LANDING_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts` 启动隔离样例（选空闲回环端口，受管预览沿用分配的 HOST/PORT，不设置 `PIDONE_E2E_PORT`）。打开 `http://127.0.0.1:4410/`（原深链 `/__test/message-landing/preview` 也可用）。点顶栏「消息」，选「为既有工作台审阅计划」核对长卡仅加深原边线，按 Tab 到「按此范围拟提案」但不激活，确认边线恢复、按钮焦点仍可见。再从铃铛选「受控文字提醒：任务仍保持暂停」，核对整条细边，点「输入消息」确认细边消失。结束后停止服务。
+
+构建后定向回归：`pnpm test:e2e tests/browser/z-chat.spec.ts tests/browser/workbench.spec.ts --grep 'scope landing visual evidence|controlled Notification callback'`。通知用例验证受控的浏览器 `Notification` 回调，不是系统托盘实测；样例不使用日常会话或外部模型。
+
 **同机对照：**在干净的改前检出（本次为 `4995a719b4731687f7f9a795fc17d4bdd7a630ae`）只移植 `tests/e2e-server.ts`、`tests/browser/chat-scroll*.ts` 和 `tests/browser/workbench-updates-benchmark.spec.ts`，不移植产品源码。各自安装和构建并记录实际 JS/CSS 资源名。旧构建捕获问题可用 `PIDONE_CHAT_SCROLL_BASE=1 pnpm test:e2e tests/browser/chat-scroll-follow.spec.ts --grep 'desktop|sse-first|follow writes' --workers=1`。两边串行运行下列命令；此处不用上面的 `PIDONE_WORKBENCH_BENCH_BASELINE`：
 
 ```sh

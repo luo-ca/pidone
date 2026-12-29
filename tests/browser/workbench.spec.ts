@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import type { Message, Snapshot, Task, TaskView } from "../../src/shared/contracts.js";
+import type { ChatSession, Message, Snapshot, Task, TaskView } from "../../src/shared/contracts.js";
+import { expectCardLanding, expectNoLanding, expectTextLanding, landingCard } from "./message-landing.fixture.js";
 
 
 async function ensureSessions(page: import("@playwright/test").Page) {
@@ -135,6 +136,15 @@ async function readFixture(page: Page) {
   });
 }
 
+async function clickNotification(page: Page, index = 0) {
+  await page.evaluate(index => {
+    const { notifications } = (window as unknown as { __alertFixture: { notifications: Array<{ onclick: (() => void) | null }> } }).__alertFixture;
+    const click = notifications[index]?.onclick;
+    if (!click) throw new Error(`Notification ${index} has no click handler`);
+    click();
+  }, index);
+}
+
 async function openReminders(page: Page) {
   if (!await page.getByRole("dialog", { name: "设置", exact: true }).isVisible()) {
     await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -162,18 +172,17 @@ test("alerts once for typed Main messages and returns to the source conversation
   await installAlertFixture(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto("/projects/P-000000000001");
+  const a = (await (await request.post("/api/projects/P-000000000001/sessions", {
+    data: { name: "通知原会话 A" },
+  })).json()) as ChatSession;
+  await page.goto(`/projects/P-000000000001?chat=${a.id}`);
   await openReminders(page);
   await expect(
     page.getByRole("switch", { name: "任务提醒", exact: true }),
   ).toBeVisible();
   expect((await readFixture(page)).permissionRequests).toBe(0);
   await page.keyboard.press("Escape");
-  const initial = (await (
-    await request.get("/api/projects/P-000000000001/snapshot")
-  ).json()) as Snapshot;
-  const a = initial.sessions.find((session) => session.target === "main")!;
-  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(page.locator(".session-trigger")).toContainText(a.name);
   const textbox = page.getByRole("textbox", { name: "输入消息" });
   await textbox.fill("A 草稿");
   await ensureSessions(page);
@@ -237,30 +246,18 @@ test("alerts once for typed Main messages and returns to the source conversation
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "任务看板", exact: true }).click();
   await expect(textbox).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem("pidone-alerts"))).toBe(enabledRecord);
-  await page.evaluate(() => {
-    (
-      window as unknown as {
-        __alertFixture: {
-          notifications: Array<{ onclick: (() => void) | null }>;
-        };
-      }
-    ).__alertFixture.notifications[0]?.onclick?.();
-  });
+  await clickNotification(page);
   await expect(textbox).toHaveJSProperty("textContent", "A 草稿");
   await expect(page.locator(".command-deck.docked-chat")).toBeVisible();
   await expect(page.getByText("需要处理的事项")).toBeVisible();
   const landing = page.locator(`[data-message-id="${attention.id}"]`);
-  await expect(landing).toBeFocused();
-  await expect(landing).toHaveCSS("outline-width", "2px");
-  await expect(landing).toHaveCSS("outline-color", "rgb(86, 122, 155)");
-  await textbox.focus();
-  await expect(landing).toHaveCSS("outline-style", "none");
+  await expectTextLanding(landing);
+  await textbox.click();
+  await expectNoLanding(landing);
   await landing.click();
-  await expect(landing).toHaveCSS("outline-style", "none");
-  await page.evaluate(() => {
-    (window as unknown as { __alertFixture: { notifications: Array<{ onclick: (() => void) | null }> } }).__alertFixture.notifications[0]?.onclick?.();
-  });
-  await expect(landing).toHaveCSS("outline-width", "2px");
+  await expectNoLanding(landing);
+  await clickNotification(page);
+  await expectTextLanding(landing);
   await expect(page.locator(".message-type.attention")).toHaveText("需关注");
   await expect(page.getByText("交付已完成")).toBeVisible();
   await expect(page.locator(".message-type.completion")).toHaveText("已完成");
@@ -301,6 +298,72 @@ test("alerts once for typed Main messages and returns to the source conversation
   await panel.getByRole("button").filter({ hasText: "关闭后的提醒" }).click();
   await expect(page.getByText("关闭后的提醒")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("a controlled Notification callback lands on the scope card edge only", async ({ page, request }, info) => {
+  await installAlertFixture(page, { permission: "granted", soundFails: false });
+  const source = (await (await request.post("/api/projects/P-000000000001/sessions", {
+    data: { name: "受控范围通知原会话" },
+  })).json()) as ChatSession;
+  await page.goto("/projects/P-000000000001");
+  await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "Chat", exact: true }).click();
+  await ensureSessions(page);
+  await page.locator(".session-picker").getByRole("button", { name: "新建 Main 会话" }).click();
+  await openReminders(page);
+  await alertsSwitch(page).click();
+  await expect(page.locator(".notification-summary")).toHaveText("已开启");
+  await page.keyboard.press("Escape");
+  const sent = await request.post(`/api/projects/P-000000000001/sessions/${source.id}/messages`, {
+    data: { content: "fixture:scoped-proposal:long" },
+  });
+  expect(sent.ok()).toBe(true);
+  await expect.poll(async () => (await readFixture(page)).notifications[0]?.body).toContain("为既有工作台审阅计划");
+  expect((await readFixture(page)).notifications).toHaveLength(1);
+
+  const card = page.locator(".question-card.scope-review").filter({ hasText: "为既有工作台审阅计划" });
+  const message = card.locator("..");
+  const composer = page.getByRole("textbox", { name: "输入消息" });
+  await expect(card).toHaveCount(0);
+  await clickNotification(page);
+  await expectCardLanding(message);
+  await page.screenshot({ path: info.outputPath("notification-scope-focus.png") });
+  await composer.click();
+  await expectNoLanding(message);
+  await expect(card).toHaveCSS("border-top", "1px solid rgb(223, 228, 233)");
+  await message.locator(".message-by").click();
+  await expectNoLanding(message);
+  await expect(card).toHaveCSS("border-top", "1px solid rgb(223, 228, 233)");
+  await clickNotification(page);
+  await expectCardLanding(message);
+  await page.keyboard.press("Tab");
+  const action = card.getByRole("button", { name: "按此范围拟提案" });
+  await expect(action).toBeFocused();
+  await expect(action).toHaveCSS("outline-width", "2px");
+  await expectNoLanding(message);
+  await expect(card).toHaveCSS("border-top", "1px solid rgb(223, 228, 233)");
+});
+
+test("a completion entry with a delivery card only marks the card", async ({ page, request }) => {
+  const seeded = await request.post("/__test/live/delivery-board", { data: { legacy: true } });
+  expect(seeded.ok()).toBe(true);
+  const task = await seeded.json() as Task;
+  const fixture = `/__test/live/delivery-board/${task.id}`;
+  expect((await request.post(fixture, { data: { action: "submit" } })).ok()).toBe(true);
+  const forwarded = await request.post(fixture, { data: { action: "forward" } });
+  expect(forwarded.ok()).toBe(true);
+  const message = await forwarded.json() as Message;
+  await page.goto(`/projects/P-000000000001?chat=${task.originMainSessionId}`);
+  const target = page.locator(`[data-message-id="${message.id}"]`);
+  const card = landingCard(target);
+  const originalBorder = await card.evaluate(el => getComputedStyle(el).borderTop);
+  const originalBackground = await card.evaluate(el => getComputedStyle(el).backgroundColor);
+  await page.locator(".message-trigger").click();
+  await page.locator("#message-center-panel").getByRole("button").filter({ hasText: task.title }).click();
+  await expectCardLanding(target);
+  await expect(card).toHaveCSS("background-color", originalBackground);
+  await page.getByRole("textbox", { name: "输入消息" }).click();
+  await expectNoLanding(target);
+  await expect(card).toHaveCSS("border-top", originalBorder);
 });
 
 test("keeps sound working when notification permission is denied", async ({
