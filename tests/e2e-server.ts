@@ -83,6 +83,7 @@ if (process.env.PIDONE_USAGE_PREVIEW === "1") {
   recordModelUsage(store, { ...current, sessionId: "preview-main", entryId: "usage", executionId: "preview-main", taskId: null, input: 5000, output: 1000, cacheRead: 2000, cacheWrite: 500 });
   recordModelUsage(store, { ...historical, sessionId: "preview-old", entryId: "usage", executionId: "preview-old", taskId: null, input: 4000, output: 1000, cacheRead: 0, cacheWrite: 0 });
 }
+const longScopeLandingSample = "为既有工作台审阅计划。\n\n入口与样式：保留聊天中的配置入口，项目顶栏继续提供设置，并让全局设置和项目设置各自保持清晰的归属。\n\n分类按数据归属拆分：全局设置包含模型库、默认模型、角色模型分配、通知和语言；项目设置包含模型用量、角色配置、回收站和任务执行记录。\n\n只做必要改动：复用现有页面与业务规则，保留当前项目草稿，不增加新的设置项。对话中的配置入口继续通往对应配置页。\n\n验收：从首页和两个项目检查配置边界；桌面与窄屏均能操作，模型库保存后从另一个入口重读一致，项目的设置互不影响。\n\n- 保留会话\n- 审阅真实工件";
 let runtime: Runtime;
 const fixture = controlledFactory(
   config,
@@ -152,7 +153,7 @@ const fixture = controlledFactory(
       }
       if (text.includes("fixture:scoped-proposal")) {
         const scope = text.includes("fixture:scoped-proposal:long")
-          ? "为既有工作台审阅计划。\n\n入口与样式：保留聊天中的配置入口，项目顶栏继续提供设置，并让全局设置和项目设置各自保持清晰的归属。\n\n分类按数据归属拆分：全局设置包含模型库、默认模型、角色模型分配、通知和语言；项目设置包含模型用量、角色配置、回收站和任务执行记录。\n\n只做必要改动：复用现有页面与业务规则，保留当前项目草稿，不增加新的设置项。对话中的配置入口继续通往对应配置页。\n\n验收：从首页和两个项目检查配置边界；桌面与窄屏均能操作，模型库保存后从另一个入口重读一致，项目的设置互不影响。\n\n- 保留会话\n- 审阅真实工件"
+          ? longScopeLandingSample
           : "为既有工作台审阅计划。\n\n- 保留会话\n- 审阅真实工件";
         await invoke(input, "review_task_scope", { scope }, signal);
         return "请先审阅范围。";
@@ -3692,6 +3693,15 @@ if (process.env.PIDONE_RECOVERY_PREVIEW === "1") {
   const entry = `/projects/P-000000000001?chat=${seeded.main}`;
   if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
   console.log("Controlled recovery fixture: open / and send stop-test, then Stop generation", seeded);
+}
+if (process.env.PIDONE_MESSAGE_LANDING_PREVIEW === "1") {
+  const session = store.createSession("消息定位 · 受控样例");
+  runtime.reviewTaskScope(session.id, longScopeLandingSample);
+  store.message(session.id, "assistant", "受控文字提醒：任务仍保持暂停，已保存的改动与验收记录都还在。", { type: "attention" }, { role: "main" });
+  const entry = `/projects/P-000000000001?chat=${session.id}`;
+  app.get("/__test/message-landing/preview", (_request, reply) => reply.redirect(entry));
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log(`Message landing fixture: / or /__test/message-landing/preview → ${entry}`);
 }
 if (process.env.PIDONE_SCOPE_REVIEW_PREVIEW === "1") {
   const title = "受控范围评审 / Controlled scope review";
