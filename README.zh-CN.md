@@ -12,7 +12,7 @@
 
 [![PiDone 的对话与 Notebook 看板并排，显示进行中、待审核和已完成的任务](docs/assets/screenshots/01-workbench.png)](docs/assets/screenshots/01-workbench.png)
 
-*聊一个新需求时，其他任务的进度也看得见。截图来自使用受控示例数据的早期英文构建，左栏与当前版不同。截图不是同一次任务的连续记录，也未调用真实模型。点击任一截图可看原图。*
+*聊一个新需求时，也能看到其他任务的进度。截图来自 PiDone 0.16.0 英文界面，使用隔离的 Notebook 示例。看板和保存搜索的验收来自两次独立演示，均未调用真实模型。点击任一截图可看原图。*
 
 ## 从一句需求到亲手试用
 
@@ -24,9 +24,9 @@
 
 团队实施和测试时，你可以查看进度，也可以追问。成果送审后，从看板打开待审卡，先核对版本和检查记录，再点「打开预览」。存一组带标签的搜索，刷新后重新打开，看搜索词、标签和匹配的笔记是否恢复。不符合预期就点「要求修改」，写明差在哪里；满意再点「验收通过并合并」。打开预览本身不会作出决定。
 
-[![独立预览页中的 Notebook 恢复了两条 Launch 笔记，旁边的 v1 验收页显示已通过的检查及预览、退改、批准合并入口](docs/assets/screenshots/07-review.png)](docs/assets/screenshots/07-review.png)
+[![Notebook 独立预览中恢复了 onboarding 搜索词、Launch 标签和两条匹配的笔记](docs/assets/screenshots/08-preview.png)](docs/assets/screenshots/08-preview.png)
 
-*另一次受控运行中，重新打开「Launch onboarding」找回了搜索词、标签和两条笔记。左侧是独立预览页，右侧是同一个 v1 候选的验收页。保存搜索的测试和 Chromium 检查已通过，候选仍待审核。*
+*重新打开「Launch onboarding」后，预览页恢复了搜索词、标签和两条笔记。[同一候选的验收页](docs/assets/screenshots/07-review.png)显示，v1 的保存搜索测试和 Chromium 检查已通过，仍待审核。*
 
 ## 为什么用 PiDone？
 
@@ -85,7 +85,7 @@ git diff --cached
 
 暂存内容无误后，执行 `git commit -m "Configure OpenSpec"`。如果项目已有配置，用 `git show HEAD:openspec/config.yaml` 确认文件已提交，不用重新初始化。
 
-如果要试 Web 成果，安装与你所用 PiDone 版本匹配的 Playwright Chromium。[v0.15.0](https://github.com/pphboy/pidone/releases/tag/v0.15.0) 对应的命令是：
+如果要试 Web 成果，安装与你所用 PiDone 版本匹配的 Playwright Chromium。[v0.16.0](https://github.com/pphboy/pidone/releases/tag/v0.16.0) 对应的命令是：
 
 ```sh
 npx playwright@1.65.0 install chromium

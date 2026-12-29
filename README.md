@@ -18,7 +18,7 @@ Give PiDone a feature to build in your local Git repo. Review the plan, then let
   <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/01-workbench.png" alt="PiDone chat beside the Notebook task board, with work in progress, in review, and completed" />
 </picture></a>
 
-*Discuss a feature while keeping other work in view. These screenshots show an earlier English build with controlled demo data, not a live model trial or one continuous run. Its navigation differs from the current workbench. Select a screenshot for the full-size image, or [browse the originals on GitHub](https://github.com/pphboy/pidone/tree/main/docs/assets/screenshots).*
+*Discuss a feature while keeping other work in view. The screenshots show PiDone 0.16.0 in English with controlled Notebook examples. The board and saved-search review come from separate runs. Select a screenshot to see it full size, or [browse the originals on GitHub](https://github.com/pphboy/pidone/tree/main/docs/assets/screenshots).*
 
 ## From a request to something you can try
 
@@ -33,12 +33,12 @@ Say you open the same Notebook search every morning. Ask to **save the current q
 
 While the team implements and tests the change, you can follow progress and ask about the work. In the manual-review path, open the pending delivery from the board and inspect its checks. Choose **Open preview**, save a search with a tag, reload, and reopen it. Check that the query, tag, and matching notes are restored. Then choose **Request changes** with concrete feedback or **Approve and merge** for that version. Trying the preview leaves the decision open.
 
-<a href="docs/assets/screenshots/07-review.png"><picture>
-  <source srcset="docs/assets/screenshots/07-review.png" type="image/png" />
-  <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/07-review.png" alt="Notebook in a separate preview tab with two restored Launch notes, beside the v1 review panel with passed checks and preview, revision, and merge controls" />
+<a href="docs/assets/screenshots/08-preview.png"><picture>
+  <source srcset="docs/assets/screenshots/08-preview.png" type="image/png" />
+  <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/08-preview.png" alt="The Notebook preview restores the onboarding query, the Launch tag and two matching notes" />
 </picture></a>
 
-*In this separate controlled run, reopening “Launch onboarding” restores the query, tag, and two matching notes. The preview (left) and the review panel (right) show the same candidate, v1. Its saved-search tests and Chromium check passed; it's still awaiting a decision.*
+*Reopening “Launch onboarding” restores the query, tag and two matching notes in the preview. The [review panel for the same candidate](https://github.com/pphboy/pidone/blob/main/docs/assets/screenshots/07-review.png) shows the saved-search tests and Chromium check passed for v1. The candidate is still awaiting a decision.*
 
 ## Why PiDone?
 
@@ -91,7 +91,7 @@ Open [http://127.0.0.1:14310](http://127.0.0.1:14310). Press `Ctrl+C` in the lau
 
    If the staged diff is right, run `git commit -m "Configure OpenSpec"`. If the config already exists, check that it's committed with `git show HEAD:openspec/config.yaml` instead of reinitializing.
 
-   For web delivery checks, install the Chromium build that matches your PiDone release. For [v0.15.0](https://github.com/pphboy/pidone/releases/tag/v0.15.0):
+   For web delivery checks, install the Chromium build that matches your PiDone release. For [v0.16.0](https://github.com/pphboy/pidone/releases/tag/v0.16.0):
 
    ```sh
    npx playwright@1.65.0 install chromium
