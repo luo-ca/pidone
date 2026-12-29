@@ -105,6 +105,12 @@ When TaskLead uses `ask_main` to pass on information or request a decision, `lea
 
 The background TaskLead registers a decision with `ask_main` and `requiresDecision: true`; the originating Main binds the original `decisionRequest` (`taskId`, `goalRevision`, `requestId`) in `ask_user`. If that conversation already has an unanswered question, Runtime records `lead_request` in Task events without waking Main or replacing the question. The originating Main can find active requests not yet asked under `get_task`’s `decisionRequests`. Once a matching answer is saved, Runtime delivers `main_decision` once to the original running TaskLead at a safe turn. Informational requests do not register decisions, and returning a decision does not call `resume_task`. See [Tasks and communication](usage.en.md#tasks-and-communication).
 
+### Sharing files in ordinary Main replies
+
+`send_message` accepts up to five ordered `attachments` in a `normal` message with a nonempty body: `{ source: "generated", name }` from the conversation’s generated files, `{ source: "project", path }` visible in the project file list, or `{ source: "review", taskId, revision, evidenceId }`. The tool description supplies the private, conversation-specific directory for native `write`; public activity does not show it. This directory is not an operating-system sandbox. The server separately validates each item’s source, format and size when sending.
+
+`get_task` returns `shareableReview` only to the originating Main conversation. Supply `reviewRevision` to look up the material IDs for an exact historical version without approval credentials. Runtime saves ordinary file copies and exact review references in one message; if any item is invalid, nothing is published. See [Main instructions](../src/harness/main/instructions.md#在普通回复中发文件) for role behavior. Sharing does not set Task goals, publish a delivery or authorize approval.
+
 ### Strategy and start
 
 Default methods are in [TaskLead instructions](../src/harness/task-lead/instructions.md); Runtime validates strategy, first action and goal revision. See the [specification](../openspec/specs/agent-harness/spec.md) for compatibility with old Tasks and custom packages.

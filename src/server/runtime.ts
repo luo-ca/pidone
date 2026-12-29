@@ -50,8 +50,10 @@ import { browserCheckInput, Previews } from "./preview.js";
 import { buildMonitorView, deliveryEvidence } from "./monitor.js";
 import { teamSummary, executionDetail } from "./worker-observability.js";
 import { AppError, errorText, newId, now, Store } from "./store.js";
+import { mainSendMessageTool, sendMainMessage } from "./outgoing.js";
+import { assertOutgoingReview, shareableReview } from "./outgoing-review.js";
 import { changeFileDigest, changePathSegments, listTaskChangeDirectory, readChangeEntry, readTaskChangeFile } from "./change-reader.js";
-import { deliveryPolicySchema, deliveryVerificationSchema, submitDeliveryInputSchema,
+import { deliveryPolicySchema, deliveryRevisionSchema, deliveryVerificationSchema, submitDeliveryInputSchema,
   type Delivery, type DeliveryDetail, type DeliveryEvidenceInput, type DeliveryList,
   type DeliveryOperationAccepted, type DeliveryPolicy, type DeliveryRequestInput, type SubmitDeliveryInput } from "../shared/delivery.js";
 import type { DeliveryEvidenceTarget } from "./delivery-evidence.js";
@@ -244,10 +246,6 @@ const mainRequestInput = z.strictObject({
   waitForDecision: z.boolean().optional(),
 }).refine(args => args.decisionRequest ? args.message === undefined && args.requiresDecision === undefined : !!args.message,
   "提供新请求 message，或只引用已登记的 decisionRequest");
-const messageSendInput = z.object({
-  type: z.enum(["normal", "attention"]).default("normal"),
-  content: z.string().trim().min(1).max(50_000),
-});
 const commandInput = z.strictObject({
   name: z.string().min(1).max(120),
   command: z.string().min(1).max(12_000),
@@ -563,6 +561,16 @@ export class Runtime {
   }
   readDeliveryEvidence(taskId: string, revision: number, evidenceId: string, download = false) {
     return this.delivery.files.read(this.store.deliveryVersion(taskId, revision), evidenceId, download);
+  }
+  async readOutgoingReview(sessionId: string, messageId: string, index: number, download: boolean) {
+    const saved = this.store.outgoingReview(sessionId, messageId, index);
+    const version = assertOutgoingReview(this.store, sessionId, saved);
+    const result = await this.delivery.files.read(version, saved.evidenceId, download);
+    // Do not serve bytes after the authorizing message/session/task is removed.
+    const current = this.store.outgoingReview(sessionId, messageId, index);
+    if (JSON.stringify(current) !== JSON.stringify(saved)) throw deliveryChanged();
+    assertOutgoingReview(this.store, sessionId, saved);
+    return result;
   }
   private reviewRecord(taskId: string, revision: number) {
     this.ensureNotRemoving(taskId);
@@ -1388,7 +1396,7 @@ export class Runtime {
         ({ id }) => this.memory.readForRole(role, id)),
     ];
   }
-  private mainTools(sessionId: string) {
+  private mainTools(sessionId: string, slot: ActorSlot) {
     return [
       ...this.memoryTools("main"),
       tool("propose_memory", "提出记忆新增、修改或删除，必须由用户确认后执行", z.object({ operation: z.enum(["create", "update", "delete"]), id: z.string().optional(), after: memoryCreateSchema.optional() }).strict(),
@@ -1396,25 +1404,11 @@ export class Runtime {
           this.store.session(sessionId);
           return this.memory.propose(sessionId, operation, id ? this.memory.get(id) : null, after ?? null, new Date(Date.now() + 30 * 60_000).toISOString());
         }),
-      tool(
-        "send_message",
-        "向当前 Main 会话发送一条完整公开消息；需要用户关注时选择 attention，普通沟通选择 normal",
-        messageSendInput,
-        (args) => {
-          const message = this.store.message(
-            sessionId,
-            "assistant",
-            args.content,
-            { type: args.type },
-            { role: "main" },
-          );
-          return {
-            messageId: message.id,
-            sessionId: message.sessionId,
-            type: message.type,
-          };
-        },
-      ),
+      mainSendMessageTool(this.config.dataDir, sessionId, (args, signal) =>
+        sendMainMessage(this.store, this.config, this.delivery.files, sessionId, args, () => {
+          signal?.throwIfAborted();
+          if (this.closed) throw new AppError(409, "PROJECT_NOT_RUNNING", "工作台正在关闭，请稍后重试");
+        }, () => slot.actor?.prepareMainOutgoingSegment?.())),
       tool("review_task_scope", "发布 Explore 范围卡；用户确认后才能拟提案",
         z.object({ scope: z.string().trim().min(1).max(5000) }),
         ({ scope }) => this.reviewTaskScope(sessionId, scope)),
@@ -1513,14 +1507,18 @@ export class Runtime {
       ),
       tool(
         "get_task",
-        "按需读取 Task 目标、计划、公开结果和证据；原 Main 也可查阅尚未提问的 decisionRequests；回收站任务可按原 ID 读取",
-        taskRef,
+        "按需读取 Task 目标、计划、公开结果和证据。原 Main 可查阅尚未提问的 decisionRequests，以及 shareableReview 的可分享材料标识；传 reviewRevision 时仅查询该精确的已发布验收版本。回收站任务可按原 ID 读取",
+        taskRef.extend({ reviewRevision: deliveryRevisionSchema.optional() }).strict(),
         async (args, signal) => {
+          if (args.reviewRevision !== undefined)
+            return { shareableReview: shareableReview(this.store, sessionId, args.taskId, args.reviewRevision) };
           const facts = await this.scopeWithTodos(args.taskId, signal);
+          const review = this.store.task(args.taskId).originMainSessionId === sessionId
+            ? shareableReview(this.store, sessionId, args.taskId) : null;
           const requests = this.taskLayer.scopes.get(args.taskId)?.mainRequests?.values() ?? [];
           const decisionRequests = [...requests].filter(request => !request.question && this.activeMainRequest(request.ref, sessionId))
             .map(request => ({ decisionRequest: request.ref, message: request.message }));
-          return decisionRequests.length ? { ...facts, decisionRequests } : facts;
+          return { ...facts, ...(review && { shareableReview: review }), ...(decisionRequests.length && { decisionRequests }) };
         },
       ),
       tool(
@@ -1839,7 +1837,7 @@ export class Runtime {
   private startMain(slot: ActorSlot, sessionId: string) {
     return slot.promise ??= this.factory.createActor({
       role: "main", taskId: null, sessionId, name: "Main", cwd: this.config.project,
-      tools: this.mainTools(sessionId), persistConversation: true, preparedModel: slot.prepared,
+      tools: this.mainTools(sessionId, slot), persistConversation: true, preparedModel: slot.prepared,
       mcp: this.actorMcp(slot.mcpCeiling),
       mainMcpTools: this.mainMcpActions && (origin => this.mainMcpActions!.tools(sessionId, origin)),
       mainSkillTools: (accepted, origin) => this.mainSkillActions.tools(sessionId, accepted, signal => {

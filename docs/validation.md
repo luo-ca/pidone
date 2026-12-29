@@ -213,6 +213,27 @@ HOST=127.0.0.1 PORT=4179 PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm exec tsx tests/e
 
 对候选和实际合入版本分别执行 `pnpm build`，各自按上述命令启动独立夹具、重新获取标识，并在该隔离工作台用真实浏览器走查。记录版本、实际命令和结果、代表性实装截图、关键尺寸、另开及失配证据，并注明模拟触控等验证边界；不用演示原型或模拟外窗代替。每轮结束后停止对应服务。
 
+<a id="main-outgoing-browser"></a>
+
+### Main 混发附件：受控浏览器与试用
+
+在独立的候选和合入版检出中，用 Node 24、锁定的依赖、系统 Git、OpenSpec 和匹配的 Playwright Chromium 分别执行：
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/main-outgoing.spec.ts --workers=1
+```
+
+[用例](../tests/browser/main-outgoing.spec.ts) 在实际工作台的英文 1440 px、简中 360 px 中发送一条输入。受控 Main 经真实 `send_message` 发出一条有正文的普通消息；截图、生成报告、项目文案、录屏和验收报告按序列出。两种宽度均核对长名、实际下载的原名和字节、改动原件后重启和刷新、原验收 v1、损坏或失效不下载且不换版，以及预览关闭后的草稿、滚动和回焦。独立开机及重启使用相同临时数据库，测试不连接上游。截图写入 Playwright 输出目录；设置绝对的 `PIDONE_DELIVERY_OUTPUT_DIR` 可同时导出 `desktop.png`、`narrow.png`。受管候选和合入检查可通过 `run_check.outputs` 登记这两个文件，各版独立取证。
+
+手动试用先构建，然后本地执行以下命令（空闲端口示例）；受管预览只需传 `PIDONE_MAIN_OUTGOING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts`，使用平台分配的回环 `HOST` 和 `PORT`，不要另设 `PIDONE_E2E_PORT`。
+
+```sh
+HOST=127.0.0.1 PORT=4179 PIDONE_MAIN_OUTGOING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+打开 `/`，直达 **Cedar Trail · Main**，无需配置模型或发送消息。点击行首缩略图或图标放大、阅读或播放，试用行尾的下载图标和「原验收 v1」（即使夹具已发布 v2）。受管浏览器可用 `.outgoing-materials > .outgoing-material` 定位行。结束后停止这次服务；只在回环地址运行。这是合成材料和受控发件，不是[真实 Main 验收](#main-outgoing-live)。
+
 <a id="native-mcp-validation"></a>
 
 ### 原生 MCP 验证
@@ -566,6 +587,20 @@ PIDONE_TEST_MODEL_ID="$approved_id" pnpm exec tsx scripts/verify-context-recover
 `serve-cc.ts` 的 `PIDONE_TEST_PROJECT`、`PIDONE_TEST_DATA` 和 `PIDONE_TEST_PORT` 分别选择验证仓库、任务数据目录和端口。`live.ts` 与 `live-logs.ts` 用 `PIDONE_LIVE_URL` 选择已有实例；两者默认地址分别为 4310 和 4320 端口。空项目检查和独立数据目录不能相互替代。
 
 `serve-cc.ts` 沿用正常用户级模型库路径，独立 `PIDONE_TEST_DATA` 不会隔离全局模型设置；已保存的全局默认模型仍优先于其 ccProfile 回退。需要验证全局模型设置时，使用下文自行覆盖模型库位置的专用验收脚本，不把此启动器当作隔离全局设置的方式。
+
+<a id="main-outgoing-live"></a>
+
+### 专用真实模型：Main 普通回复混发附件
+
+**仅在本任务明确授权后，在候选上进行一次；会消耗真实 Token。** 使用 Node 24、锁定依赖和系统 Git。仅由 [cc-profile.ts](../scripts/cc-profile.ts) 从启动 HOME 的 `.bashrc` 读取获准的专用 `cc_opdsf` 接入；不执行函数，不继承日常模型或项目配置，不复制凭据，也不回退。不要预跑连接测试；脚本会自行新建临时 HOME、Git 项目、会话及独立数据目录。该检查使用真实 Harness、Pi SDK 和 HTTP 路由，不需要浏览器。
+
+```sh
+pnpm exec tsx scripts/verify-main-outgoing.ts --live-cc
+```
+
+TaskLead 的 `run_check` 使用 `phase: "candidate"` 和 `outputs: ["main-outgoing-live.json"]`。在前台运行一次并等待退出，保留启动 HOME；脚本约 3 分钟后停止未完成的一轮并清理。它只提交一条合成中文请求，需要的工具续步可以发请求，不自动命名、不预检、不重试和不跟随重定向。通过须在真实消息历史读回一条带正文的普通回复，其中按请求顺序包含 v1 截图、这轮生成的 Markdown、项目 JSON；三个下载与预期文件名和字节一致，且无新增 Task、目标或验收记录变化。
+
+[脚本](../scripts/verify-main-outgoing.ts) 只输出脱敏 JSON；受管目录也写入 `main-outgoing-live.json`。退出 0 为通过，2 表示入口或上游不可用，1 表示验证未完成或未通过。记录实际状态和阶段，不公开连接信息、原始对话、数据库或诊断。如不可用或结果不明，不改用其他连接、不重发，也不用[受控浏览器结果](#main-outgoing-browser)代替。
 
 ### 任务标识命名
 

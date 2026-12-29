@@ -105,6 +105,12 @@ TaskLead 通过 `ask_main` 转告事项或请求决定时，`lead_request` 发�
 
 后台 TaskLead 用 `ask_main` 的 `requiresDecision: true` 登记具体事项；发起 Main 用 `ask_user` 绑定原 `decisionRequest`（`taskId`、`goalRevision`、`requestId`）。发起会话已有待答问题时，`lead_request` 记入 Task 事件，不唤起 Main 或覆盖问题；原 Main 可在 `get_task` 的 `decisionRequests` 中查阅有效且未提问的事项。匹配的真实答复保存后，在安全回合以 `main_decision` 向原运行中的 TaskLead 交回一次。仅转告不登记事项，决定也不调用 `resume_task`。参见[使用指南](usage.md#任务执行与后续沟通)。
 
+### Main 普通发件
+
+`send_message` 在有非空正文的 `normal` 消息中接受最多五项有序 `attachments`：会话生成区的 `{ source: "generated", name }`、项目文件列表可见的 `{ source: "project", path }`，以及 `{ source: "review", taskId, revision, evidenceId }`。工具说明提供当前会话的私有生成目录供原生 `write` 使用，不在公开活动中显示。生成区不是操作系统沙箱；发送时另行校验每项来源、格式和大小。
+
+只有发起会话的 `get_task` 才返回验收 `shareableReview`；传 `reviewRevision` 可单独查询指定历史版本的材料标识，无审批凭证。Runtime 将普通文件的副本和验收材料的精确引用保存到同一条消息，整组无效时不发布。角色方法见 [Main 指令](../src/harness/main/instructions.md#在普通回复中发文件)；发件不替代任务目标、交付或验收决定。
+
 ### 实施策略与开工
 
 默认方法以 [TaskLead 指令](../src/harness/task-lead/instructions.md)为准；策略、首动作和目标版本的校验由 Runtime 实施。旧任务和自定义包的兼容规则见[规格](../openspec/specs/agent-harness/spec.md)。

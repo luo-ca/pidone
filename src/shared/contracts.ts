@@ -18,6 +18,7 @@ import {
   deliveryVerificationSchema,
   type Delivery,
   type DeliveryCheckPhase,
+  type DeliveryMaterial,
   type DeliveryPolicy,
   type DeliverySummary,
   type DeliveryVerification,
@@ -313,7 +314,13 @@ export interface ReplyActivity {
   events: { kind: ReplyActivityKind; tool?: ReplyTool; reason?: ReplyFailureReason }[];
   message?: Message;
 }
+export type OutgoingMaterial =
+  | { source: "generated" | "project"; attachmentId: string }
+  | { source: "review"; taskId: string; taskTitle: string; revision: number; evidenceId: string;
+      material: DeliveryMaterial; side?: "before" | "after"; baselineRevision?: number | null };
+
 export interface Message {
+  outgoing?: OutgoingMaterial[] | null;
   anchorUserMessageId?: string | null;
   replyActivity?: Omit<ReplyActivity, "message"> | null;
   preview?: PreviewSummary | null;

@@ -49,6 +49,7 @@ export const deliveryEvidenceInputSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 export type DeliveryEvidenceInput = z.input<typeof deliveryEvidenceInputSchema>;
+type ComparableEvidenceKind = z.output<typeof comparableRefSchema>["kind"];
 
 export const submitDeliveryInputSchema = z.strictObject({
   summary: z.string().trim().min(1).max(5000),
@@ -78,6 +79,8 @@ export interface DeliveryCheckResult {
 export interface DeliveryComparisonSide {
   /** An independently addressable frozen item in the selected version, including for a baseline. */
   evidenceId: string;
+  /** Older comparisons did not record the source kind. */
+  kind?: ComparableEvidenceKind;
   title: string;
   codeSha: string;
   deliveryRevision: number | null;

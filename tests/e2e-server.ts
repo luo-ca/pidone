@@ -37,6 +37,11 @@ import { recoveryFixture } from "./recovery-preview.js";
 initializeAgentProcessEnvironment();
 // PIDONE_E2E_PORT remains the Playwright override; PORT/HOST allow managed previews.
 const port = Number(process.env.PIDONE_E2E_PORT ?? process.env.PORT ?? 4410);
+if (process.env.PIDONE_MAIN_OUTGOING_PREVIEW === "1") {
+  const { startMainOutgoingPreview } = await import("./browser/main-outgoing.fixture.js");
+  await startMainOutgoingPreview(port, process.env.HOST ?? "127.0.0.1");
+  await new Promise<never>(() => {});
+}
 if (process.env.PIDONE_MAIN_SKILL_ACTIONS_PREVIEW === "1") {
   const { startMainSkillActionsPreview } = await import("./main-skill-actions-preview.js");
   await startMainSkillActionsPreview(port, process.env.HOST ?? "127.0.0.1");
