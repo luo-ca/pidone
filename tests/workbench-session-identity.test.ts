@@ -53,7 +53,11 @@ it("reuses one execution batch and exposes only visible, matching TaskLead ident
   const unsubscribe = snapshot.subscribe(() => {});
   const off = store.onEvent(event => applyTaskChange(client, event));
   const find = (id: string) => snapshot.getCurrentResult().data!.sessions.find(row => row.id === id)!;
-  const avatar = (row: ChatSession) => renderToStaticMarkup(createElement(SessionAvatar, { session: row }));
+  const expectAvatar = (row: ChatSession, name: string) => {
+    const markup = renderToStaticMarkup(createElement(SessionAvatar, { session: row }));
+    expect(markup).toContain(`data-action-hint="${name}"`);
+    expect(markup).toContain(`aria-label="${name}"`);
+  };
   try {
     await vi.advanceTimersByTimeAsync(0);
     expect(executions.mock.calls).toEqual([[]]);
@@ -62,9 +66,9 @@ it("reuses one execution batch and exposes only visible, matching TaskLead ident
     expect(find(otherSession.id).taskLead).toEqual({ id: "match-other", name: "match-other" });
     expect(find(main.id).taskLead).toBeUndefined();
     expect(JSON.stringify(snapshot.getCurrentResult().data)).not.toMatch(/PRIVATE_(ASSIGNMENT|MODEL|RESULT)|wrong-(role|task|session)/);
-    expect(avatar(find(session.id))).toContain('title="Matching running lead"');
-    expect(avatar(find(missingSession.id))).toContain('title="unknownLead"');
-    expect(avatar(find(main.id))).toContain('title="Main"');
+    expectAvatar(find(session.id), "Matching running lead");
+    expectAvatar(find(missingSession.id), "unknownLead");
+    expectAvatar(find(main.id), "Main");
     expect(paths).toEqual(["/api/snapshot"]);
 
     // Finishing the old active execution reveals the newer matching history.
@@ -73,7 +77,7 @@ it("reuses one execution batch and exposes only visible, matching TaskLead ident
     store.putExecution(run("first-own-lead", 8, { taskId: missing.id, sessionId: missingSession.id, status: "running" }));
     await vi.advanceTimersByTimeAsync(140);
     expect(find(session.id).taskLead).toEqual({ id: historical.id, name: historical.name });
-    expect(avatar(find(missingSession.id))).toContain('title="first-own-lead"');
+    expectAvatar(find(missingSession.id), "first-own-lead");
     expect(paths).toEqual(["/api/snapshot", "/api/snapshot"]);
     expect(executions.mock.calls).toEqual([[], []]);
 
