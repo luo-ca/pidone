@@ -91,7 +91,7 @@ Open [http://127.0.0.1:14310](http://127.0.0.1:14310). Press `Ctrl+C` in the lau
 
    If the staged diff is right, run `git commit -m "Configure OpenSpec"`. If the config already exists, check that it's committed with `git show HEAD:openspec/config.yaml` instead of reinitializing.
 
-   For web delivery checks, install the Chromium build that matches your PiDone release. For [v0.14.0](https://github.com/pphboy/pidone/releases/tag/v0.14.0):
+   For web delivery checks, install the Chromium build that matches your PiDone release. For [v0.15.0](https://github.com/pphboy/pidone/releases/tag/v0.15.0):
 
    ```sh
    npx playwright@1.65.0 install chromium
