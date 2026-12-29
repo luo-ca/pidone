@@ -73,9 +73,9 @@ function managedRunUrl(value: string | null | undefined) {
 
 const images = new Set(["image/png", "image/jpeg", "image/webp"]);
 const videos = new Set(["video/mp4", "video/webm"]);
-const mediaType = (value: string) => value.toLowerCase().split(";", 1)[0]?.trim() ?? "";
+export const mediaType = (value: string) => value.toLowerCase().split(";", 1)[0]?.trim() ?? "";
 const documents = new Set(["text/plain", "text/markdown", "text/csv", "text/tab-separated-values", "application/json"]);
-const inlineType = (material: DeliveryMaterial) => {
+export const inlineType = (material: DeliveryMaterial) => {
   const mime = mediaType(material.mimeType);
   if (material.view === "image" && images.has(mime)) return "image";
   if (material.view === "video" && videos.has(mime)) return "video";
@@ -91,7 +91,7 @@ interface ReaderItem {
 }
 type OpenReader = (item: ReaderItem, opener: HTMLElement) => void;
 
-function MaterialMedia({ item, image, zoom }: { item: ReaderItem; image: boolean; zoom?: OpenReader }) {
+export function MaterialMedia({ item, image, zoom }: { item: ReaderItem; image: boolean; zoom?: OpenReader }) {
   const { t } = useI18n();
   const [failed, setFailed] = useState(false);
   if (failed) return <p className="dr-muted" role="status">{t(m, "mediaFailed")}</p>;
@@ -162,7 +162,9 @@ async function readDocument(url: string, signal: AbortSignal): Promise<string> {
   }
 }
 
-function MaterialDocument({ item }: { item: ReaderItem }) {
+export function MaterialDocument({ item }: {
+  item: Pick<ReaderItem, "url" | "title"> & { material: Pick<DeliveryMaterial, "name" | "mimeType" | "size"> & Partial<Pick<DeliveryMaterial, "digest">> };
+}) {
   const { t } = useI18n();
   const tooLarge = item.material.size > documentLimit;
   const file = useQuery({ queryKey: ["delivery-document", item.url, item.material.digest], gcTime: 0, retry: false,

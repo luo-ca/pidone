@@ -75,7 +75,7 @@ export interface IntegrationRecord {
 }
 
 type MessageExtra = Partial<Pick<Message,
-  "proposal" | "question" | "replyToQuestionId" | "delivery" | "taskId" | "type" | "anchorUserMessageId" | "id"
+  "proposal" | "question" | "replyToQuestionId" | "delivery" | "taskId" | "type" | "anchorUserMessageId" | "id" | "outgoing"
 >> & { attachments?: Omit<Attachment, "messageId" | "sessionId">[] };
 // Kept out of the public Message shape (and therefore out of history and SSE).
 type MessageInputMetadata = { leadingSkillEnd: number } | { isProposalRejection: true };
@@ -135,6 +135,7 @@ const messages = sqliteTable("messages", {
   proposal: text({ mode: "json" }).$type<Proposal>(),
   question: text({ mode: "json" }).$type<Question>(),
   preview: text({ mode: "json" }).$type<PreviewSummary>(),
+  outgoing: text({ mode: "json" }).$type<NonNullable<Message["outgoing"]>>(),
   replyActivity: text({ mode: "json" }).$type<Omit<ReplyActivity, "message">>(),
   replyToQuestionId: text(),
   anchorUserMessageId: text(),
@@ -385,6 +386,8 @@ export class Store {
         this.raw.exec("ALTER TABLE messages ADD COLUMN preview TEXT");
       if (!messageColumns.some((column) => column.name === "replyActivity"))
         this.raw.exec("ALTER TABLE messages ADD COLUMN replyActivity TEXT");
+      if (!messageColumns.some((column) => column.name === "outgoing"))
+        this.raw.exec("ALTER TABLE messages ADD COLUMN outgoing TEXT");
       this.raw.exec(
         "CREATE TABLE IF NOT EXISTS visual_previews (messageId TEXT PRIMARY KEY REFERENCES messages(id), variants TEXT NOT NULL)",
       );
@@ -1650,7 +1653,7 @@ export class Store {
       // restorable text, activity, proposal, answer, or preview is left there.
       this.raw.prepare(`UPDATE messages SET role = 'system', type = 'normal', content = '', createdAt = '',
         proposal = NULL, question = NULL, replyToQuestionId = NULL, anchorUserMessageId = NULL, preview = NULL,
-        delivery = NULL, reviewAttention = NULL, replyActivity = NULL, taskId = NULL, leadingSkillEnd = NULL,
+        delivery = NULL, reviewAttention = NULL, replyActivity = NULL, outgoing = NULL, taskId = NULL, leadingSkillEnd = NULL,
         isProposalRejection = 0 WHERE sessionId = ?`).run(id);
       this.raw.prepare("DELETE FROM memory_history WHERE sessionId = ? AND taskId IS NULL").run(id);
       this.raw.prepare("DELETE FROM executions WHERE sessionId = ? AND role = 'main' AND taskId IS NULL").run(id);
@@ -2063,8 +2066,23 @@ export class Store {
   ): Message {
     const session = this.session(sessionId);
     const message = this.newMessage(sessionId, role, content, extra);
-    this.publish(this.db.transaction(() => this.writeMessage(message, session.name, activity, {}, inputMetadata)));
+    const event = this.db.transaction(() => this.writeMessage(message, session.name, activity, {}, inputMetadata));
+    if (message.outgoing?.length) {
+      // Commit is already durable. A listener failure must not make callers
+      // roll back copies that are now referenced by permanent history.
+      try { this.publish(event); }
+      catch { console.error("Outgoing message notification failed"); }
+    } else this.publish(event);
     return message;
+  }
+  outgoingReview(sessionId: string, messageId: string, index: number) {
+    const session = this.session(sessionId);
+    const row = session.target === "main" ? this.db.select({ outgoing: messages.outgoing }).from(messages)
+      .where(and(eq(messages.sessionId, sessionId), eq(messages.id, messageId), eq(messages.role, "assistant"),
+        eq(messages.type, "normal"))).get() : undefined;
+    const item = row?.outgoing?.[index];
+    if (item?.source !== "review") throw new AppError(404, "OUTGOING_EVIDENCE_NOT_FOUND", "找不到该消息的验收材料");
+    return item;
   }
   private previewSummary(sessionId: string, messageId: string) {
     const row = this.db.select({ preview: messages.preview }).from(messages)

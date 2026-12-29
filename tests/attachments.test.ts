@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   attachmentLimits,
@@ -9,6 +9,7 @@ import {
 import {
   prepareAttachments,
   saveAttachmentFiles,
+  removeAttachmentFiles,
   attachmentPath,
 } from "../src/server/attachments.js";
 import { Store } from "../src/server/store.js";
@@ -108,7 +109,9 @@ it("persists original files and committed ownership, rolls metadata back and pre
   const task = store.insertTask(
     taskFixture(store, { attachmentIds: [files[0]!.id] }),
   );
-  await expect(saveAttachmentFiles(root, files)).rejects.toThrow();
+  const uncommitted = await prepareAttachments([text("uncommitted")]);
+  await expect(saveAttachmentFiles(root, [...uncommitted, ...files])).rejects.toMatchObject({ code: "ATTACHMENT_STORAGE_UNAVAILABLE" });
+  expect(await readdir(join(root, "attachments"))).toEqual([files[0]!.id]);
   expect(await readFile(attachmentPath(root, files[0]!.id), "utf8")).toBe(
     "原始文本",
   );
@@ -127,6 +130,17 @@ it("persists original files and committed ownership, rolls metadata back and pre
   expect(restored.task(task.id).attachmentIds).toEqual([files[0]!.id]);
   expect(await readdir(join(root, "attachments"))).toEqual([files[0]!.id]);
   restored.close();
+});
+
+it("does not save or clean up copies through linked storage", async () => {
+  const root = await tempDir(), outside = await tempDir();
+  const files = await prepareAttachments([text("content")]);
+  await symlink(outside, join(root, "attachments"), "dir");
+  await expect(saveAttachmentFiles(root, files)).rejects.toMatchObject({ code: "ATTACHMENT_STORAGE_UNAVAILABLE" });
+  expect(await readdir(outside)).toEqual([]);
+  await writeFile(join(outside, files[0]!.id), "outside content");
+  await expect(removeAttachmentFiles(root, files)).rejects.toMatchObject({ code: "ATTACHMENT_STORAGE_UNAVAILABLE" });
+  expect(await readFile(join(outside, files[0]!.id), "utf8")).toBe("outside content");
 });
 
 it("opens a pre-attachment database without losing task or message history", async () => {

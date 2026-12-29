@@ -1,6 +1,6 @@
 import { registerPrototypeRoutes } from "./prototype-routes.js";
 import { registerMemoryRoutes } from "./memory-routes.js";
-import { listProjectFiles, readProjectFile, searchProjectFiles } from "./project-files.js";
+import { listProjectFiles, readProjectFile, readScopedRegularFile, searchProjectFiles } from "./project-files.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
@@ -26,7 +26,6 @@ import { projectRuntime, projectLease, untilRequestCloses } from "./project-requ
 import { notifyProjectResourceChange, type ProjectAccess } from "./project-runtime.js";
 import { exportTasks } from "./task-export.js";
 import { diagnosticAttachment } from "./diagnostic-download.js";
-import { attachmentPath, requireReadableAttachments } from "./attachments.js";
 import { registerModelRoutes } from "./model-routes.js";
 import { registerExecutionPresetRoutes } from "./execution-preset-routes.js";
 import { registerMcpGrantRoutes } from "./mcp-grant-routes.js";
@@ -58,6 +57,9 @@ const versionDeliveryParams = deliveryVersionParamsSchema.extend({ projectId: pr
 const evidenceDeliveryParams = deliveryEvidenceParamsSchema.extend({ projectId: projectIdSchema });
 const emptyQuery = z.strictObject({});
 const evidenceQuery = z.strictObject({ download: z.literal("1").optional() });
+const outgoingParams = z.strictObject({ projectId: projectIdSchema, id: idParams.shape.id,
+  messageId: z.string().regex(/^msg-[a-f0-9]+$/), index: z.string().regex(/^(0|[1-9][0-9]*)$/)
+    .transform(Number).pipe(z.number().int().min(0).max(attachmentLimits.count - 1)) });
 
 function deliveryInput<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -322,6 +324,16 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
   app.get("/sessions/:id/messages", async (request) =>
     projectRuntime(request).store.messages(idParams.parse(request.params).id),
   );
+  app.get("/sessions/:id/messages/:messageId/outgoing/:index", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    if (request.headers.origin !== undefined) assertWorkbenchOrigin(request, "发件材料仅接受同源工作台请求");
+    const parsed = outgoingParams.safeParse(request.params);
+    const query = evidenceQuery.safeParse(request.query);
+    if (!parsed.success || !query.success) throw new AppError(400, "INVALID_INPUT", "发件材料请求格式不正确");
+    const { id, messageId, index } = parsed.data;
+    const { bytes, headers } = await projectRuntime(request).readOutgoingReview(id, messageId, index, query.data.download === "1");
+    return reply.headers(headers).send(bytes);
+  });
   app.get("/sessions/:id/proposals/:proposalId/change", (request, reply) => {
     const runtime = projectRuntime(request);
     const { id, proposalId } = idParams.extend({ proposalId: z.string().regex(/^P-[a-f0-9]+$/) }).parse(request.params);
@@ -370,9 +382,10 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
         })
         .parse(request.params);
       const file = store.sessionAttachment(id, attachmentId);
-      requireReadableAttachments(runtime.config.dataDir, [file]);
-      const bytes = await readFile(await existingWithin(runtime.config.dataDir,
-        attachmentPath(runtime.config.dataDir, file.id)));
+      const unavailable = () => new AppError(404, "ATTACHMENT_UNAVAILABLE", "附件缺失或不可安全读取");
+      const bytes = await readScopedRegularFile(runtime.config.dataDir, ["attachments", file.id], unavailable, size => {
+        if (size !== file.size || size > attachmentLimits.imageBytes) throw unavailable();
+      }).catch(() => { throw unavailable(); });
       // The owner may have been removed while the file read was in flight.
       store.sessionAttachment(id, attachmentId);
       return reply

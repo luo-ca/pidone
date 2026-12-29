@@ -21,7 +21,7 @@ import {
 import { z } from "zod";
 import { mkdir, realpath, stat } from "node:fs/promises";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve, dirname, isAbsolute } from "node:path";
+import { join, resolve, dirname, isAbsolute, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { roleConfig, loadSettings, type ServerConfig, type RoleConfig } from "./config.js";
@@ -36,6 +36,7 @@ import { piModelPaths, readPiModelDefaults, resolveLegacyModel } from "./legacy-
 import { createModelTransport, type ModelTransport } from "./model-transport.js";
 import { defaultContext, type ModelSettings, type ContextSettings } from "../shared/model-settings.js";
 import { ActivityOutput, readsPrototypeFile, sdkToolPath, toolAction, toolText } from "./activity.js";
+import { outgoingDirectory } from "./outgoing-files.js";
 import { ExecutionMonitorCollector } from "./monitor.js";
 import { ProjectUsageCollector } from "./model-usage.js";
 import { compactionLabels, type CompactionActivity, OVERSIZED_TEXT_LENGTH, type Execution, type Role, type MainSettings, type TaskLeadSettings, type ThinkingLevel, type ReplyActivity, type ReplyActivityKind, type ReplyFailureReason, type ReplySegment, type ReplyTool } from "../shared/contracts.js";
@@ -58,6 +59,32 @@ import { localModelError, blockedModelStream, observeModelStream, modelStreamDia
 import type { ModelAttemptPurpose } from "../shared/contracts.js";
 import type { McpRoleScope } from "../shared/mcp-grants.js";
 import { ActorMcpSession, actorMcpCeilingKey, type ActorMcpInput } from "./mcp-session.js";
+
+function isOutgoingFileActivity(dataDir: string, sessionId: string, cwd: string, args: Record<string, unknown>) {
+  const path = args.path ?? args.file_path;
+  const command = typeof args.command === "string" ? args.command : undefined;
+  if (typeof path !== "string" && command === undefined) return false;
+  const directory = outgoingDirectory(dataDir, sessionId);
+  const normalize = (path: string) => process.platform === "win32" ? path.replaceAll("\\", "/").toLowerCase() : path;
+  if (command && normalize(command).includes(normalize(directory))) return true;
+  const file = sdkToolPath(cwd, path);
+  if (!file) return false;
+  const isWithin = (root: string, path: string) => {
+    const rel = relative(root, path);
+    return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+  };
+  if (isWithin(directory, file)) return true;
+  // Native write can create a leaf and parents. Resolve an existing prefix
+  // on each side so path aliases cannot expose a private write or read.
+  const resolvePrefix = (path: string): string => {
+    try { return realpathSync.native(path); }
+    catch {
+      const parent = dirname(path);
+      return path === parent ? path : join(resolvePrefix(parent), relative(parent, path));
+    }
+  };
+  return isWithin(resolvePrefix(directory), resolvePrefix(file));
+}
 
 const queuedInputWake = "pidone-queued-input";
 export const mainSkillWake = "<!--pidone-main-skill-continuation-->";
@@ -106,6 +133,7 @@ export interface Actor {
   ): Promise<string>;
   resumeQueuedInput(cancelled?: RunHandoff["cancelled"]): Promise<string>;
   readonly hasHeldInputs?: boolean;
+  prepareMainOutgoingSegment?(): ReplySegment | undefined;
   trackSkillPrompt(text: string, skills: SkillPrompt["skills"], source?: PromptSource): void;
   abort(): Promise<void>;
   dispose(): void | Promise<void>;
@@ -1338,10 +1366,13 @@ export class AgentFactory {
         }
         addReplyEvent("tool_start", toolCategory(event.toolName));
         messageOutput?.flush();
-        const action = ["propose_memory", "propose_mcp_action"].includes(event.toolName) ? event.toolName : toolAction(event.toolName, event.args);
+        const privateOutgoing = input.role === "main" && (event.toolName === "send_message" || event.toolName === "get_task" ||
+          isOutgoingFileActivity(this.config.dataDir, input.sessionId, input.cwd, event.args));
+        const action = privateOutgoing || ["propose_memory", "propose_mcp_action"].includes(event.toolName)
+          ? event.toolName : toolAction(event.toolName, event.args);
         const prototypeRead = event.toolName === "read" &&
           readsPrototypeFile(this.config.dataDir, input.cwd, event.args.path ?? event.args.file_path);
-        if (!prototypeRead && !hiddenTools.has(event.toolName) &&
+        if (!privateOutgoing && !prototypeRead && !hiddenTools.has(event.toolName) &&
             !(event.toolName === "report_progress" && event.args.firstAction != null))
           outputs.set(
             event.toolCallId,
@@ -1374,6 +1405,15 @@ export class AgentFactory {
         writeCalls.delete(event.toolCallId);
         if (written && !event.isError) input.onWorkerWrite?.(written);
         addReplyEvent(event.isError ? "tool_error" : "tool_end", toolCategory(event.toolName));
+        if (input.role === "main" && event.toolName === "send_message" && !event.isError) {
+          const details = event.result?.details as { outgoingMessageId?: unknown } | undefined;
+          if (typeof details?.outgoingMessageId === "string") {
+            // The server tool committed this segment. Keep its activity for
+            // settlement, but never reuse its id for later generated text.
+            replyMessageId = details.outgoingMessageId;
+            segment = undefined;
+          }
+        }
         const output = outputs.get(event.toolCallId);
         output?.complete(toolText(event.result));
         outputs.delete(event.toolCallId);
@@ -1650,6 +1690,13 @@ export class AgentFactory {
       record,
       sdk: session,
       get hasHeldInputs() { return heldInputs.length > 0; },
+      prepareMainOutgoingSegment: input.role === "main" ? () => {
+        if (!transportActive || transportAbort.signal.aborted || runCancelled?.()) return;
+        // Use the last SDK-adopted input, not the most recent accepted row.
+        // message_end releases any segment that already saved public text.
+        beginSegment();
+        return segment;
+      } : undefined,
       trackSkillPrompt: (text, skills, source = "prompt") => {
         if (skills.length) skillPrompts.set(text, { skills, source });
         else skillPrompts.delete(text);

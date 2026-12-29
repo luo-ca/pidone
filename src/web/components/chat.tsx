@@ -1,5 +1,5 @@
 import { useToast } from "./toast";
-import { currentProjectId, projectApiPath } from "../project-context";
+import { currentProjectId } from "../project-context";
 import React, { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { workspaceMessages } from "../i18n/workspace.messages";
@@ -36,7 +36,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { ConfirmDialog, Button, DialogCloseButton, DialogHeader, cn, isComposingKey, restoreDialogFocus } from "./ui";
+import { ConfirmDialog, Button, cn, isComposingKey, restoreDialogFocus } from "./ui";
+import { Attachments, OutgoingMaterials, sizeLabel } from "./chat-attachments";
 import { placeSessionToolbar, sessionToolbarId, useSessionRowInteraction } from "./session-row-interaction";
 import { focusWithKeyboardHint } from "../hover-intent";
 import { IdentityCopyButton, IdentityCopyFeedback, useIdentityCopy } from "./identity-copy";
@@ -88,11 +89,9 @@ import { presentError, presentRuntimeFact } from "../presentation";
 import {
   attachmentKind,
   attachmentLimits,
-  imageMimeTypes,
 } from "../../shared/chat";
 import type { DeliveryDetail } from "../../shared/delivery";
 import type {
-  Attachment,
   AttachmentInput,
   ChatSession,
   ChatReference,
@@ -106,14 +105,6 @@ import type {
   ThinkingLevel,
 } from "../../shared/contracts";
 const short = (id: string) => id.slice(0, 10);
-const sizeLabel = (bytes: number, locale: string) =>
-  bytes < 1024
-    ? `${bytes.toLocaleString(locale)} B`
-    : bytes < 1024 * 1024
-      ? `${Math.ceil(bytes / 1024).toLocaleString(locale)} KiB`
-      : `${(bytes / 1024 / 1024).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MiB`;
-const fileUrl = (file: Attachment) =>
-  projectApiPath(`/api/sessions/${file.sessionId}/attachments/${file.id}`);
 type PopoverPosition = {
   left: number;
   top?: number;
@@ -1115,78 +1106,6 @@ function DraftPreview({
     </div>
   );
 }
-function ImageAttachmentDialog({ file, trigger, onClose }: {
-  file: Attachment;
-  trigger: HTMLButtonElement | null;
-  onClose(): void;
-}) {
-  const { t } = useI18n();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const [failed, setFailed] = useState(false);
-
-  useLayoutEffect(() => {
-    dialog.current?.showModal();
-    closeButton.current?.focus({ preventScroll: true });
-  }, []);
-
-  const close = () => {
-    dialog.current?.close();
-    onClose();
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-  };
-
-  return <dialog
-    ref={dialog}
-    className="image-attachment-dialog"
-    aria-label={file.name}
-    onCancel={(event) => {
-      event.preventDefault();
-      close();
-    }}
-    onClick={(event) => {
-      if (event.target !== event.currentTarget) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
-        close();
-      }
-    }}
-  >
-    <DialogHeader title={<h2 data-action-hint={file.name}>{file.name}</h2>}>
-      <DialogCloseButton ref={closeButton} label={t(uiMessages, "closeImagePreview")} onClick={close} />
-    </DialogHeader>
-    <div className="image-attachment-body">
-      {failed ? <p role="alert">{t(uiMessages, "imagePreviewFailed")}</p> : <img src={fileUrl(file)} alt={file.name} onError={() => setFailed(true)} />}
-    </div>
-  </dialog>;
-}
-function Attachments({
-  files,
-  compact = false,
-}: {
-  files: Attachment[];
-  compact?: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const [preview, setPreview] = useState<{ file: Attachment; trigger: HTMLButtonElement } | null>(null);
-  if (!files.length) return null;
-  return (
-    <div
-      className={cn("sent-attachments", compact && "compact")}
-      aria-label={compact ? t(uiMessages, "uiGoalReferences") : t(uiMessages, "uiMessageAttachments")}
-    >
-      {files.map((file) => {
-        const image = imageMimeTypes.includes(file.mimeType);
-        const info = <span className="file-info"><strong>{file.name}</strong><small>{image ? t(uiMessages, "uiImage") : t(uiMessages, "uiTextCode")} · {sizeLabel(file.size, locale)}</small></span>;
-        return image && !compact ? <button key={file.id} type="button" className="sent-file sent-image" data-action-hint={file.name} aria-label={`${t(uiMessages, "uiViewImage")} ${file.name}`} onClick={(event) => setPreview({ file, trigger: event.currentTarget })}>
-          <img src={fileUrl(file)} alt={file.name} loading="lazy" />{info}</button> :
-          <a key={file.id} className="sent-file" data-action-hint={file.name} href={fileUrl(file)} target="_blank" rel="noreferrer" aria-label={`${t(uiMessages, image ? "uiViewImage" : "uiDownloadAttachment")} ${file.name}`}><FileText size={17} aria-hidden="true" />{info}</a>;
-      })}
-      {preview && <ImageAttachmentDialog file={preview.file} trigger={preview.trigger} onClose={() => setPreview(null)} />}
-    </div>
-  );
-}
-
 type EmbeddedReviewChat = {
   taskId: string;
   sessionId: string;
@@ -2213,7 +2132,7 @@ function ChatMessageBody({
           : message.role === "user" && message.proposal?.review ? t(m, "proposalCreate")
           : message.role === "system" ? presentRuntimeFact(locale, message.content) : message.content}</ChatMarkdown>
       )}
-      <Attachments files={message.attachments ?? []} />
+      {message.outgoing?.length ? <OutgoingMaterials message={message} /> : <Attachments files={message.attachments ?? []} />}
       {proposal?.review ? (
         <ProposalReviewCard key={`${message.sessionId}:${proposal.id}`} sessionId={message.sessionId} proposal={proposal} pending={pending}>
           <TaskTagList tags={proposal.tags} className="goal-tags" />

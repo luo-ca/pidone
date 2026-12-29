@@ -450,9 +450,9 @@ export class DeliveryEvidenceFiles {
             provenance[beforeId] = baseline.provenance;
             provenance[afterId] = after.provenance;
             evidence.push({ ...base, kind: item.kind, createdAt: after.createdAt,
-              before: { title: item.before.title, evidenceId: beforeId, material: beforeMaterial,
+              before: { title: item.before.title, evidenceId: beforeId, kind: item.before.kind, material: beforeMaterial,
                 codeSha: baseline.codeSha, deliveryRevision: baseline.deliveryRevision },
-              after: { title: item.after.title, evidenceId: afterId, material: await snapshot(after.name, after.bytes, afterId),
+              after: { title: item.after.title, evidenceId: afterId, kind: item.after.kind, material: await snapshot(after.name, after.bytes, afterId),
                 codeSha: scope.codeSha, deliveryRevision: scope.deliveryRevision } });
             break;
           }

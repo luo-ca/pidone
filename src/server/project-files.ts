@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, opendir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ServerConfig } from "./config.js";
@@ -181,6 +181,68 @@ export async function searchProjectFiles(config: ServerConfig, query: string, wo
     if (error instanceof SearchDeadline) return { entries, limited: true };
     translate(error);
   }
+}
+
+const sameEntry = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;
+
+/** Snapshot a stable, single-link file; unlike the existing text preview this is for publication. */
+export async function readScopedRegularFile(
+  root: string, segments: string[], unavailable: () => AppError, checkSize: (size: number) => void,
+  authorize?: (target: string) => Promise<void>,
+) {
+  const target = join(root, ...segments);
+  const paths = [root];
+  for (const segment of segments) paths.push(join(paths.at(-1)!, segment));
+  const inspected = async (path: string, leaf: boolean) => {
+    const stat = await lstat(path, { bigint: true });
+    if (!(leaf ? stat.isFile() && stat.nlink === 1n : stat.isDirectory()) || relative(path, await realpath(path)) !== "")
+      throw unavailable();
+    return stat;
+  };
+  const initial: BigIntStats[] = [];
+  for (const path of paths) initial.push(await inspected(path, path === target));
+  const file = initial.at(-1)!;
+  const sameFile = (other: BigIntStats) => sameEntry(file, other) && other.isFile() && other.nlink === 1n &&
+    file.size === other.size && file.mtimeNs === other.mtimeNs && file.ctimeNs === other.ctimeNs;
+  const recheck = async () => {
+    for (const [i, path] of paths.entries()) {
+      const leaf = path === target;
+      const stat = await inspected(path, leaf);
+      if (!(leaf ? sameFile(stat) : sameEntry(initial[i]!, stat))) throw unavailable();
+    }
+  };
+  await authorize?.(target);
+  const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    if (!sameFile(await handle.stat({ bigint: true }))) throw unavailable();
+    await recheck();
+    checkSize(Number(file.size));
+    const bytes = Buffer.alloc(Number(file.size));
+    for (let offset = 0; offset < bytes.length;) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!bytesRead) throw unavailable();
+      offset += bytesRead;
+    }
+    await recheck();
+    if (!sameFile(await handle.stat({ bigint: true }))) throw unavailable();
+    return bytes;
+  } finally { await handle.close(); }
+}
+
+export async function readVisibleProjectFile(config: ServerConfig, path: string, worktrees: string[], checkSize: (size: number) => void) {
+  try {
+    const segments = projectPathSegments(path);
+    if (!segments.length || segments.some(part => process.platform === "win32" &&
+      (/[:<>"|?*]|[. ]$/.test(part) || /^\.(?:git|pidone)$/i.test(part)))) throw failure(400, "PROJECT_FILE_INVALID_PATH");
+    // The registered project root is canonical; don't let a later symlink redefine it.
+    const root = resolve(config.project);
+    return await readScopedRegularFile(root, segments, () => failure(404, "PROJECT_FILE_NOT_FOUND"), checkSize,
+      async target => {
+        const current = await checked(config, path, worktrees, undefined, "file");
+        if (relative(root, current.root) !== "" || relative(current.target, target) !== "") throw failure(404, "PROJECT_FILE_NOT_FOUND");
+        await ensureVisible(root, path, "file");
+      });
+  } catch (error) { translate(error); }
 }
 
 export async function readProjectFile(config: ServerConfig, path: string, worktrees: string[] = []) {

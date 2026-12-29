@@ -277,8 +277,8 @@ describe("static evidence", () => {
     const { evidence } = await files.freeze(next, [input], { signal, before });
     const [item] = evidence;
     if (item?.kind !== "comparison") throw new Error("Comparison not frozen");
-    expect(item.before).toMatchObject({ title: "旧版", codeSha: scope.codeSha, deliveryRevision: 2 });
-    expect(item.after).toMatchObject({ title: "候选", codeSha: next.codeSha, deliveryRevision: 3 });
+    expect(item.before).toMatchObject({ title: "旧版", kind: "document", codeSha: scope.codeSha, deliveryRevision: 2 });
+    expect(item.after).toMatchObject({ title: "候选", kind: "document", codeSha: next.codeSha, deliveryRevision: 3 });
     const current = version(evidence, next);
     await rm(frozenPath(before.evidence[0]!.id));
     expect((await files.read(current, item.before.evidenceId)).bytes.toString()).toBe("Before");

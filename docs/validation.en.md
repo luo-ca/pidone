@@ -129,6 +129,27 @@ Open `/` to go directly to the seeded Chat with the pending and past proposals. 
 
 Run `pnpm build` separately for the candidate and the actual merged version. For each version, start a separate fixture using the command above, fetch fresh sample IDs, and walk through the isolated workbench in a real browser. Record versions, commands and actual results, representative implementation screenshots, key measurements, new-window and mismatch evidence, and validation limits such as emulated touch. A design prototype or simulated new window is not implementation evidence. Stop each service after its walkthrough.
 
+<a id="main-outgoing-browser"></a>
+
+### Main mixed attachments: controlled browser checks and preview
+
+In separate candidate and integrated checkouts, use Node 24, the locked dependencies, system Git, OpenSpec and the matching Playwright Chromium:
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/main-outgoing.spec.ts --workers=1
+```
+
+The [suite](../tests/browser/main-outgoing.spec.ts) sends one input through the actual workbench in English at 1440 px and Simplified Chinese at 360 px. Controlled Main uses the real `send_message` tool to publish one normal reply with body text and five ordered items: screenshot, generated report, project copy, recording and acceptance report. Both widths check long names, real download filenames and bytes, reopening the same temporary database after changes to the sources, refresh, original review v1, failures without downloads or substitution, and draft, scroll and focus after closing previews. No upstream is used. Screenshots go to the Playwright results directory. Set an absolute `PIDONE_DELIVERY_OUTPUT_DIR` to also export `desktop.png` and `narrow.png`; use `run_check.outputs` to register them separately for each managed candidate or integrated check.
+
+Build before starting a manual preview on a free port, for example:
+
+```sh
+HOST=127.0.0.1 PORT=4179 PIDONE_MAIN_OUTGOING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
+```
+
+For managed previews use `PIDONE_MAIN_OUTGOING_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts` with the assigned loopback `HOST` and `PORT`, without `PIDONE_E2E_PORT`. Open `/` to enter **Cedar Trail · Main** directly; no model setup or input is needed. Click the leading thumbnail or icon to enlarge, read or play, then try the trailing download icon and **Original review v1** (the fixture also has v2). Use `.outgoing-materials > .outgoing-material` to locate rows in managed browser checks. Keep the fixture on loopback and stop it after review. This demonstrates controlled sending of synthetic material, not [live Main behavior](#main-outgoing-live).
+
 <a id="native-mcp-validation"></a>
 
 ### Native MCP validation
@@ -526,6 +547,20 @@ Examples of dedicated real-model checks (inspect each script's prerequisites and
 - `pnpm exec tsx scripts/verify-harness.ts`: uses ccProfile by default or `PIDONE_TEST_MODEL_ID`, a fresh build and Chromium. It tests collaboration, goal change and recovery in an isolated project; passing an existing completed acceptance directory rechecks that same delivery rather than rerunning the Task. Evidence is in `.pidone/harness-acceptance/`.
 - `pnpm exec tsx scripts/verify-model-settings.ts` is **legacy, not a current runnable UI acceptance entry**: it expects the old “完成” button and global role-model selection path. It used ccProfile and an isolated model library; sanitized evidence is in `.pidone/model-settings-acceptance/`. Use the controlled settings-scope checks above and obtain real-model evidence separately.
 - `pnpm exec tsx scripts/verify-multi-project.ts`: reads the saved Main/default connection (optionally `PIDONE_TEST_MODEL_ID`), checks real SDK project ownership in two isolated repositories without creating a formal Task; evidence is in `.pidone/multi-project-acceptance/`.
+
+<a id="main-outgoing-live"></a>
+
+### Dedicated live-model check: Main sends mixed attachments
+
+**Run once on the candidate and only with explicit approval for this task; it consumes real tokens.** Use Node 24, locked dependencies and system Git. Only [cc-profile.ts](../scripts/cc-profile.ts) reads the authorized dedicated `cc_opdsf` connection from the launch HOME's `.bashrc`. It does not execute the function, inherit daily model or project configuration, copy credentials or fall back. Do not run a connection probe first; the script creates a temporary HOME, Git project, conversation and data directory. It exercises the real Harness, Pi SDK and HTTP routes without a browser.
+
+```sh
+pnpm exec tsx scripts/verify-main-outgoing.ts --live-cc
+```
+
+For TaskLead's managed `run_check`, use `phase: "candidate"` and `outputs: ["main-outgoing-live.json"]`. Keep the launch HOME and run once in the foreground until exit. The script stops an unfinished turn after about three minutes and cleans up. It submits one synthetic Chinese request, allows the model requests needed for tool continuations, and does not generate a title, probe the connection, retry or follow redirects. To pass, the persisted history must contain one normal reply with body text and, in the requested order, the v1 screenshot, a new Markdown report and the project JSON. All three download names and bytes must match, with no new Task or changes to the goal or acceptance records.
+
+The [script](../scripts/verify-main-outgoing.ts) prints only sanitized JSON and also writes `main-outgoing-live.json` in the managed output directory. Exit 0 means passed, 2 means the connection is unavailable, and 1 means validation did not finish or did not pass. Record the actual status and stage without sharing connection details, raw conversations, databases or diagnostics. If the connection is unavailable or the outcome is unknown, do not resubmit, change connections or substitute [controlled browser results](#main-outgoing-browser).
 
 ### Task identifier naming
 
