@@ -1869,7 +1869,7 @@ export const Chat = memo(function Chat({ data, visible, source, onSourceDone, re
         {!review && <div className="deck-controls">
           {session.target === "main" && <SessionMemory key={session.id} sessionId={session.id} name={session.name} />}
           {viewport.width >= 970 && viewport.height >= 360 && (() => {
-            const label = t(workspaceMessages, view === "chat" ? (lastWork === "memory" ? "splitMemory" : lastWork === "files" ? "splitFiles" : lastWork === "evolution" ? "splitEvolution" : "splitBoard") : "exitSplit");
+            const label = t(workspaceMessages, view === "chat" ? (lastWork === "memory" ? "splitMemory" : lastWork === "files" ? "splitFiles" : "splitBoard") : "exitSplit");
             return <Button type="button" className="split-toggle" aria-label={label} onClick={() => view === "chat" ? ui.set({ view: lastWork, split: true }) : ui.set({ split: false })}>
               {view === "chat" ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
               <span className="tool-hint" aria-hidden="true">{label}</span>

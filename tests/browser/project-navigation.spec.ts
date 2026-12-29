@@ -2,20 +2,14 @@ import { test, expect } from "@playwright/test";
 
 test("desktop navigation, split and real readonly project files preserve state", async ({ page }) => {
   let historyReads = 0;
-  page.on("request", req => { if (new URL(req.url()).pathname === "/api/projects/P-000000000001/evolution") historyReads++; });
+  page.on("request", req => { if (new URL(req.url()).pathname.endsWith("/evolution")) historyReads++; });
   await page.goto("/projects/P-000000000001");
   const rail = page.getByRole("navigation", { name: "工作区导航" });
   const board = rail.getByRole("button", { name: "任务看板" });
   const chat = rail.getByRole("button", { name: "Chat" });
   const files = rail.getByRole("button", { name: "项目文件" });
-  const evolution = rail.getByRole("button", { name: "任务演进", exact: true });
+  const memory = rail.getByRole("button", { name: "记忆库", exact: true });
   await expect(board).toHaveAttribute("aria-current", "page");
-  await expect(rail.getByRole("button")).toHaveCount(5);
-  expect(await rail.getByRole("button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label")))).toEqual(["Chat", "任务看板", "任务演进", "项目文件", "记忆库"]);
-  await expect(page.getByRole("button", { name: "任务演进", exact: true })).toHaveCount(1);
-  await evolution.hover();
-  await expect(rail.locator(".workspace-rail-tip").filter({ hasText: "任务演进" })).toBeVisible();
-  expect(historyReads).toBe(0);
   await chat.focus();
   await page.keyboard.press("Enter");
   await expect(chat).toHaveAttribute("aria-current", "page");
@@ -32,13 +26,12 @@ test("desktop navigation, split and real readonly project files preserve state",
   await search.fill("persistent filter");
   await expect(board).toHaveAttribute("aria-current", "page");
   await expect(input).toHaveText("draft retained");
-  await evolution.focus();
+  await memory.focus();
   await page.keyboard.press("Enter");
-  await expect(evolution).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await expect(memory).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".memory-library")).toBeVisible();
   await expect(input).toBeVisible();
-  await expect.poll(() => historyReads).toBeGreaterThan(0);
-  await evolution.click();
+  await memory.click();
   await expect(input).toHaveText("draft retained");
   await files.click();
   await expect(input).toBeVisible();
@@ -64,30 +57,29 @@ test("desktop navigation, split and real readonly project files preserve state",
   await chat.click();
   await expect(input).toHaveText("draft retained");
   await expect(page.getByRole("button", { name: "移除附件 retained.txt" })).toBeVisible();
-  await evolution.click();
+  await memory.click();
   await expect(input).toBeHidden();
   await chat.click();
-  await expect(page.getByRole("button", { name: "与任务演进并排" })).toBeVisible();
-  await page.getByRole("button", { name: "与任务演进并排" }).click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await page.getByRole("button", { name: "与记忆库并排" }).click();
+  await expect(page.locator(".memory-library")).toBeVisible();
   await expect(input).toBeVisible();
   await page.getByRole("button", { name: "退出并排" }).click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await expect(page.locator(".memory-library")).toBeVisible();
   await expect(input).toBeHidden();
   await files.click();
   await chat.click();
-  await expect(page.getByRole("button", { name: "与项目文件并排" })).toBeVisible();
   await page.getByRole("button", { name: "与项目文件并排" }).click();
-  await evolution.click();
+  await board.click();
   await expect(input).toBeVisible();
   await page.setViewportSize({ width: 360, height: 800 });
-  await expect(evolution).toHaveAttribute("aria-current", "page");
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await expect(board).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".board")).toBeVisible();
   await expect(input).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await chat.click();
   await expect(input).toHaveText("draft retained");
   await expect(page.getByRole("button", { name: "移除附件 retained.txt" })).toBeVisible();
+  expect(historyReads).toBe(0);
 });
 
 test("reading position, delayed selection and pending chat content stay isolated", async ({ page }) => {
@@ -267,27 +259,60 @@ test("narrow search returns to results and restores focus", async ({ page }) => 
   await expect.poll(() => results.evaluate(el => el.scrollTop)).toBe(position);
 });
 
-test("English navigation exposes the evolution entry once", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
-  await page.goto("/projects/P-000000000001");
-  const entry = page.getByRole("button", { name: "Task evolution", exact: true });
-  await expect(entry).toHaveCount(1);
-  await entry.focus();
-  await page.keyboard.press("Enter");
-  await expect(entry).toHaveAttribute("aria-current", "page");
-  const view = page.locator(".workspace-evolution");
-  await expect(view).toBeVisible();
-  await expect(view).toHaveAccessibleName("Task evolution");
-  await expect(view.getByRole("heading")).toHaveCount(0);
-});
+for (const [locale, navigation, names] of [
+  ["zh-CN", "工作区导航", ["Chat", "任务看板", "项目文件", "记忆库"]],
+  ["en", "Workspace navigation", ["Chat", "Task board", "Project files", "Memory library"]],
+] as const) {
+  for (const width of [1440, 360]) {
+    test(`${locale} ${width}px rail has only four icon buttons in keyboard order`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript(language => localStorage.setItem("pidone.language", language), locale);
+      await page.goto("/projects/P-000000000001");
+      const rail = page.getByRole("navigation", { name: navigation });
+      const buttons = rail.getByRole("button");
+      await expect(buttons).toHaveCount(names.length);
+      await expect(buttons.nth(1)).toHaveAttribute("aria-current", "page");
+      await expect(rail.locator(".workspace-rail-entry")).toHaveCount(4);
+      await expect(page.locator(".workspace-evolution")).toHaveCount(0);
+      await buttons.first().focus();
+      for (const [i, name] of names.entries()) {
+        const button = buttons.nth(i);
+        await expect(button).toBeFocused();
+        await expect(button).toHaveAccessibleName(name);
+        await expect(button).toHaveText("");
+        await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+        await expect(button).toHaveAttribute("data-hover-intent", "keyboard");
+        const tip = rail.locator(".workspace-rail-entry").nth(i).locator(".workspace-rail-tip");
+        await expect(tip).toBeVisible();
+        await expect(tip).toHaveText(name);
+        await page.keyboard.press("Tab");
+      }
+      expect(await rail.evaluate(el => el.contains(document.activeElement))).toBe(false);
+      for (const [i, name] of names.entries()) {
+        const button = buttons.nth(i);
+        await button.hover();
+        await expect(button).toHaveAttribute("data-hover-intent", "pointer");
+        await expect(rail.locator(".workspace-rail-tip").filter({ hasText: name })).toBeVisible();
+        await button.click();
+        await expect(button).toHaveAttribute("aria-current", "page");
+        await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
+        if (i === 0) {
+          const split = page.locator(".workspace-chat .split-toggle");
+          await expect(split).toHaveCount(width === 360 ? 0 : 1);
+          if (width !== 360) await expect(split).toHaveAccessibleName(locale === "en" ? "Split with task board" : "与任务看板并排");
+        }
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
+}
 
 test("360px uses single view and returns from reading to directory", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/projects/P-000000000001");
   const rail = page.getByRole("navigation", { name: "工作区导航" });
   await expect(rail.getByRole("button", { name: "任务看板" })).toHaveAttribute("aria-current", "page");
-  await rail.getByRole("button", { name: "任务演进" }).click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await expect(page.locator(".board")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await rail.getByRole("button", { name: "项目文件" }).click();
   await page.getByRole("button", { name: "preview-dir" }).click();

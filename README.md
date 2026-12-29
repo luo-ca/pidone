@@ -18,7 +18,7 @@ Give PiDone a feature to build in your local Git repo. Review the plan, then let
   <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/01-workbench.png" alt="PiDone chat beside the Notebook task board, with work in progress, in review, and completed" />
 </picture></a>
 
-*Discuss a feature while keeping other work in view. These screenshots show the real English UI with controlled demo data, not a live model trial or one continuous run. Select a screenshot for the full-size image, or [browse the originals on GitHub](https://github.com/pphboy/pidone/tree/main/docs/assets/screenshots).*
+*Discuss a feature while keeping other work in view. These screenshots show an earlier English build with controlled demo data, not a live model trial or one continuous run. Its navigation differs from the current workbench. Select a screenshot for the full-size image, or [browse the originals on GitHub](https://github.com/pphboy/pidone/tree/main/docs/assets/screenshots).*
 
 ## From a request to something you can try
 
@@ -152,6 +152,8 @@ You confirm the scope so Main can draft an OpenSpec proposal. Work starts only w
 
 <a name="2-run-tasks-in-parallel-and-follow-the-work"></a>
 
+The left rail has four entries: **Chat**, **Task board**, **Project files**, and **Memory library**. Use the board to see how many Workers are active across the project and what’s happening on each task. Open a task card and select **Team** to see its members and public logs. [See how the board and Chat work side by side](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#navigation-and-chat-layout).
+
 <a href="docs/assets/screenshots/03-execution.png"><picture>
   <source srcset="docs/assets/screenshots/03-execution.png" type="image/png" />
   <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/03-execution.png" alt="Notebook's separate Search and Tags task, with Index and Filters Workers and a public command log open" />
@@ -163,12 +165,7 @@ You confirm the scope so Main can draft an OpenSpec proposal. Work starts only w
 
 TaskLead checks the candidate and submits evidence before either merge path. PiDone merges a verified candidate automatically by default. If you chose manual review at creation, only the version you approve is authorized to merge; requesting changes sends the task back to the team to implement and verify a new candidate. PiDone independently rechecks the merged result before reporting delivery. For web work, both versions need tests, a running app, and browser checks of the actual behavior. For work such as documentation or scripts, verification checks the files or command output instead.
 
-<a href="docs/assets/screenshots/04-evolution.png"><picture>
-  <source srcset="docs/assets/screenshots/04-evolution.png" type="image/png" />
-  <img src="https://raw.githubusercontent.com/pphboy/pidone/main/docs/assets/screenshots/04-evolution.png" alt="Notebook Task Evolution view showing two merged tasks and separate branches for work in progress, paused, or in review" />
-</picture></a>
-
-*Task Evolution shows where work branched and merged from Git history. An execution log isn't a version update.*
+Open **Review** on the task to inspect evidence for the submitted or delivered version.
 
 ## Built with PiDone
 

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const fixtureApi = "/api/projects/P-000000000001";
 
-/** Keep chat-only task fixtures out of later board and evolution scenarios. */
+/** Keep chat-only task fixtures out of later board scenarios. */
 export function trackChatFixtureTasks() {
   const ids = new Set<string>();
   test.afterEach(async ({ request }) => {

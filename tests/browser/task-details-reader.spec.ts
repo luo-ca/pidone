@@ -233,10 +233,9 @@ for (const width of [1440, 360, 390]) {
       await expect(prototype).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(card.locator(".card-open")).toBeFocused();
-      if (width === 1440) {
-        await page.getByRole("button", { name: "任务演进", exact: true }).click();
-        await page.locator(`.tree-task[data-task-id="${archive.task.id}"]`).click();
-      } else await page.locator(`.task-card[data-task-id="${archive.task.id}"]`).click();
+      const archiveCard = page.locator(`.task-card[data-task-id="${archive.task.id}"] .card-open`);
+      if (!(await archiveCard.count())) await page.locator(".completed-toggle[aria-expanded=false]").click();
+      await archiveCard.click();
       await expect(todoList.locator(".todo.done span")).toHaveText(markers.archive.todos);
       await expect(detail.getByRole("button", { name: /试用原型/ })).toHaveCount(0);
       await openChange.click();
@@ -255,7 +254,7 @@ for (const width of [1440, 360, 390]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "任务看板", exact: true }).click();
+      await expect(archiveCard).toBeFocused();
       await page.locator(`.task-card[data-task-id="${empty.task.id}"]`).click();
       await expect(detail.locator(".todos-section")).toContainText("尚无可追踪检查项");
     } finally {

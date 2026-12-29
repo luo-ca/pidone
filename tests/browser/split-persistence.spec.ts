@@ -3,7 +3,7 @@ import { trackChatFixtureTasks } from "./chat-task.fixture";
 
 const trackChatTask = trackChatFixtureTasks();
 
-for (const [name, selector] of [["任务看板", ".board"], ["任务演进", ".workspace-evolution"], ["项目文件", ".project-files"]] as const) {
+for (const [name, selector] of [["任务看板", ".board"], ["项目文件", ".project-files"], ["记忆库", ".memory-library"]] as const) {
   test(`split restores ${name} and width on reload`, async ({ page }) => {
     await page.goto("/projects/P-000000000001");
     const rail = page.getByRole("navigation", { name: "工作区导航" });
@@ -23,6 +23,72 @@ for (const [name, selector] of [["任务看板", ".board"], ["任务演进", ".w
     await page.reload();
     await expect(separator).toBeHidden();
     await expect(rail.getByRole("button", { name: "任务看板" })).toHaveAttribute("aria-current", "page");
+  });
+}
+
+for (const [locale, navigation, boardName, inputName, widthName, enterLabel, exitLabel] of [
+  ["zh-CN", "工作区导航", "任务看板", "输入消息", "调整左侧 Chat 宽度", "与任务看板并排", "退出并排"],
+  ["en", "Workspace navigation", "Task board", "Enter message", "Adjust left chat width", "Split with task board", "Exit split view"],
+] as const) for (const narrow of [false, true]) {
+  test(`${locale} legacy split restores on ${narrow ? "360px reload and widen" : "desktop reload"}`, async ({ page, request }) => {
+    const projectId = "P-000000000001";
+    const project = `/projects/${projectId}`;
+    const preferenceKey = `pidone-ui:${projectId}`;
+    const response = await request.post(`/api${project}/sessions`, { data: { name: `Legacy split ${locale}` } });
+    expect(response.ok()).toBe(true);
+    const session = await response.json() as { id: string; name: string };
+    const snapshot = await (await request.get(`/api${project}/snapshot`)).json() as { sessions: { id: string; target: string; updatedAt: string }[] };
+    const knownMainSessionIds = snapshot.sessions.filter(row => row.target === "main").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(row => row.id);
+    const draft = `Legacy draft ${locale}`;
+    const saved = { splitWork: "evolution", standaloneChat: false, sidebarWidth: narrow ? 900 : 490, sessionId: session.id,
+      knownMainSessionIds, drafts: { [session.id]: draft }, references: {} };
+    await page.addInitScript(({ language, key, saved }) => {
+      localStorage.setItem("pidone.language", language);
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ state: saved, version: 0 }));
+    }, { language: locale, key: preferenceKey, saved });
+    const evolutionRequests: string[] = [];
+    page.on("request", req => { if (new URL(req.url()).pathname === `/api${project}/evolution`) evolutionRequests.push(req.url()); });
+    if (narrow) await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(project);
+    const rail = page.getByRole("navigation", { name: navigation });
+    const board = rail.getByRole("button", { name: boardName, exact: true });
+    const input = page.getByRole("textbox", { name: inputName });
+    const separator = page.getByRole("separator", { name: widthName });
+    const readPreference = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!).state, preferenceKey);
+    await expect(board).toHaveAttribute("aria-current", "page");
+    await page.reload();
+    await expect(board).toHaveAttribute("aria-current", "page");
+    await expect(page.locator(".board")).toBeVisible();
+    if (narrow) {
+      await expect(input).toBeHidden();
+      await expect(separator).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.setViewportSize({ width: 1060, height: 800 });
+    }
+    await expect(page.locator(".session-trigger")).toContainText(session.name);
+    await expect(input).toHaveText(draft);
+    await expect(page.locator(".task-area")).toHaveCSS("grid-column-start", "3");
+    const expectedWidth = narrow ? 604 : 490;
+    await expect(separator).toHaveAttribute("aria-valuenow", String(expectedWidth));
+    await expect(page.locator(".workspace-chat")).toHaveCSS("width", `${expectedWidth}px`);
+    expect((await readPreference()).sidebarWidth).toBe(saved.sidebarWidth);
+    await separator.press("ArrowLeft");
+    await expect.poll(readPreference).toMatchObject({ splitWork: "board", sidebarWidth: expectedWidth - 20, sessionId: session.id, drafts: saved.drafts });
+    await page.reload();
+    await expect(separator).toHaveAttribute("aria-valuenow", String(expectedWidth - 20));
+    await expect(board).toHaveAttribute("aria-current", "page");
+    await expect(input).toHaveText(draft);
+
+    await rail.getByRole("button", { name: "Chat", exact: true }).click();
+    await page.getByRole("button", { name: enterLabel, exact: true }).click();
+    await expect(board).toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: exitLabel, exact: true }).click();
+    await page.reload();
+    await expect(board).toHaveAttribute("aria-current", "page");
+    await expect(separator).toHaveCount(0);
+    await expect(input).toBeHidden();
+    expect(await readPreference()).toMatchObject({ splitWork: null, sessionId: session.id, drafts: saved.drafts });
+    expect(evolutionRequests).toEqual([]);
   });
 }
 

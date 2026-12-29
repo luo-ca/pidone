@@ -19,7 +19,7 @@ import {
 import { useTaskTeam } from "../task-team-query";
 import { MemberDuration, MemberStatus, useTeamRosterHint } from "./team-member";
 import { IdentityCopy } from "./identity-copy";
-import { useEvolutionActivitySession } from "../evolution-activity";
+import { useUI } from "../state";
 import type { Execution, TaskEvent, TaskView } from "../../shared/contracts";
 import {
   buildLogRecords,
@@ -103,7 +103,7 @@ export function TaskTeam({
 }: TaskTeamProps) {
   const { t, locale } = useI18n();
   const team = useTaskTeam(task.id, active);
-  const connected = useEvolutionActivitySession(active);
+  const connected = useUI(state => active && state.eventsOpen);
   const summaries = useMemo(() => new Map(team.data?.members.map(member => [member.id, member]) ?? []), [team.data]);
   const [filter, setFilter] = useState("all");
   const [bottom, setBottom] = useState(true);

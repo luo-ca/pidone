@@ -51,7 +51,7 @@ const gate = () => {
 const deletionResponse = (page: Page, id: string) => page.waitForResponse(response =>
   new URL(response.url()).pathname === del(id) && response.request().method() === 'POST');
 const setEventsBlocked = async (request: APIRequestContext, blocked: boolean) => {
-  expect((await request.post('/__test/evolution/connection', { data: { blocked } })).ok()).toBe(true);
+  expect((await request.post('/__test/events/connection', { data: { blocked } })).ok()).toBe(true);
 };
 const saveFocusEvidence = (info: TestInfo, scenario: string, state: { transitions: string[]; query: string; current: string; scrollTop?: { before: number; after: number } }) =>
   writeFile(info.outputPath(`${scenario}-focus.json`), JSON.stringify(state, null, 2) + '\n');
@@ -541,7 +541,7 @@ test('uses the server-selected neighbor even when that session is not in the bro
   await page.goto(`${project}?chat=${target.id}`);
   await search(page).fill(target.name);
   await openDelete(page, target.id);
-  const block = (blocked: boolean) => request.post('/__test/evolution/connection', { data: { blocked } });
+  const block = (blocked: boolean) => request.post('/__test/events/connection', { data: { blocked } });
   expect((await block(true)).ok()).toBe(true);
   try {
     const newer = await add(request, 'V5 new neighbor absent from cache');
@@ -575,7 +575,7 @@ for (const receiveReplay of [true, false]) {
     const completion = page.locator('#message-center-panel').getByText('Session deletion fixture — previous completion');
     await expect(completion).toBeVisible();
 
-    const block = (blocked: boolean) => request.post('/__test/evolution/connection', { data: { blocked } });
+    const block = (blocked: boolean) => request.post('/__test/events/connection', { data: { blocked } });
     expect((await block(true)).ok()).toBe(true);
     try {
       const deleted = await request.post(del(target.id), { data: { confirmed: true } });

@@ -342,10 +342,7 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .workbench.chat-docked.workbench-split { grid-template-columns: 54px var(--sidebar-width) minmax(0, 1fr); }
 .workbench .workspace-chat { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; }
 .workbench .workspace-files { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; }
-.workbench .workspace-evolution { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 14px var(--aw-workspace-inset); }
-.workbench .workspace-evolution[hidden] { display: none; }
-.workspace-evolution .evolution-content { min-width: 0; padding: 0; }
-.workbench.workbench-split :is(.task-area, .workspace-files, .workspace-evolution) { grid-column: 3; }
+.workbench.workbench-split :is(.task-area, .workspace-files) { grid-column: 3; }
 
 
 /* Project message center */
@@ -426,15 +423,15 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 }
 
 /* Actual interactive surfaces; keep structural containers and status markers separate. */
-:is(.workspace-rail-entry button, .project-header .brand-home::before, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading :is(.task-header-chat, .task-delete-trigger, .sheet-close), .task-reading-header button, .task-material-row button, .task-monitor-trigger, .evolution-task, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button) {
+:is(.workspace-rail-entry button, .project-header .brand-home::before, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading :is(.task-header-chat, .task-delete-trigger, .sheet-close), .task-reading-header button, .task-material-row button, .task-monitor-trigger, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button) {
   transition: background-color var(--aw-hover-out) var(--aw-hover-ease), color var(--aw-hover-out) var(--aw-hover-ease);
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :is(.workspace-rail-entry button, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading :is(.task-header-chat, .task-delete-trigger, .sheet-close), .task-reading-header button, .task-material-row button, .task-monitor-trigger, .evolution-task, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button):hover:not(:disabled):not([aria-disabled="true"]), .project-header .brand-home:hover::before { transition-duration: var(--aw-hover-in); }
+  :is(.workspace-rail-entry button, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading :is(.task-header-chat, .task-delete-trigger, .sheet-close), .task-reading-header button, .task-material-row button, .task-monitor-trigger, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button):hover:not(:disabled):not([aria-disabled="true"]), .project-header .brand-home:hover::before { transition-duration: var(--aw-hover-in); }
 }
-:is(.workspace-rail-entry button, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading button, .task-reading-header button, .task-material-row button, .task-monitor-trigger, .evolution-task, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button):is(:focus-visible, :focus-within, :active), .project-header .brand-home:is(:focus-visible, :active)::before { transition: none !important; }
+:is(.workspace-rail-entry button, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading button, .task-reading-header button, .task-material-row button, .task-monitor-trigger, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button):is(:focus-visible, :focus-within, :active), .project-header .brand-home:is(:focus-visible, :active)::before { transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.workspace-rail-entry button, .project-header .brand-home::before, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading button, .task-reading-header button, .task-material-row button, .task-monitor-trigger, .evolution-task, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button) { transition: none !important; }
+  :is(.workspace-rail-entry button, .project-header .brand-home::before, .docked-chat .session-trigger, .session-row, .message-entry, .task-details-sheet .drawer-heading button, .task-reading-header button, .task-material-row button, .task-monitor-trigger, .task-team-arrows button, .task-team-icon, .task-team-member-row, .task-team-reader-back, .task-team-reader-sequence button, .project-files-row, .memory-results button, .settings-nav > button, .settings-scope-control button, .project-switcher, .project-directory-entries > button, .proposal-prototype-button) { transition: none !important; }
 }
 
 /* Use the board rhythm for the project list, file browser and memory editor. */
@@ -468,8 +465,6 @@ body.chat-resizing { user-select: none; cursor: col-resize; }
 .workbench .memory-results button strong { font-size: var(--aw-text-body); }
 .workbench .memory-tool-slot .btn { border-radius: var(--aw-radius-md); }
 
-.workbench .evolution-task { box-shadow: 0 1px 2px color-mix(in srgb, var(--aw-ink) 6%, transparent); }
-.workbench .evolution-task-heading > strong { font-size: var(--aw-text-meta); }
 .task-details-sheet .drawer-heading { background: var(--aw-canvas); border-bottom: 1px solid var(--aw-line); }
 .task-details-sheet .drawer-heading .dialog-heading h2 { font-size: 16px; line-height: 1.45; }
 .session-picker .session-row { border-radius: var(--aw-radius-md); }

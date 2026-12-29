@@ -161,7 +161,7 @@ PIDONE_MAIN_SKILL_ACTIONS_PREVIEW=1 pnpm test:e2e tests/browser/main-skill-actio
 
 `soft-hover-handoff` 还检查点击消息后在同一按钮内移动不会重新计时，以及隐藏或移除工具时定位提示会消失。
 
-手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例工作台先检查顶栏项目入口：连续移动于文件夹、项目名和箭头，只出现一份完整路径提示；点击或按键打开控制面板，关闭回焦但不补弹。进 Main Chat 用并排和新建 Main 对照样式与计时：快速划过不显示、连续停留 450 毫秒后以 160 毫秒渐显，换目标重计，Tab 即时显示。再检查嵌套身份和行尾动作、动态文本更新、附件和编辑器引用、带标题和无标题的 Markdown、精确数值、资料工具、演进图、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
+手动检查时，启动默认隔离服务 `pnpm exec tsx tests/e2e-server.ts`，从 `/` 检查全局设置。要直接进入含示例会话的 Main Chat，另用 `PIDONE_CHAT_SCROLL_PREVIEW=1` 启动并打开 `/__test/chat-scroll/preview`（该模式的 `/` 会重定向到项目）。在示例工作台先检查顶栏项目入口：连续移动于文件夹、项目名和箭头，只出现一份完整路径提示；点击或按键打开控制面板，关闭回焦但不补弹。进 Main Chat 用并排和新建 Main 对照样式与计时：快速划过不显示、连续停留 450 毫秒后以 160 毫秒渐显，换目标重计，Tab 即时显示。再检查嵌套身份和行尾动作、动态文本更新、附件和编辑器引用、带标题和无标题的 Markdown、精确数值、资料工具、清词、团队筛选和 Skill 审批。以桌面、真实并排、360／390px、两种语言、触控及减少动态效果重复检查提示是否唯一、不裁切、不改变按钮命中、未读状态或滚动位置；信息补全不当作重复操作提示。`soft-hover-settings` 附带底色／提示逐帧 JSON 及窄屏几何，`soft-hover-actions` 将代表截图写到相应用例输出目录。候选与合入版均须实际浏览器复验，自动采样不是验收结论。
 
 构建后分别运行布局、共享提示、团队筛选复制及原生缩放的定向用例：
 
@@ -355,7 +355,7 @@ pnpm test:e2e tests/browser/task-execution-team.spec.ts tests/browser/execution-
 PIDONE_TASK_EXECUTION_TEAM_PREVIEW=1 HOST=127.0.0.1 PORT=4497 pnpm exec tsx tests/e2e-server.ts
 ```
 
-两条命令分别运行。手动试用在隔离服务的 `/`（或 `/__test/task-execution-team/preview`）打开「执行方案试用 · Task execution presets」，按[任务操作步骤](usage.md#调整已创建任务的执行方案)进入「团队 → 成员」旁的滑杆；启动日志还列出看板、无成员任务及第二项目。试用服务包含强权限测试控制，只可用于隔离环境并绑定回环，试用后停止。Chromium 打开实际生产构建，覆盖简中和英文桌面及 360px 窄屏、看板和任务演进双入口、直接调整与先选后调、个人库跨项目重读、关闭取消、恢复与撤销、失效修正和过期冲突。核对 ✓ 应用后重读、图标提示和键盘回焦、无横向溢出，以及成员翻页、日志筛选、展开和阅读位置不受影响。回归提案创建、历史只读、目标变更及人工验收权限。受控 Actor 仅证明应用接线和浏览器行为。
+两条命令分别运行。手动试用在隔离服务的 `/`（或 `/__test/task-execution-team/preview`）打开「执行方案试用 · Task execution presets」，按[任务操作步骤](usage.md#调整已创建任务的执行方案)进入「团队 → 成员」旁的滑杆；启动日志还列出看板、无成员任务及第二项目。试用服务包含强权限测试控制，只可用于隔离环境并绑定回环，试用后停止。Chromium 打开实际生产构建，覆盖简中和英文桌面及 360px 窄屏、看板入口、直接调整与先选后调、个人库跨项目重读、关闭取消、恢复与撤销、失效修正和过期冲突。核对 ✓ 应用后重读、图标提示和键盘回焦、无横向溢出，以及成员翻页、日志筛选、展开和阅读位置不受影响。回归提案创建、历史只读、目标变更及人工验收权限。受控 Actor 仅证明应用接线和浏览器行为。
 
 另用上面的 Vitest 专项验证服务端原子校验和运行边界。用真实 Pi SDK 发请求到隔离的回环 HTTP 模型端点，观察同一任务下旧 TaskLead 调用、运行中和已受理排队的 Worker 继续使用 A、应用后新受理 Worker 使用 B、下一次空闲新 TaskLead 调用使用 B。核对实际模型路由、执行 ID、Skill 索引、显式引用及使用记录，并对照重启、恢复和目标变更；不能只检查界面或数据库。回环模型与受控 Actor 不替代外部上游验收。可将断言后的脱敏观测写到已存在目录：
 
@@ -382,15 +382,36 @@ PIDONE_E2E_HTTPS_PORT=4411 pnpm exec playwright test tests/browser/z-chat.spec.t
 
 浏览器用例核对实际子资源响应、样式、图片解码和脚本交互，以及首屏加载失败、手动刷新和旧 iframe 消息。使用同一 Playwright 命令时省略 `PIDONE_E2E_HTTPS_PORT` 即可检查本机 HTTP 直连。
 
-### 任务演进非空视觉取证
+### 看板、团队与实时重连
 
-先 `pnpm build`，再运行 `PIDONE_EVOLUTION_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`。这会在独立临时 Git 仓库启动时创建真实分支及汇回、两个有轨执行任务、无轨执行和静态任务；不是用户数据。服务仅允许本机 Host/Origin，且测试服务只绑定 loopback；它包含强权限测试接口，不得作为生产服务或向不可信用户开放。打开 `http://127.0.0.1:4497/projects/P-000000000001`，看板点击「任务演进」。启动日志或 `GET /__test/evolution/preview` 返回本次随机 ID；打开演进后，在本机执行 `curl -X POST -H 'Content-Type: application/json' -d '{"text":"受控公开进展"}' http://127.0.0.1:4497/__test/evolution/<active ID>/output`，对应卡显示新日志并轻跳。事件经测试夹具的 Store → 现有 SSE，不是 SDK 或真实模型输出；关闭再打开不会补播。完成后停止服务。
+安装 Chromium 后，在仓库根目录执行：
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/active-workers.spec.ts tests/browser/project-navigation.spec.ts \
+  tests/browser/split-persistence.spec.ts tests/browser/team-sse-reconnect.spec.ts \
+  tests/browser/worker-execution-detail.spec.ts tests/browser/task-elapsed.spec.ts
+```
+
+用例使用回环测试服务、临时项目和受控 Worker，不接入日常项目或真实模型。双任务用例经 Store → 原生 EventSource 交错发送可区分的公开输出，核对看板人数、头像、各卡动态与「团队」成员及日志的归属。关闭详情应回到入口焦点，保留并排 Chat 和草稿。断线后看板显示「—」且不显示旧活跃头像，团队和运行中 Worker 的执行详情保留上次记录并提示断线；重连校准，不补播历史反馈，确认空闲才显示 0。用例还检查已移除的历史接口返回 404，并记录浏览器请求和事件以核对无历史请求或图专属输出推送。
+
+实际浏览器中核对简中与英文桌面及 360px：左栏仅有 Chat、任务看板、项目文件、记忆库，仍有悬停和键盘提示；旧并排布局保留原会话、草稿和限幅后的宽度，右侧恢复看板，窄屏暂只显示看板，未主动退出则放宽后恢复并排。对照看板和详情累计时长，在「验收」查看对应版本的证据。交付时分别复验候选与合入构建，保留代表截图和请求／事件证据。受控用例不能证明真实模型自主执行。
+
+<a name="任务演进非空视觉取证"></a>
+
+### 历史流程：任务演进非空视觉取证
+
+以下是已移除功能的记录，不是当前复跑入口。旧夹具和脚本见[仍含旧入口的 v0.15.0 源码](https://github.com/pphboy/pidone/tree/v0.15.0)；下列命令只记录当时的环境。现行检查见[看板、团队与实时重连](#看板团队与实时重连)。
+
+旧流程先 `pnpm build`，再运行 `PIDONE_EVOLUTION_PREVIEW=1 PORT=4497 pnpm exec tsx tests/e2e-server.ts`。这会在独立临时 Git 仓库启动时创建真实分支及汇回、两个有轨执行任务、无轨执行和静态任务；不是用户数据。服务仅允许本机 Host/Origin，且测试服务只绑定 loopback；它包含强权限测试接口，不得作为生产服务或向不可信用户开放。打开 `http://127.0.0.1:4497/projects/P-000000000001`，看板点击「任务演进」。启动日志或 `GET /__test/evolution/preview` 返回本次随机 ID；打开演进后，在本机执行 `curl -X POST -H 'Content-Type: application/json' -d '{"text":"受控公开进展"}' http://127.0.0.1:4497/__test/evolution/<active ID>/output`，对应卡显示新日志并轻跳。事件经测试夹具的 Store → 现有 SSE，不是 SDK 或真实模型输出；关闭再打开不会补播。完成后停止服务。
 
 `scripts/evolution-evidence.mjs` 在该服务上生成 1280×800 和 360×800 原型 log 版／实装截图、实际浏览器 WebM 录屏及标注实际采集区间的截图；需要本机 `/tmp/pidone-tree-worker.prototype.html`。默认保存到 `/tmp/pidone-evolution-evidence/`，支持 `EVIDENCE_URL`、`EVIDENCE_DIR` 和 `EVIDENCE_LABEL`。桌面 overview 缩小两次以容纳两条执行轨、汇回与无轨任务；小比例文字较小，另看初始视野、输出截图及录屏。截图间隔包含请求、轮询与截图开销，`frame-timing.json` 的时间不是动画开始时间；不能仅凭这些帧断言单次跳动，须查看录屏并结合浏览器测试。受控输出不代表真实 Agent 工作。
 
-### 任务演进性能基准
+<a name="任务演进性能基准"></a>
 
-在同一机器、Node 24、Git 和已安装 Chromium 上串行比较，基线与候选分别用独立检出和各自构建，复制完全相同版本的 `scripts/benchmark-evolution.ts` 到基线检出；不改目标分支。两边安装相同锁文件依赖，分别执行 `pnpm build`，然后各自执行（输出目录使用不同绝对路径）：
+### 历史流程：任务演进性能基准
+
+下列方法与历史实测仅适用于原版本；已移除的基准脚本不是当前验证入口。历史对照在同一机器、Node 24、Git 和已安装 Chromium 上串行比较，基线与候选分别用独立检出和各自构建，复制完全相同版本的 `scripts/benchmark-evolution.ts` 到基线检出；不改目标分支。两边安装相同锁文件依赖，分别执行 `pnpm build`，然后各自执行（输出目录使用不同绝对路径）：
 
 ```sh
 PIDONE_BENCH_PORT=4593 PIDONE_DELIVERY_OUTPUT_DIR=/绝对路径/基线或候选 pnpm exec tsx scripts/benchmark-evolution.ts 85 5 --browser

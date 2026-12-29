@@ -14,7 +14,6 @@ import { ServiceLogs } from "../src/server/logs.js";
 import { attachFixtureRuntime as registerRuntimeRoutes } from "./project-server.js";
 import type { Execution, MessageType, Proposal, Task, TaskEvent } from "../src/shared/contracts.js";
 import { normalizeTagList, tagListSchema } from "../src/shared/contracts.js";
-import { evolutionFixture, singleEvolutionFixture } from "./evolution-fixture.js";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { previewHttpsProxy } from "../scripts/https-preview-proxy.js";
@@ -63,7 +62,6 @@ await writeFile(join(root, "ignored-fixture", "hidden.txt"), "hidden fixture\n")
 await writeFile(join(root, "hidden-fixture", "secret.txt"), "hidden fixture\n");
 await exec("git", ["add", ".gitignore"], { cwd: root });
 await exec("git", ["add", "-f", "ignored-fixture/tracked.txt"], { cwd: root });
-// Evolution fixtures merge real branches and need a clean project index.
 await exec("git", ["-c", "user.name=PiDone Fixture", "-c", "user.email=fixture@localhost", "-c", "commit.gpgsign=false", "commit", "-m", "Seed browser file fixtures"], { cwd: root });
 await mkdir(join(root, "preview-dir"));
 await writeFile(join(root, "preview-dir", "sample.html"), "<script>window.previewExecuted = true</script>\nPreview source\n");
@@ -1771,107 +1769,80 @@ app.post<{ Body: ModelSave }>("/__test/models/external", async (request) => {
   const external = new ModelSettingsStore(config.globalModelSettingsFile);
   try { return external.save(request.body); } finally { external.close(); }
 });
-// Force an actual SSE transport loss, without mocking its events in the browser.
-let evolutionEventsBlocked = false;
-const evolutionEventSockets = new Set<import("node:net").Socket>();
-app.addHook("onRequest", (request, reply, done) => {
-  if (request.url.startsWith("/api/projects/P-000000000001/events?")) {
-    if (evolutionEventsBlocked) { void reply.code(503).send(); return; }
+// Force actual transport failures (not a terminal HTTP error), so native
+// EventSource can keep retrying until the test restores the connection.
+let projectEventsBlocked = false;
+const projectEventSockets = new Set<import("node:net").Socket>();
+app.addHook("onRequest", (request, _reply, done) => {
+  if (request.url.split("?", 1)[0] === "/api/projects/P-000000000001/events") {
     const socket = request.raw.socket;
-    evolutionEventSockets.add(socket);
-    socket.once("close", () => evolutionEventSockets.delete(socket));
+    if (projectEventsBlocked) { socket.destroy(); return; }
+    projectEventSockets.add(socket);
+    socket.once("close", () => projectEventSockets.delete(socket));
   }
   done();
 });
-app.post<{ Body: { blocked: boolean } }>("/__test/evolution/connection", request => {
-  evolutionEventsBlocked = request.body.blocked;
-  if (evolutionEventsBlocked) for (const socket of evolutionEventSockets) socket.destroy();
+app.post<{ Body: { blocked: boolean } }>("/__test/events/connection", request => {
+  projectEventsBlocked = request.body.blocked;
+  if (projectEventsBlocked) for (const socket of projectEventSockets) socket.destroy();
   return { ok: true };
 });
-const evolutionContexts = new Map<string, { task: Awaited<ReturnType<typeof evolutionFixture>>["a"]; save: Awaited<ReturnType<typeof evolutionFixture>>["save"] }>();
-const evolutionTasks = new Set<string>();
-app.post("/__test/evolution/single", async () => {
-  const previous = new Set(store.listTasks().map(task => task.id));
-  try {
-    const { task, base } = await singleEvolutionFixture(root, store);
-    return { task: task.id, base };
-  } finally {
-    for (const task of store.listTasks()) if (!previous.has(task.id)) evolutionTasks.add(task.id);
-  }
-});
-async function setupEvolution() {
-  const previous = new Set(store.listTasks().map(task => task.id));
-  try {
-  const graph = await evolutionFixture(root, store);
-  // Keep the integrated parallel contribution, then add genuine in-progress work
-  // beyond its merge so its live tip is a task update rather than the merge itself.
-  await graph.save(graph.b, "ongoing.txt", "parallel work in progress");
-  const active = await graph.create("任务关系浏览（Git 标题保留）", graph.mergedA);
-  await graph.save(active, "c.txt", "first update");
-  const paused = await graph.create("窄屏信息整理", graph.mergedA);
-  await graph.save(paused, "d.txt", "paused update");
-  store.patchTask(paused.id, { status: "paused", pauseReason: "等待继续" });
-  const fresh = await graph.create("准备下一次更新", graph.mergedA);
-  const queued = store.insertTask(taskFixture(store, { title: "等待开始的任务", createdAt: new Date(Date.now() - 3_500_000).toISOString() }));
-  const broken = store.insertTask(taskFixture(store, { title: "历史暂不可用的任务", status: "failed", baseSha: "f".repeat(40), createdAt: new Date(Date.now() - 3_400_000).toISOString() }));
-  const plan = join(active.worktree!, "prototype-todos.md");
-  await writeFile(plan, "- [x] 追踪任务起点\n- [ ] 连接实际更新\n");
-  store.patchTask(active.id, { relatedTaskId: graph.a.id, artifacts: { tasks: [plan] }, phase: "正在连接任务更新" });
-  const session = store.createSession(active.title, active.id);
-  store.putExecution({ id: `${active.id}-worker`, taskId: active.id, sessionId: session.id, role: "worker", name: "演进界面实现", model: "fixture/model", thinkingLevel: "high", status: "running", assignment: "构建任务关系", result: null, createdAt: now(), updatedAt: now() }, true);
-  store.event({ taskId: active.id, actorId: `${active.id}-worker`, kind: "tool", summary: "已连接实际任务更新", data: { output: "保留真实父节点关系" } });
-  const secondSession = store.createSession(graph.b.title, graph.b.id);
-  store.putExecution({ id: `${graph.b.id}-worker`, taskId: graph.b.id, sessionId: secondSession.id, role: "worker", name: "并行轨道成员", model: "fixture/model", thinkingLevel: "high", status: "running", assignment: "验证并行轨道", result: null, createdAt: now(), updatedAt: now() }, true);
-  const freshSession = store.createSession(fresh.title, fresh.id);
-  store.putExecution({ id: `${fresh.id}-worker`, taskId: fresh.id, sessionId: freshSession.id, role: "worker", name: "无轨道成员", model: "fixture/model", thinkingLevel: "high", status: "running", assignment: "准备实施", result: null, createdAt: now(), updatedAt: now() }, true);
-  evolutionContexts.set(active.id, { task: active, save: graph.save });
-  return { a: graph.a.id, b: graph.b.id, active: active.id, paused: paused.id, fresh: fresh.id, queued: queued.id, broken: broken.id, base: graph.base, a1: graph.a1, mergedA: graph.mergedA };
-  } finally {
-    for (const task of store.listTasks()) if (!previous.has(task.id)) evolutionTasks.add(task.id);
-  }
+
+// Synthetic executions, real Store publications and scoped project APIs. The
+// same two tasks are used by the browser test and the opt-in local preview.
+const parallelWorkers = new Map<string, Execution>();
+function parallelOutput(worker: Execution, text: string) {
+  return store.event({ taskId: worker.taskId, sessionId: worker.sessionId, actorId: worker.id,
+    role: worker.role, kind: "message", model: worker.model, summary: "受控公开进展",
+    data: { phase: "update", logOnly: true, output: text } });
 }
-app.post("/__test/evolution/setup", setupEvolution);
-app.post<{ Body: { active: boolean } }>("/__test/evolution/unlinked-first", async request => {
-  const graph = await setupEvolution();
-  for (const id of [graph.active, graph.b]) store.patchTask(id, { status: "paused" });
-  store.patchTask(graph.fresh, { status: "paused" });
-  if (request.body.active) store.patchTask(graph.queued, { status: "running", implementationStarted: true });
-  else store.raw.prepare("UPDATE tasks SET updatedAt = ? WHERE id = ?").run("9999-01-01T00:00:00.000Z", graph.a);
-  return graph;
+function seedParallelWork() {
+  return [
+    { title: "看板并行样例 · 键盘入口", name: "入口核对", target: "keyboard-entry.ts", text: "入口样例：已记录键盘路径" },
+    { title: "看板并行样例 · 团队日志", name: "日志核对", target: "team-log.ts", text: "日志样例：已区分团队记录" },
+  ].map(({ title, name, target, text }) => {
+    const task = store.insertTask(taskFixture(store, { title }));
+    store.patchTask(task.id, { status: "running", phase: "受控并行检查" });
+    const session = store.createSession(task.title, task.id);
+    const stamp = now();
+    const worker: Execution = { id: newId("W"), taskId: task.id, sessionId: session.id, role: "worker", name,
+      model: "fixture/model", thinkingLevel: "high", status: "running", assignment: `核对 ${target}`,
+      result: null, createdAt: stamp, updatedAt: stamp };
+    parallelWorkers.set(task.id, worker);
+    store.putExecution(worker, true);
+    store.saveWorkerActivity(task.id, worker.id, { current: { kind: "read", target, startedAt: stamp }, lastActivityAt: stamp });
+    parallelOutput(worker, text);
+    return { taskId: task.id, title, workerId: worker.id, name, target, text };
+  });
+}
+app.post("/__test/parallel/setup", seedParallelWork);
+app.post<{ Params: { id: string }; Body: { text: string } }>("/__test/parallel/:id/output", request => {
+  const worker = parallelWorkers.get(request.params.id);
+  if (!worker || worker.status !== "running") throw new Error("No running Worker for this fixture");
+  return { seq: parallelOutput(worker, request.body.text).seq };
 });
-app.post<{ Params: { id: string }; Body: { state: "waiting" | "recovered" } }>("/__test/evolution/:id/availability", request => {
-  const { id } = request.params;
-  if (!evolutionTasks.has(id)) throw new Error("Unknown graph fixture");
-  store.event({ taskId: id, actorId: `${id}-worker`, role: "worker", kind: "agent", summary: "fixture availability", data: { modelAvailability: request.body.state } });
+function stopParallelWorker(worker: Execution) {
+  if (worker.status !== "running") return;
+  worker.status = "completed";
+  worker.updatedAt = now();
+  store.putExecution(worker);
+  store.patchTask(worker.taskId!, { status: "paused", phase: "已保留受控记录" });
+}
+app.post<{ Params: { id: string } }>("/__test/parallel/:id/stop", request => {
+  const worker = parallelWorkers.get(request.params.id);
+  if (!worker) throw new Error("Unknown parallel fixture");
+  stopParallelWorker(worker);
   return { ok: true };
 });
-app.post<{ Params: { id: string }; Body: { text: string; unknown?: boolean; hidden?: boolean } }>("/__test/evolution/:id/output", request => {
-  const { id } = request.params;
-  if (!evolutionTasks.has(id)) throw new Error("Unknown graph fixture");
-  store.event({ taskId: id, actorId: request.body.unknown ? `${id}-unknown` : `${id}-worker`, role: "worker", kind: "message", summary: "fixture output", data: { phase: "update", output: request.body.text, hideFromLog: request.body.hidden ?? false } });
-  return { ok: true };
-});
-app.post<{ Params: { id: string } }>("/__test/evolution/:id/pausing", request => {
-  if (!evolutionContexts.has(request.params.id)) throw new Error("Unknown graph fixture");
-  store.patchTask(request.params.id, { status: "pausing", phase: "正在暂停" });
-  return { ok: true };
-});
-app.post<{ Params: { id: string } }>("/__test/evolution/:id/update", async request => {
-  const context = evolutionContexts.get(request.params.id);
-  if (!context) throw new Error("Unknown graph fixture");
-  const sha = await context.save(context.task, "c.txt", "next update");
-  store.patchTask(context.task.id, { status: "paused", phase: "已保留更新，等待继续" });
-  return { sha };
-});
-app.post("/__test/evolution/cleanup", async () => {
-  for (const id of evolutionTasks) {
-    store.raw.prepare("DELETE FROM executions WHERE taskId = ?").run(id);
-    store.raw.prepare("DELETE FROM messages WHERE taskId = ?").run(id);
-    store.raw.prepare("DELETE FROM sessions WHERE taskId = ?").run(id);
-    store.raw.prepare("DELETE FROM tasks WHERE id = ?").run(id);
+app.post("/__test/parallel/cleanup", () => {
+  for (const [id, worker] of parallelWorkers) {
+    stopParallelWorker(worker);
+    store.purgeTaskRecords(id);
+    // Only the synthetic fixture session is removed, never the Main chat.
+    store.raw.prepare("DELETE FROM sessions WHERE id = ?").run(worker.sessionId);
   }
-  evolutionTasks.clear(); evolutionContexts.clear(); evolutionEventsBlocked = false;
-  return { removed: true };
+  parallelWorkers.clear();
+  return { ok: true };
 });
 // Test-only elapsed lifecycle fixture. It creates real worktrees and changes
 // status through the same Store methods as Runtime; elapsed values themselves
@@ -3762,11 +3733,11 @@ if (process.env.PIDONE_TASK_IDENTIFIERS_PREVIEW === "1") {
   const seeded = await setupTaskIdentifiersFixture();
   console.log(`Task identifiers fixture: /projects/P-000000000001 ${seeded.semantic.id} ${seeded.legacy.id} ${seeded.compact.id}`);
 }
-if (process.env.PIDONE_EVOLUTION_PREVIEW === "1") {
-  const seeded = await setupEvolution();
-  store.patchTask(seeded.fresh, { implementationStarted: true });
-  app.get("/__test/evolution/preview", () => seeded);
-  console.log(`Evolution fixture: ${JSON.stringify(seeded)}`);
+if (process.env.PIDONE_PARALLEL_PREVIEW === "1") {
+  const seeded = seedParallelWork();
+  const entry = "/projects/P-000000000001";
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log(`Controlled parallel work preview: ${entry} → ${seeded.map(task => task.title).join(" / ")} → 团队 (Team)`);
 }
 if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
   if (host !== "127.0.0.1") throw new Error("Prototype reader preview requires HOST=127.0.0.1");

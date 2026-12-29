@@ -18,12 +18,11 @@ async function setup(request: APIRequestContext): Promise<Fixture> {
 }
 
 test.afterEach(async ({ request }) => {
-  await request.post("/__test/evolution/connection", { data: { blocked: false } }).catch(() => {});
+  await request.post("/__test/events/connection", { data: { blocked: false } }).catch(() => {});
   await request.post("/__test/elapsed/cleanup");
 });
 
 const boardCard = (page: Page, id: string) => page.locator(`.task-card[data-task-id="${id}"]`);
-const evolutionCard = (page: Page, id: string) => page.locator(`.tree-task[data-task-id="${id}"]`);
 const readout = (scope: Locator) => scope.locator('[data-role="task-elapsed"]');
 const detailReadout = (detail: Locator) =>
   detail.locator('[data-role="task-elapsed"][data-elapsed-variant="detail"]');
@@ -96,7 +95,7 @@ const eventSourceReady = (page: Page) =>
     return source?.readyState === 1;
   });
 
-test("preparing tasks tick on the board, evolution sign and shared detail without extra API reads", async ({ page, request }) => {
+test("preparing tasks tick on the board and detail without extra API reads", async ({ page, request }) => {
   const f = await setup(request);
   await watchEventSource(page);
   // Use the fixture Task Chat so the existing Main-chat memory-proposal poll
@@ -114,11 +113,16 @@ test("preparing tasks tick on the board, evolution sign and shared detail withou
   await waitForApiQuiet(page, apiReads);
   const start = await seconds(cardElapsed);
 
-  // Two local ticks must not refetch the snapshot, detail or evolution graph.
+  // Local ticks must not refetch the snapshot or move the board card.
+  const board = page.locator(".board");
+  const box = await card.boundingBox();
+  const scroll = await board.evaluate((node) => [node.scrollLeft, node.scrollTop]);
   apiReads.count = 0;
   apiReads.paths.length = 0;
   await expect.poll(() => seconds(cardElapsed)).toBeGreaterThanOrEqual(start + 2);
   expect(apiReads.count, apiReads.paths.join(", ")).toBe(0);
+  expect(await card.boundingBox()).toEqual(box);
+  expect(await board.evaluate((node) => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
 
   const hint = page.locator(".positioned-tool-hint");
   await cardElapsed.hover();
@@ -140,41 +144,16 @@ test("preparing tasks tick on the board, evolution sign and shared detail withou
   await expect(detail.locator(".drawer-meta .badge").first()).toHaveText("执行中");
   await detail.getByRole("tab", { name: "团队", exact: true }).click();
   await expect(detail.getByRole("log", { name: "Task 执行日志" })).toContainText("准备阶段日志");
+  await waitForApiQuiet(page, apiReads);
   const detailStart = await seconds(detailValue);
   const cardAtDetail = await seconds(cardElapsed);
   expect(Math.abs(detailStart - cardAtDetail)).toBeLessThanOrEqual(1);
-  await detail.getByRole("button", { name: "关闭详情" }).click();
-  await expect(card.locator(".card-open")).toBeFocused();
-
-  // The evolution sign shows the same server projection as the board card.
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  const sign = evolutionCard(page, f.timed);
-  await expect(sign).toBeVisible();
-  const signElapsed = readout(sign);
-  const signStart = await seconds(signElapsed);
-  expect(Math.abs(signStart - (await seconds(cardElapsed)))).toBeLessThanOrEqual(1);
-
-  const canvas = page.locator(".workspace-evolution .evolution-canvas");
-  const box = await sign.boundingBox();
-  expect(box).not.toBeNull();
-  const scroll = await canvas.evaluate((node) => [node.scrollLeft, node.scrollTop]);
-  await waitForApiQuiet(page, apiReads);
   apiReads.count = 0;
   apiReads.paths.length = 0;
-  await expect.poll(() => seconds(signElapsed)).toBeGreaterThanOrEqual(signStart + 2);
+  await expect.poll(() => seconds(detailValue)).toBeGreaterThanOrEqual(detailStart + 2);
   expect(apiReads.count, apiReads.paths.join(", ")).toBe(0);
-  expect(await sign.boundingBox()).toEqual(box);
-  expect(await canvas.evaluate((node) => [node.scrollLeft, node.scrollTop])).toEqual(scroll);
-
-  // The evolution entry opens the same shared detail, then restores its focus.
-  await sign.click();
-  const evolutionDetail = page.getByRole("dialog", { name: "Task 详情" });
-  await expect(evolutionDetail.getByRole("heading", { name: "准备期计时任务" })).toBeVisible();
-  const evolutionDetailValue = detailReadout(evolutionDetail);
-  const fromEvolution = await seconds(evolutionDetailValue);
-  expect(Math.abs(fromEvolution - (await seconds(signElapsed)))).toBeLessThanOrEqual(1);
-  await evolutionDetail.getByRole("button", { name: "关闭详情" }).click();
-  await expect(sign).toBeFocused();
+  await detail.getByRole("button", { name: "关闭详情" }).click();
+  await expect(card.locator(".card-open")).toBeFocused();
 });
 
 test("pausing stops immediately, queue keeps the total, resume continues, refresh and SSE reconnect read server facts", async ({ page, request }) => {
@@ -229,7 +208,7 @@ test("pausing stops immediately, queue keeps the total, resume continues, refres
 
   // Lose the real SSE transport. The client freezes at its last estimate while
   // the server keeps running; the stop happens unseen.
-  await request.post("/__test/evolution/connection", { data: { blocked: true } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: true } })).ok()).toBe(true);
   await expect.poll(async () => !(await eventSourceReady(page))).toBe(true);
   await page.waitForTimeout(150);
   const frozen = await seconds(cardElapsed);
@@ -242,7 +221,7 @@ test("pausing stops immediately, queue keeps the total, resume continues, refres
   const reconnectedSeconds = serverSeconds(reconnectedFact);
   expect(reconnectedSeconds).toBeGreaterThanOrEqual(frozen);
 
-  await request.post("/__test/evolution/connection", { data: { blocked: false } });
+  expect((await request.post("/__test/events/connection", { data: { blocked: false } })).ok()).toBe(true);
   await expect.poll(() => eventSourceReady(page)).toBe(true);
   await expect(card.locator(".badge")).toHaveText("正在暂停");
   await expect.poll(() => seconds(cardElapsed)).toBe(reconnectedSeconds);
@@ -317,12 +296,6 @@ test("historical and never-started tasks stay empty and the detail distinguishes
   await legacyDetail.getByRole("button", { name: "关闭详情" }).click();
   await expect(legacyCard.locator(".card-open")).toBeFocused();
 
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  await expect(evolutionCard(page, f.legacy)).toHaveCount(1);
-  await expect(readout(evolutionCard(page, f.legacy))).toHaveCount(0);
-  await expect(readout(evolutionCard(page, f.fresh))).toHaveCount(0);
-
-  await page.getByRole("button", { name: "任务看板", exact: true }).click();
   const freshCard = boardCard(page, f.fresh);
   await expect(readout(freshCard)).toHaveCount(0);
   await freshCard.locator(".card-open").click();

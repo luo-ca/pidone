@@ -16,8 +16,8 @@ export type TaskReviewEntry = { taskId: string; revision: number | undefined };
 export type TaskRequest = "chat" | "delete" | "restore" | "purge";
 export type TaskWriteFailure = { action: Exclude<TaskRequest, "chat">; title: string; cause: unknown };
 interface UIState {
-  view: "chat" | "board" | "evolution" | "files" | "memory";
-  lastWork: "board" | "evolution" | "files" | "memory";
+  view: "chat" | "board" | "files" | "memory";
+  lastWork: "board" | "files" | "memory";
   split: boolean;
   sidebarWidth: number;
   sessionId: string | null;
@@ -32,6 +32,9 @@ interface UIState {
   reviewEntry: TaskReviewEntry | null;
   taskRequests: Partial<Record<string, TaskRequest>>;
   taskWriteFailures: Partial<Record<string, TaskWriteFailure>>;
+  // Transport availability for team and execution status; eventsConnected
+  // waits for the shared reconnect reads before enabling actions.
+  eventsOpen: boolean;
   eventsConnected: boolean;
   streams: Record<string, string>;
   replyActivities: Record<string, ReplyActivity>;
@@ -136,6 +139,7 @@ export const useUI = create<UIState>()(
       reviewEntry: null,
       taskRequests: {},
       taskWriteFailures: {},
+      eventsOpen: false,
       eventsConnected: false,
       streams: {},
       replyActivities: {},
@@ -202,8 +206,8 @@ export const useUI = create<UIState>()(
       onRehydrateStorage: () => state => { if (state) lastSavedFields = persistedFields(state); },
       merge: (persisted, current) => {
         const saved = persisted as (Partial<UIState> & { splitWork?: unknown; standaloneChat?: unknown }) | undefined;
-        const work = saved?.splitWork;
-        const validWork = work === "board" || work === "evolution" || work === "files" || work === "memory" ? work : null;
+        const work = saved?.splitWork === "evolution" ? "board" : saved?.splitWork;
+        const validWork = work === "board" || work === "files" || work === "memory" ? work : null;
         return { ...current, sessionId: saved?.sessionId ?? current.sessionId, knownMainSessionIds: saved?.knownMainSessionIds ?? [], drafts: saved?.drafts ?? {}, references: saved?.references ?? {}, sidebarWidth: saved?.sidebarWidth ?? current.sidebarWidth, ...(validWork ? { view: validWork, lastWork: validWork, split: true } : saved?.standaloneChat === true ? { view: "chat" as const } : {}) };
       },
       partialize: persistedFields,

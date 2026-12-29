@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("Change reader locates rendered chapters and restores a file after switching", async ({ page, request }, info) => {
   const setup = await request.post("/__test/change/setup");
   expect(setup.ok()).toBeTruthy();
-  const { worktree } = await setup.json();
+  const { worktree, archive, markers } = await setup.json();
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto("/projects/P-000000000001");
   await page.locator(`.task-card[data-task-id="${worktree.task.id}"]`).click();
@@ -79,7 +79,7 @@ test("Change reader locates rendered chapters and restores a file after switchin
   await expect(reader.getByRole("button", { name: "章节目录" })).toHaveCount(0);
   await file("notes/long-body.md").click();
   await expect.poll(offset).toBeCloseTo(zoomedOffset, 0);
-  const prototype = detail.getByRole("button", { name: `试用原型：${(await setup.json()).markers.prototype.title}` });
+  const prototype = detail.getByRole("button", { name: `试用原型：${markers.prototype.title}` });
   await prototype.click();
   await expect(detail.locator(".prototype-attachment iframe")).toBeVisible();
   await detail.getByRole("button", { name: "查看 OpenSpec Change" }).click();
@@ -87,13 +87,9 @@ test("Change reader locates rendered chapters and restores a file after switchin
   await expect.poll(async () => Math.abs(await offset())).toBeLessThan(150);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  const { archive, markers } = await setup.json();
-  const archiveCard = page.locator(`.task-card[data-task-id="${archive.task.id}"]`);
-  if (await archiveCard.count()) await archiveCard.click();
-  else {
-    await page.getByRole("button", { name: "演进" }).click();
-    await page.locator(`.tree-task[data-task-id="${archive.task.id}"]`).click();
-  }
+  const archiveCard = page.locator(`.task-card[data-task-id="${archive.task.id}"] .card-open`);
+  if (!(await archiveCard.count())) await page.locator(".completed-toggle[aria-expanded=false]").click();
+  await archiveCard.click();
   await detail.getByRole("button", { name: "查看 OpenSpec Change" }).click();
   await file("notes/long-body.md").click();
   await expect(body).toContainText(markers.archive.long);

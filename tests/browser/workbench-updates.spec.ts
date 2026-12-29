@@ -84,7 +84,7 @@ async function coldChat(page: Page, id: string) {
 }
 
 async function reconnect(page: Page, request: APIRequestContext, offline: () => Promise<void> = async () => {}) {
-  const toggle = async (blocked: boolean) => expect((await request.post("/__test/evolution/connection", { data: { blocked } })).ok()).toBe(true);
+  const toggle = async (blocked: boolean) => expect((await request.post("/__test/events/connection", { data: { blocked } })).ok()).toBe(true);
   await toggle(true);
   try {
     await expect(page.locator("html")).toHaveAttribute("data-fixture-connection", "lost");

@@ -27,7 +27,6 @@ import { notifyProjectResourceChange, type ProjectAccess } from "./project-runti
 import { exportTasks } from "./task-export.js";
 import { diagnosticAttachment } from "./diagnostic-download.js";
 import { attachmentPath, requireReadableAttachments } from "./attachments.js";
-import { readEvolution } from "./evolution.js";
 import { registerModelRoutes } from "./model-routes.js";
 import { registerExecutionPresetRoutes } from "./execution-preset-routes.js";
 import { registerMcpGrantRoutes } from "./mcp-grant-routes.js";
@@ -203,12 +202,6 @@ export function registerRuntimeRoutes(app: FastifyInstance, projects: ProjectAcc
       },
       onStop: lease.onStop,
     };
-  });
-  app.get("/evolution", (request) => {
-    const runtime = projectRuntime(request);
-    const store = runtime.store;
-    z.object({}).strict().parse(request.query);
-    return readEvolution(runtime.config, store, runtime.runner);
   });
   app.post("/sessions", async (request, reply) => {
     const runtime = projectRuntime(request);

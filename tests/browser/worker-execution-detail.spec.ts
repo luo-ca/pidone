@@ -345,13 +345,13 @@ test("member detail distinguishes long tools, recorded inactivity and a lost liv
   await expect(current).toContainText("暂无进行中的动作");
   await expect(current.getByText("长时间工具调用", { exact: true })).toHaveCount(0);
 
-  expect((await request.post("/__test/evolution/connection", { data: { blocked: true } })).ok()).toBe(true);
+  expect((await request.post("/__test/events/connection", { data: { blocked: true } })).ok()).toBe(true);
   try {
     await expect(current).toHaveText("上次记录: 暂无进行中的动作");
     await expect(fact(dialog, "最近活动").locator("time")).toHaveAttribute("datetime", activeSince);
     await expect(fact(dialog, "执行状态")).toHaveText("执行中");
   } finally {
-    expect((await request.post("/__test/evolution/connection", { data: { blocked: false } })).ok()).toBe(true);
+    expect((await request.post("/__test/events/connection", { data: { blocked: false } })).ok()).toBe(true);
   }
   await expect(current.getByText("近期无活动", { exact: true })).toBeVisible();
 });

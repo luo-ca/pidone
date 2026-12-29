@@ -15,7 +15,7 @@ import {
 
 /**
  * The only live part of a readout. A tick re-renders this component rather
- * than the board, detail or evolution layout around it.
+ * than the board or detail layout around it.
  */
 function useElapsedNow(active: boolean): number {
   const subscribe = useCallback(
@@ -90,7 +90,7 @@ function TimingExplanation({ duration, historical, ...props }: {
 }
 
 /**
- * Shared readout used by the board card, evolution sign and task detail.
+ * Shared readout used by the board card and task detail.
  * Compact surfaces stay absent when there is no recorded duration; the detail
  * keeps the two distinct empty states visible. No live region is used, so a
  * per-second change never steals focus or interrupts log reading.

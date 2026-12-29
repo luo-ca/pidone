@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { MonitorExecution, MonitorModelActivity, TaskView } from "../../shared/contracts";
 import type { WorkerActivity, WorkerExecutionDetail as Detail } from "../../shared/worker-observability";
 import { api, ApiError } from "../api";
-import { useEvolutionActivitySession } from "../evolution-activity";
+import { useUI } from "../state";
 import { useI18n } from "../i18n";
 import { workerExecutionMessages as m } from "../i18n/worker-execution.messages";
 import { taskTeamMessages as team } from "../i18n/task-team.messages";
@@ -44,7 +44,7 @@ const ACTIVITY_HINT_DELAY = 60_000;
 
 function ExecutionActivity({ activity: { current, lastActivityAt }, running }: { activity: WorkerActivity; running: boolean }) {
   const { t, locale } = useI18n();
-  const connected = useEvolutionActivitySession(running);
+  const connected = useUI(state => running && state.eventsOpen);
   const hintSince = current ? (TOOL_ACTIVITY.has(current.kind) ? current.startedAt : null) : lastActivityAt;
   const startedAt = hintSince ? Date.parse(hintSince) : NaN;
   const deadline = connected && Number.isFinite(startedAt) ? startedAt + ACTIVITY_HINT_DELAY : null;

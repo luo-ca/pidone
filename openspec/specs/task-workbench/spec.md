@@ -2,17 +2,31 @@
 
 ## Purpose
 
-以现有 HTML 原型的视觉和交互为参考，提供能够操作真实 Main 会话和 Task 的 Web 工作台。使用户在熟悉的 Chat、看板、详情和任务演进中看到实际工作进展，明确每个动作的操作对象，并从原会话获得可运行的交付成果。
+以现有 HTML 原型的视觉和交互为参考，提供能够操作真实 Main 会话和 Task 的 Web 工作台。用户可通过 Chat 协作，在任务看板查看项目的执行动态，从任务详情查看成员、公开日志和验收证据，并从原会话获得可运行的交付成果。项目文件和记忆库提供既有项目资料入口。
 
 ## Requirements
 
 ### Requirement: Reference-based workbench reflects real objects
 
-Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 一体输入框，提供独立或按需并排的 Chat 与项目文件、Session 列表、四列 Task 看板、详情及独立任务演进入口。Layer 和 Scope SHALL 作为内部组织结构，不为其增加管理页面。界面 MUST 使用真实服务端记录，不将原型演示任务、假进度或假日志作为真实执行数据。
+Web UI SHALL 采用用户确认的 A 紧凑看板/Card、H2 Header 与最终 D1 一体输入框，提供独立或按需并排的 Chat 与项目文件、Session 列表、四列 Task 看板、任务详情与记忆库。工作台 MUST NOT 提供独立或隐藏的任务演进图、替代监控页或演进历史读取。项目服务 MUST NOT 再提供演进专用历史接口或专用输出推送。Layer 和 Scope SHALL 作为内部组织结构，不为其增加管理页面。界面 MUST 使用真实服务端记录，不将原型演示任务、假进度或假日志作为真实执行数据。
 
 #### Scenario: Open an unused workbench
 - **WHEN** 用户进入已打开且尚未创建任何 Task 的项目
 - **THEN** 看板展示真实空状态，用户通过 Main Chat 开始讨论和确认目标，而不是看到原型预置的运行任务
+
+#### Scenario: Observe parallel work without a graph
+- **WHEN** 当前项目有多个正在实施的任务，各自的活跃 Worker 产生新的公开输出
+- **THEN** 看板按原规则显示活跃人数、头像和对应任务的动态，打开各任务的团队页能核对其成员和公开日志，不混用任务、执行或历史证据
+- **AND** 断线时活跃数不可确认显示「—」，团队页提示断线并保留上次记录；重连后恢复真实状态并能接收后续动态
+
+#### Scenario: Dedicated graph data is retired
+- **WHEN** 打开工作台、切换视图、接收任务变化或重连
+- **THEN** 工作台不请求演进历史，项目实时事件不再发送 `worker-output`，现有 `active-workers` 和任务变更事件继续工作
+- **AND** 对有效项目直接请求原 `GET /api/projects/<ProjectID>/evolution` 按不存在的 API 处理，不返回版本图数据
+
+#### Scenario: Iterations do not replace verified deliveries
+- **WHEN** 用户查看已交付任务及其关联后续任务
+- **THEN** 原交付记录和证据仍可查询，后续任务按自身真实状态显示，单有合入记录不能视为完成正式交付验证
 
 ### Requirement: Main conversations remain independent and correctly routed
 
@@ -170,33 +184,6 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 - **THEN** 成员条立即采用最新分组次序，不需要刷新；留在首组的用户看到新的首组排列，正查看历史的用户不被自动拉回首组，阅读锚点及总人数正确
 - **AND** 成员选中、可用焦点仍对应同一执行 ID；日志筛选、列表与当前正文阅读上下文不因重排而改变，显式选择条外成员仍可定位
 - **AND** 此排序仅作用于成员条，不改变筛选下拉顺序、看板成员、其他执行列表或日志顺序
-
-### Requirement: Evolution represents actual related deliveries
-
-独立任务演进视图 SHALL 以共享树形图展示项目成果、Task 的起点、实际更新和成果加入项目的关系。共享起点与更新 MUST 在同一图中连接。版本关系连线 MUST 依据真实版本的父节点，不按任务创建时间、任务关联或 Agent 层级推断；状态虚线 MUST NOT 被视为版本关系。已完成 Task 的关联后续任务不覆盖原交付记录，任务关联 MUST NOT 充当版本来源。普通日志 MUST NOT 被画为更新。交付标识 MUST 依据既有 Task 完成状态及交付结果，不能仅凭整合记录宣称已交付。
-
-#### Scenario: A completed delivery receives an iteration
-- **WHEN** Main 基于已完成 Task 明确并创建后续 Task
-- **THEN** 视图展示两个任务及各自真实的开发路径与状态，用户可进入相应 Task 详情，原交付仍可查询
-- **AND** 后续任务的起点根据实际版本来源连接，任务关联自身不生成版本连线
-
-#### Scenario: Parallel tasks share a starting outcome
-- **WHEN** 两个 Task 从同一个实际成果开始，在各自的工作区产生更新
-- **THEN** 演进图展示同一个起点及两个任务各自的推进路径，更新次序符合真实父节点关系
-- **AND** 不将两者画成互不相连的独立记录或误画成前后相继的任务
-
-#### Scenario: A task result joins the project
-- **WHEN** 某 Task 的实际修改已整合到项目，任务工作区随后跟随到整合后的版本
-- **THEN** 演进图保留任务原有的更新路径，并正确展示其成果加入项目的位置
-- **AND** 同时加入项目的其他任务更新不被错误归属为该 Task 自己的更新
-
-#### Scenario: Integration is not yet a verified delivery
-- **WHEN** Task 已有真实整合记录，但既有交付验证尚未完成
-- **THEN** 视图可以展示实际发生的项目更新，但 Task 保持真实执行状态，不显示为已交付
-
-#### Scenario: Public activity is not a saved update
-- **WHEN** Task 产生公开文字、工具输出或 Worker 成员变化，但没有对应的实际版本更新
-- **THEN** 任务详情继续显示这些活动，演进图不为它们伪造更新节点或增加更新次数
 
 ### Requirement: Local browser access protects server-owned execution
 
@@ -445,7 +432,7 @@ Task 详情 SHALL 展示任务头。「任务」页依次展示目标、资料�
 
 #### Scenario: Preserve the shared detail context on constrained viewports
 - **WHEN** 用户在桌面或 360px 窄屏查看团队、改变可用空间或打开再关闭「运行详情」
-- **THEN** 记录不重叠、不撑宽，保留筛选、阅读选择和滚动位置；从演进图关闭详情仍返回原画布位置、缩放及入口焦点
+- **THEN** 记录不重叠、不撑宽，保留筛选、阅读选择和滚动位置；从看板打开详情再关闭仍返回看板原位置和可用入口焦点
 
 ### Requirement: Messages retain an explicit purpose type
 
@@ -922,9 +909,9 @@ Main 与 Task Chat SHALL 沿用现有输入区承接需求，调查查询提供�
 - **THEN** Card 留在「进行中」并显示实际进度；正式交付完成后进入「已完成」并关联已验证成果
 
 #### Scenario: Follow a TaskLead implementing alone
-- **WHEN** 用户在看板、任务详情及演进图查看正在实施的 Single 任务
-- **THEN** 三处沿用同一已开工事实、任务状态和累计运行时长，成员列表保留真实 TaskLead，不出现虚构的 Worker、头像、工作量或并发数
-- **AND** 仅存在真实版本关系时才按原规则绘制轨道，用户可在原入口查看执行证据或暂停任务
+- **WHEN** 用户在看板和任务详情查看正在实施的 Single 任务
+- **THEN** 两处沿用同一已开工事实、任务状态和累计运行时长，成员列表保留真实 TaskLead，不出现虚构的 Worker、头像、工作量或并发数
+- **AND** 用户可在原入口查看执行证据或暂停任务
 
 #### Scenario: Read a semantic ID in a narrow column
 - **WHEN** 用户在桌面或窄列查看带长标题、多个标签和语义化 ID 的任务，以及无标签的历史任务
@@ -968,7 +955,7 @@ Main 与 Task Chat SHALL 沿用现有输入区承接需求，调查查询提供�
 
 ### Requirement: Exact tag filters compose with ordinary task search
 
-用户 SHALL 能通过点击卡片标签对当前看板应用一个完整名称匹配、不区分大小写的标签筛选。点击不同标签 SHALL 替换当前精确标签，点击同一已选标签 SHALL 取消该条件；标签操作 MUST NOT 触发卡片详情。当前精确标签 SHALL 在搜索附近可见，并提供单独移除入口。文字搜索在标题、ID、全部标签之间取任一匹配，文字条件与精确标签条件 SHALL 取交集。清空文字 SHALL 保留精确标签，移除标签 SHALL 保留文字；清除全部 SHALL 重置两者。筛选 SHALL 仅影响当前看板，不发送消息、修改任务或筛选其他会话／演进图，并在页面刷新后重置。
+用户 SHALL 能通过点击卡片标签对当前看板应用一个完整名称匹配、不区分大小写的标签筛选。点击不同标签 SHALL 替换当前精确标签，点击同一已选标签 SHALL 取消该条件；标签操作 MUST NOT 触发卡片详情。当前精确标签 SHALL 在搜索附近可见，并提供单独移除入口。文字搜索在标题、ID、全部标签之间取任一匹配，文字条件与精确标签条件 SHALL 取交集。清空文字 SHALL 保留精确标签，移除标签 SHALL 保留文字；清除全部 SHALL 重置两者。筛选 SHALL 仅影响当前看板，不发送消息、修改任务或筛选其他会话，并在页面刷新后重置。
 
 筛选时 SHALL 展示结果数量与总量，各列数量按可见任务计算，原全部／执行中／已完成统计保留当前项目未删除任务总量的含义，不把回收站任务计入正常统计。零结果 SHALL 明确说明没有符合条件的任务并允许清除条件，不误用“尚未创建任务”的引导。
 
@@ -1211,7 +1198,7 @@ Skills 和 Agent 设置 SHALL 具有明确控件名称、可见键盘焦点及�
 TaskDetails SHALL 仅在共用任务详情顶部累计运行时长旁提供一个任务级「运行详情」入口，任务页、团队页和各自阅读态均可用，不在日志栏重复或另设主页签。初次进入、重开详情或切换任务时 SHALL 默认关闭，明确触发后才加载和显示当前任务的现有 Dialog。团队可见时允许轻量执行摘要和 Worker 主体定向打开同一 Dialog，其他页面 MUST NOT 常驻用量或资料摘要；查看 MUST NOT 创建会话或触发工程执行。
 
 #### Scenario: Open the unchanged board and existing task detail
-- **WHEN** 用户从看板或演进打开详情，在任务与团队页之间切换或阅读正文
+- **WHEN** 用户从看板打开详情，在任务与团队页之间切换或阅读正文
 - **THEN** 主页不新增用量展示，顶部唯一任务级入口无需滚到日志末尾或返回列表；未打开前只允许可见团队的轻量摘要
 - **AND** 时长为「尚未开始」或「未记录」时同样可用，保留时长本身的含义和显示
 
@@ -1569,133 +1556,6 @@ Main 和 Task 的可编辑 Chat SHALL 共用输入框候选菜单。`/` 在草�
 - **THEN** 每个会话恢复自己的文字和引用，接受响应用于清理已提交版本，之后的编辑保留
 - **AND** 发送被拒绝时，用户能在原会话继续编辑原草稿
 
-### Requirement: Evolution speaks in tasks updates and outcomes
-
-任务演进 SHALL 以“任务、更新、项目成果”等产品语言呈现图形、图例、状态说明、系统生成的节点名称、提示和可访问名称。独立工作区 SHALL 隐含在 Task 的推进路径中，不成为用户必须理解或管理的独立对象。系统生成的演进界面 MUST NOT 暴露 Git、Worktree、branch、commit、main、HEAD、SHA 等工程概念、原始提交编号、分支名或工程路径。隐藏工程概念 MUST NOT 改写用户提供的任务标题、真实执行日志或既有交付证据。
-
-#### Scenario: Inspect the graph without version control knowledge
-- **WHEN** 用户打开包含并行执行、暂停及已交付任务的演进图
-- **THEN** 用户能识别任务的开发路径及各任务真实状态，任务标题与状态清楚可读
-- **AND** 版本数据仅用于准确连接路径，主路径可显示简洁时间刻度；工程标识、记录类别和记录数量不出现在画布中
-
-#### Scenario: A task title mentions a technical topic
-- **WHEN** 用户的任务标题本身包含技术名词，或查看已有任务的真实执行日志
-- **THEN** 其原始内容继续如实显示，不因演进图隐藏工程概念而被替换或删改
-
-### Requirement: Evolution opens the existing board task details directly
-
-演进图上的任务卡片 SHALL 单击直接打开该卡片对应的现有看板任务详情。两个入口 MUST 使用相同 Task 身份、数据和详情界面，保留既有进度、成员、执行日志与可用操作，不增加简化详情、预览弹窗或中间确认步骤。关闭由演进图打开的任务详情 SHALL 回到原演进图，保留画布查看位置及缩放，并将焦点恢复到原任务入口；从看板打开的详情 SHALL 保持原有返回行为。
-
-#### Scenario: Both entries show the same task
-- **WHEN** 用户分别从演进图任务卡片和看板同一 Task 的卡片打开详情
-- **THEN** 两处直接显示同一任务详情，其进度、成员和日志来自相同记录，不经过独立摘要或再次确认
-
-#### Scenario: Return to the graph after inspecting a task
-- **WHEN** 用户移动、缩放演进图，打开任务详情后关闭
-- **THEN** 原演进图仍处于刚才的查看位置和缩放，键盘焦点回到触发该详情的任务卡片
-
-#### Scenario: Use the same details with the keyboard
-- **WHEN** 用户通过键盘聚焦演进图任务卡片并激活
-- **THEN** 可以通过键盘使用同一详情的三个页签、成员定位、日志筛选和关闭操作
-
-### Requirement: Evolution provides a canvas without update detail surfaces
-
-演进图 SHALL 使用完整演进内容区展示树形关系，不预留右侧详情栏。画布 SHALL 用深色「项目成果」横线、平滑的真实分出与汇回轨道和贴轨的紧凑任务标牌呈现关系；路径与标牌 MUST NOT 相互遮挡。画布 MUST NOT 新增版本记录圆点、更新类别说明或记录数量；接卡的小接点不是版本节点。主路径 MAY 有简洁时间刻度，点击时间 MUST NOT 打开更新详情。任务标牌 SHALL 直接打开既有 Task 详情。
-
-#### Scenario: Open the full canvas
-- **WHEN** 用户打开任务演进
-- **THEN** 画布占满演进内容区的可用宽度，没有“更新详情”或其他右侧详情栏
-
-#### Scenario: Inspect the development path
-- **WHEN** 用户浏览开发路径
-- **THEN** 真实路径连续可见，没有额外的版本记录圆点、“界面改动/进度记录/资料归档”等文字或记录数量
-- **AND** 主路径仅显示必要的时间刻度，点击时间不打开其他界面
-
-#### Scenario: Read a single task at first glance
-- **WHEN** 画布只有一条任务轨道
-- **THEN** 主线、轨道和标牌组成紧凑画面，不为未占用的任务轨道预留空间
-
-#### Scenario: Read parallel and sequential tasks together
-- **WHEN** 多个任务有相同的实际起点、相互重叠的推进区间或前后相继的推进区间
-- **THEN** 真实同源任务共用分岔位置，重叠路径分轨，不重叠路径在不遮挡标牌时复用轨道
-- **AND** 后续任务从实际来源分出，状态及任务关联不构成分岔或汇回依据
-
-#### Scenario: Read parallel paths without tracing through cards
-- **WHEN** 画布有并行、汇回及尚未接入的任务
-- **THEN** 深色主线与较轻分轨易于辨认，路径不穿过卡片；执行虚线与真实轨道可区分，未接入任务不伪造轨道
-
-### Requirement: Evolution remains usable with absent or changing history
-
-看板 MUST NOT 在打开演进前主动请求历史。演进 SHALL 读取真实任务和版本记录，打开时及既有通道报告相关任务状态、版本或交付变化后更新。无可信起点或实际更新的 Task SHALL 在同一可平移缩放的画布提供详情入口，不补造版本关系；执行虚线仅表示状态。无法读取工作区或版本引用时 SHALL 指明历史不可用，仍可打开任务详情并浏览可核实的历史。
-
-首次读取且无可用结果时，正文 SHALL 仅显示轻量加载指示及本地化、可访问的状态文字，尊重减少动态效果，左栏仍可切换。MUST NOT 用等待冒充空历史或绘制临时任务卡、骨架、画布或缩放控件。结果可用后 SHALL 直接显示已取景的布局，不加人为延时；后台刷新 SHALL 保留已有视图。
-
-#### Scenario: Load history only when opening Evolution
-- **WHEN** 用户停留在看板且未打开任务演进
-- **THEN** 不请求演进历史
-- **AND** 打开任务演进时读取真实历史
-
-#### Scenario: The initial history response is pending
-- **WHEN** 项目已有任务且首次历史结果未返回
-- **THEN** 正文仅显示「正在读取演进记录…」或对应翻译及轻量加载指示
-- **AND** 结果返回后直接显示已正确取景的真实布局，不先绘制旧历史或临时卡片
-
-#### Scenario: No task has been created
-- **WHEN** 项目没有正式 Task
-- **THEN** 演进视图展示真实空态并引导从 Main 开始，不载入原型示例任务
-
-#### Scenario: A task has no recorded starting point
-- **WHEN** 已创建的 Task 尚未获得实际起点
-- **THEN** 同一画布显示其真实状态与详情入口，不为其安排假的起点、更新或交付结果
-- **AND** 已开始实施且仍在执行时可用独立于版本关系的虚线接入卡片；其余状态没有执行虚线
-
-#### Scenario: A relevant task changes while the graph is open
-- **WHEN** 既有实时通道报告新任务、任务状态、实际版本引用或交付结果发生变化
-- **THEN** 演进视图更新真实卡片和可确认的开发路径，任务身份和画布查看位置保持稳定
-
-#### Scenario: One task history cannot be reconstructed
-- **WHEN** 某 Task 的工作区或版本引用无法读取，不能确认部分历史
-- **THEN** 视图指出该任务相关历史暂不可用，保留真实状态与详情入口，不把执行提示画成未经确认的版本连线
-- **AND** 其他仍可读取的任务与历史继续显示
-
-#### Scenario: Only standalone cards are available
-- **WHEN** 有正式任务而没有可画轨道，包括历史读取失败
-- **THEN** 同一画布仍可取景、平移、缩放、适应画布并打开任务详情，读取失败仍有提示
-- **AND** 不显示单独列表，不伪造项目主线或起点；如有执行虚线，只使用接卡的局部提示线
-
-### Requirement: Evolution canvas navigation works across supported viewports
-
-桌面、360px 及 Chat 并排的演进画布 SHALL 支持平移、指针处缩放、适应画布及本地化的「回到最新」。每次进入的首个可见画布 SHALL 按末端工作或真实成果取景；「回到最新」SHALL 按当前数据复用该规则。浏览中，后台刷新、并排调宽及详情往返 MUST NOT 重置取景。图形溢出 SHALL 限制在画布内，卡片和控件 SHALL 有可访问名称及可见键盘焦点，状态 MUST NOT 只由颜色表达。
-
-#### Scenario: Navigate a graph larger than the viewport
-- **WHEN** 用户在桌面或 360px 窄屏查看超出当前画布范围的任务
-- **THEN** 用户能平移或滚动到目标任务，使用缩放与适应画布，并打开对应的现有任务详情
-- **AND** 整页没有被图形撑宽，执行中、暂停及已交付等状态有可读文字
-
-#### Scenario: Zoom around the pointer
-- **WHEN** 用户在画布内滚动鼠标滚轮
-- **THEN** 画布围绕鼠标所指的位置放大或缩小，任务和更新的相对关系保持不变
-
-#### Scenario: Compact evolution header
-- **WHEN** 用户在桌面、360px 窄屏或与 Chat 并排时查看任务演进
-- **THEN** 演进主区域保留本地化可访问名称，但画布上方不显示独立标题，也不预留标题行
-- **AND** 全局项目顶栏、左栏入口及其选中标记、画布内「项目成果」标签保持不变
-
-#### Scenario: Zoom controls float inside the canvas
-- **WHEN** 用户打开、平移或缩放开发路径
-- **THEN** 缩放控件位于画布左下角并保持可操作的位置，不随路径平移缩放
-- **AND** 画布下方没有 Footer 或常驻操作说明
-
-#### Scenario: Recent execution in long history
-- **WHEN** 用户在桌面、360px 或 Chat 并排首次进入或从其他工作视图重开长历史的演进图，且有实施中任务
-- **THEN** 首个可见画布已展示至少一张完整可读的末端工作卡及其接卡线，不需先平移或缩放，不先闪现旧历史
-- **AND** 桌面在可读尺度下尽量同屏展示并行工作卡和附近真实轨道，其余从同一画布平移查看
-
-#### Scenario: Browse history and return to latest
-- **WHEN** 用户平移或缩放查看历史，之后收到后台更新、调整 Chat 并排宽度或开关任务详情
-- **THEN** 不跳回末端，关闭详情保留位置、缩放和原卡片焦点
-- **AND** 用户点击「回到最新」才显式复位到当前末端工作或真实成果
-
 ### Requirement: Chat previews can be tried before answering
 
 Main Chat SHALL 保留既有说明图和新窗口入口。HTML 原型卡 SHALL 保留可操作画布；顶部仅提供标题、多方案时的文字切换以及右侧依次排列的「在新窗口打开」「放大预览」纯图标。同排放不下时只让方案切换另起一行，长标题让位于操作，控件不覆盖画布。放大 SHALL 打开同会话居中留边的 Dialog，最大 1040 × 720 CSS px，顶部将放大换成关闭，保留另开入口；不叠加任务资料工具栏。目录与历史单文件原型继续可用；加载、不可用和渲染失败 SHALL 有就近反馈及既有可用的刷新恢复。下方的关联问题 SHALL 复用已有内嵌提问交互，允许单选附文字或纯文字、显式确认后提交。回答后同一预览只出现一次，修订在原位置显示。
@@ -1836,7 +1696,7 @@ The workbench SHALL offer Follow browser, 简体中文, and English in a single 
 The workbench SHALL render product-owned copy and accessible names in the active language, use locale-aware date, time, and number formats, and update the document language. Language changes SHALL preserve working state, execution, and source content.
 
 #### Scenario: Localized workbench surfaces
-- **WHEN** users view the board, detail, evolution, monitor, chat, product controls, settings, or browser notifications
+- **WHEN** users view the board, detail, monitor, chat, product controls, settings, or browser notifications
 - **THEN** fixed product labels, statuses, instructions, empty states, errors, and tooltips use the active language, while known operation errors preserve available raw diagnostics and do not guess translations of third-party feedback
 
 #### Scenario: Switching during active work
@@ -1948,7 +1808,7 @@ Skills 与 Agent 的页头 SHALL 保留左对齐标题及另起一行的范围�
 
 ### Requirement: Existing workbench surfaces share presentation conventions
 
-看板、聊天、任务详情、任务演进、运行数据和设置 SHALL 共用同一灰蓝主题，使用一致的表面、边框、文字层级和焦点反馈。主按钮 SHALL 使用深灰，执行状态 SHALL 保留绿色和可读状态文字。操作图标和头像 SHALL 保持源图形比例。设置和运行数据窗口 SHALL 在视口内居中，窄屏侧边留白一致。任务详情 SHALL 继续从右侧打开。
+看板、聊天、任务详情、运行数据和设置 SHALL 共用同一灰蓝主题，使用一致的表面、边框、文字层级和焦点反馈。主按钮 SHALL 使用深灰，执行状态 SHALL 保留绿色和可读状态文字。操作图标和头像 SHALL 保持源图形比例。设置和运行数据窗口 SHALL 在视口内居中，窄屏侧边留白一致。任务详情 SHALL 继续从右侧打开。
 
 #### Scenario: Compare normal and narrow workbench surfaces
 - **WHEN** 用户在桌面和 360px 窄屏打开看板、聊天、详情和设置
@@ -2029,83 +1889,12 @@ Skills 与 Agent 的页头 SHALL 保留左对齐标题及另起一行的范围�
 - **WHEN** 当前文件不足以覆盖尾部读取范围且仍有历史文件
 - **THEN** 尾部跨文件连续显示，且读取总量仍有上限
 
-### Requirement: 演进图区分执行状态和公开输出
-
-已开始实施且仍在执行的任务 SHALL 用共享主题的浅绿卡面和文字状态牌区分。实时连接且演进可见时，微光 SHALL 沿接卡线低亮度、按实际线长定速移动，并行时错峰；光流是执行状态唯一的持续动效，不再使用边框呼吸。非执行状态 SHALL 无持续动效。断线、离开演进、页签隐藏或启用减少动态效果时 SHALL 停光，状态保持可读，恢复不补播。
-
-真实新公开 Worker 输出 SHALL 只更新对应卡片的像素头像轻跳与固定高度的最新单行日志，长文省略，无合格输出不虚构头像或日志，未知来源不当作 Worker。首次打开、重开及恢复连接 SHALL 静态呈现已有合格输出，不补播。高频输出 SHALL 合并为最新行，不改变卡位、排队、拉取历史或重算拓扑。隐藏时不执行演进专属动画或渲染；沿用既有实时通道，不新增轮询、每卡请求或全量日志加载。
-
-#### Scenario: 实施任务具有真实分轨
-- **WHEN** 用户查看实时连接的演进图，已开始实施且仍在执行的任务存在真实分轨
-- **THEN** 微光沿抵达卡片左缘的线走向卡片，边框和卡片尺寸保持稳定，分出与汇回真实可见
-
-#### Scenario: 不同长度的接卡线
-- **WHEN** 实时可见的画布同时显示短接卡线和较长绕行线
-- **THEN** 微光到达卡片的时间随实际线长变化，不再用固定单趟时长，常见约 28px 的短线约 1–1.5 秒走完一趟，较长线保持近似移动速度
-
-#### Scenario: 执行任务没有轨道或连接断开
-- **WHEN** 实施任务暂时没有真实可画轨道
-- **THEN** 微光只沿该卡的执行虚线移动，不增加任何版本轨道或节点
-- **AND** 断线、关闭、离开演进、页签隐藏或开启减少动态效果时光流停止，适用的状态与日志静态可读，恢复不补播旧输出
-
-#### Scenario: 多个 Worker 实时产生输出
-- **WHEN** 一个任务中的已知 Worker 连续产生公开输出
-- **THEN** 仅相应任务卡片合并更新一行日志和头像反馈，不移动卡片、不重启沿线光流、不刷新历史，仍可进入原有详情查看完整日志
-
-#### Scenario: Show existing output without replay
-- **WHEN** 用户打开或重开已有合格公开 Worker 输出的演进图
-- **THEN** 最新行与真实 Worker 头像静态可见，只有正常实时通道收到的新合格输出才触发相应卡片反馈
-
 ### Requirement: Settings use flat lists and shared controls
 设置正文 SHALL 使用白底平面列表、细分隔线及对齐的工作台控件，不使用浅色卡片包裹普通配置分组；保留现有提示、错误及必要日志容器层级，样式不影响其他工作台界面。
 
 #### Scenario: Inspect model and notification settings
 - **WHEN** 用户查看模型列表、分配下拉、模型编辑表单、通知开关及能力状态
 - **THEN** 列表和分组易于扫描，字段边缘对齐，按钮、输入、选中及焦点反馈与工作台语言一致，原有操作与状态文字完整保留
-
-### Requirement: Evolution lays out relationships at readable local scale
-
-任务演进 SHALL 在同一画布按真实拓扑和标牌空间排布。可聚合无关系变化的连续更新，但 MUST 保留真实分出、汇回、跨轨关系和汇回后新增未汇更新。工作卡 SHALL 随画布位于对应轨道末端；无可画更新的执行卡 SHALL 位于演进末端，以状态虚线接卡，不占用真实分轨、不补造边。无真实轨道时 SHALL 保留任务入口，并如实提示历史缺失。
-
-#### Scenario: Overlapping and repeated paths
-- **WHEN** 多个任务同源或轨道范围发生重叠
-- **THEN** 同源在真实接点分出，各轨可分别追至真实汇回或末端，重叠避让，非重叠且不碰撞可复用轨道
-- **AND** 连接平滑且保留水平段；跨轨曲线有足够的横向空间，不为每次内部更新拉开间距
-
-#### Scenario: A local collision does not obscure another path
-- **WHEN** 真实跨轨、汇回或执行接线在推荐卡位附近与标牌发生碰撞
-- **THEN** 受影响的路径或标牌局部避让，不能因某个卡位放不下而让整图退回到线穿卡的布局，不为避让删改真实关系
-
-#### Scenario: Task badges sit against their track
-- **WHEN** 显示已汇和未汇任务
-- **THEN** 已汇轨优先在主线上方，历史标牌贴水平段上方；未汇轨优先在下方，水平端点优先抵标牌左缘且不穿卡，真实连接及避让优先
-- **AND** 无合格静态输出的卡只显示标题与状态，有合格输出保留；执行卡保留固定高度日志位，仅真实内容显示头像与文本，不影响排布
-
-#### Scenario: A running badge is an endpoint, not a floating list
-- **WHEN** 用户查看或平移缩放有执行任务的图
-- **THEN** 执行卡随画布移动，接卡线平滑抵达卡片左缘接点，不悬空、不穿卡；有轨卡接在本任务真实轨道末端
-- **AND** 无可画更新的执行卡从可信项目成果主线末端独立用虚线接卡，即使该末端附近有障碍，也不借用另一任务的轨道或退化为悬空短线；只有可信项目成果末端不可核实时才保留卡旁局部状态提示，不制造起点
-- **AND** 执行虚线清楚标为执行提示，不是版本关系，不暗示分出、汇回或交付
-
-#### Scenario: Cold open with recent same-source deliveries
-- **WHEN** 无实施任务且最近成果区段含最新同源双分轨
-- **THEN** 1280×800 普通窗口默认可读完整双牌、共同分岔、两处汇回与更早真实上下文
-- **AND** 360×800 默认可读双牌和主线局部，不需先拖或缩且不撑宽页面
-
-#### Scenario: Cold open with parallel execution
-- **WHEN** 有多个正在实施的任务（同源真实分轨、有轨和无轨混合，或全无轨）
-- **THEN** 桌面在保证可读时展示多张完整工作卡以及对应末端连线，同源真实轨道共同起点在可读范围内尽量保留
-- **AND** 360px 至少完整显示一张工作卡及接卡处线段，其他工作卡可平移查看
-
-#### Scenario: Focus by real results rather than activity
-- **WHEN** 进入、重开或点击「回到最新」且没有实施任务
-- **THEN** 取景优先最近真实汇回，否则优先最近真实轨道，否则优先真实任务入口；消息或状态更新时间不构成汇回
-- **AND** 定位后后台刷新、窗口模式切换、详情往返不重置视野，详情关闭恢复入口焦点；已有按需加载、错误、离线与活动契约保持
-
-#### Scenario: First drawable update and confirmed integration
-- **WHEN** 实时连接的画布在已有基线后确认任务首次出现可画更新或实际汇入
-- **THEN** 分轨从确认的起点生长，暂停保留分轨；确认汇入时只展示真实汇回与相应主线变化，不能据此提前显示已交付
-- **AND** 初次打开、重开、恢复连接、减少动态效果或刷新未变关系不补播；后台变化不重置视口、缩放或焦点
 
 ### Requirement: Task attachments are the primary entry for adopted prototypes
 
@@ -2149,15 +1938,15 @@ Skills 与 Agent 的页头 SHALL 保留左对齐标题及另起一行的范围�
 
 ### Requirement: Workbench switches between four primary views
 
-项目顶栏 SHALL 保留项目身份和设置。固定左栏 SHALL 仅按 Chat、任务看板、任务演进、项目文件、记忆库顺序显示可用键盘与指针操作的纯图标，支持悬停、聚焦名称提示及视觉与可访问选中标记。普通进入无有效并排偏好时 SHALL 默认看板；导航 MUST NOT 重置状态或发送消息。Chat SHALL 保留会话历史、回复、选择与新建会话、草稿和附件、目标与交付卡、停止及暂停语义。
+项目顶栏 SHALL 保留项目身份和设置。固定左栏 SHALL 仅按 Chat、任务看板、项目文件、记忆库顺序显示可用键盘与指针操作的纯图标，支持悬停、聚焦名称提示及视觉与可访问选中标记。普通进入无有效布局偏好时 SHALL 默认看板；导航 MUST NOT 重置状态或发送消息。Chat SHALL 保留会话历史、回复、选择与新建会话、草稿和附件、目标与交付卡、停止及暂停语义。
 
 #### Scenario: Switch views and open explicit conversations
 - **WHEN** 用户重复激活当前导航或在各视图往返
 - **THEN** 保留会话、草稿及附件、看板筛选、文件和阅读位置；从任务详情或消息行主动打开会话、点击通知时仍到达正确的 Chat，新待确认目标本身不触发导航
 
 #### Scenario: Enter Evolution through the workbench rail
-- **WHEN** 用户在桌面或窄屏进入工作台并使用指针或键盘激活左栏任务演进
-- **THEN** 默认看板切换为主区域的演进图，不打开窗口或改变会话；入口提供双语名称及当前视图标记
+- **WHEN** 用户在简中或英文工作台的桌面或窄屏上用指针或键盘遍历左栏，寻找旧版任务演进入口
+- **THEN** 不再提供该入口，也没有占位、焦点停靠点或空白视图；只有 Chat、任务看板、项目文件、记忆库四项，均可进入对应视图，有本地化名称、提示和当前视图标记
 
 #### Scenario: Enter Memory through the workbench rail
 - **WHEN** 用户激活左栏记忆库
@@ -2165,18 +1954,23 @@ Skills 与 Agent 的页头 SHALL 保留左对齐标题及另起一行的范围�
 
 ### Requirement: Chat can share the work area on demand
 
-空间足够时，Chat SHALL 明示与最近查看的看板、任务演进、项目文件或记忆库并排的动作，默认目标是看板。进入和退出 SHALL 使用不同的图标和操作提示，进入提示指明实际并排目标。并排 SHALL 使用同一个 Chat 在左，工作视图在右；四种工作视图切换不关闭 Chat，选 Chat 图标转独立 Chat；从独立 Chat 切到工作视图不自动并排，退出并排留在工作视图。桌面分隔线 SHALL 可调并使用既有宽度偏好限幅；窄屏 MUST NOT 提供并排，不因缩窄丢失工作视图或会话内容，也不引起整页横向滚动。
+空间足够时，Chat SHALL 明示与最近查看的看板、项目文件或记忆库并排的动作，默认目标是看板。原「Chat + 任务演进」偏好 SHALL 按「Chat + 任务看板」恢复。进入和退出 SHALL 使用不同的图标和操作提示，进入提示指明实际并排目标。并排 SHALL 使用同一个 Chat 在左，工作视图在右；三种工作视图切换不关闭 Chat，选 Chat 图标转独立 Chat；从独立 Chat 切到工作视图不自动并排，退出并排留在工作视图。桌面分隔线 SHALL 可调并使用既有宽度偏好限幅；窄屏 MUST NOT 提供并排，不因缩窄丢失工作视图或会话内容，也不引起整页横向滚动。
 
 #### Scenario: Start, resize and leave split layout
 - **WHEN** 用户从文件返回 Chat 并明确开启并排、调宽，再切看板或缩窄窗口
 - **THEN** 文件先在右侧打开，切看板可保留 Chat，窄屏保留工作视图及会话内容
 
+#### Scenario: Use the last work view alongside Chat
+- **WHEN** 用户从独立 Chat 查看记忆库，返回 Chat 后明确开启并排
+- **THEN** 首次跳转不自动并排，明确开启后右侧显示记忆库；切换看板、记忆库或文件仅替换右侧，退出并排留在当前工作视图
+
 #### Scenario: Chat alongside Evolution
-- **WHEN** 用户从独立 Chat 查看任务演进，返回 Chat 后明确开启并排
-- **THEN** 首次跳转不自动并排，明确开启后右侧显示演进；切换看板、演进或文件仅替换右侧，退出并排留在当前工作视图；360px 时保留工作视图且整页不横向溢出
+- **WHEN** 同一项目普通刷新时，浏览器保存的并排目标为旧版任务演进（`splitWork: "evolution"`）
+- **THEN** 有足够空间时左侧为原 Chat，右侧为看板；保留有效会话、对应草稿及按现有规则限幅的宽度，最近工作视图为看板，不出现失效入口或空白区域
+- **AND** 在 360px 窄屏先显示看板，空间恢复且未主动退出时回到 Chat 与看板并排，不清空其他偏好；之后按用户新选择恢复布局
 
 #### Scenario: Restore split and its work view
-- **WHEN** 在看板、任务演进、项目文件或记忆库旁并排 Chat 后普通刷新
+- **WHEN** 在看板、项目文件或记忆库旁并排 Chat 后普通刷新
 - **THEN** 同一浏览器在相同项目恢复并排及原右侧视图，使用现有宽度偏好并限幅
 - **AND** 明确退出并排并停留在工作视图后，刷新默认进入看板；每个项目独立恢复布局，缺失或无效布局记录不影响其他项目或偏好，本地存储不可用不妨碍当前页切换
 
@@ -2379,7 +2173,7 @@ Main Chat SHALL 在会话顶栏提供独立的纯图标「会话记忆」入口�
 
 ### Requirement: Task details reflow to available space
 
-看板和演进 SHALL 使用同一 Task 详情。「任务 / 团队 / 验收」页签在通常详情布局中常驻，支持指针、方向键、Home 和 End。三个页签默认宽度 SHALL 为 520 CSS px，不超过视口，使用 A v2 的共用紧凑头部。打开目标全文、Change、原型或日志正文后，普通阅读抽屉可扩至 1120 CSS px，不超过视口；空间足够时来源与阅读区并排，空间不足时显示当前内容且能返回来源，文件目录按需打开。主动放大 Change 或原型阅读区时可临时覆盖普通详情。布局按实际可用空间适配，不按设备或缩放标签判断、不靠缩小字号。
+看板 SHALL 打开对应 Task 的共用详情。「任务 / 团队 / 验收」页签在通常详情布局中常驻，支持指针、方向键、Home 和 End。三个页签默认宽度 SHALL 为 520 CSS px，不超过视口，使用 A v2 的共用紧凑头部。打开目标全文、Change、原型或日志正文后，普通阅读抽屉可扩至 1120 CSS px，不超过视口；空间足够时来源与阅读区并排，空间不足时显示当前内容且能返回来源，文件目录按需打开。主动放大 Change 或原型阅读区时可临时覆盖普通详情。布局按实际可用空间适配，不按设备或缩放标签判断、不靠缩小字号。
 
 #### Scenario: Switch ordinary tabs without moving the header
 - **WHEN** 同一任务、内容和可用空间不变，用户在未展开阅读或对话的三个页签之间切换
@@ -2410,7 +2204,7 @@ Main Chat SHALL 在会话顶栏提供独立的纯图标「会话记忆」入口�
 对话、移入回收站、关闭 SHALL 按下述场景与整个标题垂直居中。
 
 #### Scenario: Align the title actions across shared detail views
-- **WHEN** 用户从看板或任务演进打开任务详情，在简中或英文的桌面与 360px、390px 窄屏下查看短标题或多行标题
+- **WHEN** 用户从看板打开任务详情，在简中或英文的桌面与 360px、390px 窄屏下查看短标题或多行标题
 - **THEN** 可用操作依次为对话、移入回收站、关闭，使用等距、等大、同热区的纯图标，常态同色且透明无框；三者中心在同一水平线上并与标题块纵向中心对齐；长标题只在左列换行，按钮不换行、不挤压，页面不横溢
 - **AND** 悬停或键盘聚焦时有相应提示，键盘焦点可见，仅移入回收站操作在这两种状态下用警示色区分，移出并失焦后恢复常态
 - **AND** 验收页也保留顶部对话入口；已删除任务不显示移入回收站入口，对话入口如显示则禁用；管理操作在途时仍防止重复提交
@@ -2621,7 +2415,7 @@ Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条�
 「资料」SHALL 提供当前 Task 自身 Change 的只读入口，标明「任务工作区」或「交付归档」；不得用 Main 提案快照替代。目录和正文遵循提案 Change 的只读阅读规则。各 Task、工作区／归档和各提案 MUST 隔离文件选择与读滚状态。记录缺失或来源不可读时 SHALL 明示不可用，保留任务其他内容和返回入口。
 
 #### Scenario: Inspect the task after creation and after delivery
-- **WHEN** 用户在看板或演进打开 Task 的 Change，且执行中增加了一个允许查看的证据文件
+- **WHEN** 用户从看板进入任务详情打开 Task 的 Change，且执行中增加了一个允许查看的证据文件
 - **THEN** 只有该 Task 的对应 Change 显示该证据，Main 提案仍为发布版本
 - **AND** 交付后再次打开该入口时读取实际归档，并显示归档来源；切换另一 Task 不串读
 
@@ -2650,21 +2444,21 @@ Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条�
 
 ### Requirement: Task surfaces share the task's cumulative execution time
 
-工作台 SHALL 在看板任务卡、任务演进的任务标牌和共用任务详情展示同一 Task 的累计执行时长。任务卡与标牌 SHALL 使用紧凑时间；详情 SHALL 常显实际时长或对应状态，在时长处按需提供「累计执行时长」及适用的计时说明或对应翻译，不为说明常驻独立一行。有记录且仍在执行时 SHALL 随时间刷新；停止计时时 SHALL 显示服务端保存的值。计时更新 MUST NOT 改变任务归列、演进拓扑或当前取景。
+工作台 SHALL 在看板任务卡和共用任务详情展示同一 Task 的累计执行时长。任务卡 SHALL 使用紧凑时间；详情 SHALL 常显实际时长或对应状态，在时长处按需提供「累计执行时长」及适用的计时说明或对应翻译，不为说明常驻独立一行。有记录且仍在执行时 SHALL 随时间刷新；停止计时时 SHALL 显示服务端保存的值。计时更新 MUST NOT 改变任务归列或当前阅读位置。
 
 #### Scenario: Inspect the same active Task from either work view
-- **WHEN** 同一任务开始后台准备，用户从看板或任务演进打开共用详情
-- **THEN** 三处指向同一 Task 的时长，统一到秒，不需要 Worker 开工才显示，并继续沿用当前状态文案与归列
+- **WHEN** 同一任务开始后台准备，用户从看板打开共用详情
+- **THEN** 两处指向同一 Task 的时长，统一到秒，不需要 Worker 开工才显示，并继续沿用当前状态文案与归列
 - **AND** 切换入口、刷新或重连不重置时长或启动另一个累计过程
 
 #### Scenario: Visible time follows the confirmed execution boundary
 - **WHEN** Task 正在暂停、暂停、恢复后仍在排队、失败或已完成
-- **THEN** 三处显示相同口径的已结算时长，不再增长；仅在 Task 实际恢复执行后接续增长
+- **THEN** 两处显示相同口径的已结算时长，不再增长；仅在 Task 实际恢复执行后接续增长
 - **AND** 断线时不把推算持续当作已知执行，重连以最新服务端事实为准
 
 #### Scenario: Timing data is absent
 - **WHEN** Task 没有计时记录
-- **THEN** 看板和任务演进不显示时长；详情对有明确尚未开始记录的新任务显示「尚未开始」，对无计时记录的旧任务显示「未记录」或相应翻译
+- **THEN** 看板不显示时长；详情对有明确尚未开始记录的新任务显示「尚未开始」，对无计时记录的旧任务显示「未记录」或相应翻译
 - **AND** 不用零时长替代缺失数据，已开始但不足一秒的记录仍可显示为零秒
 
 #### Scenario: Read the timing explanation on demand
@@ -2672,10 +2466,10 @@ Main Chat SHALL 在发送得到接受后立即按接受顺序独立展示每条�
 - **THEN** 可了解累计执行时长的含义、后台开始准备即计时及暂停不计的规则，历史缺失时提供对应未记录说明；查看说明不打开运行详情或推移正文
 
 #### Scenario: Timing does not disturb reading and navigation
-- **WHEN** 用户在桌面、窄屏或 Chat 并排下查看时长，或从演进标牌进入任务详情再关闭
-- **THEN** 使用 A v2 的展示层次；状态及既有日志区域保留，详情入口、关闭回焦、视口位置和缩放不变
+- **WHEN** 用户在桌面、窄屏或 Chat 并排下查看时长，或从看板卡片进入任务详情再关闭
+- **THEN** 使用 A v2 的展示层次；状态及既有日志区域保留，详情入口、关闭回焦和看板滚动位置不变
 - **AND** 中英文均可读，无须只靠图标辨认含义，逐秒变化不抢占焦点或打断日志阅读
-- **AND** 仅数字变化不触发新的历史读取或画布重排
+- **AND** 仅数字变化不触发新的历史读取或看板重排
 
 ### Requirement: Pending proposal messages state the confirmation step
 
@@ -3450,7 +3244,7 @@ Main 和 Task 的独立 Chat SHALL 让助手普通 Markdown 正文左对齐并�
 共用任务详情「团队」页 SHALL 在回收站外任务的「成员」标题旁保留纯滑杆图标。用同一个紧凑浮层查看实际配置、调整团队、浏览和管理方案；按「同表对照」v1 共用提案团队编辑界面。MUST NOT 常驻额外摘要、叠加管理弹窗、改变提案操作或带入原型模拟栏、样例和调试功能。
 
 #### Scenario: Inspect the saved team without changing it
-- **WHEN** 用户从看板或任务演进打开团队页，点成员栏入口（包括没有成员记录的任务）
+- **WHEN** 用户从看板打开团队页，点成员栏入口（包括没有成员记录的任务）
 - **THEN** 首先展示本任务的实际后续配置，不按方案同名推断；无绑定时分别如实展示沿用的模型和 Skills 与默认无权的 MCP；历史成员和日志不替换为新配置
 - **AND** 回收站详情没有编辑入口，打开或读取不启动任务、模型或服务器
 
@@ -3792,7 +3586,7 @@ PiDone 自有字段由鼠标点击或触控点入时 SHALL 沿编辑边界给出
 - **AND** 按键、草稿、提交和取消方式不变；关闭后仍按原约定回焦，不覆盖用户后续移焦
 
 #### Scenario: 键盘穿过多种工作台表面
-- **WHEN** 用户用键盘在导航、列表、下拉框、普通和图标按钮、设置、任务详情与演进、弹窗及阅读器的自有控件间移动，或启用系统强制颜色
+- **WHEN** 用户用键盘在导航、列表、下拉框、普通和图标按钮、设置、任务详情、弹窗及阅读器的自有控件间移动，或启用系统强制颜色
 - **THEN** 焦点随当前目标即时转移，强制颜色下仍能通过系统色辨认；选中项不冒充键盘焦点，错误、禁用和危险提示仍能识别
 - **AND** 消息跳转仍只在原消息成功定位并保持该焦点时显示原有定位框，转到卡内控件后仅该控件有焦点提示
 
@@ -3819,7 +3613,7 @@ PiDone 自有字段由鼠标点击或触控点入时 SHALL 沿编辑边界给出
 - **AND** 打开消息、设置或会话记忆时原提示立即消失；按原方式关闭后仍能回到对应入口，查看提示本身不修改未读状态
 
 #### Scenario: Move between previously inconsistent controls
-- **WHEN** 用户在消息面板及弹窗关闭、文件或设置搜索清词、任务资料返回与目录、读取失败重试、团队日志前后导航、演进图缩小放大与适应画布、Skill 卡片确认与拒绝等可用操作间移动
+- **WHEN** 用户在消息面板及弹窗关闭、文件或设置搜索清词、任务资料返回与目录、读取失败重试、团队日志前后导航、Skill 卡片确认与拒绝等可用操作间移动
 - **THEN** 底色不等待提示；快速经过不弹，同一目标停留满 450ms 后提示渐显 160ms，换目标从头计算。移出、激活、关闭或目标失效时立即取消原提示，不延后补弹
 - **AND** 切换到键盘聚焦即显示当前提示；减少动态效果时保留指针停留门槛但取消过渡。直接点按不等待提示，不误触相邻操作，原确认与禁用条件不变
 

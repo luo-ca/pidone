@@ -925,9 +925,10 @@ test("workbench routes real commands, stops the right unit and shows origin-scop
   await expect(
     page.getByRole("link", { name: "打开运行中的应用" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "任务演进", exact: true }).click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
-  await expect(page.locator(`.tree-task[data-task-id="${task.id}"]`)).toHaveCount(1);
+  await page.getByRole("button", { name: "任务看板", exact: true }).click();
+  const completed = page.getByRole("region", { name: "已完成", exact: true });
+  const deliveredCard = completed.locator(`.task-card[data-task-id="${task.id}"]`);
+  await expect(deliveredCard.locator(".badge")).toHaveText("已完成");
   expect(errors).toEqual([]);
 });
 
@@ -1716,9 +1717,8 @@ test("virtualized log keeps keyboard focus and announcements across range change
     await expect(logs.locator(`[data-seq="${focusedSeq}"]`)).toHaveCount(0);
     await expect(logs).toBeFocused();
 
-    // Reopening the task starts collapsed; Escape still closes the shared
-    // detail. Entry-focus restoration from the evolution/monitor entries is
-    // covered by their existing browser suites.
+    // Reopening the task starts collapsed; Escape still closes the detail
+    // and restores focus to the board's card opener.
     await page.getByRole("button", { name: "关闭详情", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Task 详情" })).toHaveCount(0);
     await card.click();
@@ -1727,6 +1727,7 @@ test("virtualized log keeps keyboard focus and announcements across range change
     await expect(page.getByRole("region", { name: "日志详情" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Task 详情" })).toHaveCount(0);
+    await expect(card.locator(".card-open")).toBeFocused();
   } finally {
     await request.post("/__test/live/large/cleanup");
   }
@@ -1889,9 +1890,9 @@ test("compact header keeps search contextual and reminder details passive", asyn
   expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
   await page.getByRole("button", { name: "关闭详情", exact: true }).click();
   await expect(opener).toBeFocused();
-  const evolution = page.getByRole("button", { name: "任务演进", exact: true });
-  await evolution.click();
-  await expect(page.locator(".workspace-evolution")).toBeVisible();
+  await page.getByRole("button", { name: "项目文件", exact: true }).click();
+  await expect(page.locator(".project-files")).toBeVisible();
+  await expect(search).toBeHidden();
   await page.getByRole("button", { name: "任务看板", exact: true }).click();
 
   await page.setViewportSize({ width: 360, height: 720 });
@@ -2285,13 +2286,16 @@ test("keeps planning in waiting and moves only on implementation and verified de
   const task = await (await request.post("/__test/plan")).json() as Task;
   const selector = `.task-card[data-task-id="${task.id}"]`;
   const cardIn = (name: string) => page.getByRole("region", {name, exact:true}).locator(selector);
-  const checkStatus = async (column: string, label: string) => {
-    await expect(cardIn(column).locator(".badge")).toHaveText(label);
-    await page.getByRole("button", { name: "任务演进", exact: true }).click();
-    const tree = page.locator(".workspace-evolution");
-    await expect(tree.locator(`.tree-task[data-task-id="${task.id}"] .evolution-task-status`)).toHaveText(label);
-    await page.getByRole("button", { name: "任务看板", exact: true }).click();
-    await expect(tree).toBeHidden();
+  const checkStatus = async (column: string, label: string, detailLabel: string) => {
+    const card = cardIn(column);
+    await expect(card.locator(".badge")).toHaveText(label);
+    const opener = card.locator(".card-open");
+    await opener.click();
+    const detail = page.getByRole("dialog", { name: "Task 详情" });
+    await expect(detail.locator(".identity-row code")).toHaveText(task.id);
+    await expect(detail.locator(".drawer-meta .badge").first()).toHaveText(detailLabel);
+    await detail.getByRole("button", { name: "关闭详情", exact: true }).click();
+    await expect(opener).toBeFocused();
   };
   const stage = async (value: string) => {
     expect((await request.post(`/__test/plan/${task.id}/stage`, {data:{stage:value}})).ok()).toBe(true);
@@ -2299,7 +2303,7 @@ test("keeps planning in waiting and moves only on implementation and verified de
   await page.goto("/projects/P-000000000001");
   await page.getByRole("navigation", { name: "工作区导航" }).getByRole("button", { name: "任务看板", exact: true }).click();
   await expect(cardIn("待开始")).toContainText("制定计划中");
-  await checkStatus("待开始", "待开始");
+  await checkStatus("待开始", "待开始", "执行中");
   await cardIn("待开始").click();
   await page.getByRole("dialog", {name:"Task 详情"}).getByRole("tab", { name: "团队" }).click();
   await expect(page.getByRole("dialog", {name:"Task 详情"}).getByText("执行日志", {exact:false}).first()).toBeVisible();
@@ -2313,7 +2317,7 @@ test("keeps planning in waiting and moves only on implementation and verified de
   await expect(cardIn("待开始")).toContainText("需处理");
   await stage("plan");
   await request.post(`/__test/live/${task.id}/members`, {data:{count:1}});
-  await checkStatus("进行中", "执行中");
+  await checkStatus("进行中", "执行中", "执行中");
   await page.reload();
   await expect(cardIn("进行中")).toBeVisible();
   await stage("update");
@@ -2323,6 +2327,6 @@ test("keeps planning in waiting and moves only on implementation and verified de
   await stage("verified");
   await expect(cardIn("进行中").locator(".todo-count")).toHaveText("1 / 1");
   await stage("deliver");
-  await expect(cardIn("已完成")).toBeVisible();
+  await checkStatus("已完成", "已完成", "已完成");
   await expect(page.locator(selector)).toHaveCount(1);
 });

@@ -5,15 +5,16 @@ const key = "pidone-ui:P-000000000001";
 const fileRef: ChatReference = { kind: "file", path: "src/main.ts", workspace: "project", start: 0, end: 9 };
 const file = () => ({ id: "in-memory", file: new File(["not durable"], "readme.txt") });
 
-async function start(saved?: string, blocked = false) {
+async function start(saved?: string, blocked = false, projectId = "P-000000000001", entries = new Map<string, string>()) {
   vi.resetModules();
-  vi.stubGlobal("location", { pathname: "/projects/P-000000000001" });
-  let value = saved;
-  const getItem = vi.fn(() => { if (blocked) throw new Error("denied"); return value ?? null; });
-  const setItem = vi.fn((_key: string, next: string) => { if (blocked) throw new Error("denied"); value = next; });
+  const storageKey = `pidone-ui:${projectId}`;
+  if (saved !== undefined) entries.set(storageKey, saved);
+  vi.stubGlobal("location", { pathname: `/projects/${projectId}` });
+  const getItem = vi.fn((name: string) => { if (blocked) throw new Error("denied"); return entries.get(name) ?? null; });
+  const setItem = vi.fn((name: string, next: string) => { if (blocked) throw new Error("denied"); entries.set(name, next); });
   vi.stubGlobal("localStorage", { getItem, setItem, removeItem: vi.fn() });
   const state = await import("../src/web/state");
-  return { ...state, setItem, getItem, saved: () => value === undefined ? undefined : JSON.parse(value).state };
+  return { ...state, setItem, getItem, saved: () => entries.has(storageKey) ? JSON.parse(entries.get(storageKey)!).state : undefined };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -63,9 +64,41 @@ it("persists actual draft, reference, selection and layout edits immediately, bu
   expect(useUI.getState().questionDrafts).toEqual({});
 });
 
-it("restores split preferences and keeps editing when persisted data cannot be read or written", async () => {
-  const restore = await start(JSON.stringify({ version: 0, state: { sessionId: "another", splitWork: "evolution", sidebarWidth: 490 } }));
-  expect(restore.useUI.getState()).toMatchObject({ sessionId: "another", view: "evolution", split: true, lastWork: "evolution", sidebarWidth: 490 });
+it("migrates the legacy split on read and saves only a current view without losing project preferences", async () => {
+  const preferences = { sessionId: "another", knownMainSessionIds: ["main", "another"], sidebarWidth: 490,
+    drafts: { another: "retained", main: "separate draft" }, references: { another: [fileRef] }, splitWork: "evolution", standaloneChat: false };
+  const entries = new Map([[key, JSON.stringify({ version: 0, state: preferences })]]);
+  const restored = await start(undefined, false, "P-000000000001", entries);
+  const state = restored.useUI.getState();
+  expect(state).toMatchObject({ sessionId: "another", view: "board", lastWork: "board", split: true, sidebarWidth: 490,
+    drafts: preferences.drafts, references: preferences.references });
+  state.set({ eventsOpen: true });
+  expect(restored.setItem).not.toHaveBeenCalled();
+  expect(restored.saved().splitWork).toBe("evolution");
+  state.set({ sidebarWidth: 510 });
+  expect(restored.saved()).toEqual({ ...preferences, splitWork: "board", sidebarWidth: 510 });
+
+  const other = await start(undefined, false, "P-000000000002", entries);
+  expect(other.useUI.getState()).toMatchObject({ sessionId: null, view: "board", split: false, sidebarWidth: 380, drafts: {} });
+  other.useUI.getState().set({ view: "files", lastWork: "files", split: true });
+  expect(other.setItem.mock.calls[0]?.[0]).toBe("pidone-ui:P-000000000002");
+  const reloaded = await start(undefined, false, "P-000000000001", entries);
+  expect(reloaded.useUI.getState()).toMatchObject({ sessionId: "another", view: "board", lastWork: "board", split: true,
+    sidebarWidth: 510, drafts: preferences.drafts, references: preferences.references });
+});
+
+it.each([
+  ["files", false, "files", "files", true],
+  ["memory", false, "memory", "memory", true],
+  ["invalid", false, "board", "board", false],
+  ["invalid", true, "chat", "board", false],
+  [null, true, "chat", "board", false],
+])("keeps existing behavior for splitWork=%s, standaloneChat=%s", async (splitWork, standaloneChat, view, lastWork, split) => {
+  const { useUI } = await start(JSON.stringify({ version: 0, state: { splitWork, standaloneChat, sidebarWidth: 490, sessionId: "main", drafts: { main: "draft" } } }));
+  expect(useUI.getState()).toMatchObject({ view, lastWork, split, sidebarWidth: 490, sessionId: "main", drafts: { main: "draft" } });
+});
+
+it("keeps editing when persisted data cannot be read or written", async () => {
   const { useUI, setItem } = await start(undefined, true);
   useUI.getState().set({ streams: { main: "transient" } });
   expect(setItem).not.toHaveBeenCalled();
