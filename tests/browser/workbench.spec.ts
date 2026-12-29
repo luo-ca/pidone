@@ -2045,11 +2045,8 @@ test("task tags keep stable colors, collapse and read-only surfaces", async ({ p
   const longTag = page.locator(
     `.task-card[data-task-id="${setup.long.id}"] .task-tag`,
   );
-  await expect(longTag).toHaveAttribute(
-    "title",
-    /这是一个非常长的标签名称用于验证/,
-  );
   const longName = `这是一个非常长的标签名称用于验证卡片在窄屏下的截断和完整提示可读性${setup.suffix}`;
+  await expect(longTag).toHaveAttribute("data-action-hint", longName);
   await page
     .locator(`.task-card[data-task-id="${setup.long.id}"] .card-heading h2`)
     .click();

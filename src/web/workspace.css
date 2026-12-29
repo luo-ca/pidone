@@ -88,15 +88,25 @@
 .card-log-line .card-log-content b { max-width: 105px; font-size: var(--aw-text-compact); color: var(--aw-secondary); }
 .card-log-line .card-log time { font-size: var(--aw-text-compact); color: var(--aw-muted); }
 .card-log-line .card-log-text { color: var(--aw-muted); }
-.workbench .card-bottom { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--aw-line); min-height: 22px; justify-content: space-between; gap: 8px; }
+.card-log-line .card-detail-error { color: var(--aw-attention); }
+.card-detail-placeholder { width: 68%; height: 8px; background: var(--aw-well); border-radius: var(--aw-radius-sm); pointer-events: none; }
+.card-team-placeholder { width: 21%; height: 15px; }
+.card-progress-placeholder { width: 28%; }
+/* Reserve only the detail rows. Flex wrappers keep avatar baselines from
+   increasing the footer height when real content replaces a placeholder. */
+.workbench .card-bottom { height: 34px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--aw-line); justify-content: space-between; gap: 8px; }
 .workbench .avatar-stack { min-height: 21px; gap: 3px; }
-.workbench .avatar-stack .pixel-small { width: 21px; height: 21px; border-radius: 4px; }
+.workbench .avatar-stack > [role="img"] { display: flex; }
+.workbench .avatar-stack .pixel-small { width: 21px; height: 21px; border-radius: var(--aw-radius-sm); }
 .workbench .avatar-stack .pixel-small svg { width: 16px; height: 16px; }
 .card-progress { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
 .card-progress .progress-track { width: 85px; height: 3px; margin: 0; }
 .card-progress .progress-track > span { background: var(--aw-active); }
 .task-card:has(.badge.completed) .card-progress .progress-track > span { background: var(--aw-success); }
 .card-progress .todo-count { color: var(--aw-muted); font-size: var(--aw-text-compact); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  .card-progress .progress-track > span { transition: none; }
+}
 
 .task-tags, .task-tag-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .workbench .task-tags { margin-top: 8px; }
