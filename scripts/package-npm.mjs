@@ -32,7 +32,8 @@ const npmEntryFiles = [npmEntry, "npm-platforms.mjs"];
 const distribution = {
   name: "@pphboy/pidone",
   version: pkg.version,
-  description: "PiDone local task workbench",
+  description: "Turn your models into an AI dev team. Review a plan, try the result and check the evidence before merging into your local Git repository.",
+  homepage: "https://pphboy.github.io/pidone/",
   license: pkg.license,
   type: "module",
   repository: { type: "git", url: "git+https://github.com/pphboy/pidone.git" },

@@ -8,7 +8,7 @@
 
 把本机 Git 仓库里的一项功能交给 PiDone。你确认方案后，团队负责实现和测试。你拿到的是可以核对的成果版本和对应的检查记录。做的是 Web 功能？创建任务时选人工验收，就能先试用，再决定是否合并。
 
-[快速开始](#快速开始) · [English](README.md) · [下载发行包](https://github.com/pphboy/pidone/releases) · [使用指南](docs/usage.md)
+[快速开始](#快速开始) · [English](README.md) · [官网](https://pphboy.github.io/pidone/zh/) · [下载发行包](https://github.com/pphboy/pidone/releases) · [使用指南](docs/usage.md)
 
 [![PiDone 的对话与 Notebook 看板并排，显示进行中、待审核和已完成的任务](docs/assets/screenshots/01-workbench.png)](docs/assets/screenshots/01-workbench.png)
 

@@ -11,7 +11,7 @@
 
 Give PiDone a feature to build in your local Git repo. Review the plan, then let the team implement and test it. You get a version you can inspect and the checks that ran on it. For a web change, choose manual review at task creation to try the result before merging.
 
-[Quick start](#quick-start) · [简体中文](https://github.com/pphboy/pidone/blob/main/README.zh-CN.md) · [GitHub repository](https://github.com/pphboy/pidone) · [Download a release](https://github.com/pphboy/pidone/releases)
+[Quick start](#quick-start) · [简体中文](https://github.com/pphboy/pidone/blob/main/README.zh-CN.md) · [Website](https://pphboy.github.io/pidone/) · [GitHub repository](https://github.com/pphboy/pidone) · [Download a release](https://github.com/pphboy/pidone/releases)
 
 <a href="docs/assets/screenshots/01-workbench.png"><picture>
   <source srcset="docs/assets/screenshots/01-workbench.png" type="image/png" />
