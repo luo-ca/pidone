@@ -2462,6 +2462,8 @@ const completedBoardIds = new Set<string>();
 const boardHitWorktrees = new Set<string>();
 app.post("/__test/completed-board/cleanup", async () => {
   for (const id of completedBoardIds) {
+    store.raw.prepare("DELETE FROM checks WHERE taskId = ?").run(id);
+    store.raw.prepare("DELETE FROM executions WHERE taskId = ?").run(id);
     store.raw.prepare("DELETE FROM events WHERE taskId = ?").run(id);
     store.raw.prepare("DELETE FROM messages WHERE taskId = ?").run(id);
     store.raw.prepare("DELETE FROM sessions WHERE taskId = ?").run(id);
@@ -2494,6 +2496,75 @@ async function setupBoardHitSamples() {
   return { tasks };
 }
 app.post("/__test/completed-board/hit-samples", setupBoardHitSamples);
+async function setupBoardInlineFill() {
+  const main = store.sessions().find(row => row.target === "main") ?? store.createSession("Board inline fill · Main");
+  store.renameSession(main.id, "Board inline fill · Main");
+  const worktree = await tempDir();
+  boardHitWorktrees.add(worktree);
+  const recent = [
+    "核对看板回切后保留的筛选、展开状态与阅读位置，并确认工作台在窄屏下仍能通过原有键盘入口打开对应任务详情",
+    "修复交付摘要",
+    "Verify the completed card stays in place while its latest public log and checklist become available",
+    "核对文档入口",
+    "Board inline fill · empty sample",
+  ];
+  const checklists = await Promise.all(recent.slice(0, 4).map(async (_title, index) => {
+    const path = join(worktree, `tasks-${index}.md`);
+    await writeFile(path, "# Tasks\n\n- [x] Verify the synthetic delivery\n");
+    return path;
+  }));
+  const tasks = Array.from({ length: 134 }, (_, index) => {
+    const time = new Date(Date.UTC(2026, 0, 1) - index * 60_000).toISOString();
+    const task = store.insertTask(taskFixture(store, {
+      title: recent[index] ?? `Board history ${index + 1}`, status: "completed", implementationStarted: true,
+        phase: "Board fixture phase", tags: index < recent.length ? ["board-sample", "verification"] : ["board-history"],
+      elapsed: { state: "recorded", revision: 1, accumulatedMs: 12_000, runningSince: null },
+      result: { kind: "materials", deliveryRevision: 1, summary: "Synthetic completed delivery", checks: [], deliveredAt: time,
+        commitSha: "fixture", mergeSha: "fixture" },
+      ...(checklists[index] ? { worktree, artifacts: { tasks: [checklists[index]] } } : {}),
+    }));
+    completedBoardIds.add(task.id);
+    if (index < 4) {
+      const session = store.createSession(task.title, task.id);
+      for (let member = 0; member <= index; member++) {
+        const actorId = `${task.id}-worker-${member}`;
+        store.putExecution({ id: actorId, name: `Board worker ${member + 1}`, taskId: task.id, sessionId: session.id, role: "worker",
+          status: "completed", model: "fixture/board", thinkingLevel: null, assignment: "Verify the board readout", result: null,
+          createdAt: time, updatedAt: time });
+        if (member === index) store.event({ taskId: task.id, actorId, role: "worker", kind: "message", summary: `BOARD-OUTPUT-${index + 1}`,
+          data: { logOnly: true, output: `BOARD-OUTPUT-${index + 1}` } });
+      }
+    }
+    return task;
+  });
+  return { main: main.id, tasks };
+}
+app.post("/__test/completed-board/inline-fill", setupBoardInlineFill);
+app.post<{ Params: { id: string } }>("/__test/completed-board/inline-fill/:id/checklist", async ({ params }) => {
+  const task = store.task(params.id);
+  const checklist = task.artifacts.tasks?.[0];
+  if (!completedBoardIds.has(task.id) || !checklist) throw new AppError(404, "FIXTURE_NOT_SEEDED", "Expected a board checklist fixture");
+  await writeFile(checklist, "# Tasks\n\n- [x] Verify the synthetic delivery\n- [ ] Verify updates while reading\n");
+  store.check({ id: newId("C"), taskId: task.id, kind: "test", name: "Board checklist changed", command: "synthetic check",
+    codeSha: "fixture", exitCode: 0, output: "Synthetic checklist update", createdAt: now(), goalRevision: task.goalRevision });
+  return { accepted: true };
+});
+if (process.env.PIDONE_BOARD_INLINE_FILL_PREVIEW === "1") {
+  const { main, tasks } = await setupBoardInlineFill();
+  const entry = `/projects/P-000000000001?chat=${main}`;
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  app.get("/__test/completed-board/preview", (_request, reply) => reply.redirect(entry));
+  // Delay only the five seeded detail reads in the manual preview. Automated
+  // tests hold and release real responses through Playwright instead.
+  const delays = new Map(tasks.slice(0, 5).map((task, index) => [task.id, [0, 600, 2000, 900, 1300][index]!]));
+  app.addHook("preHandler", async request => {
+    if (request.method !== "GET") return;
+    const id = new URL(request.url, "http://localhost").pathname.match(/^\/api\/projects\/P-000000000001\/tasks\/([^/]+)$/)?.[1];
+    const delay = id && delays.get(id);
+    if (delay) await sleep(delay);
+  });
+  console.log(`Board inline-fill preview: /__test/completed-board/preview → ${entry}`);
+}
 app.post("/__test/completed-board/setup", async () => {
   const tasks = Array.from({ length: 6 }, (_, i) => store.insertTask(taskFixture(store, {
     title: `历史交付 ${i + 1}`,

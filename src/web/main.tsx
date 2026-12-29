@@ -109,19 +109,17 @@ function CardLog({ entry }: { entry: LogPreviewEntry | undefined }) {
   const { locale, t } = useI18n();
   const previous = useRef<string | undefined>(entry?.key),
     [entering, setEntering] = useState(false);
+  const key = entry?.key;
   useEffect(() => {
-    if (
-      entry &&
-      previous.current !== undefined &&
-      entry.key !== previous.current
-    ) {
-      setEntering(true);
-      previous.current = entry.key;
-      const timer = setTimeout(() => setEntering(false), 360);
-      return () => clearTimeout(timer);
-    }
-    previous.current = entry?.key;
-  }, [entry?.key]);
+    // The first usable detail (including when the board reappears) is a
+    // snapshot, not a new log. Only changes to a mounted readout can roll in.
+    if (key === previous.current) return;
+    previous.current = key;
+    setEntering(!!key);
+    if (!key) return;
+    const timer = setTimeout(() => setEntering(false), 360);
+    return () => clearTimeout(timer);
+  }, [key]);
   if (!entry)
     return (
       <div className="card-log empty" data-testid="card-log">
@@ -477,7 +475,7 @@ const TaskCard = memo(function TaskCard({
   const review = inReview ? task.deliverySummary : null;
   // Detach the hidden card from the task's query entirely. An open detail can
   // still use that key without notifying cards under the hidden board.
-  const { data } = useTask(boardVisible && !inReview ? task.id : null),
+  const { data, isError } = useTask(boardVisible && !inReview ? task.id : null),
     workers = data?.executions.filter((e) => e.role === "worker") ?? [],
     todos = data?.todos ?? [],
     done = todos.filter((t) => t.done).length;
@@ -527,24 +525,33 @@ const TaskCard = memo(function TaskCard({
         </div>
       ) : (
         <>
-          <div className="card-log-line relative z-[1] cursor-pointer" data-card-readout><CardLog entry={preview} /></div>
+          <div className="card-log-line relative z-[1] cursor-pointer" data-card-readout>
+            {data ? <CardLog entry={preview} /> : isError
+              ? <p className="card-log card-detail-error">{t(boardMessages, "cardDetailsFailed")}</p>
+              : <div className="card-log" aria-hidden="true"><span className="card-detail-placeholder" /></div>}
+          </div>
           <div className="card-bottom">
-            <div className="avatar-stack relative z-[1] cursor-pointer" data-card-readout>
-              {workers.slice(0, 3).map((w) => {
-                const identity = `${w.name} · ${w.model} · ${thinkingLabel(w.thinkingLevel, locale)}`;
-                return <span role="img" aria-label={identity} data-action-hint={identity} key={w.id}>
-                  <Avatar seed={w.id} small />
-                </span>;
-              })}
-              {workers.length > 3 && (
-                <span className="extra-workers">+{(workers.length - 3).toLocaleString(locale)}</span>
-              )}
-              {!workers.length && <span className="muted tiny">{t(boardMessages, "waitingTeam")}</span>}
-            </div>
-            <div className="card-progress">
-              {!!todos.length && <div className="progress-track"><span style={{ width: `${(done / todos.length) * 100}%` }} /></div>}
-              <span className="todo-count">{todos.length ? `${done.toLocaleString(locale)} / ${todos.length.toLocaleString(locale)}` : t(boardMessages, "planning")}</span>
-            </div>
+            {data ? <>
+              <div className="avatar-stack relative z-[1] cursor-pointer" data-card-readout>
+                {workers.slice(0, 3).map((w) => {
+                  const identity = `${w.name} · ${w.model} · ${thinkingLabel(w.thinkingLevel, locale)}`;
+                  return <span role="img" aria-label={identity} data-action-hint={identity} key={w.id}>
+                    <Avatar seed={w.id} small />
+                  </span>;
+                })}
+                {workers.length > 3 && (
+                  <span className="extra-workers">+{(workers.length - 3).toLocaleString(locale)}</span>
+                )}
+                {!workers.length && <span className="muted tiny">{t(boardMessages, "waitingTeam")}</span>}
+              </div>
+              <div className="card-progress">
+                {!!todos.length && <div className="progress-track"><span style={{ width: `${(done / todos.length) * 100}%` }} /></div>}
+                <span className="todo-count">{todos.length ? `${done.toLocaleString(locale)} / ${todos.length.toLocaleString(locale)}` : t(boardMessages, "planning")}</span>
+              </div>
+            </> : !isError && <>
+              <span className="card-detail-placeholder card-team-placeholder" aria-hidden="true" />
+              <span className="card-detail-placeholder card-progress-placeholder" aria-hidden="true" />
+            </>}
           </div>
         </>
       )}

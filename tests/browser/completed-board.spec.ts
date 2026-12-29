@@ -224,6 +224,10 @@ test("the completed-card controls and the bound review entry stay independent", 
   }
 
   const reviewCard = cardFor(review);
+  await expect(reviewCard.locator(".card-review-summary")).toHaveText(review.deliverySummary!.summary);
+  await expect(reviewCard.locator(".card-review-meta")).toContainText(`${review.deliverySummary!.evidenceCount} 份证据`);
+  await expect(reviewCard.locator(".card-review-meta time")).toHaveAttribute("datetime", review.deliverySummary!.submittedAt);
+  await expect(reviewCard.locator(".card-log-line, .card-bottom")).toHaveCount(0);
   const point = (await cardPoints(reviewCard)).points.find(p => p.kind === "right")!;
   await page.mouse.click(point.x, point.y);
   await expect(detail.locator(".task-identifiers code")).toHaveText(review.id);
