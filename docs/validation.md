@@ -351,6 +351,18 @@ PIDONE_CHAT_SCROLL_BENCH=1 pnpm test:e2e tests/browser/workbench-updates-benchma
 
 构建前端后运行 `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`。综合用例从同一个隔离服务的空项目列表开始，检查首页和项目的全局设置重读，再用两个独立 Git 项目核对项目设置的数据边界。用例使用假 Key、独立 Pi 配置和服务数据，任务及用量为受控数据，不连接上游模型或改写日常配置；双语桌面及 360px 截图写入命令打印的 Playwright 输出目录。若 Node 24.2.0 下内联加载服务模块报告 `Unexpected module status 3`，使用较新的 Node 24（本次验证用 24.20.0）重试。`settings-layout`、`global-model-settings`、`model-settings`、`model-usage`、`agent-resources`、`logs-settings` 和 `task-export` 另有键盘和焦点、失败反馈、状态保留及下载的定向回归。涉及重置共享服务夹具的用例应在一次运行内使用 `--workers=1`；可并行启动多个隔离的 `pnpm test:e2e` 命令。
 
+#### Agent 对照与任务导出
+
+分别构建候选和合入版本，用隔离项目和受控数据运行同一组浏览器检查，不接触日常数据、真实模型或外部 MCP 服务：
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/agent-grid.spec.ts tests/browser/agent-resources.spec.ts tests/browser/mcp-role-team.spec.ts tests/browser/tasklead-thinking.spec.ts tests/browser/resource-scope-layout.spec.ts tests/browser/settings-layout.spec.ts tests/browser/task-export.spec.ts --workers=1
+```
+
+- **Agent：**按[使用指南](usage.md#项目-skills-与-agent-设置)打开项目设置的 Agent 页。两语均在 960 × 640 弹窗中用 8/4/2 项 Skills、无 MCP 分配、档位可用且无额外警告的场景测量同行位置、完整预览及两段说明的首屏下沿。再核对独立展开、空列表、长名称、多服务器，及 360px、390px 角色纵排。核对图标提示、逐层 Escape 和回焦、取消、保存重读、角色隔离、只读项目指令与失败反馈。
+- **导出：**在两语桌面、360px 和 390px 下用指针及键盘选择末项「导出任务 / Export tasks」，检查文字单行落在选中底色内。桌面仍显示原标题「任务执行记录 / Task execution records」，导航不请求 ZIP。按[导出操作](usage.md#导出可观测数据)用标题、ID 或标签搜索，并验证同次打开设置期间切换分类或范围后搜索与勾选仍保留。点击「导出 ZIP / Export ZIP」下载后，解包核对勾选的任务目录和原有公开记录断言；上方综合用例另核对项目边界与 Key 脱敏。`export-{zh,en}-{1280,360,390}.png` 位于命令打印的 Playwright 输出目录下各用例子目录。候选与合入版本分别保留自己的实装截图和检查结果。
+
 #### 历史实测：设置范围（非当前保证）
 
 2026-12-13 设置范围拆分验收：`pnpm typecheck`、`pnpm build` 通过；Node 24.2.0 下 `pnpm test --maxWorkers=4` 通过 69 文件、729 项。Node 24.20.0 下串行 Chromium 综合路径通过，生成首页和项目的中英文 1280px / 360px 共 8 张截图；核对了项目 A 保存后项目 B 与首页重读、两种下载的 UTC 文件名、ZIP 的项目边界及凭据脱敏。`chat-new-main`、`workbench`、`z-chat`、`task-elapsed-layout`、`board-language`、`project-navigation`、`multi-project` 共 160 项相邻回归通过。严格校验 `task-bcdac6dc62b8` 通过；正式归档后，严格校验结果与基线一致：12 份中 9 份通过、3 份有既有长需求警告，无新增警告。
@@ -558,7 +570,7 @@ PIDONE_RECOVERY_PREVIEW=1 HOST=127.0.0.1 PORT=4179 node --import tsx tests/e2e-s
 ```
 
 1. 打开服务根路径（示例 `http://127.0.0.1:4179/`），展开「受控恢复 · Main」两条回复动态，向上滚动日志并对照启动输出。两例各用独立 SDK 会话，先发 1 次不显示在对话中的预备请求，以合成高用量和上下文编辑触发最终预算检查（256K、80%）。`resume` 共 3 次 HTTP：预备、历史摘要达到输出上限（`length`）、原输入续接成功。`blocked` 共 2 次：预备、历史摘要失败（HTTP 400）；空间不足，普通生成 0 次。再发送 `stop-test`，看到断流后在 60 秒退避内停止生成；应显示已停止、无重试。该交互不载入前两例的 SDK 历史。
-2. 在会话列表切到「受控恢复 · Task」，展开完成和失败动态。在看板打开「需处理」卡片，进入团队查看执行详情。项目设置 → 任务执行记录，按 Task ID 搜索、仅选当前结果、导出 ZIP。用完停止测试服务。
+2. 在会话列表切到「受控恢复 · Task」，展开完成和失败动态。在看板打开「需处理」卡片，进入团队查看执行详情。选择「项目设置 → 导出任务」进入「任务执行记录」，按 Task ID 搜索、仅选当前结果，再点「导出 ZIP」。用完停止测试服务。
 3. [夹具](../tests/recovery-preview.ts) 的 Main 预算检查、主动停止和 Task 执行均使用实际 SDK 与本机 Chat Completions 回环。首次 TaskLead 共 5 次 HTTP（普通 2、历史 1、前缀 2），完整压缩 1 次；Worker 2 次后成功，另一次 TaskLead 2 次后失败。Task 合计输入 205004、输出 5，失败执行无用量。Task 终态由夹具根据失败执行设置；该预览不验证 Runtime 调度或真实上游。
 
 ### 多轮自动摘要实测

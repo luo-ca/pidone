@@ -1,4 +1,4 @@
-import { expect, test as base } from "@playwright/test";
+import { expect, test as base, type Locator } from "@playwright/test";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -238,7 +238,16 @@ test("one service: empty home, shared library, and isolated project settings", a
   await settings.getByRole("button", { name: "编辑上下文设置" }).click();
   await settings.getByLabel("默认上下文窗口", { exact: true }).selectOption("512000");
   await settings.getByRole("button", { name: "保存上下文设置" }).click();
-  await expect(settings.getByText("512K · 全局默认")).toBeVisible();
+  const expectGlobalWindow = async (dialog: Locator, editModel: RegExp) => {
+    const row = dialog.locator(".model-library-row").filter({ has: page.getByRole("button", { name: editModel }) });
+    const summary = row.locator("small").filter({ hasText: "· 全局默认" });
+    await expect(summary).toBeVisible();
+    const compact = summary.locator('[aria-hidden="true"]');
+    await expect(compact).toBeVisible();
+    await expect(compact).toHaveText("512K");
+    await expect.poll(() => summary.ariaSnapshot()).toContain("512,000 tokens · 全局默认");
+  };
+  await expectGlobalWindow(settings, /^编辑 journey-model（/);
   await settings.getByRole("button", { name: /^编辑 journey-model（/ }).click();
   await expect(settings.getByLabel("API Key", { exact: true })).toHaveValue("");
   expect(await (await request.get("/api/model-settings")).text()).not.toContain(key);
@@ -299,7 +308,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await expect(settings.getByRole("list", { name: "各模型用量" })).toContainText("journey-model");
   await settings.getByRole("tab", { name: "回收站" }).click();
   await expect(settings.getByText("alpha trash")).toBeVisible();
-  await settings.getByRole("tab", { name: "任务执行记录" }).click();
+  await settings.getByRole("tab", { name: "导出任务", exact: true }).click();
   await expect(settings.getByText("alpha export")).toBeVisible();
   const zipPromise = page.waitForEvent("download");
   await settings.getByRole("button", { name: "导出 ZIP" }).click();
@@ -314,7 +323,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await expect(settings.getByText(/当前项目还没有用量记录/)).toBeVisible();
   await settings.getByRole("tab", { name: "回收站" }).click();
   await expect(settings.getByText("alpha trash")).toHaveCount(0);
-  await settings.getByRole("tab", { name: "任务执行记录" }).click();
+  await settings.getByRole("tab", { name: "导出任务", exact: true }).click();
   await expect(settings.getByText("alpha export")).toHaveCount(0);
   const roles = await (await request.get(`/api/projects/${b}/agent-resources`)).json();
   expect(roles.roles.find((r: { role: string }) => r.role === "worker")).toMatchObject({ instruction: "", skillIds: [] });
@@ -324,7 +333,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await settings.getByRole("button", { name: "全局设置", exact: true }).click();
   await settings.getByRole("tab", { name: "模型", exact: true }).click();
   await expect(settings.getByRole("button", { name: /^编辑 journey-model-edited（/ })).toBeVisible();
-  await expect(settings.getByText("512K · 全局默认")).toBeVisible();
+  await expectGlobalWindow(settings, /^编辑 journey-model-edited（/);
   await settings.getByRole("tab", { name: "Skills", exact: true }).click();
   await settings.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();
   await settings.getByRole("button", { name: "打开 SKILL.md", exact: true }).click();
@@ -333,7 +342,7 @@ test("one service: empty home, shared library, and isolated project settings", a
   await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await home.getByRole("tab", { name: "模型", exact: true }).click();
   await expect(home.getByRole("button", { name: /^编辑 journey-model-edited（/ })).toBeVisible();
-  await expect(home.getByText("512K · 全局默认")).toBeVisible();
+  await expectGlobalWindow(home, /^编辑 journey-model-edited（/);
   await home.getByRole("tab", { name: "Skills", exact: true }).click();
   await home.locator(".ar-directory-name").filter({ hasText: "journey-kit" }).click();
   await home.getByRole("button", { name: "打开 SKILL.md", exact: true }).click();

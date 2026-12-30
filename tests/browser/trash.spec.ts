@@ -651,7 +651,7 @@ test("settings recycle bin keeps drafts and layout on desktop and narrow screens
     expect(await copy.boundingBox()).toMatchObject({ width: size, height: size });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await expect(page.getByRole("button", { name: "关闭设置", exact: true })).toBeInViewport();
-    await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "任务执行记录"]);
+    await expect(page.getByRole("tablist", { name: "设置分类" }).getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "导出任务"]);
   }
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

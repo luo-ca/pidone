@@ -86,31 +86,15 @@
 .mcp-role-picker { display:flex; flex:1; flex-direction:column; gap:8px; min-height:0; padding:0 16px 5px; }
 .mcp-role-footer { align-items:center; }
 .mcp-role-footer > span { flex:1; color:var(--aw-secondary); font-size:12px; }
-.mcp-role-services { min-height:52px; max-height:100px; margin-block-end:14px; overflow:auto; }
-.mcp-role-services button { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; min-height:36px; text-align:start; color:var(--aw-accent); }
-.mcp-role-services button:hover span { text-decoration:underline; }
-.mcp-role-services button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mcp-role-services small,.mcp-role-detail-tools { color:var(--aw-muted); font-size:12px; }
-.mcp-role-services button small { flex:none; }
-.mcp-role-detail-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.mcp-role-setting { min-width:0; }
+.mcp-role-setting [role=alert] { color:var(--aw-danger); overflow-wrap:anywhere; }
+.mcp-role-detail-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; color:var(--aw-muted); font-size:12px; }
 .mcp-role-detail-tools > span { flex:1; }
 .mcp-check input:focus-visible { outline:2px solid var(--aw-focus); outline-offset:2px; }
 
 @media (max-width:580px) {
   .mcp-role-description,.mcp-role-picker { padding-inline:12px; }
   .mcp-role-footer { padding-inline:12px; gap:4px; }
-  .mcp-role-services button { min-height:40px; }
-  .ar-agent-page .ar-team-columns { display:block; }
-  .ar-agent-page .ar-team-role { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:12px; border-inline-end:0; padding:12px; }
-  .ar-agent-page .ar-team-role + .ar-team-role { border-top:1px solid var(--aw-line); }
-  .ar-agent-page .ar-team-role > header { padding-bottom:5px; }
-  .ar-team-role > :is(header,.ar-agent-instructions,.ar-thinking,.ar-role-note) { grid-column:1/-1; }
-  .ar-team-role > .ar-group-heading { grid-column:1; grid-row:2; }
-  .ar-team-role > .ar-role-skills { grid-column:1; grid-row:3; height:auto; min-height:0; max-height:100px; }
-  .ar-team-role > .mcp-role-setting { grid-column:2; grid-row:2/4; }
-  .ar-team-role .mcp-role-services { min-height:0; }
-}
-@media (max-width:580px) {
   .mcp-split[data-reading=true] :is(.mcp-list,.mcp-toolbar),.mcp-split[data-reading=false] .mcp-detail { display:none; }
   .mcp-columns { grid-template-columns:minmax(0,1fr); }
   .mcp-list { border:0; padding:0; }

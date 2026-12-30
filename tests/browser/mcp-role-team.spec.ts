@@ -124,14 +124,17 @@ for (const [locale, width] of contexts) {
     await enter(page, service.id, service.sessionId, locale, width);
     const settings = await openAgent(page, n);
     const worker = button(settings, n.choose("Worker"));
+    await worker.scrollIntoViewIfNeeded();
+    await expect(worker).toBeInViewport({ ratio: 1 });
     await worker.hover();
     await expect(worker).toHaveText("");
-    await expect.poll(() => worker.evaluate(el => getComputedStyle(el, "::after").content)).toBe(JSON.stringify(n.choose("Worker")));
+    await expect(settings.locator('.positioned-tool-hint[data-hover-tip-mode="pointer"]')).toHaveText(n.choose("Worker"));
     await worker.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await expect(worker).toBeFocused();
     await expect(worker).toHaveCSS("outline-width", "2px");
+    await expect(settings.locator('.positioned-tool-hint[data-hover-tip-mode="keyboard"]')).toHaveText(n.choose("Worker"));
     expect((await worker.boundingBox())!.height).toBeGreaterThanOrEqual(narrow ? 40 : 36);
     await worker.press("Enter");
     const picker = page.getByRole("dialog", { name: "Worker · MCP" });
@@ -272,6 +275,64 @@ test("keeps the role draft on a real version conflict and can remove an unavaila
   await expect(choose).toBeFocused();
   expect((await list(request, service.id)).roles.worker.assignments).toEqual([]);
   expect(calls(service.record).filter(event => event !== "exit")).toEqual(handshake);
+});
+
+test("Agent summarizes unequal saved grants and excludes tools removed from the current inventory", async ({ page, request, service }, info) => {
+  const n = names.en;
+  const reference = await testServer(request, service.record, "reference-index-for-component-accessibility-and-design");
+  const notes = await testServer(request, service.record, "project-notes");
+  const layout = await testServer(request, service.record, "layout-catalog");
+  const help = await testServer(request, service.record, "workspace-help");
+  const servers = [reference, notes, layout, help];
+  const workerChanges = servers.flatMap(server => changesFor("worker", 1, server, "fixture_read", "fixture_echo").changes);
+  await update(request, service.id, { role: "worker", expectedVersion: 1, changes: workerChanges }, changesFor("taskLead", 1, notes, "fixture_read"));
+  // Simulate a later test returning a smaller inventory on the same connection;
+  // the actual grant view filters obsolete names before the UI renders counts.
+  service.runtime.config.mcpTests!.library.finishTest(reference.id, reference.version, {
+    status: "success", tools: [{ name: "fixture_read" }, { name: "fixture_write" }],
+  });
+  expect((await list(request, service.id)).roles.worker.assignments).toContainEqual(expect.objectContaining({
+    serverId: reference.id, status: "available", toolNames: ["fixture_read"], unavailableToolCount: 1,
+  }));
+  expect((await request.post(`/api/mcp/${help.id}/enabled`, { data: { expectedVersion: help.version, enabled: false } })).ok()).toBe(true);
+  await enter(page, service.id, service.sessionId, "en", 1280);
+  const settings = await openAgent(page, n);
+  const main = settings.getByRole("region", { name: "Main", exact: true });
+  const taskLead = settings.getByRole("region", { name: "TaskLead", exact: true });
+  const worker = settings.getByRole("region", { name: "Worker", exact: true });
+  await expect(main.getByText("Not assigned", { exact: true })).toBeVisible();
+  await expect(taskLead.getByText("1 server", { exact: true })).toBeVisible();
+  await expect(worker.getByText("4 servers", { exact: true })).toBeVisible();
+  const longRow = button(worker, `${reference.name} 1 / 2`);
+  await expect(longRow).toHaveAccessibleDescription("Unavailable saved tools: 1");
+  await expect(button(worker, `${notes.name} 2 / 3`)).toBeVisible();
+  await expect(button(worker, `${layout.name} 2 / 3`)).toBeVisible();
+  const disabled = button(worker, `${help.name} Unavailable`);
+  await disabled.scrollIntoViewIfNeeded();
+  await expect(disabled).toBeInViewport({ ratio: 1 });
+  await longRow.scrollIntoViewIfNeeded();
+  await expect(longRow).toBeInViewport({ ratio: 1 });
+  await longRow.hover();
+  await expect(settings.locator(".positioned-tool-hint")).toContainText(reference.name);
+  await page.mouse.move(0, 0);
+  const rows = await settings.locator('[data-field="instructions"]').evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().top));
+  expect(rows).toEqual([rows[0], rows[0], rows[0]]);
+  await page.screenshot({ path: info.outputPath("agent-multiple-mcp.png") });
+  await longRow.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Worker · MCP" });
+  await expect(picker.getByText("Unavailable saved tools: 1", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(longRow).toBeFocused();
+  await expect(longRow).toBeInViewport({ ratio: 1 });
+  // A confirmed change from another client can retire the entry after focus returns.
+  await update(request, service.id, { role: "worker", expectedVersion: 2,
+    changes: [{ action: "remove", serverId: reference.id }] });
+  await expect(longRow).toHaveCount(0);
+  const selector = button(worker, n.choose("Worker"));
+  await expect(selector).toBeFocused();
+  await expect(selector).toBeInViewport({ ratio: 1 });
+  await expect(worker.getByText("3 servers", { exact: true })).toBeVisible();
+  await expect(taskLead.getByText("1 server", { exact: true })).toBeVisible();
 });
 
 async function publish(runtime: Runtime, sessionId: string, title: string) {

@@ -24,8 +24,14 @@ test("project first save stays in global models, retains draft across scopes and
   } finally { await request.post("/__test/models/reset", { data: {} }); }
 });
 
-for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
-  test(`scoped settings navigation ${locale} ${width}`, async ({ page }) => {
+for (const locale of ["zh", "en"] as const) {
+  for (const width of [1280, 360, 390]) test(`scoped settings navigation ${locale} ${width}`, async ({ page }, info) => {
+    const narrow = width < 701;
+    const exportName = locale === "en" ? "Export tasks" : "导出任务";
+    const exportRequests: string[] = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname.endsWith("/tasks/export")) exportRequests.push(request.method());
+    });
     await page.setViewportSize({ width, height: 720 });
     if (locale === "en") await page.addInitScript(() => localStorage.setItem("pidone-language", "en"));
     await page.goto("/projects/P-000000000001");
@@ -70,21 +76,54 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     const navBox = await nav.boundingBox();
     await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Models", "Skills", "MCP", "Notifications", "Language", "Service logs", "About"] : ["模型", "Skills", "MCP", "通知", "语言", "服务日志", "关于"]);
     await dialog.getByRole("button", { name: locale === "en" ? "Project settings" : "项目设置" }).click();
-    await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Model usage", "Agent", "Trash", "Task execution records"] : ["模型用量", "Agent", "回收站", "任务执行记录"]);
+    await expect(nav.getByRole("tab")).toHaveText(locale === "en" ? ["Model usage", "Agent", "Trash", exportName] : ["模型用量", "Agent", "回收站", exportName]);
     const newHeadingBox = await dialog.locator(".model-settings-heading").boundingBox();
     const newNavBox = await nav.boundingBox();
     expect(newHeadingBox?.x).toBe(headingBox?.x); expect(newHeadingBox?.y).toBe(headingBox?.y);
     expect(newNavBox?.x).toBe(navBox?.x); expect(newNavBox?.y).toBe(navBox?.y);
-    const usage = nav.getByRole("tab").first(); await usage.focus(); await page.keyboard.press(width === 360 ? "ArrowRight" : "ArrowDown");
+    const usage = nav.getByRole("tab").first(); await usage.focus(); await page.keyboard.press(narrow ? "ArrowRight" : "ArrowDown");
     await expect(nav.getByRole("tab").nth(1)).toBeFocused();
     await page.keyboard.press("End");
-    const last = nav.getByRole("tab").last();
+    const last = nav.getByRole("tab", { name: exportName, exact: true });
     await expect(last).toBeFocused();
     await expect(last).toHaveCSS("outline-style", /solid|auto/);
-    if (width === 360) await expect.poll(() => last.evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })).toBe(true);
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    const panel = dialog.getByRole("tabpanel", { name: exportName, exact: true });
+    await expect(last).toHaveAttribute("aria-controls", "settings-panel-records");
+    await expect(panel).toHaveAttribute("aria-labelledby", "settings-tab-records");
+    await expect(last.locator("svg.lucide-file-clock")).toHaveCount(1);
+    await expect(panel.getByRole("button", { name: locale === "en" ? "Export ZIP" : "导出 ZIP", exact: true })).toBeVisible();
+    await expect.poll(() => last.evaluate(el => {
+      const box = el.getBoundingClientRect(), navBox = el.parentElement!.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el.querySelector("span")!);
+      const lines = range.getClientRects(), line = lines[0];
+      return lines.length === 1 && !!line && line.left > box.left && line.right < box.right &&
+        line.top > box.top && line.bottom < box.bottom && box.left >= navBox.left - 1 && box.right <= navBox.right + 1;
+    })).toBe(true);
+    await expect(last).toHaveCSS("background-color", await last.evaluate(el => {
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--aw-selected)";
+      el.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    }));
+    if (!narrow) {
+      const title = dialog.locator(".settings-current");
+      await expect(title).toBeVisible();
+      await expect(title).toHaveText(locale === "en" ? "Task execution records" : "任务执行记录");
+    }
     await page.keyboard.press("Home");
     await expect(usage).toBeFocused();
-    if (width === 360) await expect.poll(() => usage.evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })).toBe(true);
+    await expect(panel).toBeHidden();
+    if (narrow) await expect.poll(() => usage.evaluate(el => { const a = el.getBoundingClientRect(), b = el.parentElement!.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; })).toBe(true);
+    await last.click();
+    await expect(last).toHaveAttribute("aria-selected", "true");
+    await expect(panel).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: info.outputPath(`export-${locale}-${width}.png`), animations: "disabled" });
+    expect(exportRequests).toEqual([]);
     await close.focus();
     await page.keyboard.press("Tab");
     await expect(dialog.locator(":focus-visible")).toHaveCount(1);
@@ -106,7 +145,7 @@ for (const locale of ["zh", "en"] as const) for (const width of [1280, 360]) {
     await expect(trigger).toBeFocused();
   });
 
-  test(`global model layout ${locale} ${width}`, async ({ page, request }, info) => {
+  for (const width of [1280, 360]) test(`global model layout ${locale} ${width}`, async ({ page, request }, info) => {
     await request.post("/__test/models/reset", { data: { unconfigured: true } });
     const model = await (await request.get("/__test/models/fixture")).json();
     await page.setViewportSize({ width, height: width === 360 ? 820 : 720 });

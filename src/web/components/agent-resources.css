@@ -5,6 +5,7 @@
 .model-settings-dialog[data-active-category="agent"] .settings-panel { flex:1; min-height:0; }
 .settings-skills,.settings-agent { min-height:0; }
 .ar-project-skills,.ar-agent-page { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; height:100%; color:var(--aw-ink); font-size:12px; }
+.ar-agent-page { container:agent-overview / inline-size; }
 .ar-project-skills button,.ar-agent-page button { font-size:inherit; }
 .ar-project-skills button:focus-visible,.ar-agent-page button:focus-visible { outline-offset:-2px; }
 .ar-project-skills input[type=checkbox],.ar-agent-page input[type=checkbox] { appearance:auto; display:block; flex:0 0 14px; width:14px; height:14px; min-height:0; padding:0; margin:0; border:0; border-radius:2px; accent-color:var(--aw-accent); cursor:pointer; }
@@ -18,38 +19,70 @@
 .ar-page-toolbar > span { font-size:11px; color:var(--aw-muted); }
 .ar-page-toolbar > button { color:var(--aw-accent); font-size:11px; }
 .ar-draft-dot { display:block; width:4px; height:4px; border-radius:50%; background:#648ba6; flex-shrink:0; }
-.ar-team-columns { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); flex:1; min-height:0; overflow:auto; margin:0 8px; }
-.ar-team-role { min-width:0; padding:20px 14px 16px; border-right:1px solid var(--aw-line); }
-.ar-team-role:last-child { border-right:0; }
-.ar-team-role > header { display:flex; align-items:center; gap:8px; padding-bottom:20px; }
-.ar-team-role > header h3 { font-size:14px; font-weight:600; color:#425e74; }
-.ar-team-role > header .pixel-avatar { width:20px; height:20px; }
-.ar-team-role > header .pixel-avatar svg { width:16px; height:16px; }
-.ar-group-heading { display:flex; align-items:center; justify-content:space-between; min-height:28px; gap:10px; }
-.ar-group-heading strong { font-size:var(--aw-text-caption); font-weight:550; color:#8495a1; }
-.ar-group-heading > button { font-size:11px; color:var(--aw-accent); }
-.ar-role-skills { height:110px; min-height:110px; overflow:auto; padding-bottom:8px; }
-.ar-role-skills > button { display:block; width:100%; min-width:0; padding:7px 0; color:#526f84; text-align:left; font-size:11px; line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.ar-role-skills > button:hover { color:#285d80; text-decoration:underline; }
-.ar-role-skills > small { display:block; padding:7px 0; color:#98a7b2; font-size:11px; }
-.ar-role-note { margin:10px 0 0; color:#9aa7b0; font-size:10px; line-height:1.7; }
-.ar-thinking { margin-top:14px; min-width:0; }
-.ar-thinking > strong { display:block; margin-bottom:6px; font-size:12px; color:var(--aw-ink); }
-.ar-thinking-trigger { display:flex; align-items:center; gap:6px; width:100%; min-height:32px; padding:0 9px; border:1px solid var(--aw-line-strong); border-radius:var(--aw-radius-md); color:var(--aw-ink); text-align:left; }
-.ar-thinking-trigger > span { flex:1; min-width:0; }
+.ar-page-toolbar > .ar-project-instructions-action { font-size:var(--aw-text-meta); min-height:var(--aw-settings-control); }
+.ar-team-scroll {
+  --ar-role-header:54px;
+  flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+  padding:0 var(--settings-content-inset) 16px;
+  scroll-padding-block:8px;
+  color:var(--aw-secondary); font-size:var(--aw-text-meta); line-height:1.6;
+}
+.ar-team-columns { display:grid; grid-template-columns:122px repeat(3,minmax(0,1fr)); grid-template-rows:var(--ar-role-header) repeat(4,auto); }
+.ar-team-columns > :is(.ar-team-role,.ar-team-row-labels) { display:grid; grid-row:1 / 6; grid-template-rows:subgrid; min-width:0; }
+.ar-team-header { display:flex; align-items:center; gap:8px; padding:0 12px; }
+.ar-team-header h3 { color:var(--aw-ink); font-size:var(--aw-text-body); font-weight:650; }
+.ar-team-header .pixel-avatar { width:20px; height:20px; }
+.ar-team-header .pixel-avatar svg { width:16px; height:16px; }
+.ar-team-field,.ar-team-row-label { min-width:0; border-top:1px solid var(--aw-line); padding:10px 12px; }
+.ar-team-role + .ar-team-role > .ar-team-field { border-inline-start:1px solid var(--aw-line); }
+.ar-team-role:last-child > .ar-team-field { padding-inline-end:0; }
+.ar-team-row-label,.ar-team-local-label { color:var(--aw-ink); font-weight:600; }
+.ar-team-row-label { padding-inline-start:0; padding-block-start:calc(10px + (var(--aw-settings-control) - 1.6em) / 2); }
+.ar-team-local-label { display:none; }
+.ar-team-value,.ar-thinking { min-width:0; }
+.ar-group-heading { display:flex; align-items:flex-start; justify-content:space-between; min-height:var(--aw-settings-control); gap:4px; color:var(--aw-muted); overflow-wrap:anywhere; }
+/* Align the first text line and its action even when a status wraps. */
+.ar-group-heading > :is(span,strong) { padding-block-start:calc((var(--aw-settings-control) - 1lh) / 2); }
+.ar-group-heading > strong { color:var(--aw-secondary); font-weight:600; }
+.ar-team-field .ar-group-heading > .btn { width:var(--aw-settings-control); height:var(--aw-settings-control); color:var(--aw-accent); }
+.ar-team-scroll .ar-overview-item.btn { display:flex; justify-content:space-between; gap:6px; width:100%; min-width:0; height:auto; min-height:28px; padding:3px 4px; color:var(--aw-accent); text-align:start; white-space:normal; }
+.ar-overview-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ar-overview-item small { flex:none; color:var(--aw-muted); font-size:var(--aw-text-caption); }
+.ar-team-scroll .ar-skill-toggle { min-height:32px; height:auto; padding:3px 4px; color:var(--aw-accent); white-space:normal; text-align:start; }
+.ar-skill-toggle > svg,.ar-thinking-trigger > svg,.ar-team-notes > svg { flex:none; }
+.ar-team-scroll .ar-thinking-static { display:flex; align-items:center; min-height:var(--aw-settings-control); color:var(--aw-muted); overflow-wrap:anywhere; }
+.ar-thinking-trigger { display:flex; align-items:center; gap:6px; width:100%; min-height:var(--aw-settings-control); padding:0 9px; border:1px solid var(--aw-line-strong); border-radius:var(--aw-radius-md); color:var(--aw-ink); text-align:start; }
+.ar-thinking-trigger > span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .ar-thinking-trigger:is(:disabled,[aria-disabled=true]) { opacity:.65; }
 .ar-thinking-trigger:not(:disabled):not([aria-disabled=true]):hover { background:var(--aw-hover); }
-.ar-thinking p { margin:6px 0 0; font-size:11px; line-height:1.6; color:var(--aw-muted); overflow-wrap:anywhere; }
+.ar-thinking p { margin:6px 0 0; color:var(--aw-muted); overflow-wrap:anywhere; }
+.ar-team-notes { display:flex; align-items:flex-start; gap:8px; padding-top:14px; border-top:1px solid var(--aw-line); color:var(--aw-muted); overflow-wrap:anywhere; }
+.ar-team-notes > svg { margin-top:2px; }
+.ar-team-notes p + p { margin-top:4px; }
+/* Leave room for the shared labels and three columns after the panel insets. */
+@media (min-height:551px) {
+  @container agent-overview (width >= 642px) {
+    .ar-team-scroll { scroll-padding-block-start:calc(var(--ar-role-header) + 8px); }
+    .ar-team-header { position:sticky; inset-block-start:0; z-index:1; background:var(--aw-canvas); box-shadow:0 1px 0 var(--aw-line); }
+  }
+}
+@container agent-overview (width < 642px) {
+  .ar-team-columns { display:block; }
+  .ar-team-columns > .ar-team-row-labels { display:none; }
+  .ar-team-columns > .ar-team-role { display:block; }
+  .ar-team-role + .ar-team-role { margin-top:8px; border-top:1px solid var(--aw-line); }
+  .ar-team-header { min-height:48px; padding-inline:0; }
+  .ar-team-role > .ar-team-field,.ar-team-role + .ar-team-role > .ar-team-field { display:grid; grid-template-columns:minmax(0,100px) minmax(0,1fr); gap:8px; border-inline-start:0; padding-inline:0; }
+  .ar-team-local-label { display:flex; align-items:center; align-self:start; min-height:var(--aw-settings-control); line-height:1.4; overflow-wrap:anywhere; }
+  .ar-overview-name { white-space:normal; overflow-wrap:anywhere; }
+  .ar-team-scroll .ar-overview-item.btn,.ar-team-scroll .ar-skill-toggle { min-height:var(--aw-settings-control); }
+}
 .ar-thinking p.ar-thinking-error { color:var(--aw-danger); }
 .ar-thinking-menu { z-index:120; width:var(--radix-dropdown-menu-trigger-width); min-width:150px; max-width:calc(100vw - 16px); max-height:var(--radix-dropdown-menu-content-available-height); overflow:auto; padding:5px; background:var(--aw-canvas); border:1px solid var(--aw-line); border-radius:8px; box-shadow:var(--aw-float); }
 .ar-thinking-menu [data-radix-collection-item] { display:flex; justify-content:space-between; align-items:center; min-height:32px; padding:6px 9px; border-radius:var(--aw-radius-md); font-size:12px; color:var(--aw-secondary); outline:none; cursor:pointer; }
 .ar-thinking-menu [data-highlighted] { background:var(--aw-hover); }
 .ar-thinking-menu [data-state=checked] { background:var(--aw-selected); color:var(--aw-accent); font-weight:600; }
 .ar-thinking-menu [data-radix-dropdown-menu-label] { padding:6px 9px 5px; color:var(--aw-muted); font-size:10px; }
-.ar-agent-instructions { display:flex; align-items:center; width:100%; gap:7px; padding:13px 0; margin-bottom:7px; border-top:1px solid var(--aw-line); border-bottom:1px solid var(--aw-line); color:#6b8498; text-align:left; }
-.ar-agent-instructions > svg:last-child { margin-left:auto; color:#a3afb8; }
-.ar-agent-instructions > span { flex:1; }
-.ar-agent-instructions small { display:block; font-size:10px; font-weight:400; color:#99a6af; margin-top:3px; }
 .ar-file-tree { font-size:11px; padding:3px 0 5px 14px; }
 .ar-file-tree ul { list-style:none; margin:0; padding:0 0 0 12px; }
 .ar-file-tree li { min-width:0; }
@@ -158,8 +191,6 @@
 @media (max-width:700px) {
   .ar-migration-warnings { padding:9px 12px; }
   .ar-page-toolbar h3 { font-size:15px; }
-  .ar-team-columns { display:flex; margin:0 3px; }
-  .ar-team-role { flex:0 0 205px; padding:17px 12px; }
   .ar-file-tree { padding-left:16px; font-size:11px; }
   .ar-file-tree ul { padding-left:12px; }
   .ar-file-tree button:not(.ar-skill-icon) { gap:5px; padding:8px 6px; }
@@ -203,7 +234,7 @@
   @keyframes ar-pending-spin { to { transform:rotate(360deg); } }
 }
 .ar-project-skills .ar-skill-icon:focus-visible { outline:2px solid var(--aw-focus); outline-offset:-2px; }
-.ar-skill-icon:not(:disabled)::after {
+.ar-skill-icon[data-tip]:not(:disabled)::after {
   content:attr(data-tip); position:absolute; z-index:3; inset:auto 0 auto auto; top:calc(100% + 2px);
   width:max-content; max-width:min(190px, 60vw); padding:3px 7px; border-radius:var(--aw-radius-sm);
   background:var(--aw-action); color:white; font-size:11px; line-height:1.5; text-align:start;

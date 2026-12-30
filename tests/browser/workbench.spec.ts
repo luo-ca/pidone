@@ -423,7 +423,7 @@ test("unified settings keep a model draft while reminders change independently",
     const dialog = page.getByRole("dialog", { name: "设置", exact: true });
     const before = await dialog.boundingBox();
     const navigation = page.getByRole("tablist", { name: "设置分类" });
-    await expect(navigation.getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "任务执行记录"]);
+    await expect(navigation.getByRole("tab")).toHaveText(["模型用量", "Agent", "回收站", "导出任务"]);
     await page.getByRole("button", { name: "全局设置", exact: true }).click();
     await expect(navigation.getByRole("tab")).toHaveText(["模型", "Skills", "MCP", "通知", "语言", "服务日志", "关于"]);
     await expect(page.getByRole("button", { name: "提醒设置", exact: true })).toHaveCount(0);

@@ -94,8 +94,14 @@ test("downloads only the tasks checked across searches by title, ID and tag", as
   const { five, upper, lower, suffix, total } = await (await request.post("/__test/tags/setup", { data: {} })).json();
   await page.goto("/projects/P-000000000001");
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("tab", { name: "任务执行记录", exact: true }).click();
-  const panel = page.getByRole("tabpanel", { name: "任务执行记录" });
+  const records = page.getByRole("tab", { name: "导出任务", exact: true });
+  const exportUrl = "/api/projects/P-000000000001/tasks/export";
+  const exportRequests: string[] = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === exportUrl) exportRequests.push(request.method());
+  });
+  await records.click();
+  const panel = page.getByRole("tabpanel", { name: "导出任务", exact: true });
   const search = panel.getByRole("searchbox", { name: "搜索任务" });
   const choices = panel.getByRole("checkbox");
   const downloadButton = panel.getByRole("button", { name: "导出 ZIP", exact: true });
@@ -134,9 +140,14 @@ test("downloads only the tasks checked across searches by title, ID and tag", as
   await page.getByRole("button", { name: "全局设置", exact: true }).click();
   await page.getByRole("tab", { name: "服务日志", exact: true }).click();
   await page.getByRole("button", { name: "项目设置", exact: true }).click();
-  await page.getByRole("tab", { name: "任务执行记录", exact: true }).click();
+  await expect(records).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: "模型用量", exact: true }).click();
+  await expect(panel).toBeHidden();
+  await records.click();
   await expect(search).toHaveValue(upper.title.slice(0, -3));
+  await expect(panel.getByRole("checkbox", { name: new RegExp(upper.title) })).toBeChecked();
   await expect(panel.getByText("已选 1 个任务", { exact: true })).toBeVisible();
+  expect(exportRequests).toEqual([]);
 
   await search.fill(lower.id.toLowerCase());
   await expect(choices).toHaveCount(1);
@@ -160,12 +171,12 @@ test("downloads only the tasks checked across searches by title, ID and tag", as
   await expect(choices).toHaveCount(total);
   await expect(panel.getByText("已选 2 个任务", { exact: true })).toBeVisible();
 
-  await page.route("**/api/projects/P-000000000001/tasks/export", route => route.fulfill({ status: 409, json: { message: "Task 已移入回收站" } }), { times: 1 });
+  await page.route(`**${exportUrl}`, route => route.fulfill({ status: 409, json: { message: "Task 已移入回收站" } }), { times: 1 });
   await downloadButton.click();
   await expect(page.getByRole("alert")).toContainText("回收站");
   const downloaded = page.waitForEvent("download");
   const zipResponse = page.waitForResponse(response =>
-    response.url().endsWith("/api/projects/P-000000000001/tasks/export") && response.request().method() === "POST");
+    response.url().endsWith(exportUrl) && response.request().method() === "POST");
   await downloadButton.click();
   const file = await downloaded;
   const zipDisposition = (await zipResponse).headers()["content-disposition"];
@@ -199,7 +210,7 @@ test("downloads only the tasks checked across searches by title, ID and tag", as
   expect(logName).not.toBe("pidone-head.log");
   expect(await readFile((await logFile.path())!, "utf8")).toBe("browser fixture old output\n");
   await page.getByRole("button", { name: "项目设置", exact: true }).click();
-  await page.getByRole("tab", { name: "任务执行记录", exact: true }).click();
+  await expect(records).toHaveAttribute("aria-selected", "true");
   await expect(downloadButton).toBeDisabled();
   await panel.getByRole("button", { name: "恢复全选" }).click();
   await expect(panel.getByText(`已选 ${total} 个任务`, { exact: true })).toBeVisible();
