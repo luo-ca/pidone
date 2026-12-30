@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, LoaderCircle, RotateCcw, SlidersHorizontal, Trash2, Undo2, Unplug } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { mcpRoleMessages as m } from "../i18n/mcp-role.messages";
 import { mcpSettingsMessages as split } from "../i18n/mcp-settings.messages";
 import { dismissMcpDetailOnEscape, McpCheck, McpIconButton, McpSplit, mcpTestStatus, McpToolList } from "./mcp-split";
-import { DialogCloseButton, DialogHeader, restoreDialogFocus } from "./ui";
+import { Button, DialogCloseButton, DialogHeader, isComposingKey, restoreDialogFocus } from "./ui";
 import { useToast } from "./toast";
 
 const roleNames = { main: "Main", taskLead: "TaskLead", worker: "Worker" } as const;
@@ -20,37 +20,44 @@ const sameNames = (a: readonly string[], b: readonly string[]) => a.length === b
 const grantsById = (view: McpProjectGrantView, role: Role) => new Map(view.roles[role].assignments.map(grant => [grant.serverId, grant]));
 const serversById = (view: McpProjectGrantView) => new Map(view.servers.map(server => [server.id, server]));
 
-export function McpRoleSetting({ role, catalog }: { role: Role; catalog: Query }) {
-  const { t } = useI18n();
+export function McpRoleSetting({ role, catalog, restoreFocus }: {
+  role: Role; catalog: Query;
+  restoreFocus(event: Event, opener: HTMLButtonElement, fallback: HTMLButtonElement | null): void;
+}) {
+  const { t, locale } = useI18n();
   const [picker, setPicker] = useState<{ anchor: HTMLButtonElement; serverId?: string }>();
   const trigger = useRef<HTMLButtonElement>(null);
   const grants = catalog.data?.roles[role].assignments ?? [];
   const servers = catalog.data && serversById(catalog.data);
-  const name = roleNames[role];
+  const choose = t(m, "choose", { role: roleNames[role] });
   return <div className="mcp-role-setting">
-    <div className="ar-group-heading"><strong>MCP</strong>
-      <McpIconButton ref={trigger} label={t(m, "choose", { role: name })} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget })}>
+    <div className="ar-group-heading">
+      {grants.length ? <strong>{t(m, grants.length === 1 ? "oneServer" : "serverCount", { count: grants.length.toLocaleString(locale) })}</strong>
+        : !catalog.isError && <span role={catalog.data ? undefined : "status"}>{t(m, catalog.data ? "noAssignment" : "loading")}</span>}
+      {catalog.isError && !grants.length && <span role="alert">{t(m, "readFailed")}</span>}
+      <McpIconButton ref={trigger} label={choose} data-tooltip={undefined} data-action-hint={choose} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget })}>
         <SlidersHorizontal size={16} aria-hidden="true" />
       </McpIconButton>
     </div>
-    <div className="mcp-role-services">
+    {catalog.isError && grants.length > 0 && <p role="alert">{t(m, "readFailed")}</p>}
+    {!!grants.length && <ul className="mcp-role-services" role="list">
       {grants.map(grant => {
         const server = servers?.get(grant.serverId);
         const label = server?.name ?? grant.serverId;
-        return <button type="button" key={grant.serverId} data-action-hint={label} aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget, serverId: grant.serverId })}>
-          <span>{label}</span><small>{grant.status === "available" && server?.inventory
-            ? t(m, "counts", { selected: grant.toolNames.length, total: server.inventory.tools.length }) : t(m, "unavailable")}</small>
-        </button>;
+        const counts = grant.status === "available" && server?.inventory
+          ? t(m, "counts", { selected: grant.toolNames.length, total: server.inventory.tools.length }) : t(m, "unavailable");
+        const staleTools = grant.status === "available" && grant.unavailableToolCount > 0
+          ? t(m, "unavailableCount", { count: grant.unavailableToolCount }) : undefined;
+        return <li key={grant.serverId}>
+          <Button className="ar-overview-item" data-action-hint={staleTools ? `${label} · ${staleTools}` : label} aria-description={staleTools}
+            aria-haspopup="dialog" onClick={e => setPicker({ anchor: e.currentTarget, serverId: grant.serverId })}>
+            <span className="ar-overview-name">{label}</span><small>{counts}</small>
+          </Button>
+        </li>;
       })}
-      {!grants.length && <small>{t(m, catalog.isError ? "readFailed" : catalog.data ? "noAssignment" : "loading")}</small>}
-    </div>
-    {picker && <RolePicker role={role} catalog={catalog} initialServerId={picker.serverId} onClose={() => setPicker(undefined)} onCloseAutoFocus={event => {
-      event.preventDefault();
-      const anchor = picker.anchor;
-      const target = anchor.isConnected && anchor.getClientRects().length ? anchor : trigger.current;
-      if (target && document.activeElement === target.closest('[role="dialog"]')) target.focus({ preventScroll: true });
-      else restoreDialogFocus(target);
-    }} />}
+    </ul>}
+    {picker && <RolePicker role={role} catalog={catalog} initialServerId={picker.serverId} onClose={() => setPicker(undefined)}
+      onCloseAutoFocus={event => restoreFocus(event, picker.anchor, trigger.current)} />}
   </div>;
 }
 
@@ -62,6 +69,16 @@ function RolePicker({ role, catalog, initialServerId, onClose, onCloseAutoFocus 
   const [selectedId, setSelected] = useState(initialServerId);
   const [reading, setReading] = useState(!!initialServerId);
   const close = useRef(false);
+  useLayoutEffect(() => {
+    // Handle Escape in the picker before the parent settings dismissal listener.
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Node) || !root.current?.contains(event.target)) return;
+      if (isComposingKey(event) || close.current) { event.preventDefault(); return; }
+      if (!dismissMcpDetailOnEscape(event, root.current)) { event.preventDefault(); onClose(); }
+    };
+    window.addEventListener("keydown", dismiss, true);
+    return () => window.removeEventListener("keydown", dismiss, true);
+  }, [onClose]);
   return <Dialog.Root open onOpenChange={open => { if (!open && !close.current) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="sheet-overlay mcp-modal-overlay" />
@@ -69,9 +86,6 @@ function RolePicker({ role, catalog, initialServerId, onClose, onCloseAutoFocus 
         onOpenAutoFocus={event => {
           const entry = [...(root.current?.querySelectorAll<HTMLElement>("[data-mcp-back], input[type=search]") ?? [])].find(el => el.getClientRects().length);
           if (entry) { event.preventDefault(); entry.focus({ preventScroll: true }); }
-        }} onEscapeKeyDown={event => {
-          if (event.isComposing || event.keyCode === 229 || close.current) event.preventDefault();
-          else dismissMcpDetailOnEscape(event, root.current);
         }}>
         <DialogHeader title={<Dialog.Title>{roleNames[role]} · MCP</Dialog.Title>}>
           <Dialog.Close asChild><DialogCloseButton label={t(split, "cancel")} /></Dialog.Close>

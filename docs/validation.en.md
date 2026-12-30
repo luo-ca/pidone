@@ -267,6 +267,18 @@ Keep three rounds at 1x and 4x: `workbench-updates-{1x,4x}.json` is the workbenc
 
 After building, run `pnpm test:e2e tests/browser/settings-scope-journey.spec.ts`. Starting with an empty project list on one isolated service, it rereads global settings from home and project views and checks project data boundaries using two separate Git projects. It uses fake keys, isolated Pi configuration and service data, and controlled tasks and usage; it does not contact an upstream model or change daily configuration. Desktop and 360px screenshots in both languages are saved in the printed Playwright output directory. If Node 24.2.0 reports `Unexpected module status 3` when loading the service inline, retry with a newer Node 24 (24.20.0 was used in the recorded check). The `settings-layout`, `global-model-settings`, `model-settings`, `model-usage`, `agent-resources`, `logs-settings` and `task-export` suites cover focused keyboard/focus, failure feedback, state retention and downloads.
 
+#### Agent comparison and task export
+
+Build the candidate and integrated versions separately and run the same browser checks with isolated projects and controlled data. Do not use daily data, live models or external MCP services:
+
+```sh
+pnpm build
+pnpm test:e2e tests/browser/agent-grid.spec.ts tests/browser/agent-resources.spec.ts tests/browser/mcp-role-team.spec.ts tests/browser/tasklead-thinking.spec.ts tests/browser/resource-scope-layout.spec.ts tests/browser/settings-layout.spec.ts tests/browser/task-export.spec.ts --workers=1
+```
+
+- **Agent:** Open Agent in project settings as described in the [user guide](usage.en.md#project-skills-and-agent-settings). In both languages, measure row alignment, unclipped previews and the bottom of both notes against the initial viewport of the 960 × 640 dialog. Use 8/4/2 Skills, no MCP grants, an available thinking level and no extra warnings. Then check independent expansion, empty lists, long names, multiple servers and stacked roles at 360px and 390px. Check icon hints, Escape and focus return at each level, cancel and save/readback, isolation between roles, read-only project instructions and failure feedback.
+- **Export:** Use the pointer and keyboard to select the final category, **导出任务 / Export tasks**, in both languages on desktop and at 360px and 390px. Check that the label fits on one line within the selected background. On desktop, the original **任务执行记录 / Task execution records** title remains. Navigation sends no ZIP request. Follow the [export steps](usage.en.md#export-task-records) to search by title, ID and tag and verify that the search and selection survive category and scope switches in the same open window. Choose **导出 ZIP / Export ZIP**, unpack the download, and verify the selected Task directories and existing public record assertions. The settings scope journey above also checks project boundaries and key redaction. Find `export-{zh,en}-{1280,360,390}.png` in the per-test subdirectories of the printed Playwright output directory. Keep separate screenshots and results for the candidate and integrated builds.
+
 ### Proposal handoff and execution presets
 
 Use Node 24, pnpm 10, Git 2.43+ and Playwright Chromium. Build first, then run the isolated workbench checks:
@@ -518,7 +530,7 @@ PIDONE_RECOVERY_PREVIEW=1 HOST=127.0.0.1 PORT=4179 node --import tsx tests/e2e-s
 ```
 
 1. Open the service root (example: `http://127.0.0.1:4179/`), expand both activity logs in **受控恢复 · Main**, scroll up in each log and compare with the startup output. Each case has its own SDK session and one setup request not shown in chat. Synthetic high usage and a context edit exercise the final budget check (256K, 80%). `resume` makes three HTTP requests: setup, a history summary hitting the output limit (`length`), then successful generation for the original input. `blocked` makes two: setup and a failed history summary (HTTP 400); insufficient space means zero ordinary generation requests. Send `stop-test` and stop generation during the 60-second backoff after the disconnect. Expect Stopped with no retry. This interaction does not load the SDK history from either case.
-2. Switch to **受控恢复 · Task** in the session list and expand the completed and failed replies. Open the board card needing attention and inspect execution details under Team. In Project settings → Task execution records, search by Task ID, select only current results and export the ZIP. Stop the test server afterwards.
+2. Switch to **受控恢复 · Task** in the session list and expand the completed and failed replies. Open the board card needing attention and inspect execution details under Team. Choose **Project settings → Export tasks** to open **Task execution records**, search by Task ID, select only the current results, then choose **Export ZIP**. Stop the test server afterwards.
 3. The [fixture](../tests/recovery-preview.ts) uses the actual SDK with local Chat Completions loopback for Main budget checks, deliberate stop and Task executions. The first TaskLead makes five HTTP requests (two ordinary, one history, two prefix) with one complete compaction. Worker succeeds in two requests; another TaskLead fails in two. Task usage totals 205004 input and 5 output, with no usage for the failed execution. The fixture sets final Task status based on that failure; this preview does not validate Runtime scheduling or a real provider.
 
 #### Live multi-round automatic summaries

@@ -32,7 +32,9 @@ for (const width of [1280, 360]) for (const language of ["zh", "en"] as const) {
     const trigger = setting.locator('[data-action="open-thinking"]');
     await expect(trigger).toBeEnabled();
     await expect(role.getByRole('button', { name: /为 TaskLead 选择 Skills|Select Skills for TaskLead/ })).toBeVisible();
-    expect(await role.locator('.ar-agent-instructions, [data-role="tasklead-thinking-setting"]').evaluateAll(els => els.map(el => el.className))).toEqual(["ar-agent-instructions", "ar-thinking"]);
+    const instructions = role.getByRole('button', { name: /编辑 TaskLead 角色指令|Edit TaskLead role instructions/ });
+    expect((await instructions.boundingBox())!.y).toBeLessThan((await trigger.boundingBox())!.y);
+    await expect(trigger).toHaveAccessibleDescription(language === 'zh' ? "本项目所有 TaskLead 共用思考强度。修改仅对从空闲开始的新调用生效，进行中的调用及已排队续接不变。" : "All TaskLeads in this project share the thinking level. Changes apply only to new calls started from idle; active calls and queued continuations keep their level.");
     await trigger.focus(); await page.keyboard.press("Enter");
     const menu = page.locator('[data-role="thinking-menu"]');
     await expect(menu.locator('[data-level]')).toHaveCount(7);

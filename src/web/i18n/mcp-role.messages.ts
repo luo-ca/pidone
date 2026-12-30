@@ -1,11 +1,11 @@
 import { defineMessages } from "./index";
 
 export const mcpRoleMessages = defineMessages({
-  choose: "为 {role} 选择 MCP", noAssignment: "未分配服务器", scope: "仅对当前项目生效。撤销工具后，已有任务也不能再调用。",
+  choose: "为 {role} 选择 MCP", noAssignment: "未分配", scope: "仅对当前项目生效。撤销工具后，已有任务也不能再调用。",
   hint: "勾选服务器可选择当前全部工具。点击名称只查看详情；保存前不会更改授权。",
   empty: "请先在全局设置中添加并测试 MCP 服务器。", loading: "正在读取项目 MCP 授权…", readFailed: "无法读取项目 MCP 授权。请检查项目状态后重新读取。",
   save: "保存角色授权", saving: "正在保存角色授权…", saved: "{role} 的 MCP 授权已保存。",
-  selection: "已选 {servers} 个服务器，共 {tools} 个工具", counts: "{selected} / {total}", unavailable: "不可用", unavailableCount: "另有 {count} 个已存工具不可用。",
+  selection: "已选 {servers} 个服务器，共 {tools} 个工具", oneServer: "{count} 个服务器", serverCount: "{count} 个服务器", counts: "{selected} / {total}", unavailable: "不可用", unavailableCount: "另有 {count} 个已存工具不可用。",
   deleted: "服务器已删除。可移除旧授权。", changed: "连接目标已更换，旧授权无效。", notReady: "请在全局 MCP 设置中完成一次成功测试，再新增授权。",
   remove: "移除 {name} 的旧授权", discard: "撤销对 {name} 的草稿修改", restore: "恢复角色当前授权", staleEdit: "当前清单不再支持这项草稿修改。请调整选中的工具，或撤销此服务器的修改。",
   conflict: "角色授权或服务器清单已变化。草稿仍保留；请重新读取并核对再保存。", reviewed: "已重新读取。请核对保留的修改，再保存。",
@@ -17,11 +17,11 @@ export const mcpRoleMessages = defineMessages({
   teamConflict: "项目授权或工具清单已变化。请在执行团队中核对并取消失效的工具，然后重新确认。",
   teamStaleTool: "有已选工具不可用，请在执行团队中取消这些工具。",
 }, {
-  choose: "Select MCP for {role}", noAssignment: "No servers assigned", scope: "Applies only to this project. Revoked tools can no longer be called by existing tasks.",
+  choose: "Select MCP for {role}", noAssignment: "Not assigned", scope: "Applies only to this project. Revoked tools can no longer be called by existing tasks.",
   hint: "Check a server to select all its current tools. Select its name to view details. Access changes only when you save.",
   empty: "Add and test a server in global MCP settings first.", loading: "Reading project MCP grants…", readFailed: "Could not load project MCP grants. Check the project status and reload.",
   save: "Save role grants", saving: "Saving role grants…", saved: "MCP grants saved for {role}.",
-  selection: "{servers} servers and {tools} tools selected", counts: "{selected} / {total}", unavailable: "Unavailable", unavailableCount: "{count} other saved tools are unavailable.",
+  selection: "{servers} servers and {tools} tools selected", oneServer: "{count} server", serverCount: "{count} servers", counts: "{selected} / {total}", unavailable: "Unavailable", unavailableCount: "Unavailable saved tools: {count}",
   deleted: "This server was deleted. You can remove the old grant.", changed: "The connection target changed. The old grant no longer applies.", notReady: "Run a successful test in global MCP settings before granting new access.",
   remove: "Remove old grant for {name}", discard: "Undo draft changes to {name}", restore: "Restore current role grants", staleEdit: "The current tool list no longer supports this draft change. Adjust the selected tools or undo the change for this server.",
   conflict: "The role grants or server list changed. Your draft is still here. Reload and review it before saving.", reviewed: "Reloaded. Review your retained changes before saving.",

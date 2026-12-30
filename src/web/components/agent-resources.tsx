@@ -5,11 +5,11 @@ import ReactMarkdown from "react-markdown";
 import { markdownHintComponents } from "./chat-markdown";
 import {
   ArrowLeft, BarChart3, Check, ChevronDown, ChevronRight, FileText, FilterX, Folder, FolderInput,
-  Eye, Info, Layers, LoaderCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Search, Trash2, X,
+  Eye, Info, Layers, LoaderCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Search, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, serviceApi, ApiError, useAgentResources, useMcpGrants, useProjectSkill, useSkillFile } from "../api";
-import { Avatar, Button, DialogCloseButton, DialogHeader, Select, cn, isComposingKey } from "./ui";
+import { Avatar, Button, DialogCloseButton, DialogHeader, Select, cn, isComposingKey, restoreDialogFocus } from "./ui";
 import type { MainSettings, Role, ThinkingLevel } from "../../shared/contracts";
 import type {
   AgentResourcesView, GlobalSkillDetail, GlobalSkillSummary,
@@ -755,7 +755,6 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
   };
   const effective = data?.effectiveThinkingLevel;
   return <div className="ar-thinking" data-role="tasklead-thinking-setting">
-    <strong id="tasklead-thinking-label">{t(m, "thinkingLevel")}</strong>
     <DropdownMenu.Root open={menuOpen} onOpenChange={open => { if (!open || !savingRef.current) setMenuOpen(open); }}>
       <DropdownMenu.Trigger asChild>
         <button ref={trigger} type="button" className="ar-thinking-trigger" data-action="open-thinking"
@@ -784,7 +783,6 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-    <p id="tasklead-thinking-scope">{t(m, "thinkingScope")}</p>
     {settings.error && <p role="alert" className="ar-thinking-error">{t(m, "thinkingReadError", { error: presentError(getLocale(), settings.error) })} <SkillIcon label={t(m, settings.isFetching ? "loading" : "retry")} aria-disabled={settings.isFetching} onClick={async event => {
       if (settings.isFetching) return;
       const origin = event.currentTarget;
@@ -799,27 +797,55 @@ function TaskLeadThinking({ enabled }: { enabled: boolean }) {
 
 type InstructionDraft = { content: string; version: string };
 
+function restoreAgentAction(event: Event, opener: HTMLButtonElement | null, fallback?: HTMLButtonElement | null) {
+  event.preventDefault();
+  const target = opener?.isConnected && opener.getClientRects().length ? opener : fallback;
+  if (!target?.getClientRects().length) return;
+  if (document.activeElement === target.closest('[role="dialog"]')) target.focus({ preventScroll: true });
+  else restoreDialogFocus(target);
+  if (document.activeElement === target) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const library = useAgentResources(enabled), client = useQueryClient();
   const mcpGrants = useMcpGrants(enabled);
   const [selection, setSelection] = useState<{ role: Role; opener: HTMLButtonElement; openerSkillId?: string } | null>(null);
   const [instruction, setInstruction] = useState<{ role: Role; opener: HTMLButtonElement } | null>(null);
   const [projectOpener, setProjectOpener] = useState<HTMLButtonElement | null>(null);
   const chooseSkillsButtons = useRef<Partial<Record<Role, HTMLButtonElement | null>>>({});
-  const returnedToSkill = useRef<{ role: Role; id: string; focus: HTMLButtonElement } | null>(null);
+  const returnedToItem = useRef<{ opener: HTMLButtonElement; fallback: HTMLButtonElement } | null>(null);
+  const restoreResourceAction = (event: Event, opener: HTMLButtonElement | null, fallback: HTMLButtonElement | null) => {
+    restoreAgentAction(event, opener, fallback);
+    returnedToItem.current = opener && fallback && opener !== fallback && opener === document.activeElement
+      ? { opener, fallback } : null;
+  };
+  const [expanded, setExpanded] = useState<Partial<Record<Role, boolean>>>({});
+  const revealToggle = useRef<HTMLButtonElement | null>(null);
   const [instructionDrafts, setInstructionDrafts] = useState<Partial<Record<Role, InstructionDraft>>>({});
   const showToast = useToast();
   useEffect(() => {
-    const previous = returnedToSkill.current;
-    if (!enabled || !previous || !library.data || library.data.roles.find(role => role.role === previous.role)?.skillIds.includes(previous.id)) return;
-    returnedToSkill.current = null;
-    // The accepted change can retire the return target after the dialog closes.
-    // Do not reclaim focus if the user has already moved to another control.
-    const active = document.activeElement;
-    if (active === document.body || active === previous.focus)
-      chooseSkillsButtons.current[previous.role]?.focus({ preventScroll: true });
-  }, [enabled, library.data]);
+    if (!enabled) { returnedToItem.current = null; return; }
+    const forget = (event: FocusEvent) => {
+      if (event.target !== returnedToItem.current?.opener) returnedToItem.current = null;
+    };
+    document.addEventListener("focusin", forget);
+    return () => document.removeEventListener("focusin", forget);
+  }, [enabled]);
+  useLayoutEffect(() => {
+    const previous = returnedToItem.current;
+    // A confirmed selection or updated grant can remove an item after focus has returned.
+    if (!enabled || !previous || previous.opener.isConnected) return;
+    returnedToItem.current = null;
+    const { opener, fallback } = previous;
+    focusAfterCommit(fallback, opener);
+    if (document.activeElement === fallback) fallback.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [enabled, library.data, mcpGrants.data, expanded]);
+  useLayoutEffect(() => {
+    const target = revealToggle.current;
+    revealToggle.current = null;
+    if (target && document.activeElement === target) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [expanded]);
   const readFailure = library.error && <div className="ar-state error" role="alert">{t(m, "agentReadError")}{presentError(getLocale(), library.error)}
     <SkillIcon label={t(m, library.isFetching ? "loading" : "retry")} aria-disabled={library.isFetching} onClick={async event => {
       if (library.isFetching) return;
@@ -831,21 +857,15 @@ function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName
   if (!library.data) return readFailure || <p className="ar-state" role="status">{t(m, "loadingAgentResources")}</p>;
   const roles = library.data.roles;
   const role = (id: Role) => roles.find((value) => value.role === id)!;
-  const skill = (id: string) => library.data!.skills.find((value) => value.id === id);
-  const openSkillSelection = (role: Role, opener: HTMLButtonElement, openerSkillId?: string) => {
-    setSelection({ role, opener, openerSkillId });
-  };
-  const restoreDialogFocus = (event: Event, opener: HTMLButtonElement | null, fallback?: HTMLButtonElement | null) => {
-    event.preventDefault();
-    const target = opener?.isConnected && opener.getClientRects().length ? opener : fallback;
-    focusAfterCommit(target ?? null);
-  };
+  const skills = new Map(library.data.skills.map(skill => [skill.id, skill]));
+  const fields = { skills: "Skills", mcp: "MCP", instructions: t(m, "roleInstructions"), thinking: t(m, "thinkingLevel") };
+  const localLabel = (field: keyof typeof fields, id?: string) => <span className="ar-team-local-label" id={id}>{fields[field]}</span>;
   return <div className="ar-agent-page">
     <header className="ar-page-header">
       <div className="ar-page-toolbar">
         <h3>Agent</h3>
-        <button type="button" aria-label={t(m, "viewProjectInstructions")}
-          onClick={(event) => setProjectOpener(event.currentTarget)}>{t(m, "projectInstructions")}</button>
+        <Button size="small" className="ar-project-instructions-action" aria-label={t(m, "viewProjectInstructions")} aria-haspopup="dialog"
+          onClick={(event) => setProjectOpener(event.currentTarget)}>{t(m, "projectInstructions")}</Button>
       </div>
       <p className="ar-page-scope">{t(m, "agentScope")}</p>
     </header>
@@ -853,40 +873,85 @@ function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName
       {library.data.migrationWarnings.map((warning) => <p role="alert" key={warning}>{migrationWarning(warning, t)}</p>)}
     </div>}
     {readFailure}
-    <div className="ar-team-columns">
-      {roleList.map((entry) => <section className="ar-team-role" key={entry.id}>
-        <header><Avatar seed={entry.name} small /><h3>{entry.name}</h3></header>
-        <div className="ar-group-heading">
-          <strong>Skills</strong>
-          <button type="button" aria-label={t(m, "chooseSkills", { name: entry.name })}
-            ref={(button) => { chooseSkillsButtons.current[entry.id] = button; }}
-            onClick={(event) => openSkillSelection(entry.id, event.currentTarget)}>{t(m, "select")}</button>
+    <div className="ar-team-scroll">
+      <div className="ar-team-columns">
+        <div className="ar-team-row-labels" aria-hidden="true">
+          <div className="ar-team-header" />
+          {Object.values(fields).map(label => <div key={label} className="ar-team-row-label">{label}</div>)}
         </div>
-        <div className="ar-role-skills">
-          {role(entry.id).skillIds.map((id) => skill(id) && <button type="button" key={id}
-            onClick={(event) => openSkillSelection(entry.id, event.currentTarget, id)}>{skill(id)!.name}</button>)}
-          {!role(entry.id).skillIds.length && <small>{t(m, "noAdditionalSkillsSelected")}</small>}
-        </div>
-        <McpRoleSetting role={entry.id} catalog={mcpGrants} />
-        <button type="button" className="ar-agent-instructions"
-          aria-label={t(m, "editRole", { name: entry.name })} onClick={(event) => {
-            setInstruction({ role: entry.id, opener: event.currentTarget });
-          }}>
-          <FileText size={14} />
-          <span>{t(m, "roleInstructions")}<small>AGENTS.md</small></span>
-          <ChevronRight size={13} />
-        </button>
-        {entry.id === "taskLead" && <TaskLeadThinking enabled={enabled} />}
-        {entry.id === "worker" && <p className="ar-role-note">{t(m, "allWorkersShareThisColumn")}</p>}
-      </section>)}
+        {roleList.map(({ id, name }) => {
+          const skillIds = role(id).skillIds;
+          const open = !!expanded[id], remaining = skillIds.length - 3;
+          const skillsLabel = t(m, "chooseSkills", { name });
+          const editLabel = t(m, "editRole", { name });
+          const listId = `ar-skills-${id}`;
+          return <section className="ar-team-role" key={id} aria-labelledby={`ar-role-${id}`}>
+            <header className="ar-team-header"><Avatar seed={name} small /><h3 id={`ar-role-${id}`}>{name}</h3></header>
+            <div className="ar-team-field" data-field="skills">
+              {localLabel("skills")}
+              <div className="ar-team-value">
+                <div className="ar-group-heading">
+                  {skillIds.length ? <strong>{t(m, "selectedCount", { count: skillIds.length.toLocaleString(locale) })}</strong>
+                    : <span>{t(m, "noAdditionalSkillsSelected")}</span>}
+                  <SkillIcon label={skillsLabel} data-action-hint={skillsLabel} data-tip={undefined} data-hover-tip={undefined} aria-haspopup="dialog"
+                    ref={button => { chooseSkillsButtons.current[id] = button; }}
+                    onClick={event => setSelection({ role: id, opener: event.currentTarget })}>
+                    <SlidersHorizontal size={16} aria-hidden="true" />
+                  </SkillIcon>
+                </div>
+                {!!skillIds.length && <ul id={listId} className="ar-role-skills" role="list">
+                  {(open ? skillIds : skillIds.slice(0, 3)).map(skillId => {
+                    const skill = skills.get(skillId);
+                    const label = skill?.name ?? skillId;
+                    return <li key={skillId}>
+                      <Button className="ar-overview-item" data-action-hint={label} aria-haspopup="dialog"
+                        onClick={event => setSelection({ role: id, opener: event.currentTarget, openerSkillId: skillId })}>
+                        <span className="ar-overview-name">{label}</span>{!skill?.available && <small>{t(m, "unavailable")}</small>}
+                      </Button>
+                    </li>;
+                  })}
+                </ul>}
+                {remaining > 0 && <Button size="small" className="ar-skill-toggle" aria-expanded={open} aria-controls={listId}
+                  onClick={event => {
+                    revealToggle.current = event.currentTarget;
+                    setExpanded(current => ({ ...current, [id]: !current[id] }));
+                  }}>
+                  {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                  {t(m, open ? "collapseSkills" : "expandSkills", { count: remaining.toLocaleString(locale) })}
+                </Button>}
+              </div>
+            </div>
+            <div className="ar-team-field" data-field="mcp">
+              {localLabel("mcp")}
+              <McpRoleSetting role={id} catalog={mcpGrants} restoreFocus={restoreResourceAction} />
+            </div>
+            <div className="ar-team-field" data-field="instructions">
+              {localLabel("instructions")}
+              <div className="ar-group-heading">
+                <span>AGENTS.md</span>
+                <SkillIcon label={editLabel} data-action-hint={editLabel} data-tip={undefined} data-hover-tip={undefined} aria-haspopup="dialog"
+                  onClick={event => setInstruction({ role: id, opener: event.currentTarget })}>
+                  <Pencil size={16} aria-hidden="true" />
+                </SkillIcon>
+              </div>
+            </div>
+            <div className="ar-team-field" data-field="thinking">
+              {localLabel("thinking", id === "taskLead" ? "tasklead-thinking-label" : undefined)}
+              {id === "taskLead" ? <TaskLeadThinking enabled={enabled} />
+                : <p className="ar-thinking-static">{t(m, id === "main" ? "mainThinking" : "workerThinking")}</p>}
+            </div>
+          </section>;
+        })}
+      </div>
+      <div className="ar-team-notes">
+        <Info size={16} aria-hidden="true" />
+        <div><p id="tasklead-thinking-scope">{t(m, "thinkingScope")}</p><p>{t(m, "workerDefaults")}</p></div>
+      </div>
     </div>
     {selection && <SkillSelection projectName={projectName} role={selection.role} openerSkillId={selection.openerSkillId} roles={roles} library={library.data}
       onClose={() => setSelection(null)}
       onCloseAutoFocus={(event, openerDeselected) => {
-        const opener = openerDeselected ? null : selection.opener;
-        returnedToSkill.current = opener && selection.openerSkillId
-          ? { role: selection.role, id: selection.openerSkillId, focus: opener } : null;
-        restoreDialogFocus(event, opener, chooseSkillsButtons.current[selection.role]);
+        restoreResourceAction(event, openerDeselected ? null : selection.opener, chooseSkillsButtons.current[selection.role] ?? null);
       }} />}
     {instruction && <InstructionEditor role={instruction.role} config={role(instruction.role)} draft={instructionDrafts[instruction.role]}
       setDraft={draft => setInstructionDrafts(current => ({ ...current, [instruction.role]: draft }))}
@@ -894,7 +959,7 @@ function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName
         setInstruction(null);
         if (saved) showToast(t(m, "roleSaved", { name: roleList.find(item => item.id === instruction.role)!.name }));
       }}
-      onCloseAutoFocus={(event) => restoreDialogFocus(event, instruction.opener)}
+      onCloseAutoFocus={(event) => restoreAgentAction(event, instruction.opener)}
       onSaved={async (saved) => {
         await client.cancelQueries({ queryKey: ["agent-resources"], exact: true });
         client.setQueryData<AgentResourcesView>(["agent-resources"], current => current && ({ ...current,
@@ -903,7 +968,7 @@ function AgentSettings({ enabled, projectName }: { enabled: boolean; projectName
         void client.invalidateQueries({ queryKey: ["agent-resources"] });
       }} />}
     {projectOpener && <ProjectInstructions onClose={() => setProjectOpener(null)}
-      onCloseAutoFocus={(event) => restoreDialogFocus(event, projectOpener)} />}
+      onCloseAutoFocus={(event) => restoreAgentAction(event, projectOpener)} />}
   </div>;
 }
 

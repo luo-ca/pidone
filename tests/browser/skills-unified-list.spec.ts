@@ -66,7 +66,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1280, 360, 390]) 
     // The first-model form deliberately increases its fields on mobile; export search stays at 32px.
     expect(reference).toMatchObject({ height: width < 700 ? 40 : 32, radius: "7px", left: "10px", right: "10px" });
     await dialog.getByRole("button", { name: lang === "zh" ? "项目设置" : "Project settings", exact: true }).click();
-    await dialog.getByRole("tab", { name: lang === "zh" ? "任务执行记录" : "Task execution records", exact: true }).click();
+    await dialog.getByRole("tab", { name: lang === "zh" ? "导出任务" : "Export tasks", exact: true }).click();
     const exportInput = dialog.locator(".task-export-search input");
     await exportInput.focus();
     const exportReference = await fieldMetrics(exportInput, true);
@@ -154,10 +154,21 @@ for (const lang of ["zh", "en"] as const) for (const width of [1280, 360, 390]) 
     };
     await expect(panel.locator(".ar-list-head")).toBeInViewport();
     await expect(panel.locator(".ar-list-toolbar")).toBeInViewport();
-    const alignLeft = async (...elements: Locator[]) => {
+    const alignLeft = async (panelHeading: Locator, ...elements: Locator[]) => {
+      // Desktop shows the category title in the shared bar, not the panel's visually hidden heading.
+      const desktop = width >= 701;
+      const heading = desktop ? dialog.locator(".settings-current") : panelHeading;
+      await expect(heading).toBeVisible();
+      const titleLeft = desktop ? await heading.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        const rect = text.getBoundingClientRect();
+        return rect.width > 0 ? rect.left : NaN;
+      }) : (await heading.boundingBox())!.x;
       const lefts = await Promise.all(elements.map(el => el.boundingBox().then(rect => rect!.x)));
-      for (const left of lefts) expect(Math.abs(left - lefts[0]!)).toBeLessThan(1);
+      for (const left of lefts) expect(Math.abs(left - titleLeft)).toBeLessThan(1);
     };
+    if (width >= 701) await expect(dialog.locator(".settings-current")).toHaveText("Skills");
     await alignLeft(panel.locator(".ar-page-toolbar h3"), panel.locator(".ar-page-scope"), search.locator(".."), panel.locator(".ar-list-head > span").first(), name);
     await saveShot("list");
     const manage = panel.getByRole("button", { name: l.manage });

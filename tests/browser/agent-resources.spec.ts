@@ -66,7 +66,7 @@ test("imports a complete Skill folder and keeps new resources unassigned", async
 
   await dialog.getByRole("button", { name: "项目设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Agent", exact: true }).click();
-  await expect(dialog.getByText("没有选择额外 Skills")).toHaveCount(3);
+  await expect(dialog.getByText("未选择", { exact: true })).toHaveCount(3);
 
   await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
   await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
@@ -240,7 +240,7 @@ test("configures role selections and instructions, then deletes with explicit im
   await expect(selection.getByText("已选 1", { exact: false })).toBeVisible();
   await selection.getByRole("button", { name: "完成", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "shared-kit", exact: true })).toBeVisible();
-  await expect(dialog.getByText("所有 Worker 共用这一列。", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("所有 Worker 共用本项目的默认配置。", { exact: true })).toBeVisible();
 
   // Unselecting only removes the reference, never the project directory.
   const selectedSkill = dialog.getByRole("button", { name: "shared-kit", exact: true });
@@ -940,10 +940,11 @@ for (const width of [1280, 360]) {
   test(`Skill menu flips above its trigger when bottom space is insufficient at ${width}px`, async ({ page, request }) => {
     const skill = await createSkill(request, "flip-kit");
     for (let i = 0; i < 20; i++) await addFile(request, skill.id, `references/${String(i).padStart(2, "0")}.md`, "test");
-    await page.setViewportSize({ width, height: 200 });
+    const height = width === 360 ? 192 : 200;
+    await page.setViewportSize({ width, height });
     const dialog = await openSettings(page);
     await dialog.getByRole("button", { name: "全局设置", exact: true }).click();
-  await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
+    await dialog.getByRole("tab", { name: "Skills", exact: true }).click();
     await dialog.locator(".ar-directory-name").filter({ hasText: /scroll-kit|flip-kit/ }).click();
     await dialog.getByRole("button", { name: "references", exact: true }).click();
     const trigger = page.locator('[data-skill-menu-trigger][aria-label="操作文件 references/19.md"]');
@@ -954,7 +955,7 @@ for (const width of [1280, 360]) {
     const a = (await trigger.boundingBox())!;
     const b = (await menu.boundingBox())!;
     // The menu and its gap cannot fit below while respecting the viewport collision padding.
-    expect(200 - 12 - (a.y + a.height)).toBeLessThan(b.height + 4);
+    expect(height - 12 - (a.y + a.height)).toBeLessThan(b.height + 4);
     expect(b.y + b.height).toBeLessThanOrEqual(a.y);
     expect(a.y - (b.y + b.height)).toBeLessThanOrEqual(6);
     expect(Math.abs(a.x + a.width - b.x - b.width)).toBeLessThanOrEqual(2);

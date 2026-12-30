@@ -145,7 +145,7 @@ export function SettingsDialog({ open, onClose, opener, project = false, project
               else nav.scrollLeft += item.left < viewport.left ? item.left - viewport.left : Math.max(0, item.right - viewport.right);
             });
           }
-        }}><category.icon size={15} aria-hidden="true" /><span>{categoryTitle(category.id)}</span></button>)}
+        }}><category.icon size={15} aria-hidden="true" /><span>{category.id === "records" ? t(s, "exportTasks") : categoryTitle(category.id)}</span></button>)}
       </nav><div className="settings-content">
         <section role="tabpanel" className="settings-panel global-settings-panel" id="settings-panel-models" aria-labelledby="settings-tab-models" hidden={!modelsVisible}><ModelConfiguration scope="global" visible={open && modelsVisible} query={query} pending={pending} setPending={setPending} onClose={onClose} homeSetup={!project} onFirstSaved={project ? undefined : onClose} />{onModelSaved && <ModelRefresh revision={query.data?.revision} onChange={onModelSaved} />}</section>
         <section role="tabpanel" className="settings-panel settings-skills" ref={skillsPanel} id="settings-panel-skills" aria-labelledby="settings-tab-skills" hidden={scope !== "global" || active !== "skills"}>{visitedSkills && <SkillsSettings projectName={projectName} enabled={scope === "global" && active === "skills"} />}</section>
