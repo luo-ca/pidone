@@ -133,7 +133,7 @@ it("keeps HTTP operations, stored materials and private settings scoped even wit
     expect((await req(apiA+"/start","POST",{})).statusCode).toBe(200);
     expect((await req(apiB+"/start","POST",{})).statusCode).toBe(200);
     const ar=await f.projects.start(a.id),br=await f.projects.start(b.id);
-    const session="S-shared",taskId="T-aaaaaaaaaaaa",attachmentId="A-aaaaaaaaaaaa";
+    const session="S-aaaaaaaaaaaa",taskId="T-aaaaaaaaaaaa",attachmentId="A-aaaaaaaaaaaa";
     for(const [runtime,label] of [[ar,"A"],[br,"B"]] as const){
       runtime.store.raw.prepare("UPDATE sessions SET id=? WHERE id=?").run(session,runtime.store.sessions()[0]!.id);
       runtime.store.message(session,"user",label+" private",{attachments:[{id:attachmentId,name:"same.txt",mimeType:"text/plain",size:1}]});
