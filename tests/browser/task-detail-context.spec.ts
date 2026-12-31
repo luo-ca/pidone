@@ -92,7 +92,27 @@ for (const { width, height, boardLanguage } of [
         const tabs = detail.getByRole("tablist").getByRole("tab");
         await expect(tabs).toHaveText([text.task, text.team, text.review]);
         await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+        const strip = detail.getByRole("tablist");
+        await expect(strip).toHaveCSS("background-color", "rgb(239, 241, 243)");
+        await expect(tabs.nth(0)).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        await expect(tabs.nth(0)).toHaveCSS("border-bottom-width", "0px");
+        expect((await strip.boundingBox())!.width).toBeLessThan(240);
         await expectReachable(tabs.nth(2));
+        const headerActions = detail.locator(".drawer-heading button");
+        await expect(headerActions.nth(0)).toHaveAccessibleName(text.chat);
+        await expect(headerActions.nth(1)).toHaveAccessibleName(text.trash);
+        await expect(headerActions.nth(2)).toHaveAccessibleName(text.close);
+        const titleBox = (await detail.getByRole("heading", { name: title }).boundingBox())!;
+        const mid = (box: { y: number; height: number }) => box.y + box.height / 2;
+        expect(titleBox.height).toBeGreaterThan(45);
+        for (const action of await headerActions.all()) {
+          const box = (await action.boundingBox())!;
+          expect(box.width).toBe(width < 430 ? 40 : 32);
+          expect(box.height).toBe(box.width);
+          expect(Math.abs(mid(box) - mid(titleBox))).toBeLessThan(1);
+          expect(box.x).toBeGreaterThan(titleBox.x + titleBox.width);
+        }
+        await expect(detail.locator(".identity-row code")).toHaveCSS("user-select", "all");
         const readout = (await duration.boundingBox())!;
         const trigger = (await run.boundingBox())!;
         expect(readout.x + readout.width).toBeLessThanOrEqual(trigger.x);
@@ -112,8 +132,11 @@ for (const { width, height, boardLanguage } of [
         });
         const compact = await geometry();
         expect(compact.drawer[2]).toBe(Math.min(520, width));
-        for (const target of [2, 1, 0]) {
-          await tabs.nth(target).click();
+        await tabs.nth(0).focus();
+        for (const [key, target] of [["End", 2], ["ArrowLeft", 1], ["Home", 0]] as const) {
+          await page.keyboard.press(key);
+          await expect(tabs.nth(target)).toBeFocused();
+          await expect(tabs.nth(target)).toHaveCSS("outline-width", "2px");
           expect(await geometry()).toEqual(compact);
           await expect(detail.locator(".identity-row code")).toHaveText(id);
           await expect(detail.locator(".detail-tags [data-tag]")).toHaveText(tags);

@@ -111,7 +111,23 @@ for (const width of [1440, 360, 390]) {
       }
       await openChange.focus();
       await page.keyboard.press("Enter");
-      if (width === 1440) await expect(openChange).toHaveAttribute("aria-current", "true");
+      if (width === 1440) {
+        const source = detail.locator(".task-content-panel");
+        const other = detail.locator("[data-material-path]").first();
+        await expect(source).toHaveCSS("background-color", "rgb(247, 249, 250)");
+        await expect(openChange).toHaveAttribute("aria-current", "true");
+        await expect(openChange).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        await other.hover();
+        await other.focus();
+        await expect(other).not.toHaveAttribute("aria-current");
+        await expect(other).toHaveCSS("background-color", "rgb(238, 240, 242)");
+        await expect(openChange).toHaveCSS("background-color", "rgb(255, 255, 255)");
+        const toolbar = detail.locator(".change-reader-head");
+        const tabs = (await detail.getByRole("tablist").boundingBox())!, tools = (await toolbar.boundingBox())!;
+        expect(Math.abs(tabs.y + tabs.height / 2 - tools.y - tools.height / 2)).toBeLessThan(1);
+        expect(tools.x).toBeGreaterThan(tabs.x + tabs.width);
+        expect((await body.boundingBox())!.y).toBeGreaterThanOrEqual(tools.y + tools.height);
+      }
       await expect(reader).toHaveAttribute("data-layout", width < 740 ? "focus" : "split");
       if (width < 740) {
         const back = reader.locator("[data-change-reader-back]");
@@ -257,6 +273,7 @@ for (const width of [1440, 360, 390]) {
       await expect(archiveCard).toBeFocused();
       await page.locator(`.task-card[data-task-id="${empty.task.id}"]`).click();
       await expect(detail.locator(".todos-section")).toContainText("尚无可追踪检查项");
+      await expect(detail.getByRole("progressbar")).toHaveCount(0);
     } finally {
       await request.post("/__test/change/cleanup");
     }

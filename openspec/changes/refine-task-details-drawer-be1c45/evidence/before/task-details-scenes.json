@@ -1,0 +1,55 @@
+{
+  "version": "ddeb1349556a959c327069f427c6ad5f5b1c0979",
+  "node": "v24.2.0",
+  "browser": "Chromium 158.0.8127.18",
+  "entry": "/projects/P-000000000001?task=T-956974e6614c",
+  "endpoint": "/__test/prototype-reader/preview",
+  "taskTitle": "核对切换任务页签与返回资料后保留选择、比例及阅读位置 · Keep the selected file and reading position across task tabs",
+  "tags": [
+    "资料阅读",
+    "移动端",
+    "键盘操作",
+    "Accessibility",
+    "Layout comparison"
+  ],
+  "theme": "light",
+  "reducedMotion": "reduce",
+  "scenes": [
+    {
+      "file": "task-details-overview.png",
+      "lang": "zh-CN",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "hasTouch": false,
+      "reading": null,
+      "readerExpanded": false,
+      "dpr": 1
+    },
+    {
+      "file": "task-details-wide.png",
+      "lang": "zh-CN",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "hasTouch": false,
+      "reading": "任务资料原型 · task-reader-v1, rendered preview, 100%, initial position",
+      "readerExpanded": false,
+      "dpr": 1
+    },
+    {
+      "file": "task-details-narrow.png",
+      "lang": "en",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "hasTouch": true,
+      "reading": "任务资料原型 · task-reader-v1, rendered preview, 100%, initial position",
+      "readerExpanded": false,
+      "dpr": 1
+    }
+  ]
+}

@@ -603,7 +603,14 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
     headerChat.current?.focus({ preventScroll: true });
   };
   const chooseTab = (name: TaskDetailTab) => {
-    if (name !== tab) chatIntent.current++;
+    if (name !== tab) {
+      chatIntent.current++;
+      if (tab === "task") {
+        prototypeControls.current?.closeTransient(false);
+        changeReader.current?.dismissTools();
+        changeReader.current?.rememberLayout();
+      }
+    }
     if (name === "team") setTeamVisited(true);
     if (name === "review") setReviewVisited(true);
     setTab(name);
@@ -648,7 +655,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   const [logReading, setLogReading] = useState(false);
   const [selectedExecution, setSelectedExecution] = useState<{ id: string; origin: HTMLElement } | null>(null);
   const changeReader = useRef<ChangeReaderHandle>(null);
-  const prototypeControls = useRef<{ closeTransient(): boolean }>(null);
+  const prototypeControls = useRef<{ closeTransient(restoreFocus?: boolean): boolean }>(null);
   const teamReader = useRef<TaskTeamHandle>(null);
   const taskContent = useRef<HTMLDivElement>(null);
   const readingOrigin = useRef<HTMLElement>(null);
@@ -718,13 +725,20 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
         (closing.active === document.body || !closing.active?.isConnected);
       if (current !== closing.active && current !== document.body && !fellBackToSheet) return;
       const { origin } = closing;
-      if (origin && panel.contains(origin)) origin.focus({ preventScroll: true });
+      if (origin && panel.contains(origin)) {
+        origin.focus({ preventScroll: true });
+        const row = origin.getBoundingClientRect(), source = panel.getBoundingClientRect();
+        if (row.bottom <= source.top || row.top >= source.bottom) origin.scrollIntoView({ block: "nearest" });
+      }
       if (document.activeElement === current && current !== origin) panel.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [reading, tab, selectedTask]);
+  const previousReading = useRef(reading);
   useEffect(() => {
-    if (tab !== "task" || !reading) return;
+    const changed = previousReading.current !== reading;
+    previousReading.current = reading;
+    if (!changed || tab !== "task" || !reading) return;
     const dialog = readerDialog.current;
     if (dialog?.matches(":modal")) {
       // A material switch can remove its former toolbar. If needed continue
@@ -769,6 +783,7 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
   const chatPending = pending === "chat" && tab !== "review";
   const chatLabel = tab === "review" && chatVisible ? t(reviewMessages, "hideConversation") : t(boardMessages, "talkLead");
   const readerActive = (tab === "task" && !!reading) || (tab === "team" && logReading);
+  const done = task?.todos.reduce((total, todo) => total + Number(todo.done), 0) ?? 0;
   return (
     <Sheet
       open={!!selectedTask}
@@ -880,12 +895,14 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
               </>
             )}
           </div>
+          <div className="task-detail-navigation">
           <div className="task-detail-tabs" role="tablist" aria-label={t(boardMessages, "detailSections")} onKeyDown={(event) => {
             const index = taskDetailTabs.indexOf(tab), count = taskDetailTabs.length;
             const next = event.key === "ArrowRight" ? taskDetailTabs[(index + 1) % count] : event.key === "ArrowLeft" ? taskDetailTabs[(index + count - 1) % count] : event.key === "Home" ? "task" : event.key === "End" ? "review" : undefined;
             if (next) { event.preventDefault(); chooseTab(next); document.getElementById(`task-detail-tab-${next}`)?.focus(); }
           }}>
             {taskDetailTabs.map((name) => <button type="button" role="tab" ref={name === "review" ? reviewTab : undefined} id={`task-detail-tab-${name}`} aria-controls={`task-detail-panel-${name}`} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} key={name} onClick={() => chooseTab(name)}>{name === "review" ? t(reviewMessages, "tab") : t(boardMessages, name === "task" ? "taskTab" : "teamTab")}</button>)}
+          </div>
           </div>
           <div className="task-details-panels">
             <div className="task-reading-layout" id="task-detail-panel-task" role="tabpanel" aria-labelledby="task-detail-tab-task" hidden={tab !== "task"} data-reading={!!reading}>
@@ -923,13 +940,10 @@ const TaskDetails = memo(function TaskDetails({ data, selectedTask, onOpenMemory
             </section>}
             <section className="detail-section todos-section">
               <div className="task-section-heading">
-                <h3>{t(boardMessages, "progress")}</h3>{" "}
-                <span>
-                  {task.todos.filter((t) => t.done).length.toLocaleString(locale)} /{" "}
-                  {task.todos.length.toLocaleString(locale)}
-                </span>
+                <h3>{t(boardMessages, "progress")}</h3>
+                {task.todos.length > 0 && <progress className="task-progress" aria-label={t(boardMessages, "progress")} value={done} max={task.todos.length} />}
+                <span className="task-progress-count">{done.toLocaleString(locale)} / {task.todos.length.toLocaleString(locale)}</span>
               </div>
-              {task.todos.length > 0 && <progress className="task-progress" aria-label={t(boardMessages, "progress")} value={task.todos.filter(todo => todo.done).length} max={task.todos.length} />}
               <div className="todo-list" id="task-todo-list">
                 {task.todos.length ? (
                   task.todos.map((todo) => (

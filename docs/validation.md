@@ -204,7 +204,18 @@ PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm test:e2e tests/browser/prototype-reader-w
 HOST=127.0.0.1 PORT=4179 PIDONE_PROTOTYPE_READER_PREVIEW=1 pnpm exec tsx tests/e2e-server.ts
 ```
 
-打开 `/` 直接进入含待确认和历史提案的样例 Chat。`GET /__test/prototype-reader/preview` 仍返回本次样例标识：可用 `/projects/P-000000000001?task=<task.id>` 查看任务资料，用 `/projects/P-000000000001?chat=<session.id>` 直接重开该 Chat。在隔离的新 Main 发送 `fixture:visual-preview` 查看原型消息卡。
+打开 `/` 直接进入含待确认和历史提案的样例 Chat。打开 `/__test/prototype-reader/task` 可直达本次受控任务的详情。`GET /__test/prototype-reader/preview` 返回本次样例标识：将 `task.id` 填入 `/projects/P-000000000001?task=<task.id>` 可打开同一任务，用 `/projects/P-000000000001?chat=<session.id>` 可直接重开样例 Chat。在隔离的新 Main 发送 `fixture:visual-preview` 查看原型消息卡。
+
+**任务详情对照。** 在已构建的版本上复用同一夹具分别截取简中 1440 × 900 的概览与并排阅读、英文 390 × 844 的单栏阅读。后两张都打开首个「任务资料原型」v1 的普通预览，不放大、不滚动。以下检查将 `task-details-{overview,wide,narrow}.png` 和 `task-details-scenes.json` 写入指定目录：
+
+```sh
+HOST=127.0.0.1 pnpm test:e2e tests/browser/task-detail-context.spec.ts tests/browser/task-details-reader.spec.ts tests/browser/task-detail-reflow.spec.ts tests/browser/task-elapsed-layout.spec.ts --workers=1
+HOST=127.0.0.1 PIDONE_PROTOTYPE_READER_PREVIEW=1 PIDONE_DRAWER_CAPTURE_VERSION="$(git rev-parse HEAD)" \
+  PIDONE_DELIVERY_OUTPUT_DIR=/absolute/path/to/evidence \
+  pnpm test:e2e tests/browser/prototype-reader-walkthrough.spec.ts --grep 'seeded task|task detail same-scene comparison' --workers=1
+```
+
+在任务页核对标题、复制、标签、计时和分段页签；普通切页不改变头部和正文起点。确认队列进度与只读待办一致。打开原型或 Change 测试左栏独立滚动、白底当前项及重复激活收起。调整窗口宽度测试工具与页签同排、另起一行和单栏返回，并确认切页、放大及还原后可继续阅读。简中和英文各测桌面与 360／390 CSS px，窄屏使用触控模拟。
 
 1. **原 Chat／任务六条另开路径：**在 Chat 原型卡、任务原型预览、任务只读源码中分别直接点 **↗**，再各自放大后从弹窗头部点 **↗**。源码提示应为「在新窗口运行原型」。在实际新窗口或标签页读回当前来源、版本和方案；有合法短视图标识时恢复对应试用位置，无声明时从该原型入口开始。确认只有运行画布、`window.opener` 为 `null`，不带源码、方案或工作台工具，输入与草稿不复制，两窗操作互不影响。另开不改变原处模式或关闭弹窗；错误、过期、缺失与归属不符的引用明确提示且不回退到其他内容。
 2. **提案八条另开路径：**从样例 Chat 分别打开待确认和历史「查看提案」。点原型行只在原处预览；其中至少试一个多原型提案中的非首项。每种状态都从普通预览、普通源码、放大预览、放大源码各点一次「更多」和「放大／还原」之间的 **↗**。在真实外窗核对发布时的项目、会话、所选方案及版本，只呈现全视口沙箱画布，`window.opener` 为 `null`，没有工作台、源码、文件树、工具栏或模拟窗口条。测试有、无合法短视图声明以及刷新或换引用，确认不串用位置。在两窗分别操作，关闭外窗后核对原弹窗、放大状态、模式、源文件、滚动、比例、画布输入和选择仍在。仅在临时夹具中分别移走文件、修改内容使其摘要不符、测试来源失配，记录真实外窗均明确不可用而不替换方案或版本。
