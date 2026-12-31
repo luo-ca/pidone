@@ -90,15 +90,32 @@ Provide a durable, user-maintained memory library shared by agents in the same r
 - **AND** 仅专用资料查询可提供对应的正文快照，新增记录不把正文写进公开活动、通知、用量诊断或任务导出
 
 ### Requirement: Main proposals require a bound explicit decision
-Main 提案 SHALL 展示目标角色、作用域、条目及实际变更。仅当前 Main 会话中该提案的显式确认 SHALL 触发服务端写入，无需模型再下指令；确认绑定提案目标与原版本。
+Main 记忆提案 SHALL 在原会话以与范围评审卡一致的分区确认卡展示操作、目标角色、作用域、类型、条目及实际变更；底部 SHALL 显示有效期与逐卡决定操作。仅当前 Main 会话中该提案的显式确认 SHALL 触发服务端写入，无需模型再下指令；确认绑定提案目标与原版本。
 
 #### Scenario: Confirm, decline, expire or race
 - **WHEN** 用户确认有效提案，或拒绝、提交已过期或已处理提案、从其他会话提交，或原条目已被修改
 - **THEN** 仅有效确认写入一次，其余情况不写入，也不覆盖较新的编辑
 
 #### Scenario: Read proposal commands
-- **WHEN** 中英文桌面或窄屏显示待处理提案
-- **THEN** 确认修改和拒绝均为完整可见的文字按钮，不造成横向溢出
+- **WHEN** 简体中文或英文界面在独立聊天、并排窄栏或窄屏显示待处理提案
+- **THEN** 底部左侧显示本地化的有效期，右侧依次提供「拒绝」及对应的「确认新增」「确认修改」或「确认删除」，英文对应 Reject 及 Add memory、Confirm change 或 Delete memory；空间不足允许分行，按钮均为完整可见的纯文字，不造成横向溢出
+- **AND** 拒绝为次操作，新增、修改的确认使用深灰实底，删除的确认使用危险色；悬停和键盘焦点沿用工作台反馈
+
+#### Scenario: Identify the target and inspect one entry
+- **WHEN** 用户查看待确认卡片
+- **THEN** 顶部以记忆图标和本地化操作名标明新增、修改或删除，显示待确认状态、实际角色、当前项目或跨项目全局范围，及适用的共同类型
+- **AND** 新增仅展示拟写入的标题和正文，删除仅展示待删除的标题和正文，均不重复标题、不显示前后对照标签
+- **AND** 界面固定文案跟随语言，标题和正文保留原文，长串可折行、正文保留原换行且全文可达；空正文有明确的本地化提示
+
+#### Scenario: Compare an update
+- **WHEN** 主聊天列足够宽或收窄，用户核对修改记忆请求
+- **THEN** 修改前和修改后两份内容同时可读，宽栏旧左新右，窄栏旧上新下，各自有清楚的版本标签
+- **AND** 标题与类型各自按是否变化处理；不变的值只显示一次，变化的值分别与对应的原文和新内容一起展示
+
+#### Scenario: Decide independently and keep keyboard context
+- **WHEN** 用户在有多条记忆请求的会话中提交决定
+- **THEN** 只有该卡显示等待并阻止重复提交，失败或结果不明在所属卡片提示，不误报成功或自动重发决定；其他待确认卡片仍可独立处理
+- **AND** 已处理的卡片从待确认列表移除。若焦点仍在被移除的卡片内，优先回到同会话相邻可用卡片的确认按钮，否则回到聊天输入框；用户已移焦或切到其他会话时不抢焦点
 
 ### Requirement: Task details show immutable read snapshots
 
