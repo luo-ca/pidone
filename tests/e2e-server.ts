@@ -33,6 +33,7 @@ import { proposalTaskId } from "../src/shared/task-identity.js";
 import { FileMoves } from "../src/server/prototype-files.js";
 import { DeliveryStore } from "../src/server/delivery-store.js";
 import { recoveryFixture } from "./recovery-preview.js";
+import { McpTestService } from "../src/server/mcp-test.js";
 
 initializeAgentProcessEnvironment();
 // PIDONE_E2E_PORT remains the Playwright override; PORT/HOST allow managed previews.
@@ -48,11 +49,17 @@ if (process.env.PIDONE_MAIN_SKILL_ACTIONS_PREVIEW === "1") {
   // Do not initialize the other fixtures (or their unrelated data sources).
   await new Promise<never>(() => {});
 }
-const root = await gitProject(),
-  data = await tempDir(),
-  serviceRoot = join(data, "service"),
-  config = { ...serverConfig(root, data, port), appRoot: serviceRoot, globalModelSettingsFile: join(serviceRoot, "model-settings.sqlite"), globalSkillsDir: join(serviceRoot, "agent-resources") },
-  store = new Store(join(data, "test.sqlite"));
+const memoryProposalsPreview = process.env.PIDONE_MEMORY_PROPOSALS_PREVIEW === "1";
+const root = await gitProject(), data = await tempDir(), serviceRoot = join(data, "service");
+// An empty local MCP library lets the preview use the real Chat without an unrelated unavailable banner.
+const memoryPreviewMcp = memoryProposalsPreview ? new McpTestService(serviceRoot) : undefined;
+const memoryPreviewLifetime = new AbortController();
+const config = {
+  ...serverConfig(root, data, port), appRoot: serviceRoot,
+  globalModelSettingsFile: join(serviceRoot, "model-settings.sqlite"), globalSkillsDir: join(serviceRoot, "agent-resources"),
+  ...(memoryPreviewMcp && { projectId: "P-000000000001", mcpTests: memoryPreviewMcp, mcpTestBinding: { cwd: root, signal: memoryPreviewLifetime.signal } }),
+};
+const store = new Store(join(data, "test.sqlite"));
 await mkdir(serviceRoot, { recursive: true });
 await loadSettings(config);
 const workbenchPreview = process.env.PIDONE_WORKBENCH_PREVIEW === "1";
@@ -1486,7 +1493,9 @@ const app = await buildServer(config, store, {
     await new Promise<void>((resolve) => modelServer.close(() => resolve()));
     monitorProvider.closeAllConnections();
     await new Promise<void>((resolve) => monitorProvider.close(() => resolve()));
+    memoryPreviewLifetime.abort();
     await runtime.close();
+    await memoryPreviewMcp?.stop();
     managedThinkingFactory.modelSettingsStore.close();
     store.close();
     multiRegistry.close();
@@ -1672,6 +1681,37 @@ app.post<{ Body: { sessionId: string } }>("/__test/memory/setup", async ({ body 
 app.post<{ Body: { sessionId: string; id: string } }>("/__test/memory/propose", async ({ body }) => {
   const entry = runtime.memory.get(body.id);
   return runtime.memory.propose(body.sessionId, "update", entry, { role: entry.role, scope: entry.scope, type: entry.type, title: entry.title, content: "确认后的当前正文" }, new Date(Date.now() + 60000).toISOString());
+});
+function seedMemoryProposals(sessionId: string, sample: "decisions" | "comparison", ttl: number) {
+  const expires = new Date(Date.now() + ttl).toISOString();
+  if (sample === "decisions") {
+    const create = runtime.memory.propose(sessionId, "create", null, {
+      role: "main", scope: "project", type: "preference", title: "示例项目命名",
+      content: "演示新功能时，虚构项目名优先使用「月球咖啡馆」。",
+    }, expires);
+    const fields = { role: "worker", scope: "project", type: "fact", title: "演示素材目录", content: "旧版素材放在 docs/demo/。" } as const;
+    const original = runtime.memory.create(fields);
+    const update = runtime.memory.propose(sessionId, "update", original, { ...fields, content: "新版素材放在 docs/demo/moon-cafe/。" }, expires);
+    const target = runtime.memory.create({
+      role: "main", scope: "global", type: "decision", title: "退役的旧演示模板", content: "旧演示统一使用备用命名模板。",
+    });
+    const remove = runtime.memory.propose(sessionId, "delete", target, null, expires);
+    return { create, update, remove };
+  }
+  const rules = { role: "taskLead", scope: "project", type: "preference", title: "演示命名规则", content: "中文和英文示例使用同一名称。" } as const;
+  const typeOnly = runtime.memory.propose(sessionId, "update", runtime.memory.create(rules), { ...rules, type: "decision" }, expires);
+  const template = { role: "taskLead", scope: "global", type: "procedure", title: "旧版预览说明", content: "沿用上一轮演示的预览链接。" } as const;
+  const titleOnly = runtime.memory.propose(sessionId, "update", runtime.memory.create(template), { ...template, title: "英文预览说明", content: "" }, expires);
+  const long = runtime.memory.propose(sessionId, "update", runtime.memory.create({ ...template, scope: "project" }), {
+    ...template, scope: "project", type: "decision", title: "内部演示环境的项目与预览链接命名规范（适用于中英文产品走查） MoonCafeRepositoryNamingConventionForInternationalWalkthroughs",
+    content: "中文示例优先使用「月球咖啡馆」，英文示例优先使用 Moon Café。\n\n仓库名沿用 moon-cafe，不使用真实客户名称。\n素材目录：docs/demo/2026-december/moon-cafe/preview/archive/moon_cafe_feature_walkthrough_internationalization_review_final_2026_12_31/\n\n末行：发布前核对全部截图。",
+  }, expires);
+  return { typeOnly, titleOnly, long };
+}
+app.post<{ Body: { sessionId: string; sample: "decisions" | "comparison" } }>("/__test/memory/proposal-cards", async ({ body }) => {
+  const session = store.session(body.sessionId);
+  if (session.target !== "main") throw new Error("Expected Main session");
+  return seedMemoryProposals(session.id, body.sample, 10 * 60 * 1000);
 });
 app.post<{ Body: { enabled: boolean } }>("/__test/models/managed-thinking", async (request) => {
   managedThinkingFixture = request.body.enabled;
@@ -3717,6 +3757,24 @@ if (process.env.PIDONE_SCOPE_REVIEW_PREVIEW === "1") {
   const entry = `/projects/P-000000000001?chat=${session.id}`;
   app.get("/__test/scope-review/preview", (_request, reply) => reply.redirect(entry));
   console.log(`Controlled scope review fixture: /__test/scope-review/preview → ${entry}`);
+}
+if (memoryProposalsPreview) {
+  const decisions = "记忆确认试用 · 三种操作 / Memory decisions";
+  const comparison = "记忆确认试用 · 长文对照 / Memory comparison";
+  const createSample = (title: string, sample: "decisions" | "comparison", prompt: string, reply: string) => {
+    const session = store.createSession(title);
+    store.renameSession(session.id, title);
+    store.message(session.id, "user", prompt);
+    store.message(session.id, "assistant", reply, undefined, { role: "main" });
+    seedMemoryProposals(session.id, sample, 24 * 60 * 60 * 1000);
+    return session.id;
+  };
+  const main = createSample(decisions, "decisions", "帮我整理演示用的命名、素材和旧模板。", "这三条记忆可分别确认或拒绝。先核对各自会影响的角色和范围。");
+  createSample(comparison, "comparison", "核对演示命名规则和预览说明的变更。", "下面列出了修改前后的内容，请分别核对标题、类型和正文。");
+  const entry = `/projects/P-000000000001?chat=${main}`;
+  app.get("/__test/memory-proposals/preview", (_request, reply) => reply.redirect(entry));
+  if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
+  console.log(`Controlled memory proposal fixtures: /__test/memory-proposals/preview → ${entry}; switch Chat sessions between ${decisions} and ${comparison}`);
 }
 if (process.env.PIDONE_SESSION_PICKER_PREVIEW === "1") {
   const previewRows = [

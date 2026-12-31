@@ -49,10 +49,6 @@
 .memory-code { min-height: 250px; border: 1px solid var(--aw-line); border-radius: 5px; }
 .memory-code .cm-editor { min-height: 250px; font-family: var(--aw-mono); font-size: 13px; }
 .memory-placeholder { padding: 36px; text-align: center; color: var(--aw-muted); }
-.memory-proposal-decision { position: relative; }
-.memory-proposal-decision[aria-disabled="true"] { opacity: .6; cursor: default; }
-.memory-proposal-decision[aria-busy="true"] > span { visibility: hidden; }
-.memory-proposal-decision > svg { position: absolute; }
 .memory-back { display: none; }
 @container memory (max-width: 600px) { .memory-deck { grid-template-columns: minmax(0, 1fr); } .memory-library[data-mode="list"] .memory-editor, .memory-library[data-mode="editor"] .memory-list { display: none; } .memory-back { display: inline-flex; } .memory-head { padding-inline: 10px; } .memory-head h1 { font-size: 15px; } .memory-tool-slot .btn { width: 38px; height: 38px; } .memory-back .btn { width: 32px; } .memory-divider { margin-inline: 2px; } }
 @container memory (max-width: 275px) { .memory-head { padding-inline: 7px; gap: 3px; } .memory-tool-slot .btn { width: 32px; } .memory-actions, .memory-heading { gap: 2px; } }

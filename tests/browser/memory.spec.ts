@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { MemoryEntry, MemoryProposal, MemoryRecords } from "../../src/shared/memory";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ test("session memory chrome comparison evidence", async ({ page, request }) => {
   if (evidence) { await mkdir(evidence, { recursive: true }); await writeFile(join(evidence, "memory-chrome.json"), JSON.stringify(geometry, null, 2)); await page.screenshot({ path: join(evidence, "memory-chrome.png"), animations: "disabled" }); }
 });
 
-async function ensureSessions(page: import("@playwright/test").Page) {
+async function ensureSessions(page: Page) {
   if (!await page.locator(".session-picker").isVisible()) await page.locator(".session-trigger").click();
 }
 
@@ -60,7 +60,7 @@ for (const narrow of [false, true]) test(`memory editing and filters (${narrow ?
   await expect(page.locator(".memory-results :focus").or(page.getByRole("searchbox").and(page.locator(":focus")))).toHaveCount(1);
 });
 
-for (const narrow of [false, true]) for (const en of [false, true]) test(`proposal decisions and historical snapshot (${narrow ? "narrow" : "desktop"}, ${en ? "en" : "zh"})`, async ({ page, request }) => {
+for (const narrow of [false, true]) for (const en of [false, true]) test(`update decision preserves the historical snapshot (${narrow ? "360px" : "desktop"}, ${en ? "en" : "zh"})`, async ({ page, request }) => {
   if (narrow) await page.setViewportSize({ width: 360, height: 800 });
   if (en) await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
   const session = await (await request.post("/api/projects/P-000000000001/sessions", { data: { name: `记忆提案 ${Date.now()}` } })).json();
@@ -70,14 +70,17 @@ for (const narrow of [false, true]) for (const en of [false, true]) test(`propos
   await page.goto("/projects/P-000000000001");
   const rail = page.getByRole("navigation", { name: en ? "Workspace navigation" : "工作区导航" });
   await rail.getByRole("button", { name: "Chat" }).click();
-  const proposal = page.getByRole("region", { name: en ? "Memory change proposal" : "记忆修改提案" });
+  const proposal = page.getByRole("region", { name: en ? "Update memory" : "修改记忆" });
   for (const name of en ? ["Confirm change", "Reject"] : ["确认修改", "拒绝"]) {
     const button = proposal.getByRole("button", { name });
     await expect(button).toBeVisible();
     expect(await button.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect(proposal).toContainText("worker · project");
+  await expect(proposal.getByText("Worker", { exact: true })).toBeVisible();
+  await expect(proposal.getByText(en ? "Current project" : "当前项目", { exact: true })).toBeVisible();
+  await expect(proposal.getByText(en ? "Fact" : "事实", { exact: true })).toBeVisible();
+  await expect(proposal.getByRole("heading", { name: setup.entry.title, exact: true })).toHaveCount(1);
   await expect(proposal).toContainText(en ? "Before" : "修改前");
   await expect(proposal).toContainText("读取时的历史正文");
   await expect(proposal).toContainText(en ? "After" : "修改后");
@@ -139,14 +142,13 @@ for (const narrow of [false, true]) test(`toolbar stays fixed and preserves fail
   const after = await positions();
   for (let i = 0; i < 3; i++) { expect(after[i]!.x).toBe(initial[i]!.x); expect(after[i]!.y).toBe(initial[i]!.y); }
   await page.getByRole("textbox", { name: "正文" }).fill("draft retained");
-  // Hovering a neighbor must not add a second hint while a tool has keyboard focus.
-  await page.keyboard.press("Tab");
-  await buttons[0]!.focus();
-  await buttons[1]!.hover();
+  // Verify one hint at a time: Tab shows New memory, then pointer intent replaces it without taking focus.
+  await buttons[1]!.press("Shift+Tab");
+  await expect(buttons[0]!).toBeFocused();
   await expect(page.locator(".memory-tip:visible")).toHaveText(["新建记忆"]);
-  await page.getByLabel("标题", { exact: true }).click();
   await buttons[1]!.hover();
   await expect(page.locator(".memory-tip:visible")).toHaveText(["保存"]);
+  await expect(buttons[0]!).toBeFocused();
   await page.route("**/api/projects/P-000000000001/memory", route => route.request().method() === "POST" ? route.fulfill({ status: 400, json: { code: "INVALID_INPUT" } }) : route.continue());
   await buttons[1]!.click();
   await expect(page.getByRole("alert")).toHaveText(/未能保存“filter fixture”/);
@@ -462,6 +464,241 @@ test("memory list and entry errors can be retried without replacing the current 
   await request.delete(`${path}/${entry.id}`, { data: { expectedVersion: entry.version } });
 });
 
+const project = "/projects/P-000000000001";
+const memoryApi = `/api${project}/memory`;
+const proposalCard = (page: Page, proposal: MemoryProposal) => page.locator(`[data-memory-proposal="${proposal.id}"]`);
+const decisionUrl = ({ id, sessionId }: MemoryProposal) => `/api${project}/sessions/${sessionId}/memory-proposals/${id}/decision`;
+const snapshot = (card: Locator, version: "before" | "after") => card.locator(`[data-memory-version="${version}"]`);
+
+async function seedCards<K extends string>(request: APIRequestContext, sample: "decisions" | "comparison", target: { title: string } | { sessionId: string }) {
+  let sessionId: string;
+  if ("sessionId" in target) sessionId = target.sessionId;
+  else {
+    const session = await request.post(`/api${project}/sessions`, { data: { name: target.title } });
+    expect(session.ok()).toBe(true);
+    ({ id: sessionId } = await session.json());
+  }
+  const response = await request.post("/__test/memory/proposal-cards", { data: { sessionId, sample } });
+  expect(response.ok()).toBe(true);
+  return { sessionId, proposals: await response.json() as Record<K, MemoryProposal> };
+}
+
+async function openChat(page: Page, sessionId: string, en = false) {
+  if (en) await page.addInitScript(() => localStorage.setItem("pidone.language", "en"));
+  await page.goto(`${project}?chat=${sessionId}`);
+  await expect(page.locator(".command-deck[data-session-target=main]")).toBeVisible();
+}
+
+async function expectNoProposalOverflow(card: Locator) {
+  expect(await card.evaluate(el => {
+    const chat = el.closest(".messages")!;
+    const outer = el.getBoundingClientRect();
+    const room = chat.getBoundingClientRect();
+    return document.documentElement.scrollWidth <= innerWidth && chat.scrollWidth <= chat.clientWidth
+      && outer.left >= room.left && outer.right <= room.right && el.scrollWidth <= el.clientWidth
+      && [...el.querySelectorAll("button")].every(button => {
+        const box = button.getBoundingClientRect();
+        return button.scrollWidth <= button.clientWidth && box.left >= outer.left && box.right <= outer.right;
+      });
+  })).toBe(true);
+}
+
+async function captureProposal(page: Page, name: string, ...cards: Locator[]) {
+  const evidence = process.env.PIDONE_MEMORY_PROPOSALS_EVIDENCE;
+  if (!evidence) return;
+  await cards[Math.floor(cards.length / 2)]!.evaluate(el => el.scrollIntoView({ block: "center" }));
+  for (const card of cards) {
+    // The chat scroll pane (not just the viewport) must contain the entire card.
+    await expect.poll(() => card.evaluate(el => {
+      const card = el.getBoundingClientRect();
+      const pane = el.closest(".messages")!.getBoundingClientRect();
+      return card.top >= pane.top && card.bottom <= pane.bottom && pane.bottom <= innerHeight
+        && [...el.querySelectorAll("button")].every(button => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        });
+    })).toBe(true);
+  }
+  await mkdir(evidence, { recursive: true });
+  await page.screenshot({ path: join(evidence, `memory-proposals-${name}.png`), animations: "disabled" });
+}
+
+for (const accept of [true, false]) test(`${accept ? "confirming" : "rejecting"} add, update and delete only affects the original card and expected library entry`, async ({ page, request }) => {
+  const seed = await seedCards<"create" | "update" | "remove">(request, "decisions", { title: accept ? "记忆卡验证 · 确认" : "记忆卡验证 · 拒绝" });
+  const { create, update, remove } = seed.proposals;
+  await openChat(page, seed.sessionId);
+  const [addCard, updateCard, deleteCard] = [create, update, remove].map(proposal => proposalCard(page, proposal));
+  await expect(addCard!).toHaveAccessibleName("新增记忆");
+  await expect(deleteCard!).toHaveAccessibleName("删除记忆");
+  for (const [card, proposal, title, meta] of [
+    [addCard!, create, create.after!.title, ["Main", "当前项目", "偏好"]],
+    [updateCard!, update, update.before!.title, ["Worker", "当前项目", "事实"]],
+    [deleteCard!, remove, remove.before!.title, ["Main", "全局（所有项目）", "决定"]],
+  ] as const) {
+    await expect(card.getByRole("heading")).toHaveText([title]);
+    await expect(card.getByText(title, { exact: true })).toHaveCount(1);
+    for (const label of [...meta, "待确认"]) await expect(card.getByText(label, { exact: true })).toBeVisible();
+    const expiry = card.locator("time");
+    await expect(expiry).toHaveAttribute("datetime", proposal.expiresAt);
+    const localDate = await page.evaluate(date => new Date(date).toLocaleString("zh-CN"), proposal.expiresAt);
+    await expect(expiry).toHaveText(`有效期至 ${localDate}`);
+    await expectNoProposalOverflow(card);
+  }
+  for (const [card, content] of [[addCard!, create.after!.content], [deleteCard!, remove.before!.content]] as const) {
+    await expect(card.getByText(content, { exact: true })).toBeVisible();
+    await expect(card.locator("[data-memory-version]")).toHaveCount(0);
+    await expect(card.getByText(/修改前|修改后/)).toHaveCount(0);
+  }
+  if (accept) {
+    await captureProposal(page, "desktop-zh", deleteCard!, updateCard!, addCard!);
+    const reject = deleteCard!.getByRole("button", { name: "拒绝" });
+    const confirm = deleteCard!.getByRole("button", { name: "确认删除" });
+    await expect(deleteCard!.getByRole("button")).toHaveText(["拒绝", "确认删除"]);
+    expect((await reject.boundingBox())!.x).toBeLessThan((await confirm.boundingBox())!.x);
+    const background = (button: Locator) => button.evaluate(el => getComputedStyle(el).backgroundColor);
+    const base = await background(reject);
+    const danger = await background(confirm);
+    const add = addCard!.getByRole("button", { name: "确认新增" });
+    const primary = await background(updateCard!.getByRole("button", { name: "确认修改" }));
+    expect(danger).not.toBe(primary);
+    expect(await background(add)).toBe(primary);
+    await add.hover();
+    await expect.poll(() => background(add)).not.toBe(primary);
+    await reject.hover();
+    await expect.poll(() => background(reject)).not.toBe(base);
+    await confirm.hover();
+    await expect.poll(() => background(confirm)).not.toBe(danger);
+    await page.keyboard.press("Tab");
+    await reject.focus();
+    await page.keyboard.press("Tab");
+    await expect(confirm).toBeFocused();
+    expect(await confirm.evaluate(el => el.matches(":focus-visible") && parseFloat(getComputedStyle(el).outlineWidth) >= 2)).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    await expect(reject).toBeFocused();
+  }
+
+  const searchCreate = async () => {
+    const response = await request.get(`${memoryApi}?role=main&scope=project&q=${encodeURIComponent(create.after!.title)}`);
+    expect(response.ok()).toBe(true);
+    return await response.json() as MemoryEntry[];
+  };
+  const countBefore = (await searchCreate()).length;
+  let createdId: string | undefined;
+  // The API orders newest first; resolving them in reading order tests next-card focus.
+  for (const [proposal, label, next] of [[remove, "确认删除", update], [update, "确认修改", create], [create, "确认新增", null]] as const) {
+    const card = proposalCard(page, proposal);
+    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === decisionUrl(proposal));
+    await card.getByRole("button", { name: accept ? label : "拒绝", exact: true }).press("Enter");
+    const response = await submitted;
+    expect(response.request().postDataJSON()).toEqual({ accept });
+    expect(response.status()).toBe(200);
+    if (proposal === create && accept) createdId = (await response.json()).entry.id;
+    await expect(card).toHaveCount(0);
+    await expect(next ? proposalCard(page, next).locator("[data-memory-confirm]") : page.locator("#chat-draft")).toBeFocused();
+    if (accept) expect((await request.post(decisionUrl(proposal), { data: { accept: true } })).status()).toBe(409);
+  }
+  const creations = await searchCreate();
+  expect(creations).toHaveLength(countBefore + Number(accept));
+  if (accept) {
+    expect(createdId).toBeTruthy();
+    expect((await (await request.get(`${memoryApi}/${createdId}`)).json())).toMatchObject({ ...create.after, version: 1 });
+  }
+  const current = await request.get(`${memoryApi}/${update.before!.id}`);
+  expect(await current.json()).toMatchObject(accept ? { ...update.after, version: update.before!.version + 1 } : update.before!);
+  const deleted = await request.get(`${memoryApi}/${remove.before!.id}`);
+  expect(deleted.status()).toBe(accept ? 404 : 200);
+  if (!accept) expect(await deleted.json()).toEqual(remove.before);
+});
+
+for (const size of ["desktop", "split", 360, 390] as const) for (const isEnglish of [false, true]) test(`memory comparison reads in order without overflow (${size}-${isEnglish ? "en" : "zh"})`, async ({ page, request }) => {
+  const split = size === "split";
+  const mobileWidth = typeof size === "number" ? size : undefined;
+  if (mobileWidth) await page.setViewportSize({ width: mobileWidth, height: 800 });
+  const { sessionId, proposals: { typeOnly, titleOnly, long } } = await seedCards<"typeOnly" | "titleOnly" | "long">(request, "comparison", { title: "记忆卡验证 · 对照 / Memory comparison" });
+  const { proposals: { create, update, remove } } = await seedCards<"create" | "update" | "remove">(request, "decisions", { sessionId });
+  await openChat(page, sessionId, isEnglish);
+  if (split) {
+    await page.getByRole("button", { name: isEnglish ? "Split with task board" : "与任务看板并排" }).click();
+    const divider = page.getByRole("separator", { name: isEnglish ? "Adjust left chat width" : "调整左侧 Chat 宽度" });
+    for (let i = 0; i < 6 && await divider.getAttribute("aria-valuenow") !== "320"; i++) await divider.press("ArrowLeft");
+    await expect(divider).toHaveAttribute("aria-valuenow", "320");
+    await expect(page.locator(".board")).toBeVisible();
+    expect((await page.locator(".command-deck").boundingBox())!.width).toBeCloseTo(320, 0);
+  }
+  const typeCard = proposalCard(page, typeOnly), titleCard = proposalCard(page, titleOnly), longCard = proposalCard(page, long);
+  const typeLabels = isEnglish ? ["Preference", "Decision"] : ["偏好", "决定"];
+  const longTypes = isEnglish ? ["Procedure", "Decision"] : ["操作方法", "决定"];
+  const versionLabels = isEnglish ? ["Before", "After"] : ["修改前", "修改后"];
+  const reject = isEnglish ? "Reject" : "拒绝";
+  const confirmChange = isEnglish ? "Confirm change" : "确认修改";
+  const currentProject = isEnglish ? "Current project" : "当前项目";
+  const global = isEnglish ? "Global (all projects)" : "全局（所有项目）";
+  for (const [proposal, entry, confirm, scope, type] of [
+    [create, create.after!, isEnglish ? "Add memory" : "确认新增", currentProject, typeLabels[0]!],
+    [update, update.after!, confirmChange, currentProject, isEnglish ? "Fact" : "事实"],
+    [remove, remove.before!, isEnglish ? "Delete memory" : "确认删除", global, typeLabels[1]!],
+  ] as const) {
+    const card = proposalCard(page, proposal);
+    await expect(card.getByRole("heading")).toHaveText([entry.title]);
+    expect(await card.getByText(entry.content, { exact: true }).textContent()).toBe(entry.content);
+    for (const label of [entry.role === "worker" ? "Worker" : "Main", scope, type]) {
+      await expect(card.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(card.getByRole("button")).toHaveText([reject, confirm]);
+    for (const name of [reject, confirm]) {
+      const button = card.getByRole("button", { name, exact: true });
+      await button.click({ trial: true });
+      await expect(button).toBeInViewport({ ratio: 0.99 });
+    }
+    await expectNoProposalOverflow(card);
+  }
+  await expect(typeCard.getByRole("heading")).toHaveText([typeOnly.before!.title]);
+  await expect(typeCard.getByText("TaskLead", { exact: true })).toBeVisible();
+  for (const [index, version] of (["before", "after"] as const).entries()) {
+    await expect(snapshot(typeCard, version).getByText(typeLabels[index]!, { exact: true })).toBeVisible();
+    await expect(typeCard.getByText(typeLabels[index]!, { exact: true })).toHaveCount(1);
+    await expect(snapshot(titleCard, version).getByRole("heading")).toHaveText(titleOnly[version]!.title);
+    await expect(snapshot(longCard, version).getByText(versionLabels[index]!, { exact: true })).toBeVisible();
+    await expect(snapshot(longCard, version).getByText(longTypes[index]!, { exact: true })).toBeVisible();
+  }
+  const expiry = longCard.locator("time");
+  await expect(expiry).toHaveAttribute("datetime", long.expiresAt);
+  const date = await page.evaluate(({ at, en }) => new Date(at).toLocaleString(en ? "en-US" : "zh-CN"), { at: long.expiresAt, en: isEnglish });
+  await expect(expiry).toHaveText(`${isEnglish ? "Expires" : "有效期至"} ${date}`);
+  await expect(titleCard.getByText(isEnglish ? "Procedure" : "操作方法", { exact: true })).toHaveCount(1);
+  await expect(titleCard.getByText(global, { exact: true })).toBeVisible();
+  await expect(snapshot(titleCard, "after").getByText(isEnglish ? "No content" : "正文为空", { exact: true })).toBeVisible();
+  for (const card of [typeCard, titleCard, longCard]) await expectNoProposalOverflow(card);
+  const before = await snapshot(longCard, "before").boundingBox();
+  const after = await snapshot(longCard, "after").boundingBox();
+  if (split || mobileWidth) {
+    expect(after!.x).toBeCloseTo(before!.x, 0);
+    expect(after!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+  } else {
+    expect(after!.y).toBeCloseTo(before!.y, 0);
+    expect(after!.x).toBeGreaterThanOrEqual(before!.x + before!.width);
+  }
+  const newTitle = snapshot(longCard, "after").getByRole("heading");
+  const body = snapshot(longCard, "after").locator(".memory-proposal-text");
+  await expect(newTitle).toHaveText(long.after!.title);
+  expect(await body.textContent()).toBe(long.after!.content);
+  const textLayout = await body.evaluate(el => ({
+    whiteSpace: getComputedStyle(el).whiteSpace,
+    overflowWrap: getComputedStyle(el).overflowWrap,
+    verticallyUnclipped: el.scrollHeight <= el.clientHeight,
+  }));
+  expect(textLayout).toEqual({ whiteSpace: "pre-wrap", overflowWrap: "anywhere", verticallyUnclipped: true });
+  const confirm = longCard.getByRole("button", { name: confirmChange, exact: true });
+  await confirm.click({ trial: true });
+  await expect(confirm).toBeInViewport({ ratio: 0.99 });
+  const layout = `${size}-${isEnglish ? "en" : "zh"}`;
+  if (process.env.PIDONE_MEMORY_PROPOSALS_EVIDENCE && ["desktop-en", "split-en", "360-zh", "390-en"].includes(layout)) {
+    // Keep the complete long comparison in the optional narrow evidence frame.
+    if (mobileWidth) await page.setViewportSize({ width: mobileWidth, height: 960 });
+    await captureProposal(page, layout, longCard);
+  }
+});
+
 test("a delayed rejected proposal decision stays on its card and returns focus on removal", async ({ page, request }) => {
   const path = "/api/projects/P-000000000001";
   const session = await (await request.post(`${path}/sessions`, { data: { name: "Multiple proposal decisions" } })).json();
@@ -469,6 +706,7 @@ test("a delayed rejected proposal decision stays on its card and returns focus o
   const setup = await (await request.post("/__test/memory/setup", { data: { sessionId: session.id } })).json();
   const separate = await (await request.post(`${path}/memory`, { data: { title: "Separate pending proposal", role: "worker", scope: "project", type: "fact", content: "independent proposal" } })).json();
   const other = await (await request.post("/__test/memory/propose", { data: { sessionId: session.id, id: separate.id } })).json() as MemoryProposal;
+  const independent = await (await request.post("/__test/memory/propose", { data: { sessionId: session.id, id: separate.id } })).json() as MemoryProposal;
   let writes = 0;
   let fail!: () => void;
   let settle!: () => void;
@@ -490,10 +728,17 @@ test("a delayed rejected proposal decision stays on its card and returns focus o
   const reject = first.getByRole("button", { name: "拒绝" });
   await reject.press("Enter");
   await expect(reject).toBeDisabled();
+  await expect(reject).toHaveAttribute("aria-busy", "true");
+  await expect(first.getByRole("button", { name: "确认修改" })).toBeDisabled();
+  await expect(first.getByRole("status")).toHaveText("正在处理决定…");
   await expect(reject).toBeFocused();
   await expect(second.getByRole("button", { name: "拒绝" })).toBeEnabled();
   await reject.press("Enter");
   await expect.poll(() => writes).toBe(1);
+  const third = proposalCard(page, independent);
+  await third.getByRole("button", { name: "拒绝" }).press("Enter");
+  await expect(third).toHaveCount(0);
+  await expect(reject).toBeDisabled();
   await ensureSessions(page);
   await page.locator(`button[data-session-id="${otherSession.id}"]`).click();
   await expect(first).toHaveCount(0);
@@ -503,6 +748,7 @@ test("a delayed rejected proposal decision stays on its card and returns focus o
   await reject.press("Enter");
   fail();
   await expect(first.getByRole("alert")).toContainText("Controlled card rejection");
+  await captureProposal(page, "failure-zh", first);
   expect(writes).toBe(1);
   await expect(second.getByRole("alert")).toHaveCount(0);
   await reject.press("Enter");
@@ -516,6 +762,68 @@ test("a delayed rejected proposal decision stays on its card and returns focus o
   await expect(page.locator("#chat-draft")).toBeFocused();
   expect((await (await request.get(`${path}/memory/${setup.entry.id}`)).json()).content).toBe("读取时的历史正文");
   await request.delete(`${path}/memory/${separate.id}`, { data: { expectedVersion: separate.version } });
+});
+
+test("an unknown decision stays on its original card without resending, and a late success never steals focus", async ({ page, request }) => {
+  const { sessionId, proposals: { create, update, remove } } = await seedCards<"create" | "update" | "remove">(request, "decisions", { title: "Memory decisions · receipt check" });
+  const other = await request.post(`/api${project}/sessions`, { data: { name: "Memory decisions · other chat" } });
+  expect(other.ok()).toBe(true);
+  const { id: otherId } = await other.json();
+  await openChat(page, sessionId, true);
+  const addCard = proposalCard(page, create), updateCard = proposalCard(page, update), deleteCard = proposalCard(page, remove);
+  await expect(addCard.getByRole("button")).toHaveText(["Reject", "Add memory"]);
+  await expect(deleteCard.getByRole("button")).toHaveText(["Reject", "Delete memory"]);
+  let unknownRequests = 0, checks = 0;
+  page.on("request", req => {
+    if (req.method() === "GET" && new URL(req.url()).pathname === decisionUrl(update).replace(`/${update.id}/decision`, "")) checks++;
+  });
+  await page.route(`**${decisionUrl(update)}`, route => { unknownRequests++; return route.abort("failed"); });
+  const checkBefore = checks;
+  await updateCard.getByRole("button", { name: "Confirm change" }).press("Enter");
+  await expect(updateCard.getByRole("alert")).toHaveText("Could not confirm the decision. Checking the proposal status.");
+  await expect.poll(() => checks).toBeGreaterThan(checkBefore);
+  await expect(deleteCard.getByRole("alert")).toHaveCount(0);
+  await expect(deleteCard.getByRole("button", { name: "Delete memory" })).toBeEnabled();
+  await expect(updateCard.getByRole("button", { name: "Confirm change" })).toBeFocused();
+  await expect(page.locator('.settings-toast[data-kind="success"]')).toHaveCount(0);
+  await captureProposal(page, "unconfirmed-en", updateCard);
+  expect(unknownRequests).toBe(1);
+  expect(await (await request.get(`${memoryApi}/${update.before!.id}`)).json()).toEqual(update.before);
+
+  const draft = page.locator("#chat-draft");
+  for (const [proposal, switchSession] of [[remove, false], [create, true]] as const) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route(`**${decisionUrl(proposal)}`, async route => { await gate; await route.continue(); });
+    const card = proposalCard(page, proposal);
+    const reject = card.getByRole("button", { name: "Reject" });
+    try {
+      await reject.press("Enter");
+      await expect(reject).toHaveAttribute("aria-busy", "true");
+      if (switchSession) {
+        await ensureSessions(page);
+        await page.locator(`button[data-session-id="${otherId}"]`).click();
+        await expect(page.locator("[data-memory-proposal]")).toHaveCount(0);
+        // No focused chat element in the replacement session to mask an erroneous restoration.
+        await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+      } else {
+        await draft.focus();
+        await expect(draft).toBeFocused();
+      }
+      const result = page.waitForResponse(response => new URL(response.url()).pathname === decisionUrl(proposal));
+      release();
+      expect((await result).status()).toBe(200);
+      await expect(card).toHaveCount(0);
+      if (switchSession) {
+        await expect(draft).not.toBeFocused();
+        await ensureSessions(page);
+        await page.locator(`button[data-session-id="${sessionId}"]`).click();
+        await expect(updateCard.getByRole("alert")).toBeVisible();
+        await expect(card).toHaveCount(0);
+      } else await expect(draft).toBeFocused();
+    } finally { release(); }
+  }
+  expect(unknownRequests).toBe(1);
 });
 
 for (const en of [true, false])
