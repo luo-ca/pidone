@@ -152,7 +152,7 @@ You confirm the scope so Main can draft an OpenSpec proposal. Work starts only w
 
 <a name="2-run-tasks-in-parallel-and-follow-the-work"></a>
 
-The left rail has four entries: **Chat**, **Task board**, **Project files**, and **Memory library**. Use the board to see how many Workers are active across the project and what’s happening on each task. Open a task card and select **Team** to see its members and public logs. [See how the board and Chat work side by side](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#navigation-and-chat-layout).
+The left rail has four entries: **Chat**, **Task board**, **Project files**, and **Memory library**. Use the board to see how many Workers are active across the project and what’s happening on each task. Open a task card for its [goal, materials and progress](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#live-execution), or select **Team** to see its members and public logs. [See how the board and Chat work side by side](https://github.com/pphboy/pidone/blob/main/docs/usage.en.md#navigation-and-chat-layout).
 
 <a href="docs/assets/screenshots/03-execution.png"><picture>
   <source srcset="docs/assets/screenshots/03-execution.png" type="image/png" />

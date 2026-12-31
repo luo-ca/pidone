@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { exec, tempDir, gitProject, taskFixture, writeFixturePlan, reviewedProposalFixture, previewTestTls, testConfig as serverConfig } from "./helpers.js";
-import { appendFile, mkdir, writeFile, rm, rename } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile, rm, rename } from "node:fs/promises";
 import { createAgentSession, ModelRuntime, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { AgentFactory, type ActorInput } from "../src/server/agents.js";
 import { controlledFactory, invoke } from "./fakes.js";
@@ -3815,10 +3815,31 @@ if (process.env.PIDONE_PARALLEL_PREVIEW === "1") {
 if (process.env.PIDONE_PROTOTYPE_READER_PREVIEW === "1") {
   if (host !== "127.0.0.1") throw new Error("Prototype reader preview requires HOST=127.0.0.1");
   const seeded = await setupPrototypeReaderFixture(true, true, true);
+  // Use the same real Task and files for the before/after layout comparison.
+  // Stress only the opt-in walkthrough, not the shared Change fixtures.
+  const task = seeded.task;
+  const tags = ["资料阅读", "移动端", "键盘操作", "Accessibility", "Layout comparison"];
+  const goal = [
+    "在任务资料中核对原型和 OpenSpec Change。宽屏可以一边看目标与待办，一边阅读资料。",
+    "在窄屏上从阅读区逐层返回，保持文件选择、阅读位置与未提交的输入。",
+    "Switch between the rendered prototype and its read-only source, then return to the selected file without resetting the reading position.",
+  ].join("\n\n");
+  const longTodo = "Check long task titles, keyboard focus, and independent scroll positions after opening the prototype and switching to another task detail tab. 返回资料后核对原来的文件、比例和位置。";
+  const tasksPath = join(task.changeRoot!, "tasks.md");
+  const plan = await readFile(tasksPath, "utf8");
+  await writeFile(tasksPath, plan.replace("WORKTREE-TODO-THREE", `WORKTREE-TODO-THREE ${longTodo}`) +
+    "- [ ] Verify the visible return path on touch screens.\n- [x] Confirm the read-only plan uses the actual completion marks.\n- [ ] Recheck the selected material after restoring the reader.\n");
+  const previewTask = store.patchTask(task.id, {
+    title: "核对切换任务页签与返回资料后保留选择、比例及阅读位置 · Keep the selected file and reading position across task tabs",
+    tags, confirmedGoal: goal, status: "paused", phase: "正在核对 Change 阅读",
+    pauseReason: "等待核对窄屏阅读 · Narrow-screen layout check pending",
+  });
   const entry = `/projects/P-000000000001?chat=${seeded.session.id}`;
   if (!app.hasRoute({ method: "GET", url: "/" })) app.get("/", (_request, reply) => reply.redirect(entry));
-  app.get("/__test/prototype-reader/preview", () => seeded);
-  console.log(`Prototype reader preview: / → ${entry}; /__test/prototype-reader/preview returns the sample IDs`);
+  const taskEntry = `/projects/P-000000000001?task=${previewTask.id}`;
+  app.get("/__test/prototype-reader/preview", () => ({ ...seeded, task: previewTask }));
+  app.get("/__test/prototype-reader/task", (_request, reply) => reply.redirect(taskEntry));
+  console.log(`Prototype reader preview: / → ${entry}; /__test/prototype-reader/task → ${taskEntry}`);
 }
 if (taskExecutionTeamPreview) {
   const { projects } = await seedTaskExecutionTeam();

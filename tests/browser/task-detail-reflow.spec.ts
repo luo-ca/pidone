@@ -143,7 +143,9 @@ test("split Chat retains detail tabs, keyboard navigation and close focus", asyn
 for (const long of [false, true]) test(`${long ? "long" : "short"} goal opens read-only and todos never collapse`, async ({ page, request }) => {
   const setup = await (await request.post("/__test/live/large")).json();
   const goal = long ? "长目标内容".repeat(70) : "简短目标";
-  const todos = Array.from({ length: 5 }, (_, i) => ({ id: `todo-${i}`, text: `受控待办 ${i + 1}`, done: i < 2 }));
+  const todos = Array.from({ length: 5 }, (_, i) => ({ id: `todo-${i}`,
+    text: `受控待办 ${i + 1}${i === 2 ? `：${"保留完整检查项和原有顺序。".repeat(12)}` : ""}`,
+    done: !long || i < 2 }));
   await page.route(`**/api/projects/P-000000000001/tasks/${setup.task.id}`, async route => {
     const response = await route.fetch();
     const view = await response.json();
@@ -167,9 +169,19 @@ for (const long of [false, true]) test(`${long ? "long" : "short"} goal opens re
   await expect(expandGoal).toBeFocused();
   const list = detail.locator("#task-todo-list");
   await expect(list.locator(".todo span")).toHaveText(todos.map(todo => todo.text));
-  await expect(list.locator(".todo.done")).toHaveCount(2);
-  await expect(list.getByRole("checkbox")).toHaveCount(0);
-  await expect(detail.locator(".todos-section")).toContainText("2 / 5");
+  const done = long ? 2 : 5;
+  await expect(list.locator(".todo.done")).toHaveCount(done);
+  await expect(list.locator("button, input, [role=checkbox]")).toHaveCount(0);
+  const progress = detail.getByRole("progressbar");
+  await expect(progress).toHaveAttribute("value", String(done));
+  await expect(progress).toHaveAttribute("max", "5");
+  const count = detail.locator(".task-progress-count");
+  await expect(count).toHaveText(`${done} / 5`);
+  const barBox = (await progress.boundingBox())!, countBox = (await count.boundingBox())!;
+  expect(barBox.width).toBe(92);
+  expect(barBox.height).toBe(4);
+  expect(barBox.x + barBox.width).toBeLessThan(countBox.x);
+  expect(Math.abs(barBox.y + barBox.height / 2 - countBox.y - countBox.height / 2)).toBeLessThan(1);
 });
 
 test("compact detail keeps its filtered log and reading state across tabs and resize", async ({ page, request }, info) => {

@@ -149,7 +149,7 @@ flowchart TD
 
 <a name="2-分工实施持续沟通"></a>
 
-左栏依次是 **Chat、任务看板、项目文件、记忆库**。在看板查看整个项目的活跃 Worker 人数和各任务的最新动态，点任务卡进入「团队」查看该任务的成员与公开日志。详见[看板与 Chat 并排使用](docs/usage.md#左侧导航与-chat-并排)。
+左栏依次是 **Chat、任务看板、项目文件、记忆库**。在看板查看整个项目的活跃 Worker 人数和各任务的最新动态。点任务卡查看[目标、资料和进度](docs/usage.md#实时执行展示)，或进入「团队」查看成员与公开日志。详见[看板与 Chat 并排使用](docs/usage.md#左侧导航与-chat-并排)。
 
 [![Notebook 的独立搜索与标签任务，团队页列出索引和筛选成员，并展开公开命令日志](docs/assets/screenshots/03-execution.png)](docs/assets/screenshots/03-execution.png)
 

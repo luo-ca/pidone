@@ -71,6 +71,15 @@ async function measureBar(bar: Locator) {
   });
 }
 
+async function assertTaskToolbar(detail: Locator, bar: Locator, sameRow: boolean) {
+  const tabs = (await detail.getByRole("tablist").boundingBox())!;
+  const tools = (await bar.boundingBox())!;
+  if (sameRow) {
+    expect(Math.abs(tools.y + tools.height / 2 - tabs.y - tabs.height / 2)).toBeLessThan(1);
+    expect(tools.x).toBeGreaterThan(tabs.x + tabs.width);
+  } else expect(tools.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+}
+
 const actionHint = (page: Page) => page.locator(".positioned-tool-hint:visible");
 
 async function pointerHint(control: Locator, label: string) {
@@ -117,7 +126,15 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   await frame.locator("#reader-toggle").click();
   await expect(frame.locator("#reader-view")).toHaveAttribute("data-view", "details");
   await page.mouse.move(0, 0);
-  const tools = await measureBar(attachment.locator(".prototype-detail-bar"));
+  const bar = attachment.locator(".prototype-detail-bar");
+  await assertTaskToolbar(detail, bar, true);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await assertTaskToolbar(detail, bar, false);
+  await expect(detail.locator(".task-content-panel")).toBeVisible();
+  await expect(frame.locator("#reader-input")).toHaveValue("走查中的未提交输入");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await assertTaskToolbar(detail, bar, true);
+  const tools = await measureBar(bar);
   assertBar(tools, 38, 32);
   expect(tools.controls.map(control => control.label)).toEqual(zh
     ? ["渲染效果", "只读源码", "内容比例", "刷新", "更多", "在新窗口打开", "放大阅读"]
@@ -137,6 +154,26 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   await zoom.click();
   await attachment.getByRole("button", { name: "125%", exact: true }).click();
   await pre.evaluate(node => { node.scrollTop = 1900; });
+  const tab = detail.getByRole("tab", { name: zh ? "任务" : "Task", exact: true });
+  await tab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(detail.getByRole("tab", { name: zh ? "团队" : "Team", exact: true })).toBeFocused();
+  expect((await detail.boundingBox())!.width).toBe(520);
+  await expect(bar).toBeHidden();
+  await page.keyboard.press("Home");
+  await expect(tab).toBeFocused();
+  await assertTaskToolbar(detail, bar, true);
+  await expect(pre).toContainText("reader-section-120");
+  await expect(zoom).toHaveText("125%");
+  expect(await pre.evaluate(node => node.scrollTop)).toBe(1900);
+  await attachment.getByRole("button", { name: zh ? "渲染效果" : "Preview", exact: true }).click();
+  await expect(frame.locator("#reader-input")).toHaveValue("走查中的未提交输入");
+  await attachment.getByRole("button", { name: zh ? "刷新" : "Refresh", exact: true }).click();
+  await expect(attachment.locator("iframe")).toHaveAttribute("src", /reload=1/);
+  await expect(frame.locator("#reader-input")).toHaveValue("");
+  await attachment.getByRole("button", { name: zh ? "只读源码" : "Read-only source" }).click();
+  await expect(pre).toContainText("reader-section-120");
+  await pre.evaluate(node => { node.scrollTop = 1900; });
   await attachment.locator("[data-reader-expand]").click();
   const modal = page.locator(".task-material-reader:modal");
   await expect(modal).toBeVisible();
@@ -150,8 +187,9 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   await modal.getByRole("combobox", { name: zh ? "阅读资料" : "Reading material" }).selectOption("change");
   const file = modal.locator("button[data-change-file-path='notes/long-body.md']");
   await file.click();
-  const body = modal.locator("[data-change-reader-body] .proposal-markdown");
-  await expect(body).toContainText("WORKTREE-LONG-MARKDOWN");
+  const body = detail.locator("[data-change-reader-body]");
+  const markdown = body.locator(".proposal-markdown");
+  await expect(markdown).toContainText("WORKTREE-LONG-MARKDOWN");
   await expect(modal.locator("[data-reader-external]")).toHaveCount(0);
   const changeTools = await measureBar(modal.locator(".change-reader-head"));
   assertBar(changeTools, 38, 32);
@@ -161,7 +199,7 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   });
   expect(fileMetrics.height).toBe(26);
   expect(Math.abs(fileMetrics.centerError)).toBeLessThan(1);
-  const textSize = await body.evaluate(node => getComputedStyle(node).fontSize);
+  const textSize = await markdown.evaluate(node => getComputedStyle(node).fontSize);
   expect(parseFloat(textSize)).toBeGreaterThanOrEqual(14);
   const chapters = modal.getByRole("button", { name: zh ? "章节目录" : "Chapters" });
   await chapters.click();
@@ -176,6 +214,26 @@ for (const language of ["zh", "en"]) test(`seeded task materials, desktop ${lang
   await page.keyboard.press("Escape");
   await expect(modal).toHaveCount(0);
   await expect(detail.locator("[data-reader-expand]")).toBeFocused();
+  const rail = detail.locator(".task-content-panel");
+  const changeRow = rail.locator("[data-material-change]");
+  await expect(changeRow).toHaveAttribute("aria-current", "true");
+  await page.setViewportSize({ width: 1440, height: 720 });
+  const scrollTop = (node: Element) => node.scrollTop;
+  await body.evaluate(node => { node.scrollTop = 720; });
+  const prior = await body.evaluate(scrollTop);
+  expect(prior).toBeGreaterThan(700);
+  await rail.evaluate(node => { node.scrollTop = 170; });
+  expect(await rail.evaluate(scrollTop)).toBeGreaterThan(80);
+  expect(await body.evaluate(scrollTop)).toBe(prior);
+  const sourceScroll = await rail.evaluate(scrollTop);
+  await tab.press("End");
+  await expect(detail.getByRole("tab", { name: zh ? "验收" : "Review", exact: true })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(tab).toBeFocused();
+  await expect(body).toContainText("WORKTREE-LONG-MARKDOWN");
+  await expect(changeRow).toHaveAttribute("aria-current", "true");
+  expect(await rail.evaluate(scrollTop)).toBe(sourceScroll);
+  await expect.poll(() => body.evaluate(scrollTop)).toBe(prior);
   await writeFile(info.outputPath("task-reader-measurements.json"), JSON.stringify({ language, tools, modalTools, changeTools, fileMetrics, chapterHeights, textSize, originalSize }, null, 2));
   expect(writes).toEqual([]);
 });
@@ -184,7 +242,7 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
   const response = await request.get("/__test/prototype-reader/preview");
   expect(response.ok()).toBeTruthy();
   const fixture = await response.json();
-  const contexts = [{ width: 360, locale: "zh-CN" }, { width: 390, locale: "en-US" }];
+  const contexts = [360, 390].flatMap(width => ["zh-CN", "en-US"].map(locale => ({ width, locale })));
   for (const { width, locale } of contexts) {
     const zh = locale === "zh-CN";
     const long = fixture.task.prototypes.at(zh ? -2 : -1);
@@ -193,9 +251,15 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       const page = await context.newPage();
       await page.goto(`${new URL(response.url()).origin}${project}?task=${fixture.task.id}`);
       const detail = page.getByRole("dialog", { name: zh ? "Task 详情" : "Task details" });
+      await expect(detail.getByRole("heading", { name: fixture.task.title })).toBeVisible();
+      await expect(detail.locator(".detail-tags [data-tag]")).toHaveText(fixture.task.tags);
+      await expect(detail.locator("#task-todo-list .todo").nth(2)).toContainText("返回资料后核对原来的文件、比例和位置。");
       const row = detail.locator(`[data-material-path="${long.path}"]`);
       await row.tap();
       const attachment = detail.locator(".prototype-attachment");
+      await assertTaskToolbar(detail, attachment.locator(".prototype-detail-bar"), false);
+      await expect(detail.locator(".task-content-panel")).toBeHidden();
+      await expect(detail.locator(".task-prototype-back")).toBeVisible();
       const touchTarget = width === 360 ? 38 : 40;
       const tools = await measureBar(attachment.locator(".prototype-detail-bar"));
       assertBar(tools, 44, touchTarget);
@@ -234,7 +298,7 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       await expect(hint).toBeInViewport({ ratio: 1 });
       await expect(hint).toHaveCSS("pointer-events", "none");
       await expect(hint).toHaveCSS("overflow-wrap", "anywhere");
-      await page.screenshot({ path: info.outputPath(`task-prototype-touch-${width}.png`) });
+      await page.screenshot({ path: info.outputPath(`task-prototype-touch-${locale}-${width}.png`) });
       await switcher.tap();
       await expect(hint).toHaveCount(0);
       // In Chromium, exercise the live picker and ensure this regression cannot skip it.
@@ -276,14 +340,80 @@ test("seeded task long title and both opening actions at 360px and 390px touch s
       await expect(pathHeading).not.toHaveAttribute("title");
       await expect(pathHeading).toHaveAccessibleDescription("notes/long-body.md");
       await expect(change.locator("[data-reader-external]")).toHaveCount(0);
-      await writeFile(info.outputPath(`task-reader-touch-${width}.json`), JSON.stringify({ locale, focus, bounds, tools, prototypeBar, changeBar }, null, 2));
+      await writeFile(info.outputPath(`task-reader-touch-${locale}-${width}.json`), JSON.stringify({ locale, focus, bounds, tools, prototypeBar, changeBar }, null, 2));
       await change.locator("[data-reader-expand]").tap();
       await expect(change).toHaveCount(0);
+      await assertTaskToolbar(detail, detail.locator(".change-reader-head"), false);
       await expect(detail.locator("[data-change-reader-body]")).toContainText("WORKTREE-LONG-MARKDOWN");
+      await detail.locator("[data-change-reader-back]").tap();
+      await expect(detail.locator("[data-material-change]")).toBeFocused();
+      await expect(detail.locator(".task-content-panel")).toBeVisible();
     } finally {
       await context.close();
     }
   }
+});
+
+test("task detail same-scene comparison captures", async ({ browser, request }, info) => {
+  const response = await request.get(endpoint);
+  expect(response.ok()).toBeTruthy();
+  const { task } = await response.json();
+  const entry = `${project}?task=${task.id}`;
+  const launch = "/__test/prototype-reader/task";
+  const redirect = await request.get(launch, { maxRedirects: 0 });
+  expect(redirect.status()).toBe(302);
+  expect(redirect.headers().location).toBe(entry);
+  const files: string[] = [];
+  const scenarios = [
+    { width: 1440, height: 900, lang: "zh-CN", hasTouch: false },
+    { width: 390, height: 844, lang: "en", hasTouch: true },
+  ];
+  const scenes: unknown[] = [];
+  for (const { width, height, lang, hasTouch } of scenarios) {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1,
+      locale: lang, hasTouch, isMobile: false, colorScheme: "light", reducedMotion: "reduce" });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(value => localStorage.setItem("pidone.language", value), lang);
+      await page.goto(new URL(entry, response.url()).href);
+      const detail = page.getByRole("dialog", { name: lang === "en" ? "Task details" : "Task 详情", exact: true });
+      await expect(detail.getByRole("heading", { name: task.title, exact: true })).toBeVisible();
+      const capture = async (name: string, reading: string | null) => {
+        await page.mouse.move(0, 0);
+        await page.evaluate(async () => {
+          await document.fonts.ready;
+          await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        });
+        const file = `task-details-${name}.png`;
+        await page.screenshot({ path: info.outputPath(file) });
+        files.push(file);
+        scenes.push({ file, lang, viewport: { width, height }, hasTouch, reading, readerExpanded: false, dpr: 1 });
+      };
+      await expect(detail.locator("progress")).toHaveAttribute("value", "3");
+      await expect(detail.locator("progress")).toHaveAttribute("max", "8");
+      if (!hasTouch) await capture("overview", null);
+      const item = task.prototypes[0];
+      const row = detail.locator(`[data-material-path="${item.path}"]`);
+      if (hasTouch) await row.tap(); else await row.click();
+      const attachment = detail.locator(".prototype-attachment");
+      await expect(attachment.locator(".prototype-render")).toHaveAttribute("data-state", "ready");
+      await expect(attachment.frameLocator("iframe").getByRole("heading", { name: item.title, exact: true })).toBeVisible();
+      await capture(hasTouch ? "narrow" : "wide", `${item.title} · ${item.path.split("/").at(-2)}, rendered preview, 100%, initial position`);
+      if (!hasTouch) {
+        const navigation = await page.goto(new URL(launch, response.url()).href);
+        expect(navigation?.url()).toBe(new URL(entry, response.url()).href);
+        await expect(detail.getByRole("heading", { name: task.title, exact: true })).toBeVisible();
+        await expect(detail.locator(".task-material-reader")).toHaveCount(0);
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  const report = "task-details-scenes.json";
+  await writeFile(info.outputPath(report), JSON.stringify({ version: process.env.PIDONE_DRAWER_CAPTURE_VERSION ?? "not specified",
+    node: process.version, browser: `Chromium ${browser.version()}`, entry, endpoint, launch, taskTitle: task.title, tags: task.tags,
+    theme: "light", reducedMotion: "reduce", scenes }, null, 2) + "\n");
+  await exportEvidence(info, [...files, report]);
 });
 
 test("reader fixture root opens the seeded English Chat at 390px", async ({ page, request }, info) => {
