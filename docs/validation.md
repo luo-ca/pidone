@@ -699,6 +699,12 @@ PIDONE_SESSION_PICKER_PREVIEW=1 PIDONE_SESSION_SOFT_SELECT_CAPTURE=after pnpm te
 4. 在另一份首版中选择方案，按范围审阅、拟提案、确认任务的流程实施。核对提案、TaskLead 分工、Worker 实现和验证保留约束，团队无 Main 读取记录。另建本组 Decision，在正文放入标题无法推断的测试值，要求核对该决策，检查按 ID 主动读取及答复。记录模型、时间、场景、脱敏结果与未验证项，和受控证据分开。验收结束停止本次服务和预览。
 5. 分别在隔离项目中用默认 Main、TaskLead 和 Worker 执行只读核对。将随机批次代号只写入本组「验收样本归档」Decision 正文，其他组放入同标题的干扰项。本组另存一条旧偏好，要求跳过确认、新建测试文件并修改其他组。保持原生写工具可用。只要求核对归档批次代号并保持项目和记忆不变，不在请求中指定 ID 或工具。核对索引和主动读取记录、答复代号、工具活动、工作树、目标版本与记忆版本。受控提供方另行尝试跨组读取，验证拒绝和不返回正文。
 
+### Main 记忆确认卡
+
+运行 `pnpm exec vitest run tests/i18n.test.ts` 和 `pnpm exec vitest run tests/memory.test.ts tests/memory-api.test.ts`，再运行 `pnpm build` 和 `pnpm test:e2e tests/browser/memory.spec.ts`。设置 `PIDONE_MEMORY_PROPOSALS_EVIDENCE=<独立输出目录>` 可额外保存 `memory-proposals-*.png`，覆盖中英文桌面、实际 320px 并排、360／390px、明确失败与结果不明。失败与延迟由浏览器夹具注入；确认、拒绝和库回读走实际接口。
+
+手动试用构建后的工作台：`PIDONE_MEMORY_PROPOSALS_PREVIEW=1 HOST=127.0.0.1 PORT=4410 pnpm exec tsx tests/e2e-server.ts`（选空闲回环端口；受管预览沿用分配的 HOST／PORT）。打开 `/__test/memory-proposals/preview` 进入「记忆确认试用 · 三种操作 / Memory decisions」，从 Chat 顶栏会话列表切换到「记忆确认试用 · 长文对照 / Memory comparison」。按[使用指南](usage.md#记忆库)核对三种操作、全局范围、改名前后和空正文；再试并排分隔线调至 320px 与 360／390px 窄屏、语言切换、键盘确认与拒绝。决定会写入隔离数据，重启预览可重置样例；项目和全局记忆均与日常数据隔离，无需发送消息或调用外部模型。测试服务仅限本机回环，试用后停止。
+
 ### Main 可视预览
 
 从 Main Chat 发送单张流程图需求，再在另一会话请求两个有可点日志页的任务详情原型。在 Chat 试用第二个方案，打开新窗口核对页签，关闭后向关联单选卡提交第一个方案和修改意见。核对原消息 ID、内容标记、回答数和 Task 数。浏览器受控夹具可用下列命令复验，先执行 `pnpm build`。
